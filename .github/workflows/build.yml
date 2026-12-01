@@ -9,6 +9,7 @@ on:
       - codex/l4d2-demo
       - codex/development-1.1.2-dev.1
       - main
+      - codex/extended-reply-wait
       - codex/release-1.3.0
       - codex/ipc-upload-safety
       - codex/steam-renderer-1112307

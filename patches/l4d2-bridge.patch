@@ -14979,7 +14979,7 @@ index 9433265..f8fa639 100644
  /*
   * Copyright (c) 2022-2023, NVIDIA CORPORATION. All rights reserved.
   *
-@@ -42,6 +46,11 @@ class GlobalOptions {
+@@ -42,6 +46,17 @@ class GlobalOptions {
    };
  
  public:
@@ -14988,10 +14988,16 @@ index 9433265..f8fa639 100644
 +    return bridge_util::Config::getOption<uint32_t>("client.ipcBatchSize", 8);
 +  }
 +
++  // Opt-in compatibility: ordinary verified replies may take up to 60 seconds.
++  static bool getExtendedReplyWait() {
++    static const bool enabled = bridge_util::Config::getOption<bool>("client.extendedReplyWait", false);
++    return enabled;
++  }
++
    static void init() {
      get().initialize();
    }
-@@ -237,7 +246,7 @@ public:
+@@ -237,7 +252,7 @@ public:
      // Using same flag order from list above
      setDisableTimeouts((flags & 1) == 1);
      setInfiniteRetries((flags & 2) == 2);
@@ -20251,7 +20257,7 @@ index a3bed63..262ea26 100644
    if (getReaderChannel().commands->isEmpty()) {
      return bridge_util::Result::Success;
    }
-@@ -150,33 +131,68 @@ DECL_BRIDGE_FUNC(bridge_util::Result, ensureQueueEmpty) {
+@@ -150,33 +131,69 @@ DECL_BRIDGE_FUNC(bridge_util::Result, ensureQueueEmpty) {
    return bridge_util::Result::Timeout;
  }
  
@@ -20266,10 +20272,11 @@ index a3bed63..262ea26 100644
 +#endif
    ZoneScoped;
 +#ifdef REMIX_BRIDGE_CLIENT
++  const bool extendedReplyWait = !hardTimeoutMS && verifyUID && GlobalOptions::getExtendedReplyWait();
 +  if (!hardTimeoutMS && verifyUID) {
 +    const uint64_t configured = static_cast<uint64_t>(GlobalOptions::getCommandTimeout()) *
 +                                std::max<uint32_t>(1, GlobalOptions::getCommandRetries());
-+    hardTimeoutMS = static_cast<DWORD>(configured ? std::min<uint64_t>(configured, 10000) : 10000);
++    hardTimeoutMS = extendedReplyWait ? 60000u : static_cast<DWORD>(configured ? std::min<uint64_t>(configured, 10000) : 10000);
 +  }
 +  if (!flushCommands()) {
 +    return Result::Failure;
@@ -20327,7 +20334,7 @@ index a3bed63..262ea26 100644
        bool uidVerified = true;
        if (verifyUID) {
          if (header.pHandle != uidToVerify) {
-@@ -186,32 +202,53 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
+@@ -186,32 +203,53 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
        if ((command == Commands::Bridge_Any) || (header.command == command) && uidVerified) {
  #ifdef ENABLE_WAIT_FOR_COMMAND_TRACE
          if (command != Commands::Bridge_Any) {
@@ -20388,7 +20395,7 @@ index a3bed63..262ea26 100644
          if (attemptNum > 0) {
            --attemptNum;
          }
-@@ -222,136 +259,159 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
+@@ -222,136 +260,165 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
          // Sleep for default OS period
          Sleep(1);
        } else if (infiniteRetries) {
@@ -20427,7 +20434,13 @@ index a3bed63..262ea26 100644
 -  } while (!bEarlyOut &&
 -            attemptNum++ <= maxAttempts &&
 -            gbBridgeRunning);
-+  } while (!bEarlyOut && attemptNum++ <= maxAttempts && gbBridgeRunning);
++  } while (!bEarlyOut &&
++#ifdef REMIX_BRIDGE_CLIENT
++           (extendedReplyWait || attemptNum++ <= maxAttempts) &&
++#else
++           attemptNum++ <= maxAttempts &&
++#endif
++           gbBridgeRunning);
 +#ifdef REMIX_BRIDGE_CLIENT
 +  if (verifyUID) {
 +    reportFault("reply-timeout-or-cancelled", static_cast<uint32_t>(command), uidToVerify);
