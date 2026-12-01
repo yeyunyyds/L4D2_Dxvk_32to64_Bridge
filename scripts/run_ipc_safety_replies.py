@@ -14,7 +14,8 @@ def pair(source,host,mode,expected):
     client=None
     try:
         client=subprocess.Popen([str(source/'transport-client32.exe'),guid,mode],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,env=env)
-        cout=client.communicate(timeout=20)[0];hout=server.communicate(timeout=20)[0]
+        budget=75 if mode=='reply-extended-deadline' else 25
+        cout=client.communicate(timeout=budget)[0];hout=server.communicate(timeout=budget)[0]
         row=dict(source=source.name,host=host,mode=mode,expected_pass=expected,client_rc=client.returncode,host_rc=server.returncode,client=cout,server=hout)
         results.append(row)
         (ROOT/'work/ipc-safety-replies.json').write_text(json.dumps(results,indent=2)+'\n')
@@ -31,6 +32,9 @@ def pair(source,host,mode,expected):
 for host in ['32','64']:
     for mode in ['reply-short-budget','reply-default-budget','reply-default-budget-long','reply-abandoned','reply-cancel']:
         pair(ROOT/'work/ipc-full-native',host,mode,True)
+    for mode in ['reply-extended-delayed','reply-extended-disabled','reply-extended-explicit','reply-extended-cancel']:
+        pair(ROOT/'work/ipc-full-native',host,mode,True)
+pair(ROOT/'work/ipc-full-native','64','reply-extended-deadline',True)
 # Preserve the initial Windows observation: the original default budget can
 # outlast 3300ms because Sleep rounds up. Do not label this as a negative pass.
 pair(ROOT/'work/ipc-safety-baseline','64','reply-default-budget',None)

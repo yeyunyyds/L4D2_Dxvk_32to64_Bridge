@@ -25,7 +25,7 @@ else:
     # command always names it so current and baseline fixtures stay structurally identical.
     (out/'log_session.h').write_text('#pragma once\n')
     (out/'log_session.cpp').write_text('#include "log_session.h"\n')
-options=out/'config/global_options.h';options.write_text(options.read_text().replace('struct GlobalOptions {','struct GlobalOptions {\n static uint32_t getIpcBatchSize(){return 1;}'))
+options=out/'config/global_options.h';options.write_text(options.read_text().replace('struct GlobalOptions {','struct GlobalOptions {\n static uint32_t getIpcBatchSize(){return 1;}\n inline static bool extendedReplyWait = false;\n static bool getExtendedReplyWait(){return extendedReplyWait;}'))
 header=(util/'util_bridgecommand.h').read_text();bridge=header[header.index('struct BridgeReadFailure'):]
 bridge=bridge.replace('public:\n  static void init(','''public:
   static void install(WriterChannel* writer, ReaderChannel* reader) {

@@ -1,7 +1,61 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 yeyunyyds.
 // Delayed-owner case informed by NPCodex optimization45_ipc_reply_cases.h (MIT).
+// Test the real extracted waitForCommand with no explicit deadline unless requested.
+template<class B> void extendedReplyCase(const std::wstring& mode) {
+  const bool disabled=mode==L"reply-extended-disabled";
+  const bool explicitDeadline=mode==L"reply-extended-explicit";
+  const bool cancelled=mode==L"reply-extended-cancel";
+  const bool deadline=mode==L"reply-extended-deadline";
+  const bool success=mode==L"reply-extended-delayed";
+  require(disabled||explicitDeadline||cancelled||deadline||success,"unknown extended reply mode");
+  GlobalOptions::extendedReplyWait=!disabled;
+  // The disabled control reaches the old 10 s hard cap; enabled delayed
+  // response uses a much smaller ordinary retry budget to exercise both changes.
+  GlobalOptions::timeout=disabled?1000:10;
+  GlobalOptions::retries=disabled?20:2;
+#ifdef REMIX_BRIDGE_CLIENT
+  UID uid;
+  {typename B::Command c(Commands::IDirect3DQuery9_GetData,333);uid=static_cast<UID>(c.get_uid());c.send_data(333);
+    require(c.finish()==Result::Success,"extended request finish");}
+  std::atomic<bool> early{false};
+  std::thread cancelThread;
+  if(cancelled) cancelThread=std::thread([&]{Sleep(150);early.store(true);});
+  const auto start=GetTickCount64();
+  const auto result=B::waitForCommand(Commands::Bridge_Response,10,cancelled?&early:nullptr,true,uid,explicitDeadline?180:0);
+  const auto elapsed=GetTickCount64()-start;
+  if(cancelThread.joinable()) cancelThread.join();
+  std::printf("IPC_EXTENDED_REPLY_TIMING elapsed_ms=%llu result=%u\n",static_cast<unsigned long long>(elapsed),static_cast<unsigned>(result));
+  if(success) {
+    require(result==Result::Success&&gbBridgeRunning.load(),"extended wait rejected a delayed reply");
+    require(B::get_data()==333&&B::pop_front().pHandle==uid,"extended reply UID/payload");
+    require(elapsed>=10000&&elapsed<20000,"delayed reply timing");
+  } else {
+    require(result==Result::Failure&&!gbBridgeRunning.load(),"extended wait did not fail closed");
+    if(deadline) require(elapsed>=59000&&elapsed<64000,"60 second hard deadline");
+    else if(disabled) require(elapsed<11000,"disabled wait exceeded old budget");
+    else if(explicitDeadline) require(elapsed<1000,"explicit deadline not preserved");
+    else require(elapsed<1000,"cancellation not preserved");
+  }
+#else
+  const auto request=B::waitForCommand(Commands::Bridge_Any,2000);
+  require(request==Result::Success,"extended case request wait");
+  const auto header=B::pop_front();const auto uid=B::get_data();const auto value=B::get_data();B::end_read_data();
+  require(header.pHandle==333&&value==333,"extended request owner");
+  if(success) {
+    Sleep(11000);
+    typename B::Command c(Commands::Bridge_Response,uid);c.send_data(value);
+    require(c.finish()==Result::Success,"extended delayed reply publication");
+  } else {
+    Sleep(deadline?65000:disabled?11500:1200);
+  }
+#endif
+  std::puts("IPC_EXTENDED_REPLY_PASS");
+  GlobalOptions::extendedReplyWait=false;
+  GlobalOptions::timeout=2000;GlobalOptions::retries=2;
+}
 template<class B> void replyBudgetCase(const std::wstring& mode) {
+  if(mode.find(L"reply-extended-")==0){extendedReplyCase<B>(mode);return;}
   const bool abandoned=mode==L"reply-abandoned", cancelled=mode==L"reply-cancel";
   const bool longPause=mode==L"reply-default-budget"||mode==L"reply-default-budget-long";
   // Keep the 3300ms case. Windows Sleep(10) can round to ~15.6ms, so
