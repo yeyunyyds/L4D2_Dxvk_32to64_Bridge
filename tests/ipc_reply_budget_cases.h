@@ -13,7 +13,7 @@ template<class B> void extendedReplyCase(const std::wstring& mode) {
   // The disabled control reaches the old 10 s hard cap; enabled delayed
   // response uses a much smaller ordinary retry budget to exercise both changes.
   GlobalOptions::timeout=disabled?1000:10;
-  GlobalOptions::retries=disabled?20:2;
+  GlobalOptions::retries=disabled?20:explicitDeadline?100:2;
 #ifdef REMIX_BRIDGE_CLIENT
   UID uid;
   {typename B::Command c(Commands::IDirect3DQuery9_GetData,333);uid=static_cast<UID>(c.get_uid());c.send_data(333);
@@ -22,7 +22,7 @@ template<class B> void extendedReplyCase(const std::wstring& mode) {
   std::thread cancelThread;
   if(cancelled) cancelThread=std::thread([&]{Sleep(150);early.store(true);});
   const auto start=GetTickCount64();
-  const auto result=B::waitForCommand(Commands::Bridge_Response,10,cancelled?&early:nullptr,true,uid,explicitDeadline?180:0);
+  const auto result=B::waitForCommand(Commands::Bridge_Response,disabled?1000:10,cancelled?&early:nullptr,true,uid,explicitDeadline?180:0);
   const auto elapsed=GetTickCount64()-start;
   if(cancelThread.joinable()) cancelThread.join();
   std::printf("IPC_EXTENDED_REPLY_TIMING elapsed_ms=%llu result=%u\n",static_cast<unsigned long long>(elapsed),static_cast<unsigned>(result));
@@ -33,9 +33,9 @@ template<class B> void extendedReplyCase(const std::wstring& mode) {
   } else {
     require(result==Result::Failure&&!gbBridgeRunning.load(),"extended wait did not fail closed");
     if(deadline) require(elapsed>=59000&&elapsed<64000,"60 second hard deadline");
-    else if(disabled) require(elapsed<11000,"disabled wait exceeded old budget");
-    else if(explicitDeadline) require(elapsed<1000,"explicit deadline not preserved");
-    else require(elapsed<1000,"cancellation not preserved");
+    else if(disabled) require(elapsed>=9000&&elapsed<11000,"disabled wait changed old hard cap");
+    else if(explicitDeadline) require(elapsed>=150&&elapsed<1000,"explicit deadline not preserved");
+    else require(elapsed>=100&&elapsed<1000,"cancellation not preserved");
   }
 #else
   const auto request=B::waitForCommand(Commands::Bridge_Any,2000);
