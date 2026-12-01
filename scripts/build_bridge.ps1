@@ -26,7 +26,7 @@ try {
   foreach ($role in @('x64','x86','x86_server')) {
     $arch = if ($role -eq 'x64') { 'x64' } else { 'x86' }
     $extra = if ($role -eq 'x86_server') { '-Dexperimental_x86_server=true' } else { '' }
-    $buildCommand = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer $VcVarsVer; & meson setup _compRelease_$role --buildtype release --backend ninja $extra; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _compRelease_$role; & meson compile -C _compRelease_$role; exit `$LASTEXITCODE"
+    $buildCommand = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer $VcVarsVer; & meson setup _compRelease_$role --buildtype release --backend ninja '-Dcpp_args=/Zi /FS' '-Dcpp_link_args=/DEBUG:FULL' $extra; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _compRelease_$role; & meson compile -C _compRelease_$role; exit `$LASTEXITCODE"
     Invoke-Checked 'powershell.exe' @('-NoProfile', '-Command', $buildCommand)
   }
 } finally { Pop-Location }
