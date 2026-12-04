@@ -14,6 +14,16 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 00007e8762385704afdacabea6e48444d798d27a
+          path: .deps/c32-frozen
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -23,7 +33,10 @@ jobs:
         run: python scripts/prepare_bridge.py
       - name: Test IPC transport contracts
         shell: powershell
-        run: ./scripts/test_ipc_full.ps1
+        run: |
+          python scripts/prepare_v130_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen fixture preparation failed' }
+          ./scripts/test_ipc_full.ps1
       - name: Download verified DXVK build dependencies
         shell: pwsh
         run: |
