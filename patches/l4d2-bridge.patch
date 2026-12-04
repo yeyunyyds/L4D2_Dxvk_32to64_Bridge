@@ -4089,6 +4089,202 @@ index 9f82b16..b8d03d9 100644
 -};
 \ No newline at end of file
 +};
+diff --git a/bridge/src/client/d3d9_privatedata.h b/bridge/src/client/d3d9_privatedata.h
+index 33f29e1..b35067a 100644
+--- a/bridge/src/client/d3d9_privatedata.h
++++ b/bridge/src/client/d3d9_privatedata.h
+@@ -21,118 +21,98 @@
+  */
+ #pragma once
+ 
+-#include "util_common.h"
+-#include "util_scopedlock.h"
+-
+-#include "base.h"
++#include <d3d9.h>
++#include <cstdint>
++#include <cstring>
++#include <memory>
++#include <mutex>
++#include <new>
++#include <stdexcept>
+ #include <unordered_map>
+-#include <comip.h>
+-
+-// Specialize std::hash
+-namespace std {
+-  template<> struct hash<GUID> {
+-    size_t operator()(const GUID& guid) const noexcept {
+-      const std::uint64_t* p = reinterpret_cast<const std::uint64_t*>(&guid);
+-      std::hash<std::uint64_t> hash;
+-      return hash(p[0]) ^ hash(p[1]);
+-    }
+-  };
+-}
+-
++#include <utility>
++#include <variant>
++#include <vector>
+ 
+ class PrivateDataFactory {
+-  struct PrivateData {
+-    void* pData;
+-    DWORD SizeOfData;
+-
+-    PrivateData(CONST void* _pData, DWORD size)
+-      : pData(std::malloc(size)), SizeOfData(size) {
+-      memcpy(pData, _pData, SizeOfData);
+-    }
+-
+-    ~PrivateData() {
+-      std::free(pData);
+-    }
+-  };
+-
+-  struct PrivateInterface {
+-    IUnknown* pInterface;
+-    inline static const DWORD SizeOfData = sizeof(IUnknown*);
+-
+-    PrivateInterface(IUnknown* _pData)
+-      : pInterface(_pData) {
+-      if (pInterface)
+-        pInterface->AddRef();
+-    }
+-
+-    ~PrivateInterface() {
+-      if (pInterface)
+-        pInterface->Release();
++  struct GuidHash {
++    size_t operator()(const GUID& guid) const noexcept {
++      uint64_t words[2];
++      std::memcpy(words, &guid, sizeof(words));
++      return std::hash<uint64_t>{}(words[0]) ^ std::hash<uint64_t>{}(words[1]);
+     }
+   };
+ 
+-  std::unordered_map<GUID, PrivateData> m_privateData;
+-  std::unordered_map<GUID, PrivateInterface> m_privateInterfaces;
++  using Bytes = std::vector<uint8_t>;
++  // Only the COM path needs a snapshot across the lock boundary: AddRef
++  // and Release may execute foreign code. Ordinary data is owned by the map.
++  using Interface = std::shared_ptr<IUnknown>;
++  using Entry = std::variant<Bytes, Interface>;
++  std::mutex m_mutex;
++  std::unordered_map<GUID, Entry, GuidHash> m_entries;
+ 
+ public:
+-
+-  ~PrivateDataFactory() {
+-    m_privateData.clear();
+-    m_privateInterfaces.clear();
+-  }
+-
+-
+   HRESULT setData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) {
+-    if (Flags & D3DSPD_IUNKNOWN) {
+-      if (SizeOfData != sizeof(IUnknown*))
+-        return D3DERR_INVALIDCALL;
+-
+-      if (pData != nullptr) {
+-        IUnknown* pInterface = const_cast<IUnknown*>(reinterpret_cast<const IUnknown*>(pData));
+-        m_privateInterfaces.insert_or_assign(refguid, pInterface);
++    if ((Flags & ~static_cast<DWORD>(D3DSPD_IUNKNOWN)) || !pData ||
++        ((Flags & D3DSPD_IUNKNOWN) && SizeOfData != sizeof(IUnknown*))) {
++      return D3DERR_INVALIDCALL;
++    }
++    try {
++      Entry next;
++      if (Flags & D3DSPD_IUNKNOWN) {
++        auto* object = static_cast<IUnknown*>(const_cast<void*>(pData));
++        object->AddRef();
++        // shared_ptr calls the deleter even if control-block allocation fails.
++        next.emplace<Interface>(object, [](IUnknown* value) { value->Release(); });
++      } else {
++        auto& bytes = std::get<Bytes>(next);
++        bytes.resize(SizeOfData);
++        if (SizeOfData) { std::memcpy(bytes.data(), pData, SizeOfData); }
+       }
+-    } else {
+-      m_privateData.insert_or_assign(refguid, PrivateData(pData, SizeOfData));
++      {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        auto it = m_entries.find(refguid);
++        if (it == m_entries.end()) { m_entries.emplace(refguid, std::move(next)); }
++        else { it->second.swap(next); }
++      }
++      return D3D_OK;
++    } catch (const std::bad_alloc&) {
++      return E_OUTOFMEMORY;
++    } catch (const std::length_error&) {
++      return E_OUTOFMEMORY;
+     }
+-
+-    return S_OK;
+   }
+ 
+   HRESULT getData(REFGUID refguid, void* pData, DWORD* pSizeOfData) {
+-    if (m_privateData.count(refguid)) {
+-      const PrivateData data = m_privateData.at(refguid);
+-      if (pData != nullptr)
+-        memcpy(pData, data.pData, data.SizeOfData);
+-
+-      (*pSizeOfData) = data.SizeOfData;
+-      return S_OK;
+-    }
+-
+-    if (m_privateInterfaces.count(refguid)) {
+-      const PrivateInterface& data = m_privateInterfaces.at(refguid);
+-      if (pData != nullptr) {
+-        data.pInterface->AddRef();
+-        memcpy(pData, &data.pInterface, data.SizeOfData);
++    if (!pSizeOfData) { return D3DERR_INVALIDCALL; }
++    Interface object;
++    {
++      std::lock_guard<std::mutex> lock(m_mutex);
++      auto it = m_entries.find(refguid);
++      if (it == m_entries.end()) { return D3DERR_NOTFOUND; }
++      const auto* bytes = std::get_if<Bytes>(&it->second);
++      const DWORD required = bytes ? static_cast<DWORD>(bytes->size()) : static_cast<DWORD>(sizeof(IUnknown*));
++      const DWORD capacity = *pSizeOfData;
++      *pSizeOfData = required;
++      if (capacity < required) { return D3DERR_MOREDATA; }
++      if (!pData) { return D3D_OK; }
++      if (bytes) {
++        if (required) { std::memcpy(pData, bytes->data(), required); }
++        return D3D_OK;
+       }
+-
+-      (*pSizeOfData) = data.SizeOfData;
+-      return S_OK;
++      object = std::get<Interface>(it->second);
+     }
+-
+-    return D3DERR_INVALIDCALL;
++    auto* value = object.get();
++    value->AddRef();
++    std::memcpy(pData, &value, sizeof(value));
++    return D3D_OK;
+   }
+ 
+   HRESULT freeData(REFGUID refguid) {
+-    if (m_privateData.count(refguid)) {
+-      m_privateData.erase(refguid);
+-      return S_OK;
+-    }
+-
+-    if (m_privateInterfaces.count(refguid)) {
+-      m_privateInterfaces.erase(refguid);
+-      return S_OK;
++    decltype(m_entries)::node_type removed;
++    {
++      std::lock_guard<std::mutex> lock(m_mutex);
++      removed = m_entries.extract(refguid);
+     }
+-
+-    return D3DERR_INVALIDCALL;
++    return removed.empty() ? D3DERR_NOTFOUND : D3D_OK;
+   }
+ };
 diff --git a/bridge/src/client/d3d9_query.cpp b/bridge/src/client/d3d9_query.cpp
 index 5f70099..dfcca0a 100644
 --- a/bridge/src/client/d3d9_query.cpp
@@ -4164,6 +4360,20 @@ index 5f70099..dfcca0a 100644
    return hresult;
 -}
 +} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; }
+diff --git a/bridge/src/client/d3d9_resource.h b/bridge/src/client/d3d9_resource.h
+index 43e377b..9cb91de 100644
+--- a/bridge/src/client/d3d9_resource.h
++++ b/bridge/src/client/d3d9_resource.h
+@@ -97,9 +97,6 @@ public:
+ 
+   STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData, DWORD* pSizeOfData) {
+     LogFunctionCall();
+-    if (pData == nullptr) {
+-      return D3DERR_INVALIDCALL;
+-    }
+     return m_privateData.getData(refguid, pData, pSizeOfData);
+   }
+ 
 diff --git a/bridge/src/client/d3d9_stateblock.cpp b/bridge/src/client/d3d9_stateblock.cpp
 index 40cbd31..a1a9d7a 100644
 --- a/bridge/src/client/d3d9_stateblock.cpp
@@ -7949,6 +8159,7 @@ index baefff7..573d5a9 100644
  };
 diff --git a/bridge/src/client/retention_database.h b/bridge/src/client/retention_database.h
 new file mode 100644
+index 0000000..cab161a
 --- /dev/null
 +++ b/bridge/src/client/retention_database.h
 @@ -0,0 +1,170 @@
@@ -8124,6 +8335,7 @@ new file mode 100644
 +}
 diff --git a/bridge/src/client/retention_policy.h b/bridge/src/client/retention_policy.h
 new file mode 100644
+index 0000000..e4e3911
 --- /dev/null
 +++ b/bridge/src/client/retention_policy.h
 @@ -0,0 +1,294 @@
@@ -16594,10 +16806,10 @@ index 0000000..feb2e70
 +}
 diff --git a/bridge/src/util/ipc_full/message_queue.h b/bridge/src/util/ipc_full/message_queue.h
 new file mode 100644
-index 0000000..72969e6
+index 0000000..30b3bb1
 --- /dev/null
 +++ b/bridge/src/util/ipc_full/message_queue.h
-@@ -0,0 +1,541 @@
+@@ -0,0 +1,560 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 yeyunyyds.
 +// All newly added implementation code in this fork was generated by OpenAI Codex from prompts and
@@ -16663,6 +16875,8 @@ index 0000000..72969e6
 +  bool m_external = false, m_borrowed = false, m_blob = false, m_hasDeclaration = false, m_current = false,
 +       m_readExternal = false;
 +  uint32_t m_declared = 0, m_written = 0, m_pending = 0, m_batch = 1;
++  const char *m_failureStage = "none";
++  int m_failureCode = 0;
 +  std::atomic<uint64_t> m_deadline{0};
 +  uint32_t m_sequence = 0, m_offset = 0, m_recordsRead = 0, m_recordBytes = 0;
 +  const uint8_t *m_read = nullptr;
@@ -16684,10 +16898,15 @@ index 0000000..72969e6
 +    }
 +    return static_cast<uint32_t>(bytes);
 +  }
++  bool failed(const char *stage, int code = 0) {
++    m_failureStage = stage;
++    m_failureCode = code;
++    return false;
++  }
 +  bool ensure(uint32_t additional, bool reserved = false) {
 +    if (m_blob || additional > m_pool.capacity() - m_written || !healthy() ||
 +        (m_hasDeclaration && additional > m_declared - m_written)) {
-+      return false;
++      return failed("ensure-precondition");
 +    }
 +    const uint32_t end = m_written + additional;
 +    if (!m_external && !reserved && end <= InlineBytes) {
@@ -16703,7 +16922,7 @@ index 0000000..72969e6
 +      bool allocated = m_pool.allocate(wanted, m_writeLease);
 +      if (!allocated) {
 +        if (!flush()) {
-+          return false;
++          return failed("allocate-flush");
 +        }
 +        ldb_ipc_v2::Metrics metrics;
 +        const auto r = m_channel.wait(
@@ -16714,7 +16933,7 @@ index 0000000..72969e6
 +            },
 +            2000, 128, m_channel.shared().cold.consumerPid.load(), metrics);
 +        if (r != ldb_ipc_v2::Result::Success || !allocated || !healthy()) {
-+          return false;
++          return failed("allocate-wait", static_cast<int>(r));
 +        }
 +      }
 +      m_external = true;
@@ -16725,7 +16944,7 @@ index 0000000..72969e6
 +    }
 +    if (end && !m_pool.grow(m_writeLease, std::max(end, m_declared), m_borrowed)) {
 +      if (!flush()) {
-+        return false;
++        return failed("grow-flush");
 +      }
 +      bool grown = false;
 +      ldb_ipc_v2::Metrics metrics;
@@ -16737,7 +16956,7 @@ index 0000000..72969e6
 +          },
 +          2000, 128, m_channel.shared().cold.consumerPid.load(), metrics);
 +      if (r != ldb_ipc_v2::Result::Success || !grown || !healthy()) {
-+        return false;
++        return failed("grow-wait", static_cast<int>(r));
 +      }
 +    }
 +    return true;
@@ -16780,6 +16999,10 @@ index 0000000..72969e6
 +  }
 +  MessageQueue(const MessageQueue &) = delete;
 +  bool healthy() const { return m_channel.healthy(); }
++  const char *failureStage() const { return m_failureStage; }
++  int failureCode() const { return m_failureCode; }
++  uint32_t declaredBytes() const { return m_declared; }
++  uint32_t writtenBytes() const { return m_written; }
 +  void fault() { session().fault(); }
 +  uint32_t capacity() const { return m_pool.capacity(); }
 +  uint32_t *dataBase() { return reinterpret_cast<uint32_t *>(m_pool.base()); }
@@ -16815,8 +17038,10 @@ index 0000000..72969e6
 +  }
 +  bool begin(const Header &h) {
 +    if (m_encoder || m_external || !healthy()) {
-+      return false;
++      return failed("begin-precondition");
 +    }
++    m_failureStage = "none";
++    m_failureCode = 0;
 +    m_writeHeader = h;
 +    m_written = m_declared = 0;
 +    m_hasDeclaration = false;
@@ -16824,14 +17049,14 @@ index 0000000..72969e6
 +    auto e = m_writer->begin(static_cast<uint16_t>(h.command), h.pHandle, 0, InlineBytes,
 +                             static_cast<uint16_t>(h.flags | Inline));
 +    if (!e.valid()) {
-+      return false;
++      return failed("begin-encoder");
 +    }
 +    m_encoder.emplace(std::move(e));
 +    return true;
 +  }
 +  bool declare(uint64_t bytes, bool reserved = false) {
 +    if (bytes > m_pool.capacity() || bytes < m_written) {
-+      return false;
++      return failed("declare-size");
 +    }
 +    m_hasDeclaration = true;
 +    m_declared = static_cast<uint32_t>(bytes);
@@ -16854,10 +17079,15 @@ index 0000000..72969e6
 +  }
 +  uint8_t *beginBlob(size_t bytes, bool reserved = true) {
 +    if (bytes > UINT32_MAX || bytes > m_pool.capacity()) {
++      failed("blob-size");
 +      return nullptr;
 +    }
 +    const uint64_t wire = 4 + ((static_cast<uint64_t>(bytes) + 3) & ~uint64_t{3});
-+    if (wire > UINT32_MAX || !ensure(static_cast<uint32_t>(wire), reserved)) {
++    if (wire > UINT32_MAX) {
++      failed("blob-wire-size");
++      return nullptr;
++    }
++    if (!ensure(static_cast<uint32_t>(wire), reserved)) {
 +      return nullptr;
 +    }
 +    uint8_t *pointer = nullptr;
@@ -16874,6 +17104,7 @@ index 0000000..72969e6
 +      pointer = m_encoder->reserveBlob(static_cast<uint32_t>(bytes));
 +    }
 +    if (!pointer) {
++      failed("blob-reserve");
 +      return nullptr;
 +    }
 +    wrote(static_cast<uint32_t>(wire));
@@ -20053,7 +20284,7 @@ index 3ed228a..d7d7676 100644
          return 0;
        }
 diff --git a/bridge/src/util/util_bridgecommand.cpp b/bridge/src/util/util_bridgecommand.cpp
-index a3bed63..262ea26 100644
+index a3bed63..29377b8 100644
 --- a/bridge/src/util/util_bridgecommand.cpp
 +++ b/bridge/src/util/util_bridgecommand.cpp
 @@ -1,3 +1,8 @@
@@ -20388,7 +20619,7 @@ index a3bed63..262ea26 100644
          if (attemptNum > 0) {
            --attemptNum;
          }
-@@ -222,136 +259,159 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
+@@ -222,136 +259,164 @@ DECL_BRIDGE_FUNC(bridge_util::Result, waitForCommand, const Commands::D3D9Comman
          // Sleep for default OS period
          Sleep(1);
        } else if (infiniteRetries) {
@@ -20504,6 +20735,7 @@ index a3bed63..262ea26 100644
 +    s_commandOwned = true;
 +    if (!ldb_c32::apiDepth && s_pWriterChannel->commands->pending() &&
 +        s_pWriterChannel->commands->due(ldb_ipc_v2::milliseconds()) && !s_pWriterChannel->commands->flush()) {
++      m_operation = "pending-flush";
 +      abort();
 +      return;
 +    }
@@ -20514,6 +20746,7 @@ index a3bed63..262ea26 100644
 -    s_pWriterChannel->data->begin_batch();
 +#endif
 +  if (!healthy() || s_pWriterChannel->pbCmdInProgress->exchange(true, std::memory_order_relaxed)) {
++    m_operation = "construct-health-or-overlap";
 +    abort();
 +    return;
    }
@@ -20523,6 +20756,7 @@ index a3bed63..262ea26 100644
 -  if (gbBridgeRunning) {
 -    // Send command id as part of data queue for everycommand from client to server
 +  m_uncaught = std::uncaught_exceptions();
++  m_operation = "begin-command";
 +  accept(s_pWriterChannel->commands->begin({command, flags, 0, m_handle}));
  #ifdef REMIX_BRIDGE_CLIENT
 -      syncDataQueue(1, false);
@@ -20571,6 +20805,7 @@ index a3bed63..262ea26 100644
 +  }
 +  if (m_status == Result::Success &&
 +      (!healthy() || s_pWriterChannel->commands->blobOpen() || std::uncaught_exceptions() > m_uncaught)) {
++    m_operation = "finish-precondition";
 +    abort();
 +  }
 +  if (m_status == Result::Success) {
@@ -20581,6 +20816,7 @@ index a3bed63..262ea26 100644
 +    const bool force = true; // Replies are never retained in an unpublished batch.
  #endif
 -    );
++    m_operation = "finish-command";
 +    if (!s_pWriterChannel->commands->finish(force)) {
 +      abort();
 +    }
@@ -20645,7 +20881,7 @@ index a3bed63..262ea26 100644
 +
 +// NV-DXVK end
 diff --git a/bridge/src/util/util_bridgecommand.h b/bridge/src/util/util_bridgecommand.h
-index a555f8c..c626738 100644
+index a555f8c..7760de1 100644
 --- a/bridge/src/util/util_bridgecommand.h
 +++ b/bridge/src/util/util_bridgecommand.h
 @@ -1,3 +1,8 @@
@@ -20657,7 +20893,7 @@ index a555f8c..c626738 100644
  /*
   * Copyright (c) 2022-2023, NVIDIA CORPORATION. All rights reserved.
   *
-@@ -21,333 +26,392 @@
+@@ -21,333 +26,410 @@
   */
  #pragma once
  
@@ -20682,9 +20918,9 @@ index a555f8c..c626738 100644
  #include "util_ipcchannel.h"
  #include "util_singleton.h"
 -#include "../tracy/tracy.hpp"
--
--extern bool gbBridgeRunning;
  
+-extern bool gbBridgeRunning;
+-
 -#define WAIT_FOR_SERVER_RESPONSE(func, value, uidVal) \
 -  { \
 -    const uint32_t timeoutMs = GlobalOptions::getAckTimeout(); \
@@ -20802,6 +21038,9 @@ index a555f8c..c626738 100644
 -    const size_t readerChannelCmdQueueSize, const size_t readerChannelDataQueueSize);
 -  static inline const WriterChannel& getWriterChannel() {
 -    return *s_pWriterChannel;
+-  }
+-  static inline const ReaderChannel& getReaderChannel() {
+-    return *s_pReaderChannel;
 +  static void init(const std::string baseName, const size_t writerMem, const size_t writerCommands,
 +                   const size_t writerData, const size_t readerMem, const size_t readerCommands,
 +                   const size_t readerData);
@@ -20814,9 +21053,6 @@ index a555f8c..c626738 100644
 +           s_pWriterChannel->commands->healthy() &&
 +           (!s_pReaderChannel || s_pReaderChannel->commands->healthy());
    }
--  static inline const ReaderChannel& getReaderChannel() {
--    return *s_pReaderChannel;
--  }
 -  
 -  //=========================//
 -  // Channel writing methods //
@@ -20888,7 +21124,8 @@ index a555f8c..c626738 100644
 +  template <size_t N> static bridge_data::PacketData<N> get_packet(bool blob = true) {
 +    if (!s_readActive) {
 +      startPendingRead();
-+    }
+     }
+-    return retval;
 +    bridge_data::PacketData<N> p{};
 +    for (size_t i = 0; i < N; ++i) {
 +      p.fields[i] = get_data();
@@ -20897,8 +21134,7 @@ index a555f8c..c626738 100644
 +      void *pointer = nullptr;
 +      p.bytes = get_data(&pointer);
 +      p.data = pointer;
-     }
--    return retval;
++    }
 +    if (getReaderChannel().commands->remaining()) {
 +      failRead();
 +    }
@@ -21044,6 +21280,7 @@ index a555f8c..c626738 100644
 -          Logger::err("DataQueue send_data: Failed to send data!");
 -        }
 +    Result m_status = Result::Success;
++    const char *m_operation = "construct";
 +    bool m_finished = false, m_locked = false;
 +    int m_uncaught = 0;
 +    uint8_t *m_packetBlob = nullptr;
@@ -21167,7 +21404,20 @@ index a555f8c..c626738 100644
 -    static inline size_t get_uid() {
 -      return s_cmdUID;
 +    void abort() {
++      if (m_status != Result::Success) { return; }
 +      m_status = Result::Failure;
++      try {
++        if (s_pWriterChannel && s_pWriterChannel->commands) {
++          const auto &queue = *s_pWriterChannel->commands;
++          Logger::err(format_string("IPC_FAULT_DETAIL command=%u resource_id=%u operation=%s queue_stage=%s queue_code=%d "
++                                    "declared=%u written=%u queue_healthy=%d bridge_running=%d",
++                                    static_cast<uint32_t>(m_command), m_handle, m_operation, queue.failureStage(),
++                                    queue.failureCode(), queue.declaredBytes(), queue.writtenBytes(),
++                                    queue.healthy() ? 1 : 0, gbBridgeRunning.load() ? 1 : 0));
++        }
++      } catch (...) { }
++      // Diagnostic build: keep both processes alive while the external collector saves thread dumps.
++      if (m_command == Commands::IDirect3DVertexBuffer9_Lock && gbBridgeRunning.load()) { Sleep(10000); }
 +      reportFault("command-aborted", static_cast<uint32_t>(m_command), m_handle);
      }
 -
@@ -21177,6 +21427,7 @@ index a555f8c..c626738 100644
 +      if (m_status != Result::Success || m_finished) {
 +        return;
 +      }
++      m_operation = "scalar";
 +      const bool ok = s_pWriterChannel->commands->scalar(value);
 +      m_dataWire.add(4, 0, ok);
 +      accept(ok);
@@ -21189,6 +21440,7 @@ index a555f8c..c626738 100644
 +      if (m_status != Result::Success || m_finished) {
 +        return;
        }
++      m_operation = "blob";
 +      const bool ok = s_pWriterChannel->commands->blob(bytes, p);
 +      m_dataWire.add(p ? 4 + ((uint64_t{bytes} + 3) & ~uint64_t{3}) : 4, p ? bytes : 0, ok);
 +      accept(ok);
@@ -21211,6 +21463,7 @@ index a555f8c..c626738 100644
 +      if (m_status != Result::Success || m_finished) {
 +        return nullptr;
 +      }
++      m_operation = "begin-data-blob";
 +      auto *p = s_pWriterChannel->commands->beginBlob(bytes, true);
 +      m_dataWire.add(4 + ((uint64_t{bytes} + 3) & ~uint64_t{3}), bytes, p != nullptr, true);
 +      accept(p != nullptr);
@@ -21222,6 +21475,7 @@ index a555f8c..c626738 100644
 -      print_data("Command sent: ", resultCommands);
 +    void end_data_blob() {
 +      if (m_status == Result::Success && !m_finished) {
++        m_operation = "end-data-blob";
 +        accept(s_pWriterChannel->commands->endBlob());
 +      }
      }
@@ -22472,233 +22726,3 @@ index 0000000..97a6af2
 +  return true;
 +}
 +}
-diff --git a/bridge/src/client/d3d9_privatedata.h b/bridge/src/client/d3d9_privatedata.h
---- a/bridge/src/client/d3d9_privatedata.h
-+++ b/bridge/src/client/d3d9_privatedata.h
-@@ -21,118 +21,98 @@
-  */
- #pragma once
- 
--#include "util_common.h"
--#include "util_scopedlock.h"
--
--#include "base.h"
--#include <unordered_map>
--#include <comip.h>
--
--// Specialize std::hash
--namespace std {
--  template<> struct hash<GUID> {
--    size_t operator()(const GUID& guid) const noexcept {
--      const std::uint64_t* p = reinterpret_cast<const std::uint64_t*>(&guid);
--      std::hash<std::uint64_t> hash;
--      return hash(p[0]) ^ hash(p[1]);
--    }
--  };
--}
--
--
--class PrivateDataFactory {
--  struct PrivateData {
--    void* pData;
--    DWORD SizeOfData;
--
--    PrivateData(CONST void* _pData, DWORD size)
--      : pData(std::malloc(size)), SizeOfData(size) {
--      memcpy(pData, _pData, SizeOfData);
--    }
--
--    ~PrivateData() {
--      std::free(pData);
--    }
--  };
--
--  struct PrivateInterface {
--    IUnknown* pInterface;
--    inline static const DWORD SizeOfData = sizeof(IUnknown*);
--
--    PrivateInterface(IUnknown* _pData)
--      : pInterface(_pData) {
--      if (pInterface)
--        pInterface->AddRef();
--    }
--
--    ~PrivateInterface() {
--      if (pInterface)
--        pInterface->Release();
--    }
--  };
--
--  std::unordered_map<GUID, PrivateData> m_privateData;
--  std::unordered_map<GUID, PrivateInterface> m_privateInterfaces;
--
--public:
--
--  ~PrivateDataFactory() {
--    m_privateData.clear();
--    m_privateInterfaces.clear();
--  }
--
--
--  HRESULT setData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) {
--    if (Flags & D3DSPD_IUNKNOWN) {
--      if (SizeOfData != sizeof(IUnknown*))
--        return D3DERR_INVALIDCALL;
--
--      if (pData != nullptr) {
--        IUnknown* pInterface = const_cast<IUnknown*>(reinterpret_cast<const IUnknown*>(pData));
--        m_privateInterfaces.insert_or_assign(refguid, pInterface);
--      }
--    } else {
--      m_privateData.insert_or_assign(refguid, PrivateData(pData, SizeOfData));
--    }
--
--    return S_OK;
--  }
--
--  HRESULT getData(REFGUID refguid, void* pData, DWORD* pSizeOfData) {
--    if (m_privateData.count(refguid)) {
--      const PrivateData data = m_privateData.at(refguid);
--      if (pData != nullptr)
--        memcpy(pData, data.pData, data.SizeOfData);
--
--      (*pSizeOfData) = data.SizeOfData;
--      return S_OK;
--    }
--
--    if (m_privateInterfaces.count(refguid)) {
--      const PrivateInterface& data = m_privateInterfaces.at(refguid);
--      if (pData != nullptr) {
--        data.pInterface->AddRef();
--        memcpy(pData, &data.pInterface, data.SizeOfData);
--      }
--
--      (*pSizeOfData) = data.SizeOfData;
--      return S_OK;
--    }
--
--    return D3DERR_INVALIDCALL;
--  }
--
--  HRESULT freeData(REFGUID refguid) {
--    if (m_privateData.count(refguid)) {
--      m_privateData.erase(refguid);
--      return S_OK;
--    }
--
--    if (m_privateInterfaces.count(refguid)) {
--      m_privateInterfaces.erase(refguid);
--      return S_OK;
--    }
--
--    return D3DERR_INVALIDCALL;
--  }
--};
-+#include <d3d9.h>
-+#include <cstdint>
-+#include <cstring>
-+#include <memory>
-+#include <mutex>
-+#include <new>
-+#include <stdexcept>
-+#include <unordered_map>
-+#include <utility>
-+#include <variant>
-+#include <vector>
-+
-+class PrivateDataFactory {
-+  struct GuidHash {
-+    size_t operator()(const GUID& guid) const noexcept {
-+      uint64_t words[2];
-+      std::memcpy(words, &guid, sizeof(words));
-+      return std::hash<uint64_t>{}(words[0]) ^ std::hash<uint64_t>{}(words[1]);
-+    }
-+  };
-+
-+  using Bytes = std::vector<uint8_t>;
-+  // Only the COM path needs a snapshot across the lock boundary: AddRef
-+  // and Release may execute foreign code. Ordinary data is owned by the map.
-+  using Interface = std::shared_ptr<IUnknown>;
-+  using Entry = std::variant<Bytes, Interface>;
-+  std::mutex m_mutex;
-+  std::unordered_map<GUID, Entry, GuidHash> m_entries;
-+
-+public:
-+  HRESULT setData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) {
-+    if ((Flags & ~static_cast<DWORD>(D3DSPD_IUNKNOWN)) || !pData ||
-+        ((Flags & D3DSPD_IUNKNOWN) && SizeOfData != sizeof(IUnknown*))) {
-+      return D3DERR_INVALIDCALL;
-+    }
-+    try {
-+      Entry next;
-+      if (Flags & D3DSPD_IUNKNOWN) {
-+        auto* object = static_cast<IUnknown*>(const_cast<void*>(pData));
-+        object->AddRef();
-+        // shared_ptr calls the deleter even if control-block allocation fails.
-+        next.emplace<Interface>(object, [](IUnknown* value) { value->Release(); });
-+      } else {
-+        auto& bytes = std::get<Bytes>(next);
-+        bytes.resize(SizeOfData);
-+        if (SizeOfData) { std::memcpy(bytes.data(), pData, SizeOfData); }
-+      }
-+      {
-+        std::lock_guard<std::mutex> lock(m_mutex);
-+        auto it = m_entries.find(refguid);
-+        if (it == m_entries.end()) { m_entries.emplace(refguid, std::move(next)); }
-+        else { it->second.swap(next); }
-+      }
-+      return D3D_OK;
-+    } catch (const std::bad_alloc&) {
-+      return E_OUTOFMEMORY;
-+    } catch (const std::length_error&) {
-+      return E_OUTOFMEMORY;
-+    }
-+  }
-+
-+  HRESULT getData(REFGUID refguid, void* pData, DWORD* pSizeOfData) {
-+    if (!pSizeOfData) { return D3DERR_INVALIDCALL; }
-+    Interface object;
-+    {
-+      std::lock_guard<std::mutex> lock(m_mutex);
-+      auto it = m_entries.find(refguid);
-+      if (it == m_entries.end()) { return D3DERR_NOTFOUND; }
-+      const auto* bytes = std::get_if<Bytes>(&it->second);
-+      const DWORD required = bytes ? static_cast<DWORD>(bytes->size()) : static_cast<DWORD>(sizeof(IUnknown*));
-+      const DWORD capacity = *pSizeOfData;
-+      *pSizeOfData = required;
-+      if (capacity < required) { return D3DERR_MOREDATA; }
-+      if (!pData) { return D3D_OK; }
-+      if (bytes) {
-+        if (required) { std::memcpy(pData, bytes->data(), required); }
-+        return D3D_OK;
-+      }
-+      object = std::get<Interface>(it->second);
-+    }
-+    auto* value = object.get();
-+    value->AddRef();
-+    std::memcpy(pData, &value, sizeof(value));
-+    return D3D_OK;
-+  }
-+
-+  HRESULT freeData(REFGUID refguid) {
-+    decltype(m_entries)::node_type removed;
-+    {
-+      std::lock_guard<std::mutex> lock(m_mutex);
-+      removed = m_entries.extract(refguid);
-+    }
-+    return removed.empty() ? D3DERR_NOTFOUND : D3D_OK;
-+  }
-+};
-diff --git a/bridge/src/client/d3d9_resource.h b/bridge/src/client/d3d9_resource.h
---- a/bridge/src/client/d3d9_resource.h
-+++ b/bridge/src/client/d3d9_resource.h
-@@ -97,9 +97,6 @@
- 
-   STDMETHOD(GetPrivateData)(THIS_ REFGUID refguid, void* pData, DWORD* pSizeOfData) {
-     LogFunctionCall();
--    if (pData == nullptr) {
--      return D3DERR_INVALIDCALL;
--    }
-     return m_privateData.getData(refguid, pData, pSizeOfData);
-   }
- 
