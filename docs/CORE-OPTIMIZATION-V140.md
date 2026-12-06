@@ -1,5 +1,22 @@
-# LDB v1.4.0 core optimization — stage 1
+# LDB v1.3.6 — internal core-optimization experiment
 
+Status: frozen internal experiment, not a release candidate or public release. Main remains v1.3.5. The historical branch/file name refers to the original v1.4.0 plan, not the current version.
+
+## Current baseline and scope
+
+- Runtime baseline: `c0c3fb8036f1854c017ef0cbe840a4b5ae6c784c` (Stage 2 + isolated Stage 4A, including Stage 1). The v1.3.6 designation changes version/build identity and documentation only; production patch and tests are unchanged.
+- Retained: descriptor-gated LG identity capture and Parent allocation, session-fallback fast path, aligned Host Query scratch, six known shader-constant packets, fixed Query Issue/GetData packets with submission failure handling, inline first VB/IB Lock record and lazy overflow FIFO, existing default-off Query timing attribution.
+- Retain FULL_SHADOW, default optimizedDynamicLock=false, existing retention DB and recovery semantics, IPC ordering and protocol. No new hooks, workers or runtime options.
+- Stage 3A/B texture hash/provider/row-copy changes remain withdrawn following suspected field regressions. Cause unproven. No S1 texture/retention redesign, Stage 4B, or further source-driven optimization is authorized for this frozen baseline.
+- Prior isolated baseline parallel CI completed successfully. Stage 2 repeated field checks were normal; user reported no perceptible difference or new observed issue with initial Stage 4A testing. The available log did not establish the exact source commit or quantify performance. No FPS/loading gain or broad stability claim. Long-duration and repeated-map tests remain outstanding.
+- Rebuild matching x86 Client and both Hosts and require the existing all-jobs gate for the new version identity. Keep the branch's candidate-only CI and all original checks. Do not merge main, tag, publish a Release, or update public distribution. Internal build artifacts are not a public release (repository visibility and Actions permissions still govern access).
+- Resume only on explicit direction or a demonstrated problem. No additional S1 implementation in this version.
+
+## Historical development record
+
+The following sections record the original experimental sequence; they are not a list of all active changes.
+
+### Stage 1
 Base: 399fa3d04d67b1534bd782cf5f7a2347127d7deb (v1.3.5). Experimental branch, no release or main merge.
 
 - Gate LG creation-site capture and Parent creation with the same existing descriptor eligibility predicate. Ineligible resources cannot acquire a learned eviction decision; existing generic residency still owns them. No change to eligible fingerprint inputs, DB schema, recovery or wire protocol. Ineligible parent diagnostics may no longer be emitted.
