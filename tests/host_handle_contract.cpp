@@ -10,6 +10,7 @@ static void check(bool ok,const char* text){if(!ok)throw std::runtime_error(text
 struct Resource{unsigned calls=0,releases=0;ULONG Release(){++releases;return 0;}};
 std::unordered_map<uint32_t,Resource*> gpD3DDevices;
 struct Query{unsigned issues=0,releases=0;HRESULT Issue(DWORD){++issues;return S_OK;}ULONG Release(){++releases;return 0;}};
+namespace l4d2_api_wait { template<typename F> decltype(auto) backend(F&& f) { return f(); } }
 std::unordered_map<uint32_t,Query*> gpD3DQuery;
 struct Header{uint32_t pHandle=1,command=1;}rpcHeader;
 constexpr uint32_t currentUID=11;
