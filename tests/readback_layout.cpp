@@ -30,7 +30,7 @@ int main() {
     }
     assert(packRows(source.data(), static_cast<int32_t>(pitch), recovered.data(), l));
     assert(compare(reference.data(), recovered.data(), l.bytes).firstOffset == -1);
-    std::fill(recovered.begin(), recovered.end(), 0);
+    std::fill(recovered.begin(), recovered.end(), uint8_t{0});
     assert(copyTightRows(reference.data(), static_cast<int32_t>(l.rowBytes), recovered.data(), l.rowBytes, l.rows, l.bytes));
     assert(recovered == reference);
     assert(!copyTightRows(source.data(), static_cast<int32_t>(pitch), recovered.data(), l.rowBytes, l.rows, l.bytes));
