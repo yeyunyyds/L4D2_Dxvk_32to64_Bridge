@@ -34,15 +34,24 @@ std::atomic<bool> enabled { false };
 template<typename... T> void stateSet(T...) {}
 }
 namespace l4d2_api_wait {
-enum class Api { UpdateTexture };
+enum class Api { UpdateTexture, QueryGetData };
 struct ApiScope { explicit ApiScope(Api) {} };
 }
 struct Capture {
   uint32_t sends = 0, start = 0, count = 0, bytes = 0;
   std::vector<uint8_t> payload;
 } capture;
+enum class Result { Success, Failure };
+namespace bridge_data {
+struct TestPacket { size_t bytes; const void* data; uint32_t start, count; };
+inline TestPacket payload(size_t bytes, const void* data, uint32_t start, uint32_t count) { return {bytes, data, start, count}; }
+}
 struct ClientMessage {
   ClientMessage(uint32_t, uint32_t) { ++capture.sends; }
+  ClientMessage(uint32_t cmd, uint32_t id, uint32_t, const bridge_data::TestPacket& packet) : ClientMessage(cmd, id) {
+    send_many(packet.start, packet.count); send_data(packet.bytes, packet.data);
+  }
+  Result finish() { return Result::Success; }
   UID get_uid() const { return 1; }
   void send_many(uint32_t start, uint32_t count) { capture.start = start; capture.count = count; }
   void send_data(uint32_t) {}

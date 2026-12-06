@@ -43,6 +43,7 @@ struct Query {
     return result;
   }
 };
+namespace l4d2_api_wait { template<typename F> decltype(auto) backend(F&& f) { return f(); } }
 std::unordered_map<uint32_t, Query*> gpD3DQuery;
 template<typename Map> typename Map::mapped_type lookupHostHandle(Map& map, uint32_t id) {
   const auto it = map.find(id); return it == map.end() ? nullptr : it->second;

@@ -8,3 +8,7 @@ Base: 399fa3d04d67b1534bd782cf5f7a2347127d7deb (v1.3.5). Experimental branch, no
 - Deferred: module identity caching (module lifetime), per-mip recovery (KEEP missing-state contract), dynamic upload changes (measure first), query result caching (ordering semantics). No new hooks, threads, or leaked source code incorporated.
 
 Acceptance: build matching x86 Client and both Hosts, pass native tests, compare against frozen v1.3.5 for map loading and gameplay; no claim of FPS gain before actual measurements.
+
+## Stage 2 — production hot-path refinement
+
+Source already suppresses many unchanged shader constants; do not add a second state cache. Use the existing known-packet constructor for all six shader constant setters, retaining field order, payload and reply contract; report failed publication. LG session fallback is monotonic, so skip new identity captures and Parent allocations after fallback (existing Parents remain responsible for recovery). Query Issue/GetData attribution uses existing default-off API wait diagnostics, including actual Host backend time; no new worker or protocol. No claim of game FPS benefit until paired field measurements. Dynamic direct upload and lazy mip restoration remain gated on semantic tests. Known 1x1 DXT1 and outdated Steam renderer hash are not this stage's scope.

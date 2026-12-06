@@ -116,7 +116,9 @@ int main() {
     "hashing copy is distinct from pure copy and upload-local counts exclusive setup/finish");
   require(commandApi(Commands::IDirect3DDevice9Ex_CreateTexture) == Api::CreateTexture
     && commandApi(Commands::IDirect3DSurface9_UnlockRect) == Api::SurfaceUnlockRect
-    && commandApi(Commands::Bridge_TestReadbackRecovery) == Api::Readback, "resource wire command classification");
+    && commandApi(Commands::Bridge_TestReadbackRecovery) == Api::Readback
+    && commandApi(Commands::IDirect3DQuery9_Issue) == Api::QueryIssue
+    && commandApi(Commands::IDirect3DQuery9_GetData) == Api::QueryGetData, "resource and query wire command classification");
   require(backend([] { return 42; }) == 42, "backend wrapper preserves the return value");
   Stats concurrent;
   std::thread first([&] { for (int i = 0; i < 10000; ++i) { concurrent.add(10, 5); } });

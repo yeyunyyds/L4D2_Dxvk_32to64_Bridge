@@ -898,6 +898,18 @@ index 1abdf20..5a5a91b 100644
  #include <assert.h>
  
  #define GET_PRES_PARAM() (m_pSwapchain->getPresentationParameters())
+@@ -53,7 +66,7 @@
+ #define SetShaderConst(func, StartRegister, pConstantData, Count, size, currentUID) \
+   { \
+-    ClientMessage c(Commands::IDirect3DDevice9Ex_##func, getId()); \
+-    currentUID = c.get_uid(); \
+-    c.send_many(StartRegister, Count); \
+-    c.send_data(size, (void*)pConstantData); \
++    ClientMessage c(Commands::IDirect3DDevice9Ex_##func, getId(), 0, \
++      bridge_data::payload(size, pConstantData, StartRegister, Count)); \
++    currentUID = c.get_uid(); \
++    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; } \
+   }
 @@ -83,6 +96,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::releaseInternalObjects(bool resetState)
    destroyImplicitObjects();
  
@@ -4093,7 +4105,12 @@ diff --git a/bridge/src/client/d3d9_query.cpp b/bridge/src/client/d3d9_query.cpp
 index 5f70099..dfcca0a 100644
 --- a/bridge/src/client/d3d9_query.cpp
 +++ b/bridge/src/client/d3d9_query.cpp
-@@ -42,12 +42,12 @@ HRESULT Direct3DQuery9_LSS::QueryInterface(REFIID riid, LPVOID* ppvObj) {
+@@ -22,3 +22,4 @@
+ #include "pch.h"
++#include "api_wait_diagnostics.h"
+ #include "d3d9_query.h"
+ #include "util_devicecommand.h"
+@@ -42,12 +43,12 @@ HRESULT Direct3DQuery9_LSS::QueryInterface(REFIID riid, LPVOID* ppvObj) {
  }
  
  ULONG Direct3DQuery9_LSS::AddRef() {
@@ -4108,7 +4125,7 @@ index 5f70099..dfcca0a 100644
    return D3DBase::Release();
  }
  
-@@ -82,14 +82,14 @@ DWORD Direct3DQuery9_LSS::GetDataSize() {
+@@ -82,14 +83,15 @@ DWORD Direct3DQuery9_LSS::GetDataSize() {
    case D3DQUERYTYPE_PIPELINETIMINGS:      return sizeof(D3DDEVINFO_D3D9PIPELINETIMINGS);
    case D3DQUERYTYPE_INTERFACETIMINGS:     return sizeof(D3DDEVINFO_D3D9INTERFACETIMINGS);
    case D3DQUERYTYPE_VERTEXTIMINGS:        return sizeof(D3DDEVINFO_D3D9STAGETIMINGS);
@@ -4122,10 +4139,11 @@ index 5f70099..dfcca0a 100644
  
 -HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) {
 +HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) try {
++  l4d2_api_wait::ApiScope apiTiming(l4d2_api_wait::Api::QueryIssue);
    LogFunctionCall();
    
    UID currentUID = 0;
-@@ -101,12 +101,17 @@ HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) {
+@@ -101,12 +103,18 @@ HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) {
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("Direct3DQuery9_LSS::Issue()", D3DERR_INVALIDCALL, currentUID);
  
@@ -4136,6 +4154,7 @@ index 5f70099..dfcca0a 100644
  
 -HRESULT Direct3DQuery9_LSS::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFlags) {
 +HRESULT Direct3DQuery9_LSS::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFlags) try {
++  l4d2_api_wait::ApiScope apiTiming(l4d2_api_wait::Api::QueryGetData);
    LogFunctionCall();
  
 +  if ((dwGetDataFlags & ~D3DGETDATA_FLUSH) != 0
@@ -4146,7 +4165,7 @@ index 5f70099..dfcca0a 100644
    UID currentUID = 0;
    {
      ClientMessage c(Commands::IDirect3DQuery9_GetData, getId());
-@@ -117,13 +122,14 @@ HRESULT Direct3DQuery9_LSS::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFl
+@@ -117,13 +125,14 @@ HRESULT Direct3DQuery9_LSS::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFl
  
    WAIT_FOR_SERVER_RESPONSE("Direct3DQuery9_LSS::GetData()", D3DERR_INVALIDCALL, currentUID);
    HRESULT hresult = DeviceBridge::get_data();
@@ -8564,12 +8583,12 @@ index 0000000..23efccd
 +  }
 +};
 +inline Runtime& runtime() { static auto* instance = new Runtime(); return *instance; }
-+inline bool enabled() { auto& c = runtime().context; std::lock_guard<std::recursive_mutex> guard(c.mutex); return c.enabled; }
++inline bool enabled() { auto& c = runtime().context; std::lock_guard<std::recursive_mutex> guard(c.mutex); return c.enabled && !c.fallback; }
 +inline std::shared_ptr<Parent> create(uint32_t id, uint32_t width, uint32_t height, uint32_t levels,
 +    uint32_t format, uint32_t usage, uint32_t pool, std::string site) {
 +  auto& c = runtime().context;
 +  std::lock_guard<std::recursive_mutex> guard(c.mutex);
-+  if (!c.enabled || !l4d2_residency::learnedIdentitySupported(width, height, levels, format, usage, pool)) { return {}; }
++  if (!c.enabled || c.fallback || !l4d2_residency::learnedIdentitySupported(width, height, levels, format, usage, pool)) { return {}; }
 +  try { return std::make_shared<Parent>(c, id, width, height, levels, format, usage, pool, std::move(site), true); }
 +  catch (...) { std::lock_guard<std::recursive_mutex> guard(c.mutex); c.disable("policy-metadata-allocation-failed"); return {}; }
 +}
@@ -12054,7 +12073,7 @@ index 86434ec..f403650 100644
 -        const auto &pQuery = gpD3DQuery[pHandle];
 -        const auto hresult = pQuery->Issue(dwIssueFlags);
 +        const auto pQuery = lookupHostHandle(gpD3DQuery, pHandle);
-+        const auto hresult = pQuery ? pQuery->Issue(dwIssueFlags) : D3DERR_INVALIDCALL;
++        const auto hresult = pQuery ? l4d2_api_wait::backend([&]() { return pQuery->Issue(dwIssueFlags); }) : D3DERR_INVALIDCALL;
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
        }
@@ -12085,7 +12104,7 @@ index 86434ec..f403650 100644
 +        if (pQuery && !(dwGetDataFlags & ~D3DGETDATA_FLUSH) && dwSize <= sizeof(QueryResult)
 +          && (dwSize == 0 || dwSize == pQuery->GetDataSize())) {
 +          if (dwSize > 0) { pData = scratch; }
-+          hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
++          hresult = l4d2_api_wait::backend([&]() { return pQuery->GetData(pData, dwSize, dwGetDataFlags); });
          }
 -        const auto hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
  
@@ -13798,7 +13817,7 @@ new file mode 100644
 index 0000000..f85a675
 --- /dev/null
 +++ b/bridge/src/util/api_wait_commands.h
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,48 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 yeyunyyds.
 +// All newly added implementation code in this fork was generated by OpenAI Codex from prompts and specifications provided by yeyunyyds.
@@ -13841,6 +13860,8 @@ index 0000000..f85a675
 +  case Commands::IDirect3DIndexBuffer9_Unlock: return Api::IndexUnlock;
 +  case Commands::IDirect3DSwapChain9_Present: return Api::SwapChainPresent;
 +  case Commands::Bridge_TestReadbackRecovery: return Api::Readback;
++  case Commands::IDirect3DQuery9_Issue: return Api::QueryIssue;
++  case Commands::IDirect3DQuery9_GetData: return Api::QueryGetData;
 +  default: return Api::Other;
 +  }
 +}
@@ -13872,14 +13893,14 @@ index 0000000..e215a24
 +  TextureLockRect, TextureUnlockRect, CubeLockRect, CubeUnlockRect, VolumeTextureLockBox, VolumeTextureUnlockBox,
 +  SurfaceLockRect, SurfaceUnlockRect, VolumeLockBox, VolumeUnlockBox, VertexLock, VertexUnlock, IndexLock, IndexUnlock,
 +  UpdateTexture, UpdateSurface, CreateRenderTarget, CreateDepthStencilSurface, CreateOffscreenPlainSurface,
-+  Reset, Present, ResetEx, PresentEx, SwapChainPresent, Readback, Count
++  Reset, Present, ResetEx, PresentEx, SwapChainPresent, Readback, QueryIssue, QueryGetData, Count
 +};
 +inline constexpr const char* apiNames[] = {
 +  "Other", "CreateTexture", "CreateCubeTexture", "CreateVolumeTexture", "CreateVertexBuffer", "CreateIndexBuffer",
 +  "TextureLockRect", "TextureUnlockRect", "CubeLockRect", "CubeUnlockRect", "VolumeTextureLockBox", "VolumeTextureUnlockBox",
 +  "SurfaceLockRect", "SurfaceUnlockRect", "VolumeLockBox", "VolumeUnlockBox", "VertexLock", "VertexUnlock", "IndexLock", "IndexUnlock",
 +  "UpdateTexture", "UpdateSurface", "CreateRenderTarget", "CreateDepthStencilSurface", "CreateOffscreenPlainSurface",
-+  "Reset", "Present", "ResetEx", "PresentEx", "SwapChainPresent", "Readback"
++  "Reset", "Present", "ResetEx", "PresentEx", "SwapChainPresent", "Readback", "QueryIssue", "QueryGetData"
 +};
 +enum class Metric : unsigned {
 +  Api, Unattributed, Submit, ResponseWait, DataQueueWait, CommandQueueWait, CommandMutexWait,
