@@ -22,14 +22,15 @@ client.studioModelDiagnostics = True
 
 ## 支持的 StudioRender 文件
 
-只接受下列两个经过实际文件反汇编验证的 x86 文件。加载后的完整 `.text`、PE 身份、虚表槽与入口必须同时匹配；其他文件会拒绝安装。
+只接受下列经过实际文件审计的 x86 文件。加载后的完整 `.text`、PE 身份、虚表槽与入口必须同时匹配；其他文件会拒绝安装。
 
 | 变体 | SHA-256 | SizeOfImage |
 | --- | --- | ---: |
 | ThinFlex | `03964dedcf8b7f4ebde24cd3d0738873d37c075a7a9b313dad001bb937f9d1b6` | `0x653000` |
 | Valve | `3f5f5b0f539e8ad22bcfc4381be41571257c0c29e8061057682f9b8525ca7b85` | `0x453000` |
+| Valve-new（用户 2026-11-24 / 12-05 样本） | `a7efe8304d0e0bb5cfa87193d234670ea59ead1323d43a10da60b2fbd6f65d14` | `0x453000` |
 
-两者具有相同的模型入口 ABI、`CStudioRenderContext` 虚表槽和已确认调用链：
+三者具有相同的已审计模型入口 ABI、`CStudioRenderContext` 虚表槽和已确认调用链：
 
 ```text
 LoadModel 0x69cd0
@@ -41,6 +42,12 @@ LoadModel 0x69cd0
 ```
 
 ThinFlex 文件额外包含 `.cflex` 虚拟节并修改五处 flex 常量；这些差异不在 Hook 入口和模型追踪 ABI 内。实现仍按完整文件哈希选择各自的映像尺寸和代码验证，不进行特征扫描。
+
+## v1.3.6 内部实验：新版身份修正
+
+两个用户样本 `studiorender(6).dll` / `studiorender(8).dll` SHA-256 一致，文件长度 634672，PE32/I386，映像尺寸 0x453000，PE 时间戳 0x6af27334。与旧 Valve 样本相比，LoadModel 及三级 mesh helper 范围逐字节一致，末级 vertex helper 有变化；调用边、虚表槽、RTTI、两个 ret 0x0c、名称偏移及原故障指令的字节均已静态核对。相同故障指令不代表相同崩溃原因。未放宽完整文件哈希、重定位后完整 .text 和虚表验证，不新增 Hook。
+
+新版 DLL 不提交到仓库。原双样本 CI 保留；后续可用 `scripts/test_studio_model_diagnostics.ps1 -AdditionalStudioReference <实际 DLL 路径>` 增加新版静态检查与 native 映像测试。本次仅静态检查和源码修正，未编译或运行 native 测试。
 
 ## 边界
 

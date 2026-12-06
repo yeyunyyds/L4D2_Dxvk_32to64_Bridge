@@ -4,7 +4,7 @@
 """Read-only analysis of an explicitly supplied x86 StudioRender DLL; never execute it.
 
 Install pefile==2024.8.26 capstone==5.0.6. Annotations are emitted only for the
-complete SHA-256 of either user-supplied, audited sample. No signature scanning.
+complete SHA-256 of a user-supplied, audited sample. No signature scanning.
 """
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ import pefile
 KNOWN = {
     '03964dedcf8b7f4ebde24cd3d0738873d37c075a7a9b313dad001bb937f9d1b6': 'thinflex',
     '3f5f5b0f539e8ad22bcfc4381be41571257c0c29e8061057682f9b8525ca7b85': 'valve',
+    'a7efe8304d0e0bb5cfa87193d234670ea59ead1323d43a10da60b2fbd6f65d14': 'valve-new',
 }
 RANGES = {'load_model': (0x69cd0, 0x69e84),
           'static_meshes': (0x69b00, 0x69cd0),
