@@ -33,7 +33,16 @@ bridge=bridge.replace('public:\n  static void init(','''public:
   }
   static void init(''',1)
 support=(pr6/'tests/ipc_transport_support.h').read_text()
-cpp=(util/'util_bridgecommand.cpp').read_text();cpp='\n'.join(line for line in cpp.splitlines() if not line.startswith('#include'))
+cpp=(util/'util_bridgecommand.cpp').read_text()
+# The frozen fixture supplies support adapters, not the current diagnostics API.
+# Keep both headers from the same production revision when transport uses R1.
+render_headers=[]
+if 'l4d2_api_wait::renderCommandApi' in cpp:
+    render_headers=[util/'api_wait_diagnostics.h',util/'api_wait_commands.h']
+    for path in render_headers:
+        shutil.copy2(path,out/path.name)
+    support+='\n#include "api_wait_commands.h"\n'
+cpp='\n'.join(line for line in cpp.splitlines() if not line.startswith('#include'))
 # The frozen diagnostics fixture predates allocation-free fault attribution. The transport test
 # exercises channel faulting, not report persistence, so provide the one missing observer adapter.
 fault_adapter='namespace bridge_exception { inline void recordFault(const char*, uint32_t, uint32_t) noexcept {} }\n'
@@ -41,7 +50,7 @@ fault_adapter='namespace bridge_exception { inline void recordFault(const char*,
 shutil.copy2(ROOT/'tests/ipc-v2/full_bridge_cases.cpp',out/'full_bridge_cases.cpp')
 shutil.copy2(ROOT/'tests/ipc_reply_budget_cases.h',out/'ipc_reply_budget_cases.h')
 shutil.copy2(pr6/'tests/ipc_wait_injection.h',out/'ipc_wait_injection.h')
-manifest={p.relative_to(util).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in [util/'util_bridgecommand.h',util/'util_bridgecommand.cpp',util/'util_ipcchannel.h',*sorted((util/'ipc_full').glob('*.h')),*sorted((util/'ipc_v2').glob('*.h'))]}
+manifest={p.relative_to(util).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in [util/'util_bridgecommand.h',util/'util_bridgecommand.cpp',util/'util_ipcchannel.h',*render_headers,*sorted((util/'ipc_full').glob('*.h')),*sorted((util/'ipc_v2').glob('*.h'))]}
 (out/'full-source-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
 # Add actual mapped LockableBuffer to the existing cross-process harness.
