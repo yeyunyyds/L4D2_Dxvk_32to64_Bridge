@@ -36,6 +36,7 @@ struct Query {
     ++calls;
     if (!size) { require(data == nullptr, "zero-size polling supplied a data pointer"); return result; }
     require(size == bytes, "bad query length reached backend");
+    require(reinterpret_cast<uintptr_t>(data) % alignof(UINT64) == 0, "query scratch alignment invalid");
     if (previous && previous != data) { reuse = false; }
     previous = data;
     if (result == S_OK) { std::memset(data, 0x5c, size); }

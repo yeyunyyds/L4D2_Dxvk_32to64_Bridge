@@ -1,0 +1,10 @@
+# LDB v1.4.0 core optimization — stage 1
+
+Base: 399fa3d04d67b1534bd782cf5f7a2347127d7deb (v1.3.5). Experimental branch, no release or main merge.
+
+- Gate LG creation-site capture and Parent creation with the same existing descriptor eligibility predicate. Ineligible resources cannot acquire a learned eviction decision; existing generic residency still owns them. No change to eligible fingerprint inputs, DB schema, recovery or wire protocol. Ineligible parent diagnostics may no longer be emitted.
+- Replace bounded Host Query GetData heap scratch with aligned local scratch; preserve null data for zero-size polling, validation, HRESULT, S_FALSE and copied response. Existing extracted production query test checks all SDK result layouts and pending/error handling, with added alignment assertion.
+- Enable existing Windows CI on this branch; production preparation, native correctness, PageBlock and normal build gates remain in place. Keep VERSION unchanged for this initial experiment; no publication requested.
+- Deferred: module identity caching (module lifetime), per-mip recovery (KEEP missing-state contract), dynamic upload changes (measure first), query result caching (ordering semantics). No new hooks, threads, or leaked source code incorporated.
+
+Acceptance: build matching x86 Client and both Hosts, pass native tests, compare against frozen v1.3.5 for map loading and gameplay; no claim of FPS gain before actual measurements.

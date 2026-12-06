@@ -1326,7 +1326,7 @@ index 1abdf20..5a5a91b 100644
      const TEXTURE_DESC desc { Width, Height, 1, Levels, Usage, Format, Pool };
 -    auto* const pLssTexture = trackWrapper(new Direct3DTexture9_LSS(this, desc));
 +    // NV-DXVK start: The direct caller augments normalized external stack frames.
-+    auto site = l4d2_retention::enabled() ? l4d2_retention::creationSite(_ReturnAddress()) : std::string();
++    auto site = l4d2_retention::enabled() && l4d2_residency::learnedIdentitySupported(Width, Height, Levels, static_cast<uint32_t>(Format), Usage, static_cast<uint32_t>(Pool)) ? l4d2_retention::creationSite(_ReturnAddress()) : std::string();
 +    pLssTexture = trackWrapper(new Direct3DTexture9_LSS(this, desc, std::move(site)));
 +    // NV-DXVK end
      (*ppTexture) = pLssTexture;
@@ -8569,8 +8569,8 @@ index 0000000..23efccd
 +    uint32_t format, uint32_t usage, uint32_t pool, std::string site) {
 +  auto& c = runtime().context;
 +  std::lock_guard<std::recursive_mutex> guard(c.mutex);
-+  if (!c.enabled) { return {}; }
-+  try { return std::make_shared<Parent>(c, id, width, height, levels, format, usage, pool, std::move(site), l4d2_residency::learnedIdentitySupported(width, height, levels, format, usage, pool)); }
++  if (!c.enabled || !l4d2_residency::learnedIdentitySupported(width, height, levels, format, usage, pool)) { return {}; }
++  try { return std::make_shared<Parent>(c, id, width, height, levels, format, usage, pool, std::move(site), true); }
 +  catch (...) { std::lock_guard<std::recursive_mutex> guard(c.mutex); c.disable("policy-metadata-allocation-failed"); return {}; }
 +}
 +inline void summary() {
@@ -12068,7 +12068,7 @@ index 86434ec..f403650 100644
 -          pData = new char[dwSize];
 +        const auto entry = gpD3DQuery.find(pHandle);
 +        const auto pQuery = entry == gpD3DQuery.end() ? nullptr : entry->second;
-+        // Bound requests by the D3D9 SDK result types before allocating or calling the backend.
++        // Bound requests by SDK result types; use aligned local scratch storage.
 +        union QueryResult {
 +          BOOL boolean; DWORD occlusion; UINT64 timestamp;
 +          D3DDEVINFO_VCACHE vcache;
@@ -12080,11 +12080,11 @@ index 86434ec..f403650 100644
 +          D3DDEVINFO_D3D9BANDWIDTHTIMINGS bandwidth;
 +          D3DDEVINFO_D3D9CACHEUTILIZATION cache;
 +        };
-+        void* pData = nullptr;
++        alignas(QueryResult) unsigned char scratch[sizeof(QueryResult)] {}; void* pData = nullptr;
 +        HRESULT hresult = D3DERR_INVALIDCALL;
 +        if (pQuery && !(dwGetDataFlags & ~D3DGETDATA_FLUSH) && dwSize <= sizeof(QueryResult)
 +          && (dwSize == 0 || dwSize == pQuery->GetDataSize())) {
-+          if (dwSize > 0) { pData = new char[dwSize]; }
++          if (dwSize > 0) { pData = scratch; }
 +          hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
          }
 -        const auto hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
@@ -12102,7 +12102,7 @@ index 86434ec..f403650 100644
 -        if (dwSize > 0) {
 -          delete[]pData;
 -        }
-+        delete[] static_cast<char*>(pData);
++        // The response copies the scratch bytes before this scope ends.
          break;
        }
  

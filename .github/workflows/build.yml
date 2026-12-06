@@ -15,6 +15,7 @@ on:
       - codex/ipc-data-queue-correctness
       - codex/l4n-native-hud
       - codex/v133-studio-persistent-menu
+      - codex/ldb-v1.4.0-core-optimization
   workflow_dispatch:
     inputs:
       correctness_stage:
