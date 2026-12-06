@@ -234,9 +234,17 @@ static int policyTests(const wchar_t* executable) {
         }
         if (FAILED(rows.add(src, l.rowBytes))) { return 83; }
       }
-      Digest incremental {}, batch {};
-      if (FAILED(rows.finish(incremental)) || FAILED(hashBytes(packed.data(), packed.size(), batch))
-        || incremental != batch) { return 84; }
+      Digest incremental {}, batch {}, reference {};
+      BCRYPT_ALG_HANDLE provider = nullptr;
+      BCRYPT_HASH_HANDLE referenceHash = nullptr;
+      NTSTATUS status = BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+      if (status >= 0) { status = BCryptCreateHash(provider, &referenceHash, nullptr, 0, nullptr, 0, 0); }
+      if (status >= 0) { status = BCryptHashData(referenceHash, packed.data(), static_cast<ULONG>(packed.size()), 0); }
+      if (status >= 0) { status = BCryptFinishHash(referenceHash, reference.data(), static_cast<ULONG>(reference.size()), 0); }
+      if (referenceHash) { BCryptDestroyHash(referenceHash); }
+      if (provider) { BCryptCloseAlgorithmProvider(provider, 0); }
+      if (status < 0 || FAILED(rows.finish(incremental)) || FAILED(hashBytes(packed.data(), packed.size(), batch))
+        || incremental != batch || batch != reference) { return 84; }
     }
   }
   if (!requiresPreserve(0, true) || !requiresPreserve(D3DLOCK_READONLY, true)
