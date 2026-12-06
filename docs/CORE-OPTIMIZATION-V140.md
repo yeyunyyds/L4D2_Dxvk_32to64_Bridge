@@ -12,6 +12,12 @@ Status: frozen internal experiment, not a release candidate or public release. M
 - Rebuild matching x86 Client and both Hosts and require the existing all-jobs gate for the new version identity. Keep the branch's candidate-only CI and all original checks. Do not merge main, tag, publish a Release, or update public distribution. Internal build artifacts are not a public release (repository visibility and Actions permissions still govern access).
 - Resume only on explicit direction or a demonstrated problem. No additional S1 implementation in this version.
 
+## StudioRender diagnostic follow-up (2026-12-06; paused)
+
+- Commit `5aa717a445e8e1f06d31fd3d317e63eeecb50cce` adds the audited newer StudioRender identity to the existing opt-in diagnostic and updates inspection/test entry points. This is the only subsequent production patch change to the frozen Stage 2 + 4A baseline; no build/native/field validation yet.
+- Source-guided model validation and a future standalone L4N ModelFix plugin are research directions, not implemented features. Source version equivalence and the historical crash root cause are unproven. LDB should remain a D3D9 bridge; migration is deferred, not completed. See [StudioRender research archive](STUDIO-MODEL-DIAGNOSTICS.md#2026-12-06-研究归档源码对照与职责分离暂停).
+- User requested suspension. Documentation only; do not initiate further work or compilation. No main merge or public release.
+
 ## Historical development record
 
 The following sections record the original experimental sequence; they are not a list of all active changes.

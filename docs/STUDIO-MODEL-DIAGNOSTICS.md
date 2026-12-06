@@ -58,3 +58,29 @@ ThinFlex 文件额外包含 `.cflex` 虚拟节并修改五处 flex 常量；这�
 - 关闭时不安装 Hook、不分配模型 TLS，也没有周期扫描。
 
 Windows CI 必须同时完成双文件静态审计、双映像加载校验、x86 Hook ABI/TLS/异常测试、三端 Release 构建、L4N x86 插件构建以及既有回归测试。游戏实机结果仍需单独记录。
+
+## 2026-12-06 研究归档：源码对照与职责分离（暂停）
+
+状态：仅归档研究，不实施新 Hook、模型预检、修复或迁移。v1.3.6 内部实验当前仍保留默认关闭的既有 LoadModel 诊断；新版身份修正见提交 `5aa717a445e8e1f06d31fd3d317e63eeecb50cce`，尚无新版 native/实机验证。
+
+### 已有证据及可信边界
+
+- 两个新版用户样本身份相同；旧 Valve 与新版的 LoadModel 及前三层 mesh helper 已审计范围相同，但末级 vertex helper 实现有差异。不能把源码镜像当成最新版零售 DLL 的精确构建源码。
+- 结构性函数对应：`LoadModel` (0x69cd0) → `R_StudioCreateStaticMeshes` (0x69b00) → `R_StudioCreateSingleMesh` (0x69950) → `R_StudioBuildMeshGroup` (0x69560) → `R_AddVertexToMesh` 对应 helper (0x68890)。无匹配 PDB，名称为源码/反汇编对应判断。
+- 历史故障 `0x6896f` (`movss xmm6, dword ptr [eax]`) 高置信度属于切线向量读取路径；向量读取、16 字节步长及后续叉积与源码一致。零售 DLL 有源码片段未体现的切线基址检查。不能由相同 RVA 推断同一故障原因，更不能仅凭源码假定寄存器、结构布局或控制流。
+- 未证实的根因候选：VTX `origMeshVertID` 越界，MDL 模型/mesh 偏移错误，VVD 切线数据区或 fixup 异常，MDLCache 缓存/生命周期问题。无具体崩溃现场和实际资源边界证据，不定案。
+
+### 源码研究入口（机制参考，不是当前 DLL 身份依据）
+
+- studiorendercontext.cpp: LoadModel、mesh 构建、R_AddVertexToMesh，切线及骨骼权重处理。源码已有退化切线重建与权重处理，但不能解决读取地址无效的问题。
+- studio.h: 模型与切线索引，VVD header/accessor。离线模型预检应以真实缓冲区长度、版本、偏移与整数溢出检查为基础；地址可读不能证明索引有效。
+- mdlcache.cpp: LoadModel 返回值处理，VVD 缓存构建。源码有失败标志路径，但拒绝加载的上层行为、资源清理及零售版本契约未验证。禁止捕获任意 AV 后从半构建状态强行返回成功或失败。
+
+### 后续方向（仅设计，未实施）
+
+1. LDB 保持 D3D9 桥接、IPC、资源管理、后端兼容与通用崩溃诊断职责，不承担 Source 模型修复。倾向将现有 StudioRender Hook、模型上下文及诊断配置完整迁出，保留 LDB 通用崩溃报告。当前不删除，以免在暂停阶段引入回归。
+2. 拟独立轻量 L4N 插件（暂名 ModelFix），不依赖 LDB，也不合入 Visual。迁移前验证插件生命周期、Hook 所有权、卸载、异常上下文及独立运行；保留完整文件哈希、live .text/重定位、虚表槽及 ABI 校验，不以源码镜像替代实测 DLL 校验。
+3. 恢复研究时先做 MDL/VVD/VTX 离线结构检验，再以实际 DLL/缓存缓冲区证明运行时数据边界，定位 LOD、mesh、顶点与具体字段。仅对已证明的故障设计修复；任何预防性拒绝或替代数据都须验证失败路径及资源所有权。避免逐帧遍历，默认不改变正常模型。
+4. 迁移、深层诊断、修复均待用户重新授权。无新仓库、无新插件、无编译、无发布。本记录不是已实现功能或性能/稳定性保证。
+
+**Provenance:** This research consulted a potentially unauthorized L4D2 engine source mirror.
