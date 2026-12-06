@@ -196,8 +196,11 @@ static bool upload(TestParent& parent, PagefileShadow& backing, uint32_t mip, ui
     for (uint32_t x = 0; x < l.rowBytes; ++x) { bytes[static_cast<size_t>(row) * l.rowBytes + x] = pixel(static_cast<size_t>(row) * l.rowBytes + x); }
     hash.add(bytes + static_cast<size_t>(row) * l.rowBytes, l.rowBytes);
   }
-  Digest digest {}; const HRESULT hr = hash.finish(digest);
+  Digest rowDigest {}, digest {};
+  const HRESULT rowHr = hash.finish(rowDigest);
+  const HRESULT hr = hashBytes(bytes, l.bytes, digest);
   backing.release(0);
+  if (FAILED(rowHr) || FAILED(hr) || rowDigest != digest) { return false; }
   parent.uploaded(mip, true, digest, hr);
   return true;
 }
@@ -214,6 +217,28 @@ static int policyTests(const wchar_t* executable) {
   const uint8_t abc[] = { 'a', 'b', 'c' };
   if (FAILED(hashBytes(abc, sizeof(abc), known))
     || std::string(digestText(known).data()) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 72; }
+  // Packed upload contains logical rows only, not source pitch padding.
+  for (const auto format : { kDxt1, kDxt5, 21u, 22u }) {
+    for (const uint32_t width : { 1u, 7u, 256u, 1024u }) {
+      Layout l;
+      if (!layout(width, 17, format, l)) { return 82; }
+      const size_t pitch = static_cast<size_t>(l.rowBytes) + 32;
+      std::vector<uint8_t> source(pitch * l.rows, 0xee), packed(l.bytes);
+      Hasher rows;
+      for (uint32_t row = 0; row < l.rows; ++row) {
+        auto* src = source.data() + pitch * row;
+        auto* dst = packed.data() + static_cast<size_t>(l.rowBytes) * row;
+        for (uint32_t col = 0; col < l.rowBytes; ++col) {
+          src[col] = static_cast<uint8_t>(row * 13u + col * 7u);
+          dst[col] = src[col];
+        }
+        if (FAILED(rows.add(src, l.rowBytes))) { return 83; }
+      }
+      Digest incremental {}, batch {};
+      if (FAILED(rows.finish(incremental)) || FAILED(hashBytes(packed.data(), packed.size(), batch))
+        || incremental != batch) { return 84; }
+    }
+  }
   if (!requiresPreserve(0, true) || !requiresPreserve(D3DLOCK_READONLY, true)
     || requiresPreserve(D3DLOCK_DISCARD, true) || !requiresPreserve(D3DLOCK_DISCARD, false)) { return 41; }
   for (uint32_t run = 0; run < 3; ++run) {

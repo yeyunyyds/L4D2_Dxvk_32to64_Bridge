@@ -4488,7 +4488,7 @@ index e54aec5..e6a7e4c 100644
  }
  
  RECT Direct3DSurface9_LSS::resolveLockInfoRect(const RECT* const pRect, const D3DSURFACE_DESC& desc) {
-@@ -257,14 +388,66 @@ RECT Direct3DSurface9_LSS::resolveLockInfoRect(const RECT* const pRect, const D3
+@@ -257,14 +388,65 @@ RECT Direct3DSurface9_LSS::resolveLockInfoRect(const RECT* const pRect, const D3
  
  void* Direct3DSurface9_LSS::getBufPtr(const int pitch, const RECT& rect) {
    const size_t byteOffset = bridge_util::calcImageByteOffset(pitch, rect, m_desc.Format);
@@ -4542,12 +4542,11 @@ index e54aec5..e6a7e4c 100644
 +    return S_OK;
 +  }
 +  // NV-DXVK end
-+  // NV-DXVK start: Hash the logical rows in the existing upload loop without a retained copy.
++  // NV-DXVK start: Hash the existing packed upload before publication, without another allocation.
 +  const bool full = lockInfo.rect.left == 0 && lockInfo.rect.top == 0
 +    && lockInfo.rect.right == static_cast<LONG>(m_desc.Width) && lockInfo.rect.bottom == static_cast<LONG>(m_desc.Height);
-+  std::unique_ptr<l4d2_readback::Hasher> hash;
++  const bool hash = m_retention && m_retention->hashUpload(m_readbackMip, full);
 +  m_uploadHashResult = E_FAIL;
-+  if (m_retention && m_retention->hashUpload(m_readbackMip, full)) { hash.reset(new (std::nothrow) l4d2_readback::Hasher()); }
 +  // NV-DXVK end
    const auto dataFlag = m_bUseSharedHeap ? Commands::FlagBits::DataInSharedHeap : 0;
    {
@@ -4559,7 +4558,7 @@ index e54aec5..e6a7e4c 100644
      c.send_data(sizeof(RECT), &lockInfo.rect);
      c.send_data(lockInfo.flags);
      c.send_data(m_desc.Format);
-@@ -272,28 +455,46 @@ void Direct3DSurface9_LSS::sendDataToServer(const LockInfo& lockInfo) const {
+@@ -272,28 +454,45 @@ void Direct3DSurface9_LSS::sendDataToServer(const LockInfo& lockInfo) const {
        c.send_data(lockInfo.lockedRect.Pitch);
        c.send_data(lockInfo.bufId);
      } else {
@@ -4572,14 +4571,17 @@ index e54aec5..e6a7e4c 100644
        if (auto* blobPacketPtr = c.begin_data_blob(totalSize)) {
 +        l4d2_color::Digest colorDigest;
 +        const bool colorSample = l4d2_color::enabled.load(std::memory_order_relaxed) && (m_desc.Width <= 4 || m_desc.Height <= 4);
-+        // One timer per transfer; row hashing remains in the existing copy loop.
++        // The packed blob is private to this command until end_data_blob/finish.
++        const auto* packed = blobPacketPtr;
 +        l4d2_api_wait::Span apiCopyTiming(hash ? l4d2_api_wait::Metric::PayloadCopyHash : l4d2_api_wait::Metric::PayloadCopy);
          FOR_EACH_RECT_ROW(lockInfo.lockedRect, height, m_desc.Format, {
-+          if (hash) { hash->add(ptr, rowSize); }
 +          if (colorSample) { colorDigest.add(ptr, rowSize); }
            memcpy(blobPacketPtr, ptr, rowSize);
            blobPacketPtr += rowSize;
          });
++        if (hash && static_cast<size_t>(blobPacketPtr - packed) == totalSize) {
++          m_uploadHashResult = l4d2_readback::hashBytes(packed, totalSize, m_uploadHash);
++        }
 +        apiCopyTiming.finish();
 +        if (colorSample) {
 +          l4d2_color::upload(static_cast<uint32_t>(getId()), m_readbackParentId, "SurfaceUploadSerialized", c.get_uid(), m_desc.Format,
@@ -4587,10 +4589,6 @@ index e54aec5..e6a7e4c 100644
 +        }
          c.end_data_blob();
 -      }
-+        if (hash) {
-+          l4d2_api_wait::Span apiHashTiming(l4d2_api_wait::Metric::UploadLocal);
-+          m_uploadHashResult = hash->finish(m_uploadHash);
-+        }
 +      } else { return D3DERR_DEVICELOST; }
      }
 +    if (c.finish() != Result::Success) { m_uploadHashResult = E_FAIL; return D3DERR_DEVICELOST; }
