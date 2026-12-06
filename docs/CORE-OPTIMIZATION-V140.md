@@ -18,6 +18,10 @@ Status: frozen internal experiment, not a release candidate or public release. M
 - Source-guided model validation and a future standalone L4N ModelFix plugin are research directions, not implemented features. Source version equivalence and the historical crash root cause are unproven. LDB should remain a D3D9 bridge; migration is deferred, not completed. See [StudioRender research archive](STUDIO-MODEL-DIAGNOSTICS.md#2026-12-06-研究归档源码对照与职责分离暂停).
 - User requested suspension. Documentation only; do not initiate further work or compilation. No main merge or public release.
 
+## High-frequency rendering experiment R1 (2026-12-06)
+
+Resume only the high-frequency IPC investigation requested by the user. R1 classifies existing Client submit and Host handler timing for ten rendering command groups. No new hooks, threads, wire changes, state filtering or runtime options. Existing Data Diagnostics provides opcode counts and bytes when separately enabled. C8 remains the default; R2 C16/C32 is configuration-only field comparison. R3 fixed packets, R4 state filtering and R5 buffer changes remain deferred until measured. R1 is a diagnostic baseline, not a performance claim. No StudioRender work resumed. See [API wait diagnostics](API-WAIT-DIAGNOSTICS.md#v136-r1--高频渲染指令归因实验).
+
 ## Historical development record
 
 The following sections record the original experimental sequence; they are not a list of all active changes.

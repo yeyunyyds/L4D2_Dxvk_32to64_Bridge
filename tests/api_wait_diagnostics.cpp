@@ -119,6 +119,71 @@ int main() {
     && commandApi(Commands::Bridge_TestReadbackRecovery) == Api::Readback
     && commandApi(Commands::IDirect3DQuery9_Issue) == Api::QueryIssue
     && commandApi(Commands::IDirect3DQuery9_GetData) == Api::QueryGetData, "resource and query wire command classification");
+  require(commandApi(Commands::IDirect3DDevice9Ex_DrawPrimitive) == Api::DrawPrimitive
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_DrawPrimitive) == Api::DrawPrimitive, "render command DrawPrimitive");
+  require(commandApi(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive) == Api::DrawIndexedPrimitive
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive) == Api::DrawIndexedPrimitive, "render command DrawIndexedPrimitive");
+  require(commandApi(Commands::IDirect3DDevice9Ex_DrawPrimitiveUP) == Api::DrawUP
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_DrawPrimitiveUP) == Api::DrawUP, "render command DrawPrimitiveUP");
+  require(commandApi(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitiveUP) == Api::DrawUP
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitiveUP) == Api::DrawUP, "render command DrawIndexedPrimitiveUP");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantF) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantF) == Api::ShaderConstant, "render command SetVertexShaderConstantF");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantI) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantI) == Api::ShaderConstant, "render command SetVertexShaderConstantI");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantB) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetVertexShaderConstantB) == Api::ShaderConstant, "render command SetVertexShaderConstantB");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantF) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantF) == Api::ShaderConstant, "render command SetPixelShaderConstantF");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantI) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantI) == Api::ShaderConstant, "render command SetPixelShaderConstantI");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantB) == Api::ShaderConstant
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetPixelShaderConstantB) == Api::ShaderConstant, "render command SetPixelShaderConstantB");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetRenderState) == Api::RenderState
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetRenderState) == Api::RenderState, "render command SetRenderState");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetSamplerState) == Api::SamplerState
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetSamplerState) == Api::SamplerState, "render command SetSamplerState");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetTextureStageState) == Api::SamplerState
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetTextureStageState) == Api::SamplerState, "render command SetTextureStageState");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetTexture) == Api::TextureBinding
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetTexture) == Api::TextureBinding, "render command SetTexture");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetVertexShader) == Api::ShaderBinding
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetVertexShader) == Api::ShaderBinding, "render command SetVertexShader");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetPixelShader) == Api::ShaderBinding
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetPixelShader) == Api::ShaderBinding, "render command SetPixelShader");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetStreamSource) == Api::VertexInput
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetStreamSource) == Api::VertexInput, "render command SetStreamSource");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetStreamSourceFreq) == Api::VertexInput
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetStreamSourceFreq) == Api::VertexInput, "render command SetStreamSourceFreq");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetIndices) == Api::VertexInput
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetIndices) == Api::VertexInput, "render command SetIndices");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetVertexDeclaration) == Api::VertexInput
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetVertexDeclaration) == Api::VertexInput, "render command SetVertexDeclaration");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetFVF) == Api::VertexInput
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetFVF) == Api::VertexInput, "render command SetFVF");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetRenderTarget) == Api::RenderTargetBinding
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetRenderTarget) == Api::RenderTargetBinding, "render command SetRenderTarget");
+  require(commandApi(Commands::IDirect3DDevice9Ex_SetDepthStencilSurface) == Api::RenderTargetBinding
+    && renderCommandApi(Commands::IDirect3DDevice9Ex_SetDepthStencilSurface) == Api::RenderTargetBinding, "render command SetDepthStencilSurface");
+  require(renderCommandApi(Commands::IDirect3DDevice9Ex_CreateTexture) == Api::Other,
+    "existing resource submit attribution unchanged");
+  {
+    Span submit(Metric::Submit, Api::DrawIndexedPrimitive);
+    testClock += 30;
+    { Span serialize(Metric::Serialize); testClock += 40; }
+    testClock += 50;
+  }
+  auto& draw = localStats->rows[static_cast<unsigned>(Api::DrawIndexedPrimitive)];
+  require(draw[static_cast<unsigned>(Metric::Submit)].ticks.load() == 80
+    && draw[static_cast<unsigned>(Metric::Serialize)].ticks.load() == 40,
+    "unscoped classified submit inherits category for nested phases");
+  {
+    ApiScope api(Api::CreateTexture);
+    Span submit(Metric::Submit, Api::DrawIndexedPrimitive);
+    testClock += 10;
+  }
+  require(draw[static_cast<unsigned>(Metric::Submit)].calls.load() == 1,
+    "existing outer API attribution takes precedence");
   require(backend([] { return 42; }) == 42, "backend wrapper preserves the return value");
   Stats concurrent;
   std::thread first([&] { for (int i = 0; i < 10000; ++i) { concurrent.add(10, 5); } });
@@ -137,6 +202,8 @@ int main() {
   require(ReadFile(writer.file, output, sizeof(output) - 1, &length, nullptr) != FALSE, "read diagnostic snapshot");
   const std::string text(output, length);
   require(text.find("schema=2") != std::string::npos
+    && text.find("render_classification=1") != std::string::npos
+    && text.find("api=DrawIndexedPrimitive metric=ipc_submit") != std::string::npos
     && text.find("metric=payload_copy_hash") != std::string::npos
     && text.find("queue_delay=unknown gpu_time=unknown") != std::string::npos
     && text.find("metric=server_response_wait") != std::string::npos
