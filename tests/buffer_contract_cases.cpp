@@ -32,6 +32,18 @@ template<typename T> void run(const char* name, D3DFORMAT format, D3DPOOL pool =
   static_cast<uint8_t*>(second)[0] = 0xbb; buffer.unlock();
   check(updates.back().offset == 8 && updates.back().bytes[4] == 0xbb, "FIFO Unlock lost overlapping write");
   buffer.unlock();
+  // Exercise the overflow FIFO, including drain and reuse of the inline slot.
+  for (unsigned cycle = 0; cycle < 3; ++cycle) {
+    void* a = nullptr; void* b = nullptr; void* c = nullptr;
+    check(buffer.lock(0, 4, &a, 0) == S_OK && buffer.lock(4, 4, &b, 0) == S_OK
+      && buffer.lock(8, 4, &c, 0) == S_OK, "three outstanding Locks failed");
+    check(static_cast<uint8_t*>(a) + 4 == b && static_cast<uint8_t*>(b) + 4 == c, "overflow lock pointers lost aliasing");
+    const auto n = updates.size();
+    check(buffer.unlock() == S_OK && buffer.unlock() == S_OK && buffer.unlock() == S_OK, "overflow FIFO drain failed");
+    check(updates.size() == n + 3 && updates[n].offset == 0 && updates[n + 1].offset == 4
+      && updates[n + 2].offset == 8, "overflow FIFO changed upload order");
+    check(buffer.unlock() == S_OK && updates.size() == n + 3, "drained overflow queue was not empty");
+  }
   check(buffer.lock(48, 0, &data, 0) == S_OK, "offset-to-end Lock failed");
   std::memset(data, 0xcc, 16); buffer.unlock();
   check(updates.back().offset == 48 && updates.back().size == 16, "size=0 did not mean offset-to-end");

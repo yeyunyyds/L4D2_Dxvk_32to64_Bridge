@@ -4143,7 +4143,14 @@ index 5f70099..dfcca0a 100644
    LogFunctionCall();
    
    UID currentUID = 0;
-@@ -101,12 +103,18 @@ HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) {
+@@ -96,34 +98,40 @@ HRESULT Direct3DQuery9_LSS::Issue(DWORD dwIssueFlags) {
+   
+   {
+-    ClientMessage c(Commands::IDirect3DQuery9_Issue, getId());
++    ClientMessage c(Commands::IDirect3DQuery9_Issue, getId(), 0, bridge_data::fields(dwIssueFlags));
+     currentUID = c.get_uid();
+-    c.send_data(dwIssueFlags);
++    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("Direct3DQuery9_LSS::Issue()", D3DERR_INVALIDCALL, currentUID);
  
@@ -4164,8 +4171,13 @@ index 5f70099..dfcca0a 100644
 +
    UID currentUID = 0;
    {
-     ClientMessage c(Commands::IDirect3DQuery9_GetData, getId());
-@@ -117,13 +125,14 @@ HRESULT Direct3DQuery9_LSS::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFl
+-    ClientMessage c(Commands::IDirect3DQuery9_GetData, getId());
++    ClientMessage c(Commands::IDirect3DQuery9_GetData, getId(), 0, bridge_data::fields(dwSize, dwGetDataFlags));
+     currentUID = c.get_uid();
+-    c.send_data(dwSize);
+-    c.send_data(dwGetDataFlags);
++    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
+   }
  
    WAIT_FOR_SERVER_RESPONSE("Direct3DQuery9_LSS::GetData()", D3DERR_INVALIDCALL, currentUID);
    HRESULT hresult = DeviceBridge::get_data();
@@ -6027,14 +6039,35 @@ index fbfc565..02d2ff8 100644
  
  #include <d3d9.h>
  #include <queue>
-@@ -49,10 +55,18 @@ class LockableBuffer: public Direct3DResource9_LSS<T> {
+@@ -49,10 +55,38 @@ class LockableBuffer: public Direct3DResource9_LSS<T> {
      SharedHeap::AllocId bufferId = SharedHeap::kInvalidId;
      SharedHeap::AllocId discardedBufferId = SharedHeap::kInvalidId;
    };
 +  // NV-DXVK start: Trace shadow lifetimes without changing buffer retention.
 +  l4d2_data::Resource m_dataTrace;
 +  // NV-DXVK end
-   std::queue<LockInfo> m_lockInfos;
+-  std::queue<LockInfo> m_lockInfos;
++  // The normal engine path is one Lock/Unlock at a time. Allocate a FIFO
++  // only for actual overlap; preserve the original order and pointer aliasing.
++  struct LockQueue {
++    LockInfo first {};
++    bool occupied = false;
++    std::unique_ptr<std::queue<LockInfo>> tail;
++    bool empty() const { return !occupied; }
++    size_t size() const { return occupied ? 1 + (tail ? tail->size() : 0) : 0; }
++    const LockInfo& front() const { return first; }
++    void push(const LockInfo& value) {
++      if (!occupied) { first = value; occupied = true; return; }
++      if (!tail) { tail = std::make_unique<std::queue<LockInfo>>(); }
++      tail->push(value);
++    }
++    void pop() {
++      if (tail && !tail->empty()) {
++        first = tail->front(); tail->pop();
++        if (tail->empty()) { tail.reset(); }
++      } else { tail.reset(); occupied = false; }
++    }
++  } m_lockInfos;
  
    const bool m_bUseSharedHeap = false;
 -  std::unique_ptr<uint8_t[]> m_shadow;
@@ -6047,7 +6080,7 @@ index fbfc565..02d2ff8 100644
    inline static size_t g_totalBufferShadow = 0;
  
  public:
-@@ -72,12 +86,27 @@ private:
+@@ -72,12 +106,27 @@ private:
    }
  
    void initShadowMem() {
@@ -6079,7 +6112,7 @@ index fbfc565..02d2ff8 100644
    }
  
  protected:
-@@ -88,34 +117,52 @@ protected:
+@@ -88,34 +137,52 @@ protected:
  
    LockableBuffer(T* const pD3dBuf, BaseDirect3DDevice9Ex_LSS* const pDevice, const DescType& desc)
      : Direct3DResource9_LSS<T>(pD3dBuf, pDevice)
@@ -6137,7 +6170,7 @@ index fbfc565..02d2ff8 100644
      uint32_t* checkPtr = nullptr;
  
      if (m_bUseSharedHeap) {
-@@ -127,7 +174,7 @@ protected:
+@@ -127,7 +194,7 @@ protected:
          discardedBufferId = m_bufferId;
        }
        const auto nextBufId = (bDiscard || (m_bufferId == SharedHeap::kInvalidId)) ?
@@ -6146,7 +6179,7 @@ index fbfc565..02d2ff8 100644
        if (nextBufId == SharedHeap::kInvalidId) {
          std::stringstream ss;
          ss << "[LockableBuffer][Lock] Failed to allocate on SharedHeap: {";
-@@ -137,22 +184,49 @@ protected:
+@@ -137,22 +204,49 @@ protected:
          ss << "m_desc.Size=" << m_desc.Size << ",";
          ss << "m_bufferId=" << m_bufferId << "}";
          Logger::err(ss.str());
@@ -6199,7 +6232,7 @@ index fbfc565..02d2ff8 100644
          c.end_data_blob();
  
          // Push buffer check value in front. If front gets corrupted the entire region deemed invalid.
-@@ -162,19 +236,34 @@ protected:
+@@ -162,19 +256,34 @@ protected:
  
          // Align data blob for SIMD ops
          blobAddr = align<uintptr_t>(blobAddr, kSIMDAlign);
@@ -6239,7 +6272,7 @@ index fbfc565..02d2ff8 100644
      // Get most recent locked buffer and grab data before we unlock
      const auto& lockInfo = m_lockInfos.front();
      uint32_t offset = lockInfo.offsetToLock;
-@@ -185,11 +274,14 @@ protected:
+@@ -185,11 +294,14 @@ protected:
      if (m_sendWhole) {
        size = m_desc.Size;
        offset = 0;
@@ -6255,7 +6288,7 @@ index fbfc565..02d2ff8 100644
        {
          Commands::Flags cmdFlags = 0;
  
-@@ -205,20 +297,18 @@ protected:
+@@ -205,20 +317,18 @@ protected:
            }
          }
  
@@ -6287,7 +6320,7 @@ index fbfc565..02d2ff8 100644
          }
        }
        if (lockInfo.discardedBufferId != SharedHeap::kInvalidId) {
-@@ -226,5 +316,11 @@ protected:
+@@ -226,5 +336,11 @@ protected:
        }
      }
      m_lockInfos.pop();

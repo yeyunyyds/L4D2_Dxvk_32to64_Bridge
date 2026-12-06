@@ -66,6 +66,7 @@ def main():
         assert size_method.count(old) == 1
         size_method = size_method.replace(old, "case D3DQUERYTYPE_PIXELTIMINGS:         return sizeof(D3DDEVINFO_D3D9PIPELINETIMINGS);")
     methods.append(size_method)
+    methods.append(block(query, "HRESULT Direct3DQuery9_LSS::Issue("))
     method = block(query, "HRESULT Direct3DQuery9_LSS::GetData(")
     if args.control == "query":
         assert method.count("if (hresult == S_OK && dwSize > 0)") == 1

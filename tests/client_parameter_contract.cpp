@@ -26,7 +26,7 @@ enum : uint32_t {
   IDirect3DDevice9Ex_SetVertexShaderConstantF, IDirect3DDevice9Ex_SetVertexShaderConstantI,
   IDirect3DDevice9Ex_SetVertexShaderConstantB, IDirect3DDevice9Ex_SetPixelShaderConstantF,
   IDirect3DDevice9Ex_SetPixelShaderConstantI, IDirect3DDevice9Ex_SetPixelShaderConstantB,
-  IDirect3DQuery9_GetData
+  IDirect3DQuery9_GetData, IDirect3DQuery9_Issue
 };
 }
 namespace l4d2_data {
@@ -34,27 +34,35 @@ std::atomic<bool> enabled { false };
 template<typename... T> void stateSet(T...) {}
 }
 namespace l4d2_api_wait {
-enum class Api { UpdateTexture, QueryGetData };
+enum class Api { UpdateTexture, QueryGetData, QueryIssue };
 struct ApiScope { explicit ApiScope(Api) {} };
 }
 struct Capture {
   uint32_t sends = 0, start = 0, count = 0, bytes = 0;
   std::vector<uint8_t> payload;
+  std::vector<uint32_t> fields;
+  uint32_t command = 0;
 } capture;
+static bool failFinish = false;
 enum class Result { Success, Failure };
 namespace bridge_data {
+template<size_t N> struct TestFields { std::array<uint32_t, N> fields; };
+template<typename... T> auto fields(T... args) { return TestFields<sizeof...(T)> {{ static_cast<uint32_t>(args)... }}; }
 struct TestPacket { size_t bytes; const void* data; uint32_t start, count; };
 inline TestPacket payload(size_t bytes, const void* data, uint32_t start, uint32_t count) { return {bytes, data, start, count}; }
 }
 struct ClientMessage {
-  ClientMessage(uint32_t, uint32_t) { ++capture.sends; }
+  ClientMessage(uint32_t cmd, uint32_t) { ++capture.sends; capture.command = cmd; capture.fields.clear(); }
   ClientMessage(uint32_t cmd, uint32_t id, uint32_t, const bridge_data::TestPacket& packet) : ClientMessage(cmd, id) {
     send_many(packet.start, packet.count); send_data(packet.bytes, packet.data);
   }
-  Result finish() { return Result::Success; }
+  template<size_t N> ClientMessage(uint32_t cmd, uint32_t id, uint32_t, const bridge_data::TestFields<N>& packet) : ClientMessage(cmd, id) {
+    capture.fields.assign(packet.fields.begin(), packet.fields.end());
+  }
+  Result finish() { return failFinish ? Result::Failure : Result::Success; }
   UID get_uid() const { return 1; }
   void send_many(uint32_t start, uint32_t count) { capture.start = start; capture.count = count; }
-  void send_data(uint32_t) {}
+  void send_data(uint32_t value) { capture.fields.push_back(value); }
   void send_data(size_t size, const void* data) {
     check(size <= 131072, "unbounded constant payload reached wire");
     capture.bytes = static_cast<uint32_t>(size);
@@ -63,6 +71,7 @@ struct ClientMessage {
   }
 };
 namespace DeviceBridge {
+bool healthy() { return !failFinish; }
 HRESULT result = S_OK;
 uint32_t returnedSize = 4, payloadReads = 0, pops = 0;
 uint64_t answer = 0x0123456789abcdefull;
@@ -122,6 +131,7 @@ struct Direct3DQuery9_LSS {
   explicit Direct3DQuery9_LSS(D3DQUERYTYPE type) : m_type(type) {}
   uint32_t getId() const { return 9; }
   DWORD GetDataSize();
+  HRESULT Issue(DWORD);
   HRESULT GetData(void*, DWORD, DWORD);
 };
 #include "client_methods.h"
@@ -240,8 +250,17 @@ void queryContracts() {
   DeviceBridge::result = S_FALSE; capture = {};
   check(query.GetData(&output, sizeof(output), 0) == S_FALSE, "query pending HRESULT changed");
   check(output == 0xfeedface, "pending query overwrote caller data");
+  check(capture.command == Commands::IDirect3DQuery9_GetData && capture.fields == std::vector<uint32_t>{sizeof(output), 0u}, "GetData wire fields changed");
   check(DeviceBridge::payloadReads == 0 && DeviceBridge::pops == 1, "pending query consumed payload");
   DeviceBridge::result = S_OK;
+  check(query.Issue(D3DISSUE_END) == S_OK && capture.command == Commands::IDirect3DQuery9_Issue
+    && capture.fields == std::vector<uint32_t>{D3DISSUE_END}, "Issue wire fields changed");
+  const auto failedPops = DeviceBridge::pops;
+  failFinish = true;
+  check(query.Issue(D3DISSUE_END) == D3DERR_DEVICELOST, "failed Issue publication accepted");
+  check(query.GetData(&output, sizeof(output), 0) == D3DERR_DEVICELOST
+    && DeviceBridge::pops == failedPops && output == 0xfeedface, "failed GetData publication consumed a reply");
+  failFinish = false;
   check(query.GetData(&output, sizeof(output), D3DGETDATA_FLUSH) == S_OK && output == 0x89abcdef,
     "ready query result changed");
   const auto reads = DeviceBridge::payloadReads;
