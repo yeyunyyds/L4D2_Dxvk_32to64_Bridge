@@ -868,16 +868,17 @@ index 1abdf20..5a5a91b 100644
  /*
   * Copyright (c) 2022-2024, NVIDIA CORPORATION. All rights reserved.
   *
-@@ -20,6 +24,8 @@
+@@ -20,6 +24,9 @@
   * DEALINGS IN THE SOFTWARE.
   */
  #include "pch.h"
 +#include "api_wait_diagnostics.h"
 +#include "color_diagnostics.h"
++#include "host_extension_client.h"
  #include "d3d9_device.h"
  #include "d3d9_lss.h"
  #include "d3d9_util.h"
-@@ -31,6 +37,10 @@
+@@ -31,6 +38,10 @@
  #include "d3d9_surface.h"
  #include "d3d9_swapchain.h"
  #include "d3d9_texture.h"
@@ -888,7 +889,7 @@ index 1abdf20..5a5a91b 100644
  #include "d3d9_vertexbuffer.h"
  #include "d3d9_vertexdeclaration.h"
  #include "d3d9_vertexshader.h"
-@@ -46,6 +56,9 @@
+@@ -46,6 +57,9 @@
  #include "util_semaphore.h"
  
  #include <wingdi.h>
@@ -898,7 +899,7 @@ index 1abdf20..5a5a91b 100644
  #include <assert.h>
  
  #define GET_PRES_PARAM() (m_pSwapchain->getPresentationParameters())
-@@ -53,7 +66,7 @@
+@@ -53,7 +67,7 @@
  #define SetShaderConst(func, StartRegister, pConstantData, Count, size, currentUID) \
    { \
 -    ClientMessage c(Commands::IDirect3DDevice9Ex_##func, getId()); \
@@ -910,7 +911,7 @@ index 1abdf20..5a5a91b 100644
 +    currentUID = c.get_uid(); \
 +    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; } \
    }
-@@ -83,6 +96,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::releaseInternalObjects(bool resetState)
+@@ -83,6 +97,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::releaseInternalObjects(bool resetState)
    destroyImplicitObjects();
  
    if (resetState) {
@@ -920,7 +921,56 @@ index 1abdf20..5a5a91b 100644
      for (auto& texture : m_state.textures) {
        texture.reset(nullptr);
      }
-@@ -144,6 +160,9 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
+@@ -119,14 +136,48 @@
+   }
+ 
+   *ppvObj = nullptr;
++  if (riid == ldb_extension::StreamGuid) {
++    auto* stream=new(std::nothrow) ldb_extension::Stream<Direct3DDevice9Ex_LSS<EnableSync>>(this);
++    if(!stream)return E_OUTOFMEMORY;
++    *ppvObj=static_cast<ldb_extension::IStream*>(stream);return S_OK;
++  }
+ 
+   if (riid == __uuidof(IUnknown)
+     || riid == __uuidof(IDirect3DDevice9)
+     || (m_ex && riid == __uuidof(IDirect3DDevice9Ex))) {
+     *ppvObj = bridge_cast<IDirect3DDevice9Ex*>(this);
+     AddRef();
+     return S_OK;
+   }
+   return E_NOINTERFACE;
+ }
+ 
++
++template<bool EnableSync>
++HRESULT Direct3DDevice9Ex_LSS<EnableSync>::submitHostExtension(uint32_t channel,uint32_t type,const void* data,uint32_t bytes) try {
++  BRIDGE_DEVICE_LOCKGUARD();
++  if (!DeviceBridge::healthy() || m_bIsDestroying) return D3DERR_DEVICELOST;
++  const DWORD tid=GetCurrentThreadId();
++  if (m_hostExtensionThread && m_hostExtensionThread!=tid) return E_ACCESSDENIED;
++  if (!channel && !type && !data && !bytes) {
++    if (m_hostExtensionState==1) return S_OK;
++    if (m_hostExtensionState==2) return E_NOINTERFACE;
++    uint32_t uid=0;
++    {
++      ClientMessage c(Commands::Bridge_HostExtensionActivate,getId(),0,bridge_data::fields(ldb_extension::Version));
++      uid=static_cast<uint32_t>(c.get_uid());
++      if (c.finish()!=Result::Success) return D3DERR_DEVICELOST;
++    }
++    if (DeviceBridge::waitForCommand(Commands::Bridge_Response,0,nullptr,true,uid,5000)!=Result::Success)
++      return D3DERR_DEVICELOST;
++    const HRESULT hr=static_cast<HRESULT>(DeviceBridge::get_data());
++    DeviceBridge::pop_front();
++    m_hostExtensionState=hr==S_OK?1u:2u;
++    if (hr==S_OK)m_hostExtensionThread=tid;
++    return hr;
++  }
++  if (m_hostExtensionState!=1) return E_NOINTERFACE;
++  if (!channel || !type || !data || !bytes || bytes>ldb_extension::MaxPayload) return E_INVALIDARG;
++  ClientMessage c(Commands::Bridge_HostExtensionMessage,getId(),0,bridge_data::payload(bytes,data,channel,type));
++  return c.finish()==Result::Success?S_OK:D3DERR_DEVICELOST;
++} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; } catch (...) { return E_FAIL; }
+@@ -144,6 +195,9 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
    LogFunctionCall();
  
    const ULONG cnt = D3DBase::Release();
@@ -930,7 +980,7 @@ index 1abdf20..5a5a91b 100644
    const bool bDestroy = !m_bIsDestroying && (cnt == m_implicitRefCnt);
    if (bDestroy) {
      m_bIsDestroying = true;
-@@ -161,15 +180,22 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
+@@ -161,15 +215,22 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::TestCooperativeLevel() {
@@ -957,7 +1007,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    
-@@ -184,10 +210,11 @@ UINT Direct3DDevice9Ex_LSS<EnableSync>::GetAvailableTextureMem() {
+@@ -184,10 +245,11 @@ UINT Direct3DDevice9Ex_LSS<EnableSync>::GetAvailableTextureMem() {
    DeviceBridge::pop_front();
  
    return mem;
@@ -971,7 +1021,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -198,10 +225,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EvictManagedResources() {
+@@ -198,10 +260,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EvictManagedResources() {
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EvictManagedResources()", D3DERR_INVALIDCALL, currentUID);
@@ -984,7 +1034,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -219,11 +247,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDirect3D(IDirect3D9** ppD3D9) {
+@@ -219,11 +282,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDirect3D(IDirect3D9** ppD3D9) {
        ClientMessage { Commands::IDirect3DDevice9Ex_GetDirect3D, getId() };
      }
    }
@@ -999,7 +1049,7 @@ index 1abdf20..5a5a91b 100644
    UID currentUID = 0;
    {
      ClientMessage c(Commands::IDirect3DDevice9Ex_GetDeviceCaps, getId());
-@@ -234,20 +263,29 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::internalGetDeviceCaps(D3DCAPS9* pCaps
+@@ -234,20 +298,29 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::internalGetDeviceCaps(D3DCAPS9* pCaps
  
    HRESULT hresult = DeviceBridge::get_data();
    if (SUCCEEDED(hresult)) {
@@ -1033,7 +1083,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -260,7 +298,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDeviceCaps(D3DCAPS9* pCaps) {
+@@ -260,7 +333,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDeviceCaps(D3DCAPS9* pCaps) {
  }
  
  template<bool EnableSync>
@@ -1043,7 +1093,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -285,10 +324,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayMode(UINT iSwapChain, D3DDI
+@@ -285,10 +359,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayMode(UINT iSwapChain, D3DDI
    }
    DeviceBridge::pop_front();
    return hresult;
@@ -1056,7 +1106,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -300,7 +340,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCreationParameters(D3DDEVICE_CREAT
+@@ -300,7 +375,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCreationParameters(D3DDEVICE_CREAT
  }
  
  template<bool EnableSync>
@@ -1066,7 +1116,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -318,8 +359,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCursorProperties(UINT XHotSpot, UI
+@@ -318,8 +394,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCursorProperties(UINT XHotSpot, UI
      }
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetCursorProperties()", D3DERR_INVALIDCALL, currentUID);
    }
@@ -1077,7 +1127,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::SetCursorPosition(int X, int Y, DWORD Flags) {
-@@ -333,7 +374,7 @@ void Direct3DDevice9Ex_LSS<EnableSync>::SetCursorPosition(int X, int Y, DWORD Fl
+@@ -333,7 +409,7 @@ void Direct3DDevice9Ex_LSS<EnableSync>::SetCursorPosition(int X, int Y, DWORD Fl
  }
  
  template<bool EnableSync>
@@ -1086,7 +1136,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -348,10 +389,11 @@ BOOL Direct3DDevice9Ex_LSS<EnableSync>::ShowCursor(BOOL bShow) {
+@@ -348,10 +424,11 @@ BOOL Direct3DDevice9Ex_LSS<EnableSync>::ShowCursor(BOOL bShow) {
    DeviceBridge::pop_front();
  
    return prevShow;
@@ -1100,7 +1150,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -372,13 +414,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateAdditionalSwapChain(D3DPRESENT_
+@@ -372,13 +449,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateAdditionalSwapChain(D3DPRESENT_
      c.send_data((uint32_t) pLssSwapChain->getId());
      c.send_data(sizeof(D3DPRESENT_PARAMETERS), &presentationParameters);
    }
@@ -1127,7 +1177,7 @@ index 1abdf20..5a5a91b 100644
  
    if (pSwapChain == nullptr) {
      return D3DERR_INVALIDCALL;
-@@ -395,7 +448,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSwapChain(UINT iSwapChain, IDirect
+@@ -395,7 +483,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSwapChain(UINT iSwapChain, IDirect
      c.send_data(iSwapChain);
    }
    
@@ -1136,7 +1186,7 @@ index 1abdf20..5a5a91b 100644
  }
  
  template<bool EnableSync>
-@@ -411,54 +464,61 @@ unsigned int Direct3DDevice9Ex_LSS<EnableSync>::GetNumberOfSwapChains() {
+@@ -411,54 +499,61 @@ unsigned int Direct3DDevice9Ex_LSS<EnableSync>::GetNumberOfSwapChains() {
    return kNumImplicitSwapChains;
  }
  
@@ -1228,7 +1278,7 @@ index 1abdf20..5a5a91b 100644
      const auto maxRetries = GlobalOptions::getCommandRetries();
      size_t numRetries = 0;
      while (gbBridgeRunning && RESULT_FAILURE(gpPresent->wait()) && numRetries++ < maxRetries) {
-@@ -472,7 +532,7 @@ HRESULT syncOnPresent() {
+@@ -472,7 +567,7 @@ HRESULT syncOnPresent() {
        return ERROR_OPERATION_ABORTED;
  #ifdef ENABLE_PRESENT_SEMAPHORE_TRACE
      } else {
@@ -1237,7 +1287,7 @@ index 1abdf20..5a5a91b 100644
  #endif
      }
    }
-@@ -481,14 +541,19 @@ HRESULT syncOnPresent() {
+@@ -481,14 +576,19 @@ HRESULT syncOnPresent() {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion) {
@@ -1258,7 +1308,7 @@ index 1abdf20..5a5a91b 100644
    }
  
    if (remixapi::g_bInterfaceInitialized && remixapi::g_presentCallback) {
-@@ -500,20 +565,30 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present(CONST RECT* pSourceRect, CONS
+@@ -500,20 +600,30 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present(CONST RECT* pSourceRect, CONS
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetBackBuffer(UINT iSwapChain, UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface9** ppBackBuffer) {
@@ -1290,7 +1340,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
  
    UID currentUID = 0;
-@@ -524,7 +599,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDialogBoxMode(BOOL bEnableDialogs)
+@@ -524,7 +634,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDialogBoxMode(BOOL bEnableDialogs)
      c.send_data(bEnableDialogs);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetDialogBoxMode()", D3DERR_INVALIDCALL, currentUID);
@@ -1299,7 +1349,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::SetGammaRamp(UINT iSwapChain, DWORD Flags, CONST D3DGAMMARAMP* pRamp) {
-@@ -556,7 +631,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::GetGammaRamp(UINT iSwapChain, D3DGAMMARA
+@@ -556,7 +666,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::GetGammaRamp(UINT iSwapChain, D3DGAMMARA
  }
  
  template<bool EnableSync>
@@ -1310,7 +1360,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -564,27 +641,69 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateTexture(UINT Width, UINT Height
+@@ -564,27 +676,69 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateTexture(UINT Width, UINT Height
      return D3DERR_INVALIDCALL;
    }
  
@@ -1385,7 +1435,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -606,13 +725,23 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVolumeTexture(UINT Width, UINT
+@@ -606,13 +760,23 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVolumeTexture(UINT Width, UINT
        ClientMessage c(Commands::IDirect3DDevice9Ex_CreateVolumeTexture, getId());
        currentUID = c.get_uid();
        c.send_many(Width, Height, Depth, Levels, Usage, Format, Pool, (uint32_t) pLssVolumeTexture->getId());
@@ -1412,7 +1462,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -636,11 +765,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateCubeTexture(UINT EdgeLength, UI
+@@ -636,11 +800,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateCubeTexture(UINT EdgeLength, UI
        c.send_many(EdgeLength, Levels, Usage, Format, Pool, (uint32_t) pLssCubeTexture->getId());
      }
    }
@@ -1435,7 +1485,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Length == 0) {
-@@ -662,11 +799,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexBuffer(UINT Length, DWORD
+@@ -662,11 +834,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexBuffer(UINT Length, DWORD
        c.send_many(Length, Usage, FVF, Pool, (uint32_t) pLssVertexBuffer->getId());
      }
    }
@@ -1458,7 +1508,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -689,11 +834,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateIndexBuffer(UINT Length, DWORD
+@@ -689,11 +869,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateIndexBuffer(UINT Length, DWORD
        c.send_many(Length, Usage, Format, Pool, (uint32_t) pLssIndexBuffer->getId());
      }
    }
@@ -1481,7 +1531,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -724,11 +877,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTarget(UINT Width, UINT H
+@@ -724,11 +912,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTarget(UINT Width, UINT H
        c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Lockable, pLssSurface->getId());
      }
    }
@@ -1504,7 +1554,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -757,11 +918,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurface(UINT Width,
+@@ -757,11 +953,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurface(UINT Width,
        c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Discard, pLssSurface->getId());
      }
    }
@@ -1527,7 +1577,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -781,10 +950,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateSurface(IDirect3DSurface9* pSou
+@@ -781,10 +985,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateSurface(IDirect3DSurface9* pSou
      c.send_data(sizeof(POINT), (void*) pDestPoint);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("UpdateSurface()", D3DERR_INVALIDCALL, currentUID);
@@ -1541,7 +1591,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
  
    if (pSourceTexture == nullptr || pDestinationTexture == nullptr) {
-@@ -803,16 +973,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTextureImpl(IDirect3DBaseTextur
+@@ -803,16 +1008,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTextureImpl(IDirect3DBaseTextur
      c.send_data((uint32_t) pLssDestinationTexture->getId());
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("UpdateTextureImpl()", D3DERR_INVALIDCALL, currentUID);
@@ -1569,7 +1619,7 @@ index 1abdf20..5a5a91b 100644
    case D3DRTYPE_TEXTURE:
      return UpdateTextureImpl<Direct3DTexture9_LSS>(pSourceTexture, pDestinationTexture);
    case D3DRTYPE_CUBETEXTURE:
-@@ -827,7 +1005,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTexture(IDirect3DBaseTexture9*
+@@ -827,7 +1040,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTexture(IDirect3DBaseTexture9*
  }
  
  template<bool EnableSync>
@@ -1579,7 +1629,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -844,10 +1023,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTargetData(IDirect3DSurface9
+@@ -844,10 +1058,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTargetData(IDirect3DSurface9
  
    // Wait for response from server
    return copyServerSurfaceRawData(pLssDestinationSurface, currentUID);
@@ -1593,7 +1643,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -866,10 +1046,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFrontBufferData(UINT iSwapChain, I
+@@ -866,10 +1081,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFrontBufferData(UINT iSwapChain, I
    }
  
    return copyServerSurfaceRawData(pLssDestinationSurface, currentUID);
@@ -1607,7 +1657,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -895,10 +1076,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::StretchRect(IDirect3DSurface9* pSourc
+@@ -895,10 +1111,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::StretchRect(IDirect3DSurface9* pSourc
      c.send_data(Filter);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("StretchRect()", D3DERR_INVALIDCALL, currentUID);
@@ -1621,7 +1671,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -916,10 +1098,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ColorFill(IDirect3DSurface9* pSurface
+@@ -916,10 +1133,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ColorFill(IDirect3DSurface9* pSurface
      c.send_data(sizeof(D3DCOLOR), (void*) &color);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("ColorFill()", D3DERR_INVALIDCALL, currentUID);
@@ -1636,7 +1686,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -929,18 +1113,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
+@@ -929,18 +1148,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
  
    UID currentUID = 0;
    {
@@ -1657,7 +1707,7 @@ index 1abdf20..5a5a91b 100644
      (*ppSurface) = (IDirect3DSurface9*) pLssSurface;
  
      {
-@@ -950,11 +1126,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
+@@ -950,11 +1161,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
        c.send_many(Width, Height, Format, Pool, pLssSurface->getId());
      }
    }
@@ -1679,7 +1729,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    auto* const pLssRenderTarget = bridge_cast<Direct3DSurface9_LSS*>(pRenderTarget);
-@@ -978,10 +1161,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderTarget(DWORD RenderTargetInd
+@@ -978,10 +1196,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderTarget(DWORD RenderTargetInd
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetRenderTarget()", D3DERR_INVALIDCALL, currentUID);
@@ -1693,7 +1743,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1003,14 +1187,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTarget(DWORD RenderTargetInd
+@@ -1003,14 +1222,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTarget(DWORD RenderTargetInd
        currentUID = c.get_uid();
        c.send_many(RenderTargetIndex, pLssRenderTarget->getId());
      }
@@ -1717,7 +1767,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();  
    UID currentUID = 0;
-@@ -1033,10 +1222,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDepthStencilSurface(IDirect3DSurfa
+@@ -1033,10 +1257,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDepthStencilSurface(IDirect3DSurfa
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetDepthStencilSurface()", D3DERR_INVALIDCALL, currentUID);
@@ -1731,7 +1781,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1058,11 +1248,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDepthStencilSurface(IDirect3DSurfa
+@@ -1058,11 +1283,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDepthStencilSurface(IDirect3DSurfa
        }
      }
    }
@@ -1751,7 +1801,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1083,10 +1278,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginScene() {
+@@ -1083,10 +1313,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginScene() {
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("BeginScene()", D3DERR_INVALIDCALL, currentUID);
@@ -1765,7 +1815,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1107,10 +1303,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndScene() {
+@@ -1107,10 +1338,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndScene() {
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EndScene()", D3DERR_INVALIDCALL, currentUID);
@@ -1779,7 +1829,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1132,7 +1329,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Clear(DWORD Count, CONST D3DRECT* pRe
+@@ -1132,7 +1364,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Clear(DWORD Count, CONST D3DRECT* pRe
      c.send_data(sizeof(D3DCOLOR), (void*) &Color);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("Clear()", D3DERR_INVALIDCALL, currentUID);
@@ -1788,7 +1838,7 @@ index 1abdf20..5a5a91b 100644
  
  namespace {
    static inline size_t mapXformStateTypeToIdx(const D3DTRANSFORMSTATETYPE Type) {
-@@ -1166,7 +1363,8 @@ bool isValidD3drtansformstatetype(D3DTRANSFORMSTATETYPE Type) {
+@@ -1166,7 +1398,8 @@ bool isValidD3drtansformstatetype(D3DTRANSFORMSTATETYPE Type) {
  }
  
  template<bool EnableSync>
@@ -1798,7 +1848,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1203,10 +1401,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTransform(D3DTRANSFORMSTATETYPE St
+@@ -1203,10 +1436,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTransform(D3DTRANSFORMSTATETYPE St
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTransform()", D3DERR_INVALIDCALL, currentUID);
@@ -1811,7 +1861,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1224,6 +1423,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTransform(D3DTRANSFORMSTATETYPE St
+@@ -1224,6 +1458,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTransform(D3DTRANSFORMSTATETYPE St
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::MultiplyTransform(D3DTRANSFORMSTATETYPE State, CONST D3DMATRIX* pMatrix) {
@@ -1819,7 +1869,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1257,7 +1457,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::MultiplyTransform(D3DTRANSFORMSTATETY
+@@ -1257,7 +1492,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::MultiplyTransform(D3DTRANSFORMSTATETY
  }
  
  template<bool EnableSync>
@@ -1829,7 +1879,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1283,10 +1484,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetViewport(CONST D3DVIEWPORT9* pView
+@@ -1283,10 +1519,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetViewport(CONST D3DVIEWPORT9* pView
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetViewport()", D3DERR_INVALIDCALL, currentUID);
@@ -1842,7 +1892,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1302,7 +1504,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetViewport(D3DVIEWPORT9* pViewport)
+@@ -1302,7 +1539,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetViewport(D3DVIEWPORT9* pViewport)
  }
  
  template<bool EnableSync>
@@ -1852,7 +1902,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1328,10 +1531,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaterial(CONST D3DMATERIAL9* pMate
+@@ -1328,10 +1566,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaterial(CONST D3DMATERIAL9* pMate
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetMaterial()", D3DERR_INVALIDCALL, currentUID);
@@ -1865,7 +1915,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1347,7 +1551,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaterial(D3DMATERIAL9* pMaterial)
+@@ -1347,7 +1586,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaterial(D3DMATERIAL9* pMaterial)
  }
  
  template<bool EnableSync>
@@ -1875,7 +1925,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1383,10 +1588,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetLight(DWORD Index, CONST D3DLIGHT9
+@@ -1383,10 +1623,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetLight(DWORD Index, CONST D3DLIGHT9
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetLight()", D3DERR_INVALIDCALL, currentUID);
@@ -1888,7 +1938,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1402,7 +1608,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLight(DWORD Index, D3DLIGHT9* pLig
+@@ -1402,7 +1643,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLight(DWORD Index, D3DLIGHT9* pLig
  }
  
  template<bool EnableSync>
@@ -1898,7 +1948,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1433,10 +1640,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::LightEnable(DWORD LightIndex, BOOL bE
+@@ -1433,10 +1675,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::LightEnable(DWORD LightIndex, BOOL bE
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("LightEnable()", D3DERR_INVALIDCALL, currentUID);
@@ -1911,7 +1961,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (pEnable == nullptr) {
-@@ -1453,7 +1661,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLightEnable(DWORD Index, BOOL* pEn
+@@ -1453,7 +1696,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLightEnable(DWORD Index, BOOL* pEn
  }
  
  template<bool EnableSync>
@@ -1921,7 +1971,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1485,10 +1694,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipPlane(DWORD Index, CONST float
+@@ -1485,10 +1729,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipPlane(DWORD Index, CONST float
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetClipPlane()", D3DERR_INVALIDCALL, currentUID);
@@ -1934,7 +1984,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1506,7 +1716,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetClipPlane(DWORD Index, float* pPla
+@@ -1506,7 +1751,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetClipPlane(DWORD Index, float* pPla
  }
  
  template<bool EnableSync>
@@ -1944,7 +1994,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    
-@@ -1536,10 +1747,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderState(D3DRENDERSTATETYPE Sta
+@@ -1536,10 +1782,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderState(D3DRENDERSTATETYPE Sta
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetRenderState()", D3DERR_INVALIDCALL, currentUID);
@@ -1957,7 +2007,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1744,7 +1956,8 @@ void Direct3DDevice9Ex_LSS<EnableSync>::StateBlockSetCaptureFlags(D3DSTATEBLOCKT
+@@ -1744,7 +1991,8 @@ void Direct3DDevice9Ex_LSS<EnableSync>::StateBlockSetCaptureFlags(D3DSTATEBLOCKT
  }
  
  template<bool EnableSync>
@@ -1967,7 +2017,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1770,11 +1983,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateStateBlock(D3DSTATEBLOCKTYPE Ty
+@@ -1770,11 +2018,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateStateBlock(D3DSTATEBLOCKTYPE Ty
        c.send_many(Type, (uint32_t) pLssSB->getId());
      }
    }
@@ -1987,7 +2037,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1790,11 +2008,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginStateBlock() {
+@@ -1790,11 +2043,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginStateBlock() {
      ClientMessage c(Commands::IDirect3DDevice9Ex_BeginStateBlock, getId());
      currentUID = c.get_uid();
    }
@@ -2008,7 +2058,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1807,7 +2031,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
+@@ -1807,7 +2066,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
    if (!m_stateRecording) {
      return D3DERR_INVALIDCALL;
    }
@@ -2017,7 +2067,7 @@ index 1abdf20..5a5a91b 100644
  
    UID currentUID = 0;
    {
-@@ -1815,13 +2039,20 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
+@@ -1815,13 +2074,20 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
      ClientMessage c(Commands::IDirect3DDevice9Ex_EndStateBlock, getId());
      currentUID = c.get_uid();
      c.send_data((uint32_t) m_stateRecording->getId());
@@ -2042,7 +2092,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1838,6 +2069,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipStatus(CONST D3DCLIPSTATUS9* p
+@@ -1838,6 +2104,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipStatus(CONST D3DCLIPSTATUS9* p
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetClipStatus(D3DCLIPSTATUS9* pClipStatus) {
@@ -2050,7 +2100,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1872,6 +2104,7 @@ namespace {
+@@ -1872,6 +2139,7 @@ namespace {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
@@ -2058,7 +2108,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Stage) || ppTexture == nullptr) {
-@@ -1915,7 +2148,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTexture(DWORD Stage, IDirect3DBase
+@@ -1915,7 +2183,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTexture(DWORD Stage, IDirect3DBase
  }
  
  template<bool EnableSync>
@@ -2068,7 +2118,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1961,6 +2195,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
+@@ -1961,6 +2230,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
        }
        type = pTexture->GetType();
      }
@@ -2084,7 +2134,7 @@ index 1abdf20..5a5a91b 100644
      if (m_stateRecording) {
        m_stateRecording->m_captureState.textures[idx] = std::move(objectRef);
        m_stateRecording->m_captureState.textureTypes[idx] = type;
-@@ -1977,7 +2220,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
+@@ -1977,7 +2255,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
      c.send_many(Stage, (uint32_t) pD3DObject);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()", D3DERR_INVALIDCALL, currentUID);
@@ -2093,7 +2143,7 @@ index 1abdf20..5a5a91b 100644
  
  namespace {
    enum TextureStageStateType {
-@@ -2029,6 +2272,7 @@ namespace {
+@@ -2029,6 +2307,7 @@ namespace {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD* pValue) {
@@ -2101,7 +2151,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Stage) || pValue == nullptr) {
-@@ -2047,7 +2291,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTextureStageState(DWORD Stage, D3D
+@@ -2047,7 +2326,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTextureStageState(DWORD Stage, D3D
  }
  
  template<bool EnableSync>
@@ -2111,7 +2161,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Stage >= caps::MaxSimultaneousTextures) {
-@@ -2084,10 +2329,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTextureStageState(DWORD Stage, D3D
+@@ -2084,10 +2364,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTextureStageState(DWORD Stage, D3D
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTextureStageState()", D3DERR_INVALIDCALL, currentUID);
@@ -2124,7 +2174,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Sampler) || pValue == nullptr) {
-@@ -2106,7 +2352,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSamplerState(DWORD Sampler, D3DSAM
+@@ -2106,7 +2387,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSamplerState(DWORD Sampler, D3DSAM
  }
  
  template<bool EnableSync>
@@ -2134,7 +2184,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Sampler)) {
-@@ -2144,10 +2391,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSamplerState(DWORD Sampler, D3DSAM
+@@ -2144,10 +2426,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSamplerState(DWORD Sampler, D3DSAM
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetSamplerState()", D3DERR_INVALIDCALL, currentUID);
@@ -2147,7 +2197,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2164,6 +2412,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ValidateDevice(DWORD* pNumPasses) {
+@@ -2164,6 +2447,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ValidateDevice(DWORD* pNumPasses) {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPaletteEntries(UINT PaletteNumber, CONST PALETTEENTRY* pEntries) {
@@ -2155,7 +2205,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2180,6 +2429,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPaletteEntries(UINT PaletteNumber,
+@@ -2180,6 +2464,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPaletteEntries(UINT PaletteNumber,
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPaletteEntries(UINT PaletteNumber, PALETTEENTRY* pEntries) {
@@ -2163,7 +2213,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2196,6 +2446,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPaletteEntries(UINT PaletteNumber,
+@@ -2196,6 +2481,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPaletteEntries(UINT PaletteNumber,
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCurrentTexturePalette(UINT PaletteNumber) {
@@ -2171,7 +2221,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -2207,6 +2458,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCurrentTexturePalette(UINT Palette
+@@ -2207,6 +2493,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCurrentTexturePalette(UINT Palette
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCurrentTexturePalette(UINT* pPaletteNumber) {
@@ -2179,7 +2229,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2222,7 +2474,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCurrentTexturePalette(UINT* pPalet
+@@ -2222,7 +2509,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCurrentTexturePalette(UINT* pPalet
  }
  
  template<bool EnableSync>
@@ -2189,7 +2239,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2248,10 +2501,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetScissorRect(CONST RECT* pRect) {
+@@ -2248,10 +2536,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetScissorRect(CONST RECT* pRect) {
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetScissorRect()", D3DERR_INVALIDCALL, currentUID);
@@ -2202,7 +2252,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2267,7 +2521,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetScissorRect(RECT* pRect) {
+@@ -2267,7 +2556,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetScissorRect(RECT* pRect) {
  }
  
  template<bool EnableSync>
@@ -2212,7 +2262,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -2288,7 +2543,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSoftwareVertexProcessing(BOOL bSof
+@@ -2288,7 +2578,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSoftwareVertexProcessing(BOOL bSof
    DeviceBridge::pop_front();
  
    return hresult;
@@ -2221,7 +2271,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  int Direct3DDevice9Ex_LSS<EnableSync>::GetSoftwareVertexProcessing() {
-@@ -2303,7 +2558,8 @@ int Direct3DDevice9Ex_LSS<EnableSync>::GetSoftwareVertexProcessing() {
+@@ -2303,7 +2593,8 @@ int Direct3DDevice9Ex_LSS<EnableSync>::GetSoftwareVertexProcessing() {
  }
  
  template<bool EnableSync>
@@ -2231,7 +2281,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
    UID currentUID = 0;
    {
-@@ -2318,7 +2574,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetNPatchMode(float nSegments) {
+@@ -2318,7 +2609,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetNPatchMode(float nSegments) {
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetNPatchMode()", D3DERR_INVALIDCALL, currentUID);
@@ -2240,7 +2290,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  float Direct3DDevice9Ex_LSS<EnableSync>::GetNPatchMode() {
-@@ -2333,7 +2589,8 @@ float Direct3DDevice9Ex_LSS<EnableSync>::GetNPatchMode() {
+@@ -2333,7 +2624,8 @@ float Direct3DDevice9Ex_LSS<EnableSync>::GetNPatchMode() {
  }
  
  template<bool EnableSync>
@@ -2250,7 +2300,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2343,10 +2600,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitive(D3DPRIMITIVETYPE Primit
+@@ -2343,10 +2635,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitive(D3DPRIMITIVETYPE Primit
      c.send_many(PrimitiveType, StartVertex, PrimitiveCount);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawPrimitive()", D3DERR_INVALIDCALL, currentUID);
@@ -2264,7 +2314,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2356,10 +2614,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitive(D3DPRIMITIVETYPE
+@@ -2356,10 +2649,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitive(D3DPRIMITIVETYPE
      c.send_many(Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawIndexedPrimitive()", D3DERR_INVALIDCALL, currentUID);
@@ -2278,7 +2328,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2375,10 +2634,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitiveUP(D3DPRIMITIVETYPE Prim
+@@ -2375,10 +2669,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitiveUP(D3DPRIMITIVETYPE Prim
      c.send_data(VertexStreamZeroStride);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawPrimitiveUP()", D3DERR_INVALIDCALL, currentUID);
@@ -2292,7 +2342,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2396,10 +2656,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitiveUP(D3DPRIMITIVETY
+@@ -2396,10 +2691,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitiveUP(D3DPRIMITIVETY
      c.send_data(vertexDataSize, (void*) pVertexStreamZeroData);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawIndexedPrimitiveUP()", D3DERR_INVALIDCALL, currentUID);
@@ -2306,7 +2356,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -2424,10 +2685,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ProcessVertices(UINT SrcStartIndex, U
+@@ -2424,10 +2720,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ProcessVertices(UINT SrcStartIndex, U
      c.send_data(Flags);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("ProcessVertices()", D3DERR_INVALIDCALL, currentUID);
@@ -2320,7 +2370,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (pVertexElements == nullptr || ppDecl == nullptr) {
-@@ -2454,11 +2716,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexDeclaration(CONST D3DVERT
+@@ -2454,11 +2751,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexDeclaration(CONST D3DVERT
        c.send_data((uint32_t) pLssVtxDecl->getId());
      }
    }
@@ -2342,7 +2392,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2477,10 +2746,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexDeclaration(IDirect3DVertexD
+@@ -2477,10 +2781,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexDeclaration(IDirect3DVertexD
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexDeclaration()", D3DERR_INVALIDCALL, currentUID);
@@ -2355,7 +2405,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2500,7 +2770,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexDeclaration(IDirect3DVertexD
+@@ -2500,7 +2805,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexDeclaration(IDirect3DVertexD
  }
  
  template<bool EnableSync>
@@ -2365,7 +2415,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2516,10 +2787,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetFVF(DWORD FVF) {
+@@ -2516,10 +2822,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetFVF(DWORD FVF) {
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetFVF()", D3DERR_INVALIDCALL, currentUID);
@@ -2378,7 +2428,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2535,7 +2807,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFVF(DWORD* pFVF) {
+@@ -2535,7 +2842,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFVF(DWORD* pFVF) {
  }
  
  template<bool EnableSync>
@@ -2388,7 +2438,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2565,11 +2838,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexShader(CONST DWORD* pFunc
+@@ -2565,11 +2873,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexShader(CONST DWORD* pFunc
      c.send_data(dataSize, (void*) pFunction);
      
    }
@@ -2410,7 +2460,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2594,10 +2874,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShader(IDirect3DVertexShader
+@@ -2594,10 +2909,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShader(IDirect3DVertexShader
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShader()", D3DERR_INVALIDCALL, currentUID);
@@ -2423,7 +2473,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2620,7 +2901,8 @@ using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;
+@@ -2620,7 +2936,8 @@ using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;
  using ConstantType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ConstantType;
  
  template<bool EnableSync>
@@ -2433,7 +2483,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2649,10 +2931,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantF(UINT StartRe
+@@ -2649,10 +2966,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantF(UINT StartRe
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2446,7 +2496,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2674,7 +2957,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantF(UINT StartRe
+@@ -2674,7 +2992,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantF(UINT StartRe
  }
  
  template<bool EnableSync>
@@ -2456,7 +2506,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2702,10 +2986,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantI(UINT StartRe
+@@ -2702,10 +3021,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantI(UINT StartRe
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantI()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2469,7 +2519,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2728,7 +3013,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantI(UINT StartRe
+@@ -2728,7 +3048,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantI(UINT StartRe
  }
  
  template<bool EnableSync>
@@ -2479,7 +2529,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2757,10 +3043,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantB(UINT StartRe
+@@ -2757,10 +3078,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantB(UINT StartRe
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantB()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2492,7 +2542,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2782,7 +3069,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantB(UINT StartRe
+@@ -2782,7 +3104,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantB(UINT StartRe
  }
  
  template<bool EnableSync>
@@ -2502,7 +2552,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    auto* const pLssStreamData = bridge_cast<Direct3DVertexBuffer9_LSS*>(pStreamData);
-@@ -2791,6 +3079,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
+@@ -2791,6 +3114,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
    {
      {
        BRIDGE_DEVICE_LOCKGUARD();
@@ -2521,7 +2571,7 @@ index 1abdf20..5a5a91b 100644
        if (m_stateRecording) {
          m_stateRecording->m_captureState.streams[StreamNumber] = MakeD3DAutoPtr(pLssStreamData);
          if (pStreamData != nullptr) {
-@@ -2808,16 +3108,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
+@@ -2808,16 +3143,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
        }
      }
      {
@@ -2542,7 +2592,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2839,7 +3140,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSource(UINT StreamNumber, ID
+@@ -2839,7 +3175,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSource(UINT StreamNumber, ID
  }
  
  template<bool EnableSync>
@@ -2552,7 +2602,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2860,10 +3162,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSourceFreq(UINT StreamNumber
+@@ -2860,10 +3197,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSourceFreq(UINT StreamNumber
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetStreamSourceFreq()", D3DERR_INVALIDCALL, currentUID);
@@ -2565,7 +2615,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Divider == nullptr) {
-@@ -2877,7 +3180,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSourceFreq(UINT StreamNumber
+@@ -2877,7 +3215,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSourceFreq(UINT StreamNumber
  }
  
  template<bool EnableSync>
@@ -2575,7 +2625,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    auto* const pLssIndexData = bridge_cast<Direct3DIndexBuffer9_LSS*>(pIndexData);
-@@ -2886,6 +3190,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
+@@ -2886,6 +3225,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
    {
      {
        BRIDGE_DEVICE_LOCKGUARD();
@@ -2591,7 +2641,7 @@ index 1abdf20..5a5a91b 100644
        if (m_stateRecording) {
          m_stateRecording->m_captureState.indices = MakeD3DAutoPtr(pLssIndexData);
          m_stateRecording->m_dirtyFlags.indices = true;
-@@ -2894,16 +3207,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
+@@ -2894,16 +3242,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
        }
      }
      {
@@ -2611,7 +2661,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2923,7 +3236,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetIndices(IDirect3DIndexBuffer9** pp
+@@ -2923,7 +3271,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetIndices(IDirect3DIndexBuffer9** pp
  }
  
  template<bool EnableSync>
@@ -2621,7 +2671,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
   
-@@ -2957,11 +3271,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreatePixelShader(CONST DWORD* pFunct
+@@ -2957,11 +3306,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreatePixelShader(CONST DWORD* pFunct
      c.send_data(dataSize);
      c.send_data(dataSize, (void*) pFunction);
    }
@@ -2643,7 +2693,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    Direct3DPixelShader9_LSS* pLssPixelShader = bridge_cast<Direct3DPixelShader9_LSS*>(pShader);
-@@ -2982,10 +3303,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShader(IDirect3DPixelShader9*
+@@ -2982,10 +3338,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShader(IDirect3DPixelShader9*
      c.send_data(id);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShader()", D3DERR_INVALIDCALL, currentUID);
@@ -2656,7 +2706,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3005,7 +3327,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShader(IDirect3DPixelShader9*
+@@ -3005,7 +3362,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShader(IDirect3DPixelShader9*
  }
  
  template<bool EnableSync>
@@ -2666,7 +2716,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3029,10 +3352,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantF(UINT StartReg
+@@ -3029,10 +3387,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantF(UINT StartReg
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2679,7 +2729,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3049,7 +3373,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantF(UINT StartReg
+@@ -3049,7 +3408,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantF(UINT StartReg
  }
  
  template<bool EnableSync>
@@ -2689,7 +2739,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3072,10 +3397,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantI(UINT StartReg
+@@ -3072,10 +3432,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantI(UINT StartReg
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantI()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2702,7 +2752,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
  
    HRESULT hresult = D3DERR_INVALIDCALL;
-@@ -3087,7 +3413,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantI(UINT StartReg
+@@ -3087,7 +3448,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantI(UINT StartReg
  }
  
  template<bool EnableSync>
@@ -2712,7 +2762,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3110,10 +3437,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantB(UINT StartReg
+@@ -3110,10 +3472,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantB(UINT StartReg
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantB()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2725,7 +2775,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3127,6 +3455,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantB(UINT StartReg
+@@ -3127,6 +3490,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantB(UINT StartReg
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawRectPatch(UINT Handle, CONST float* pNumSegs, CONST D3DRECTPATCH_INFO* pRectPatchInfo) {
@@ -2733,7 +2783,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3134,6 +3463,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawRectPatch(UINT Handle, CONST floa
+@@ -3134,6 +3498,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawRectPatch(UINT Handle, CONST floa
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawTriPatch(UINT Handle, CONST float* pNumSegs, CONST D3DTRIPATCH_INFO* pTriPatchInfo) {
@@ -2741,7 +2791,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3141,6 +3471,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawTriPatch(UINT Handle, CONST float
+@@ -3141,6 +3506,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawTriPatch(UINT Handle, CONST float
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DeletePatch(UINT Handle) {
@@ -2749,7 +2799,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3148,6 +3479,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DeletePatch(UINT Handle) {
+@@ -3148,6 +3514,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DeletePatch(UINT Handle) {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateQuery(D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) {
@@ -2757,7 +2807,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    // MSDN: This parameter can be set to NULL to see if a query is supported. 
-@@ -3164,11 +3496,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateQuery(D3DQUERYTYPE Type, IDirec
+@@ -3164,11 +3531,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateQuery(D3DQUERYTYPE Type, IDirec
      currentUID = c.get_uid();
      c.send_many(Type, (uint32_t) pLssQuery->getId());
    }
@@ -2775,7 +2825,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3183,10 +3519,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetConvolutionMonoKernel(UINT width,
+@@ -3183,10 +3554,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetConvolutionMonoKernel(UINT width,
      c.send_data(sizeof(float) * height, (void*) columns);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetConvolutionMonoKernel()", E_FAIL, currentUID);
@@ -2789,7 +2839,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3212,10 +3549,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ComposeRects(IDirect3DSurface9* pSrc,
+@@ -3212,10 +3584,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ComposeRects(IDirect3DSurface9* pSrc,
      }
    }
    return D3DERR_INVALIDCALL;
@@ -2803,7 +2853,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    assert(m_ex);
-@@ -3224,7 +3563,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
+@@ -3224,7 +3598,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
    // out here so we don't spend time waiting on the Present semaphore or trying
    // to send keyboard state to the server.
    if (!gbBridgeRunning) {
@@ -2812,7 +2862,7 @@ index 1abdf20..5a5a91b 100644
    }
  
    return m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags);
-@@ -3232,8 +3571,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
+@@ -3232,8 +3606,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetGPUThreadPriority(INT* pPriority) {
@@ -2825,7 +2875,7 @@ index 1abdf20..5a5a91b 100644
  
    // Function does not claim to support returning D3DERR_INVALIDCALL
    if (pPriority == nullptr) {
-@@ -3249,6 +3592,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetGPUThreadPriority(INT* pPriority)
+@@ -3249,6 +3627,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetGPUThreadPriority(INT* pPriority)
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetGPUThreadPriority(INT Priority) {
@@ -2833,7 +2883,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -3260,6 +3604,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetGPUThreadPriority(INT Priority) {
+@@ -3260,6 +3639,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetGPUThreadPriority(INT Priority) {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::WaitForVBlank(UINT iSwapChain) {
@@ -2841,7 +2891,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -3269,6 +3614,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::WaitForVBlank(UINT iSwapChain) {
+@@ -3269,6 +3649,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::WaitForVBlank(UINT iSwapChain) {
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckResourceResidency(IDirect3DResource9** pResourceArray, UINT32 NumResources) {
@@ -2849,7 +2899,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -3277,6 +3623,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckResourceResidency(IDirect3DResou
+@@ -3277,6 +3658,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckResourceResidency(IDirect3DResou
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaximumFrameLatency(UINT MaxLatency) {
@@ -2857,7 +2907,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -3288,6 +3635,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaximumFrameLatency(UINT MaxLatenc
+@@ -3288,6 +3670,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaximumFrameLatency(UINT MaxLatenc
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaximumFrameLatency(UINT* pMaxLatency) {
@@ -2865,7 +2915,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3303,7 +3651,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaximumFrameLatency(UINT* pMaxLate
+@@ -3303,7 +3686,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaximumFrameLatency(UINT* pMaxLate
  }
  
  template<bool EnableSync>
@@ -2875,7 +2925,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3319,10 +3668,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckDeviceState(HWND hDestinationWin
+@@ -3319,10 +3703,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckDeviceState(HWND hDestinationWin
    DeviceBridge::pop_front();
  
    return res;
@@ -2890,7 +2940,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3353,11 +3704,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTargetEx(UINT Width, UINT
+@@ -3353,11 +3739,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTargetEx(UINT Width, UINT
      c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Lockable, Usage, pLssSurface->getId());
    }
  
@@ -2913,7 +2963,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3366,18 +3725,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
+@@ -3366,18 +3760,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
      return D3DERR_INVALIDCALL;
    }
  
@@ -2934,7 +2984,7 @@ index 1abdf20..5a5a91b 100644
    (*ppSurface) = (IDirect3DSurface9*) pLssSurface;
  
    UID currentUID = 0;
-@@ -3388,11 +3739,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
+@@ -3388,11 +3774,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
      c.send_many(Width, Height, Format, Pool, Usage, pLssSurface->getId());
    }
  
@@ -2957,7 +3007,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3421,53 +3780,50 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurfaceEx(UINT Widt
+@@ -3421,53 +3815,50 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurfaceEx(UINT Widt
      c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Discard, Usage, pLssSurface->getId());
    }
  
@@ -3041,7 +3091,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3501,7 +3857,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayModeEx(UINT iSwapChain, D3D
+@@ -3501,7 +3892,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayModeEx(UINT iSwapChain, D3D
    }
    DeviceBridge::pop_front();
    return hresult;
@@ -3050,7 +3100,7 @@ index 1abdf20..5a5a91b 100644
  
  using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;
  using ConstantType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ConstantType;
-@@ -3517,10 +3873,60 @@ HRESULT BaseDirect3DDevice9Ex_LSS::setShaderConstants(const uint32_t startRegist
+@@ -3517,10 +3908,60 @@ HRESULT BaseDirect3DDevice9Ex_LSS::setShaderConstants(const uint32_t startRegist
    const auto [commonHresult, adjCount] =
      commonGetSetConstants<ShaderT, ConstantT, T>(startRegister, pConstantData, count);
    if (!SUCCEEDED(commonHresult) || adjCount == 0) {
@@ -3111,7 +3161,7 @@ index 1abdf20..5a5a91b 100644
      if constexpr (ConstantT == ConstantType::Float) {
        const size_t size = adjCount * sizeof(Vec4f);
        std::memcpy(set.fConsts[startRegister].data, pConstantData, size);
-@@ -3624,13 +4030,13 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
+@@ -3624,13 +4065,13 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
                                                                              const uint32_t count) {
    const     uint32_t regCountHardware = ShaderConstants::getHardwareRegCount<ShaderT, ConstantT>();
    constexpr uint32_t regCountSoftware = ShaderConstants::getSoftwareRegCount<ShaderT, ConstantT>();
@@ -3130,7 +3180,7 @@ index 1abdf20..5a5a91b 100644
    if (adjCount == 0) {
      return { D3D_OK, adjCount };
    }
-@@ -3642,6 +4048,10 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
+@@ -3642,6 +4083,10 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetState() {
@@ -3141,7 +3191,7 @@ index 1abdf20..5a5a91b 100644
    for (uint32_t stageIdx = 0; stageIdx < kNumStageSamplers; ++stageIdx) {
      // Reset Texture States
      m_state.textureStageStates[stageIdx][TextureStageStateType::ColorOp] = stageIdx == 0 ? D3DTOP_MODULATE : D3DTOP_DISABLE;
-@@ -3876,31 +4286,32 @@ void Direct3DDevice9Ex_LSS<EnableSync>::initImplicitDepthStencil() {
+@@ -3876,31 +4321,32 @@ void Direct3DDevice9Ex_LSS<EnableSync>::initImplicitDepthStencil() {
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::destroyImplicitObjects() {
@@ -3214,16 +3264,21 @@ index df90d5f..33ca519 100644
  
  #include <type_traits>
  
-@@ -57,6 +62,8 @@ public:
+@@ -57,6 +62,13 @@ public:
  #endif
  
  protected:
 +  bridge_reset::ClientState m_resetState;
++  uint32_t m_hostExtensionState=0; // unknown, ready, unavailable
++  DWORD m_hostExtensionThread=0;
++public:
++  HRESULT submitHostExtension(uint32_t channel,uint32_t type,const void* data,uint32_t bytes);
++protected:
 +  HRESULT receiveResetResponse(const char* api, uint32_t uid);
    // Releases the internal objects, if any.
    void releaseInternalObjects(bool resetState = true);
    void onDestroy() override;
-@@ -74,6 +81,12 @@ public:
+@@ -74,6 +86,12 @@ public:
      }
      initImplicitObjects(presParams);
      ResetState();
@@ -3236,7 +3291,7 @@ index df90d5f..33ca519 100644
  
      if (!(createParams.BehaviorFlags & D3DCREATE_FPU_PRESERVE)) {
        setupFPU();
-@@ -229,7 +242,9 @@ public:
+@@ -229,7 +247,9 @@ public:
  private:
    bool m_bIsDestroying = false;
  
@@ -3247,7 +3302,7 @@ index df90d5f..33ca519 100644
    HRESULT internalGetDeviceCaps(D3DCAPS9* pCaps);
  
    void initImplicitObjects(const D3DPRESENT_PARAMETERS& presParam);
-@@ -241,4 +256,3 @@ private:
+@@ -241,4 +261,3 @@ private:
    HRESULT UpdateTextureImpl(IDirect3DBaseTexture9* pSourceTexture, IDirect3DBaseTexture9* pDestinationTexture);
    void setupFPU();
  };
@@ -11759,7 +11814,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DSurface9_GetDevice:
-@@ -2559,10 +3032,55 @@ void ProcessDeviceCommandQueue() {
+@@ -2559,10 +3032,73 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DSURFACE_DESC, orig_desc);
          const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
          D3DSURFACE_DESC pDesc;
@@ -11769,6 +11824,24 @@ index 86434ec..f403650 100644
          break;
        }
 +      // NV-DXVK start: Forced readback writes only an independent experiment section.
++      case Bridge_HostExtensionActivate:
++      {
++        GET_HND(pHandle);
++        const auto packet=DeviceBridge::get_packet<1>(false);
++        const auto device=lookupHostHandle(gpD3DDevices,pHandle);
++        const HRESULT hr=device&&packet.fields[0]==ldb_extension::Version&&ldb_host::messagesActive()?S_OK:E_NOINTERFACE;
++        ServerMessage response(Commands::Bridge_Response,currentUID);response.send_data(static_cast<uint32_t>(hr));
++        break;
++      }
++      case Bridge_HostExtensionMessage:
++      {
++        GET_HND(pHandle);
++        const auto packet=DeviceBridge::get_packet<2>();
++        const auto device=lookupHostHandle(gpD3DDevices,pHandle);
++        if(device&&packet.fields[0]&&packet.fields[1]&&packet.data&&packet.bytes&&packet.bytes<=ldb_extension::MaxPayload)
++          ldb_host::dispatchMessage(pHandle,device,currentUID,packet.fields[0],packet.fields[1],packet.data,static_cast<uint32_t>(packet.bytes));
++        break;
++      }
 +      case Bridge_TestReadbackRecovery:
 +      {
 +        GET_HND(pHandle);
@@ -11816,7 +11889,7 @@ index 86434ec..f403650 100644
        case IDirect3DSurface9_LockRect:
        {
          // Currently we only recieve calls for LockRect in cases where backbuffer data is to be copied for screenshots
-@@ -2577,38 +3095,146 @@ void ProcessDeviceCommandQueue() {
+@@ -2577,38 +3113,146 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL_OBJ(RECT, pRect);
          PULL_D(Flags);
@@ -11987,7 +12060,7 @@ index 86434ec..f403650 100644
  
          break;
        }
-@@ -2635,6 +3261,8 @@ void ProcessDeviceCommandQueue() {
+@@ -2635,6 +3279,8 @@ void ProcessDeviceCommandQueue() {
          const auto& pVolume = gpD3DVolumes[pHandle];
          safeDestroy(pVolume, pHandle);
          gpD3DVolumes.erase(pHandle);
@@ -11996,7 +12069,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DVolume9_GetDevice:
-@@ -2653,7 +3281,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2653,7 +3299,7 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DVOLUME_DESC, orig_desc);
          const auto& pVolume = gpD3DVolumes[pHandle];
          D3DVOLUME_DESC pDesc;
@@ -12005,7 +12078,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2667,40 +3295,77 @@ void ProcessDeviceCommandQueue() {
+@@ -2667,40 +3313,77 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL_OBJ(D3DBOX, pBox);
          PULL_D(Flags);
@@ -12106,7 +12179,7 @@ index 86434ec..f403650 100644
          break;
        }
  
-@@ -2714,7 +3379,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2714,7 +3397,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DQuery9_Destroy:
        {
          GET_HND(pHandle);
@@ -12115,7 +12188,7 @@ index 86434ec..f403650 100644
          safeDestroy(pQuery, pHandle);
          gpD3DQuery.erase(pHandle);
          break;
-@@ -2729,8 +3394,8 @@ void ProcessDeviceCommandQueue() {
+@@ -2729,8 +3412,8 @@ void ProcessDeviceCommandQueue() {
        {
          GET_HND(pHandle);
          PULL(DWORD, dwIssueFlags);
@@ -12126,7 +12199,7 @@ index 86434ec..f403650 100644
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
        }
-@@ -2739,25 +3404,37 @@ void ProcessDeviceCommandQueue() {
+@@ -2739,25 +3422,37 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL(DWORD, dwSize);
          PULL(DWORD, dwGetDataFlags);
@@ -12174,7 +12247,7 @@ index 86434ec..f403650 100644
          break;
        }
  
-@@ -2769,7 +3446,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2769,7 +3464,7 @@ void ProcessDeviceCommandQueue() {
          PULL_U(i);
          const int length = DeviceBridge::getReaderChannel().data->peek();
          void* text = nullptr;
@@ -12183,7 +12256,7 @@ index 86434ec..f403650 100644
          std::stringstream ss;
          ss << "DebugMessage. i = " << i << ", length = " << length << " = " << size << ", text = '" << (char*) text << "'";
          Logger::info(ss.str().c_str());
-@@ -2792,26 +3469,37 @@ void ProcessDeviceCommandQueue() {
+@@ -2792,26 +3487,37 @@ void ProcessDeviceCommandQueue() {
          GET_HDR_VAL(_allocId);
          const auto allocId = (SharedHeap::AllocId) _allocId;
          PULL_U(chunkId);
@@ -12223,7 +12296,7 @@ index 86434ec..f403650 100644
          break;
        }
        /*
-@@ -3156,11 +3844,11 @@ void ProcessDeviceCommandQueue() {
+@@ -3156,11 +3862,11 @@ void ProcessDeviceCommandQueue() {
        case RemixApi_SetConfigVariable:
        {
          void* var_ptr = nullptr;
@@ -12237,7 +12310,7 @@ index 86434ec..f403650 100644
          std::string value_str((const char*) value_ptr, value_size);
  
          remixapi::g_remix.SetConfigVariable(var_str.c_str(), value_str.c_str());
-@@ -3191,41 +3879,29 @@ void ProcessDeviceCommandQueue() {
+@@ -3191,41 +3897,29 @@ void ProcessDeviceCommandQueue() {
        Logger::warn("Data not in sync");
      }
      assert(CHECK_DATA_OFFSET);
@@ -12289,7 +12362,7 @@ index 86434ec..f403650 100644
    }
  }
  
-@@ -3268,14 +3944,26 @@ bool InitializeD3D() {
+@@ -3268,14 +3962,26 @@ bool InitializeD3D() {
    // If vanilla dxvk is enabled attempt to load that first.
    if (ServerOptions::getUseVanillaDxvk()) {
      Logger::info("Loading standard Non-RTX DXVK d3d9 dll.");
@@ -12319,7 +12392,7 @@ index 86434ec..f403650 100644
      // Since vanilla dxvk is diabled attempt loading regular d3d9.dll which
      // could be either the system d3d9 one or our own Remix dxvk flavor of it.
      ghModule = LoadLibraryExA("d3d9.dll", nullptr,
-@@ -3285,6 +3973,10 @@ bool InitializeD3D() {
+@@ -3285,6 +3991,10 @@ bool InitializeD3D() {
    // create the D3D instance used for the lifetime of this process.
    if (ghModule != nullptr) {
      auto Direct3DCreate9 = (D3DC9) GetProcAddress(ghModule, "Direct3DCreate9");
@@ -12330,7 +12403,7 @@ index 86434ec..f403650 100644
      if (nullptr == (gpD3D = Direct3DCreate9(D3D_SDK_VERSION))) {
        Logger::err(format_string("D3D9 interface object creation failed: %ld\n", GetLastError()));
        return false;
-@@ -3311,6 +4003,10 @@ bool InitializeD3D() {
+@@ -3311,6 +4021,10 @@ bool InitializeD3D() {
    }
  
    CheckD3D9Type(ghModule);
@@ -12341,7 +12414,7 @@ index 86434ec..f403650 100644
    if (bDxvkModuleLoaded) {
      auto queryFeatureVersion = (version::QueryFunc)GetProcAddress(ghModule, version::QueryFuncName);
      if(queryFeatureVersion == NULL) {
-@@ -3343,18 +4039,30 @@ bool InitializeD3D() {
+@@ -3343,18 +4057,30 @@ bool InitializeD3D() {
  }
  
  void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
@@ -12381,7 +12454,7 @@ index 86434ec..f403650 100644
  
    // Give the server some time to shut down, but then force quit so it doesn't hang forever
    uint32_t numRetries = 0;
-@@ -3371,7 +4079,7 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
+@@ -3371,7 +4097,7 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
  }
  
  bool RegisterExitCallback(const uint32_t hProcess) {
@@ -12390,7 +12463,7 @@ index 86434ec..f403650 100644
    if (!result) {
      DWORD error = GetLastError();
      Logger::err(format_string("RegisterExitCallback() failed with error code %d", error));
-@@ -3480,30 +4188,74 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3480,30 +4206,74 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      return 1;
    }
  
@@ -12475,7 +12548,7 @@ index 86434ec..f403650 100644
    if (wcscmp(argList[1], BRIDGE_VERSION_W) != 0) {
      Logger::err(format_string("Client (%ls) and server (%s) version numbers do not match. Mixed version runtime execution is currently not supported! Exiting...", argList[1], BRIDGE_VERSION));
      LocalFree(argList);
-@@ -3511,6 +4263,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3511,6 +4281,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    LocalFree(argList);
  
@@ -12488,7 +12561,7 @@ index 86434ec..f403650 100644
    initModuleBridge();
    initDeviceBridge();
  
-@@ -3541,6 +4299,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3541,6 +4317,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12496,7 +12569,7 @@ index 86434ec..f403650 100644
    }
    Logger::info("Registering exit callback in case client exits unexpectedly.");
    RegisterExitCallback(synResponse.pHandle);
-@@ -3554,6 +4313,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3554,6 +4331,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    const SentryShutdownOnExit sentryShutdownOnExit;
  
@@ -12505,7 +12578,7 @@ index 86434ec..f403650 100644
    // (3) Send ACK to Client. Connection has been established
    Logger::info("Sync request received, sending ACK response...");
    ServerMessage { Commands::Bridge_Ack, (uintptr_t) gpClientMessageChannel->getWorkerThreadId() };
-@@ -3576,6 +4337,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3576,6 +4355,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12513,7 +12586,7 @@ index 86434ec..f403650 100644
    }
    // (5) Ready to listen for incoming commands
    Logger::info("Handshake completed! Now waiting for incoming commands...");
-@@ -3589,12 +4351,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3589,12 +4369,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    bSignalDone.store(true);
    moduleCmdProcessingThread.join();
  
@@ -12531,7 +12604,7 @@ index 86434ec..f403650 100644
    if (ghModule) {
      // Skip unloading the d3d9.dll for now, since it seems to be doing more harm than good
      // especially with other dependencies loaded by dxvk and threads that may deadlock due
-@@ -3610,6 +4376,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3610,6 +4394,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      hWait = NULL;
    }
  
@@ -12542,7 +12615,7 @@ index 86434ec..f403650 100644
    Logger::info("Shutdown cleanup successful, exiting now!");
  
    const auto timeEnd = std::chrono::high_resolution_clock::now();
-@@ -3624,4 +4394,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3624,4 +4412,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      ServerMessage { Commands::Bridge_Ack };
    }
    return 0;
@@ -21701,17 +21774,19 @@ index e38f874..3507697 100644
  /*
   * Copyright (c) 2022-2023, NVIDIA CORPORATION. All rights reserved.
   *
-@@ -443,6 +447,9 @@ namespace Commands {
+@@ -443,6 +447,11 @@ namespace Commands {
      IDirect3DQuery9_GetDataSize,
      IDirect3DQuery9_Issue,
      IDirect3DQuery9_GetData,
 +    // NV-DXVK start: Explicit experiment ID preserves every existing command value.
 +    Bridge_TestReadbackRecovery = 0xff00,
++    Bridge_HostExtensionActivate = 0xff01,
++    Bridge_HostExtensionMessage = 0xff02,
 +    // NV-DXVK end
    };
  
    // Maybe this will be useful...  
-@@ -465,7 +472,7 @@ namespace Commands {
+@@ -465,7 +474,7 @@ namespace Commands {
      kIDirect3DQuery9 = IDirect3DQuery9_QueryInterface
    };
  
@@ -21720,17 +21795,19 @@ index e38f874..3507697 100644
      switch (command) {
      case Bridge_Terminate: return "Terminate";
      case Bridge_Invalid: return "Invalid";
-@@ -836,6 +843,9 @@ namespace Commands {
+@@ -836,6 +845,11 @@ namespace Commands {
      case IDirect3DSurface9_GetContainer: return "IDirect3DSurface9_GetContainer";
      case IDirect3DSurface9_GetDesc: return "IDirect3DSurface9_GetDesc";
      case IDirect3DSurface9_LockRect: return "IDirect3DSurface9_LockRect";
 +    // NV-DXVK start: Experimental recovery protocol.
 +    case Bridge_TestReadbackRecovery: return "Bridge_TestReadbackRecovery";
++    case Bridge_HostExtensionActivate: return "Bridge_HostExtensionActivate";
++    case Bridge_HostExtensionMessage: return "Bridge_HostExtensionMessage";
 +    // NV-DXVK end
      case IDirect3DSurface9_UnlockRect: return "IDirect3DSurface9_UnlockRect";
      case IDirect3DSurface9_GetDC: return "IDirect3DSurface9_GetDC";
      case IDirect3DSurface9_ReleaseDC: return "IDirect3DSurface9_ReleaseDC";
-@@ -865,9 +875,14 @@ namespace Commands {
+@@ -865,9 +879,14 @@ namespace Commands {
      }
    }
  
@@ -22777,7 +22854,7 @@ diff --git a/bridge/src/server/host_extension_api.h b/bridge/src/server/host_ext
 new file mode 100644
 --- /dev/null
 +++ b/bridge/src/server/host_extension_api.h
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,38 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <windows.h>
@@ -22801,22 +22878,35 @@ new file mode 100644
 + OnEvent onEvent=nullptr;
 +};
 +#pragma pack(pop)
++// Optional separately resolved export; V1 lifecycle layout stays unchanged.
++#pragma pack(push,8)
++struct Message {
++ uint32_t size=sizeof(Message),version=Version,deviceId=0,uid=0;
++ uint32_t channel=0,type=0,bytes=0,reserved=0;
++ IDirect3DDevice9* device=nullptr;
++ const void* data=nullptr;
++};
++#pragma pack(pop)
++using OnMessage=void(WINAPI*)(const Message*);
 +using Query=BOOL(WINAPI*)(uint32_t,Api*);
 +#ifdef _WIN64
-+static_assert(sizeof(Event)==48 && sizeof(Api)==16,"host ABI x64");
++static_assert(sizeof(Event)==48 && sizeof(Api)==16 && sizeof(Message)==48,"host ABI x64");
 +#endif
 +}
 diff --git a/bridge/src/server/host_extension_runtime.h b/bridge/src/server/host_extension_runtime.h
 new file mode 100644
 --- /dev/null
 +++ b/bridge/src/server/host_extension_runtime.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,59 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include "host_extension_api.h"
++#include "host_extension_client_api.h"
 +#include <string>
 +namespace ldb_host {
 +inline Api api{};
++inline OnMessage onMessage=nullptr;
++inline bool messagesActive() noexcept {return api.onEvent&&onMessage;}
 +inline HMODULE module=nullptr;
 +inline void(*logger)(const char*)=nullptr;
 +inline bool active() noexcept {return api.onEvent!=nullptr;}
@@ -22846,6 +22936,7 @@ new file mode 100644
 +  }
 +  // Keep code loaded until process exit, even after a callback exception.
 +  module=candidate;api=result;
++  onMessage=reinterpret_cast<OnMessage>(GetProcAddress(candidate,"LDBHostExtensionOnMessageV1"));
 +  note("LDB_HOST_EXTENSION V1 active");
 + }catch(...){note("LDB_HOST_EXTENSION initialization failed");}
 +#else
@@ -22858,6 +22949,66 @@ new file mode 100644
 + if(!callback||!device||!id)return;
 + Event event{};event.kind=kind;event.deviceId=id;event.uid=uid;event.result=static_cast<int32_t>(hr);
 + event.flags=flags;event.device=device;event.swapchain=chain;
-+ try{callback(&event);}catch(...){api.onEvent=nullptr;note("LDB_HOST_EXTENSION disabled after C++ exception");}
++ try{callback(&event);}catch(...){api.onEvent=nullptr;onMessage=nullptr;note("LDB_HOST_EXTENSION disabled after C++ exception");}
 +}
++inline void dispatchMessage(uint32_t id,IDirect3DDevice9* device,uint32_t uid,uint32_t channel,uint32_t type,const void* bytes,uint32_t size) noexcept {
++ if(!messagesActive()||!device||!id||!channel||!type||!bytes||!size||size>ldb_extension::MaxPayload)return;
++ Message m{};m.deviceId=id;m.uid=uid;m.channel=channel;m.type=type;m.bytes=size;m.device=device;m.data=bytes;
++ try{onMessage(&m);}catch(...){api.onEvent=nullptr;onMessage=nullptr;note("LDB_HOST_EXTENSION disabled after message exception");}
++}
++}
+diff --git a/bridge/src/util/host_extension_client_api.h b/bridge/src/util/host_extension_client_api.h
+new file mode 100644
+--- /dev/null
++++ b/bridge/src/util/host_extension_client_api.h
+@@ -0,0 +1,16 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <windows.h>
++#include <unknwn.h>
++#include <cstdint>
++namespace ldb_extension {
++inline constexpr GUID StreamGuid={0x7e3a7bf2,0xa8c1,0x43d3,{0xb1,0x65,0x38,0x8f,0xf1,0x2b,0x65,0x02}};
++constexpr uint32_t Version=1,MaxPayload=16384;
++// QueryInterface on the actual bridge proxy device. Caller owns COM lifetime.
++// Activate is synchronous, once per device. Submit acknowledges publication
++// only; all calls must be on the render command producer thread.
++struct IStream : IUnknown {
++ virtual HRESULT STDMETHODCALLTYPE Activate(uint32_t version)=0;
++ virtual HRESULT STDMETHODCALLTYPE Submit(uint32_t channel,uint32_t type,const void* bytes,uint32_t size)=0;
++};
++}
+diff --git a/bridge/src/client/host_extension_client.h b/bridge/src/client/host_extension_client.h
+new file mode 100644
+--- /dev/null
++++ b/bridge/src/client/host_extension_client.h
+@@ -0,0 +1,29 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include "host_extension_client_api.h"
++#include <atomic>
++#include <new>
++namespace ldb_extension {
++template<class Device> class Stream final : public IStream {
++ std::atomic<ULONG> refs_{1};
++ Device* device_;
++public:
++ explicit Stream(Device* d):device_(d){device_->AddRef();}
++ ~Stream(){device_->Release();}
++ HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override {
++  if(!out)return E_POINTER;*out=nullptr;
++  if(iid==StreamGuid){*out=static_cast<IStream*>(this);AddRef();return S_OK;}
++  return device_->QueryInterface(iid,out);
++ }
++ ULONG STDMETHODCALLTYPE AddRef() override {return ++refs_;}
++ ULONG STDMETHODCALLTYPE Release() override {const auto n=--refs_;if(!n)delete this;return n;}
++ HRESULT STDMETHODCALLTYPE Activate(uint32_t version) override {
++  if(version!=Version)return E_INVALIDARG;
++  return device_->submitHostExtension(0,0,nullptr,0);
++ }
++ HRESULT STDMETHODCALLTYPE Submit(uint32_t channel,uint32_t type,const void* bytes,uint32_t size) override {
++  if(!channel||!type||!bytes||!size||size>MaxPayload)return E_INVALIDARG;
++  return device_->submitHostExtension(channel,type,bytes,size);
++ }
++};
 +}
