@@ -10227,11 +10227,12 @@ index 86434ec..f403650 100644
  /*
   * Copyright (c) 2022-2024, NVIDIA CORPORATION. All rights reserved.
   *
-@@ -19,11 +23,22 @@
+@@ -19,11 +23,23 @@
   * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   * DEALINGS IN THE SOFTWARE.
   */
 +#include "api_wait_commands.h"
++#include "host_extension_runtime.h"
  #include <windows.h>
  
  #include "version.h"
@@ -10250,7 +10251,7 @@ index 86434ec..f403650 100644
  
  #include "util_bridge_assert.h"
  #include "util_circularbuffer.h"
-@@ -32,6 +47,8 @@
+@@ -32,6 +48,8 @@
  #include "util_devicecommand.h"
  #include "util_filesys.h"
  #include "util_guid.h"
@@ -10259,7 +10260,7 @@ index 86434ec..f403650 100644
  #include "util_hack_d3d_debug.h"
  #include "util_messagechannel.h"
  #include "util_modulecommand.h"
-@@ -102,13 +119,100 @@ using namespace remixapi::util;
+@@ -102,13 +120,100 @@ using namespace remixapi::util;
              const DWORD& name = rpcHeader.pHandle;
  #define GET_RES(name, map) \
              GET_HND(name##Handle); \
@@ -10362,7 +10363,7 @@ index 86434ec..f403650 100644
  bool bDxvkModuleLoaded = false;
  std::chrono::steady_clock::time_point gTimeStart;
  
-@@ -152,9 +256,44 @@ std::unordered_map<uint32_t, IDirect3DPixelShader9*> gpD3DPixelShaders;
+@@ -152,9 +257,44 @@ std::unordered_map<uint32_t, IDirect3DPixelShader9*> gpD3DPixelShaders;
  std::unordered_map<uint32_t, IDirect3DSwapChain9*> gpD3DSwapChains;
  std::unordered_map<uint32_t, IDirect3DQuery9*> gpD3DQuery;
  std::unordered_map<uint32_t, void*> gMapRemixApi;
@@ -10408,7 +10409,7 @@ index 86434ec..f403650 100644
  HANDLE hWait;
  
  namespace {
-@@ -179,8 +318,8 @@ static inline void safeDestroy(IUnknown* obj, uint32_t x86handle) {
+@@ -179,8 +319,8 @@ static inline void safeDestroy(IUnknown* obj, uint32_t x86handle) {
    if (obj) {
      const LONG cnt = static_cast<LONG>(obj->Release());
      if (cnt > 0) {
@@ -10419,7 +10420,7 @@ index 86434ec..f403650 100644
      }
    }
  #endif
-@@ -188,6 +327,19 @@ static inline void safeDestroy(IUnknown* obj, uint32_t x86handle) {
+@@ -188,6 +328,19 @@ static inline void safeDestroy(IUnknown* obj, uint32_t x86handle) {
    while (obj && static_cast<LONG>(obj->Release()) > 0);
  }
  
@@ -10439,7 +10440,7 @@ index 86434ec..f403650 100644
  D3DPRESENT_PARAMETERS getPresParamFromRaw(const uint32_t* rawPresentationParameters) {
    D3DPRESENT_PARAMETERS presParam;
    // Set up presentation parameters. We can't just directly cast the structure because the hDeviceWindow
-@@ -223,7 +375,7 @@ HRESULT ReturnSurfaceDataToClient(IDirect3DSurface9* pReturnSurfaceData, HRESULT
+@@ -223,7 +376,7 @@ HRESULT ReturnSurfaceDataToClient(IDirect3DSurface9* pReturnSurfaceData, HRESULT
    }
    // Using surface desc to get width, height of the surface
    D3DSURFACE_DESC pDesc;
@@ -10448,7 +10449,7 @@ index 86434ec..f403650 100644
    if (!SUCCEEDED(hresult)) {
      c.send_data(hresult);
      return hresult;
-@@ -235,28 +387,51 @@ HRESULT ReturnSurfaceDataToClient(IDirect3DSurface9* pReturnSurfaceData, HRESULT
+@@ -235,28 +388,51 @@ HRESULT ReturnSurfaceDataToClient(IDirect3DSurface9* pReturnSurfaceData, HRESULT
  
    // Obtaining raw buffer from the surface and we send this data to client
    D3DLOCKED_RECT lockedRect;
@@ -10507,7 +10508,7 @@ index 86434ec..f403650 100644
    return hresult;
  }
  
-@@ -296,10 +471,17 @@ void ProcessDeviceCommandQueue() {
+@@ -296,10 +472,17 @@ void ProcessDeviceCommandQueue() {
      ZoneScopedN("Process Command");
  #ifdef LOG_SERVER_COMMAND_TIME
      // Take a snapshot of the current tick count for profiling purposes
@@ -10526,7 +10527,7 @@ index 86434ec..f403650 100644
  
  #ifdef _DEBUG
      // If data batching is enabled and the data offset on the comamnd is different from
-@@ -318,6 +500,7 @@ void ProcessDeviceCommandQueue() {
+@@ -318,6 +501,7 @@ void ProcessDeviceCommandQueue() {
          ZoneName(commandStr.c_str(), commandStr.size());
        }
        PULL_U(currentUID);
@@ -10534,7 +10535,7 @@ index 86434ec..f403650 100644
  #if defined(_DEBUG) || defined(DEBUGOPT)
        if (GlobalOptions::getLogServerCommands()) {
          Logger::info("Device Processing: " + toString(rpcHeader.command) + " UID: " + std::to_string(currentUID));
-@@ -338,9 +521,10 @@ void ProcessDeviceCommandQueue() {
+@@ -338,9 +522,10 @@ void ProcessDeviceCommandQueue() {
          uint32_t* rawPresentationParameters = nullptr;
          DeviceBridge::get_data((void**) &rawPresentationParameters);
          D3DPRESENT_PARAMETERS PresentationParameters = getPresParamFromRaw(rawPresentationParameters);
@@ -10546,7 +10547,7 @@ index 86434ec..f403650 100644
          if (!SUCCEEDED(hresult)) {
            std::stringstream ss;
            ss << format_string("CreateDeviceEx() call failed with error code 0x%x", hresult) << std::endl;
-@@ -355,7 +539,7 @@ void ProcessDeviceCommandQueue() {
+@@ -355,7 +540,7 @@ void ProcessDeviceCommandQueue() {
          }
  
          // Send response back to the client
@@ -10555,7 +10556,7 @@ index 86434ec..f403650 100644
          {
            ServerMessage c(Commands::Bridge_Response, currentUID);
            c.send_data(hresult);
-@@ -373,9 +557,16 @@ void ProcessDeviceCommandQueue() {
+@@ -373,9 +558,16 @@ void ProcessDeviceCommandQueue() {
          uint32_t* rawPresentationParameters = nullptr;
          DeviceBridge::get_data((void**) &rawPresentationParameters);
          D3DPRESENT_PARAMETERS PresentationParameters = getPresParamFromRaw(rawPresentationParameters);
@@ -10573,10 +10574,11 @@ index 86434ec..f403650 100644
          if (!SUCCEEDED(hresult)) {
            std::stringstream ss;
            ss << format_string("CreateDevice() call failed with error code 0x%x", hresult) << std::endl;
-@@ -383,6 +574,12 @@ void ProcessDeviceCommandQueue() {
+@@ -383,6 +575,13 @@ void ProcessDeviceCommandQueue() {
          } else {
            Logger::info("Server side D3D9 Device created successfully!");
            gpD3DDevices[pHandle] = (IDirect3DDevice9Ex*) pD3DDevice;
++          ldb_host::dispatch(ldb_host::DeviceCreated, pHandle, pD3DDevice, currentUID);
 +          if (l4d2_observation::memoryMonitoring) {
 +            D3DADAPTER_IDENTIFIER9 adapterInfo {};
 +            if (SUCCEEDED(gpD3D->GetAdapterIdentifier(Adapter, 0, &adapterInfo))) {
@@ -10586,7 +10588,7 @@ index 86434ec..f403650 100644
            if(GlobalOptions::getExposeRemixApi()) {
              remixapi::g_device = (IDirect3DDevice9Ex*) pD3DDevice;
              remixapi::g_remix.dxvk_RegisterD3D9Device(remixapi::g_device);
-@@ -390,7 +587,7 @@ void ProcessDeviceCommandQueue() {
+@@ -390,7 +589,7 @@ void ProcessDeviceCommandQueue() {
          }
  
          // Send response back to the client
@@ -10595,7 +10597,7 @@ index 86434ec..f403650 100644
          {
            ServerMessage c(Commands::Bridge_Response, currentUID);
            c.send_data(hresult);
-@@ -426,9 +623,10 @@ void ProcessDeviceCommandQueue() {
+@@ -426,9 +625,10 @@ void ProcessDeviceCommandQueue() {
          PULL(DWORD, Usage);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -10607,7 +10609,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -444,9 +642,10 @@ void ProcessDeviceCommandQueue() {
+@@ -444,9 +644,10 @@ void ProcessDeviceCommandQueue() {
          PULL(DWORD, Usage);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -10619,7 +10621,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -464,9 +663,10 @@ void ProcessDeviceCommandQueue() {
+@@ -464,9 +665,10 @@ void ProcessDeviceCommandQueue() {
          PULL(DWORD, Usage);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -10631,7 +10633,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -483,6 +683,7 @@ void ProcessDeviceCommandQueue() {
+@@ -483,6 +685,7 @@ void ProcessDeviceCommandQueue() {
          IDirect3DSwapChain9* pSwapChain = nullptr;
          const auto hresult = pD3DDevice->GetSwapChain(0, &pSwapChain);
          if (SUCCEEDED(hresult)) {
@@ -10639,7 +10641,7 @@ index 86434ec..f403650 100644
            gpD3DSwapChains[pClientSwapchain] = pSwapChain;
          }
          break;
-@@ -495,7 +696,9 @@ void ProcessDeviceCommandQueue() {
+@@ -495,7 +698,9 @@ void ProcessDeviceCommandQueue() {
          IDirect3DSurface9* pBackbuffer = nullptr;
          const auto hresult = pD3DDevice->GetBackBuffer(0, index, D3DBACKBUFFER_TYPE_MONO, &pBackbuffer);
          if (SUCCEEDED(hresult)) {
@@ -10649,7 +10651,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          break;
-@@ -507,7 +710,9 @@ void ProcessDeviceCommandQueue() {
+@@ -507,7 +712,9 @@ void ProcessDeviceCommandQueue() {
          IDirect3DSurface9* pDepthStencil = nullptr;
          const auto hresult = pD3DDevice->GetDepthStencilSurface(&pDepthStencil);
          if (SUCCEEDED(hresult)) {
@@ -10659,7 +10661,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          break;
-@@ -518,7 +723,9 @@ void ProcessDeviceCommandQueue() {
+@@ -518,7 +725,10 @@ void ProcessDeviceCommandQueue() {
          break;
        case IDirect3DDevice9Ex_Destroy:
        {
@@ -10667,10 +10669,11 @@ index 86434ec..f403650 100644
 +        // Cleanup is idempotent, including a wrapper whose backend creation failed.
 +        GET_HND(pD3DDeviceHandle);
 +        const auto pD3DDevice = lookupHostHandle(gpD3DDevices, pD3DDeviceHandle);
++        ldb_host::dispatch(ldb_host::DeviceDestroy, pD3DDeviceHandle, pD3DDevice, currentUID);
          safeDestroy(pD3DDevice, pD3DDeviceHandle);
          gpD3DDevices.erase(pD3DDeviceHandle);
          break;
-@@ -527,7 +734,8 @@ void ProcessDeviceCommandQueue() {
+@@ -527,7 +737,8 @@ void ProcessDeviceCommandQueue() {
        {
          GET_RES(pD3DDevice, gpD3DDevices);
          const auto hresult = pD3DDevice->TestCooperativeLevel();
@@ -10680,7 +10683,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_GetAvailableTextureMem:
-@@ -561,8 +769,14 @@ void ProcessDeviceCommandQueue() {
+@@ -561,8 +772,14 @@ void ProcessDeviceCommandQueue() {
        {
  
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -10696,7 +10699,7 @@ index 86434ec..f403650 100644
          BRIDGE_ASSERT_LOG(SUCCEEDED(hresult), "Issue retrieving D3D9 device specific information");
          {
            ServerMessage c(Commands::Bridge_Response, currentUID);
-@@ -632,9 +846,11 @@ void ProcessDeviceCommandQueue() {
+@@ -632,9 +849,11 @@ void ProcessDeviceCommandQueue() {
          uint32_t* rawPresentationParameters = nullptr;
          DeviceBridge::get_data((void**) &rawPresentationParameters);
          D3DPRESENT_PARAMETERS PresentationParameters = getPresParamFromRaw(rawPresentationParameters);
@@ -10708,7 +10711,7 @@ index 86434ec..f403650 100644
            gpD3DSwapChains[pHandle] = pSwapChain;
          }
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -646,8 +862,13 @@ void ProcessDeviceCommandQueue() {
+@@ -646,8 +865,13 @@ void ProcessDeviceCommandQueue() {
          PULL_U(iSwapChain);
          IDirect3DSwapChain9* pSwapChain = nullptr;
          const auto hresult = pD3DDevice->GetSwapChain(iSwapChain, &pSwapChain);
@@ -10724,7 +10727,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_GetNumberOfSwapChains:
-@@ -664,19 +885,31 @@ void ProcessDeviceCommandQueue() {
+@@ -664,19 +888,33 @@ void ProcessDeviceCommandQueue() {
          uint32_t* rawPresentationParameters = nullptr;
          DeviceBridge::get_data((void**) &rawPresentationParameters);
          D3DPRESENT_PARAMETERS PresentationParameters = getPresParamFromRaw(rawPresentationParameters);
@@ -10746,8 +10749,10 @@ index 86434ec..f403650 100644
 +        const HRESULT swapchainResult = pD3DDevice->GetSwapChain(0, &pSwapChain);
 +        if (pSwapChain) { pSwapChain->Release(); }
 +        const auto resetStart = GetTickCount64();
++        ldb_host::dispatch(ldb_host::BeforeReset, pD3DDeviceHandle, pD3DDevice, currentUID);
 +        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
 +          ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });
++        ldb_host::dispatch(ldb_host::AfterReset, pD3DDeviceHandle, pD3DDevice, currentUID, hresult);
 +        char message[768] {};
 +        sprintf_s(message,
 +          "event=reset_backend_result api=Reset object_id=0x%x uid=%u hresult=0x%08lx swapchain_hresult=0x%08lx size=%ux%u format=%u backbuffers=%u windowed=%u window=%p window_valid=%u swap_effect=%u multisample=%u quality=%u interval=0x%x duration_ms=%llu surface_queries=%llu query_mismatches=%llu",
@@ -10768,7 +10773,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_ResetEx:
-@@ -689,26 +922,38 @@ void ProcessDeviceCommandQueue() {
+@@ -689,26 +927,40 @@ void ProcessDeviceCommandQueue() {
          PULL_DATA(sizeof(D3DDISPLAYMODEEX), pFullscreenDisplayMode);
  
          D3DPRESENT_PARAMETERS PresentationParameters = getPresParamFromRaw(rawPresentationParameters);
@@ -10790,8 +10795,10 @@ index 86434ec..f403650 100644
 +        const HRESULT swapchainResult = pD3DDevice->GetSwapChain(0, &pSwapChain);
 +        if (pSwapChain) { pSwapChain->Release(); }
 +        const auto resetStart = GetTickCount64();
++        ldb_host::dispatch(ldb_host::BeforeReset, pD3DDeviceHandle, pD3DDevice, currentUID, S_OK, ldb_host::ResetEx);
 +        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
 +          ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return ((IDirect3DDevice9Ex*) pD3DDevice)->ResetEx(&PresentationParameters, pFullscreenDisplayMode); });
++        ldb_host::dispatch(ldb_host::AfterReset, pD3DDeviceHandle, pD3DDevice, currentUID, hresult, ldb_host::ResetEx);
 +        char message[768] {};
 +        sprintf_s(message,
 +          "event=reset_backend_result api=ResetEx object_id=0x%x uid=%u hresult=0x%08lx swapchain_hresult=0x%08lx size=%ux%u format=%u backbuffers=%u windowed=%u window=%p window_valid=%u swap_effect=%u multisample=%u quality=%u interval=0x%x duration_ms=%llu surface_queries=%llu query_mismatches=%llu",
@@ -10820,7 +10827,7 @@ index 86434ec..f403650 100644
  #endif
  
          GET_RES(pD3DDevice, gpD3DDevices);
-@@ -717,9 +962,10 @@ void ProcessDeviceCommandQueue() {
+@@ -717,9 +969,12 @@ void ProcessDeviceCommandQueue() {
          PULL(uint32_t, hDestWindowOverride);
          PULL_OBJ(RGNDATA, pDirtyRegion);
  
@@ -10829,11 +10836,13 @@ index 86434ec..f403650 100644
  
 -        const auto hresult = pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion);
 +        l4d2_color::backendSnapshot(pD3DDevice, pD3DDeviceHandle, gpD3DResources, gpD3DPixelShaders, gpD3DVertexShaders, "Present");
++        ldb_host::dispatch(ldb_host::BeforePresent, pD3DDeviceHandle, pD3DDevice, currentUID);
 +        const auto hresult = l4d2_api_wait::backend([&]() { return pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion); });
++        ldb_host::dispatch(ldb_host::AfterPresent, pD3DDeviceHandle, pD3DDevice, currentUID, hresult);
          if (!SUCCEEDED(hresult)) {
            std::stringstream ss;
            ss << "Present() failed! Check all logs for reported errors.";
-@@ -730,7 +976,7 @@ void ProcessDeviceCommandQueue() {
+@@ -730,7 +985,7 @@ void ProcessDeviceCommandQueue() {
          if (GlobalOptions::getPresentSemaphoreEnabled()) {
            gpPresent->release();
  #ifdef ENABLE_PRESENT_SEMAPHORE_TRACE
@@ -10842,7 +10851,7 @@ index 86434ec..f403650 100644
  #endif
          }
          break;
-@@ -746,6 +992,7 @@ void ProcessDeviceCommandQueue() {
+@@ -746,6 +1001,7 @@ void ProcessDeviceCommandQueue() {
          assert(SUCCEEDED(hresult));
          if (SUCCEEDED(hresult)) {
            gpD3DResources[pSurfaceHandle] = pBackbuffer;
@@ -10850,7 +10859,7 @@ index 86434ec..f403650 100644
          }
          break;
        }
-@@ -767,6 +1014,7 @@ void ProcessDeviceCommandQueue() {
+@@ -767,6 +1023,7 @@ void ProcessDeviceCommandQueue() {
          PULL_D(Flags);
          PULL_OBJ(D3DGAMMARAMP, pRamp);
          pD3DDevice->SetGammaRamp(iSwapChain, Flags, pRamp);
@@ -10858,7 +10867,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_GetGammaRamp:
-@@ -780,20 +1028,30 @@ void ProcessDeviceCommandQueue() {
+@@ -780,20 +1037,30 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_CreateTexture:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -10899,7 +10908,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_CreateVolumeTexture:
-@@ -807,10 +1065,15 @@ void ProcessDeviceCommandQueue() {
+@@ -807,10 +1074,15 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DFORMAT, Format);
          PULL(D3DPOOL, Pool);
          PULL_HND(pHandle);
@@ -10916,7 +10925,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -826,9 +1089,10 @@ void ProcessDeviceCommandQueue() {
+@@ -826,9 +1098,10 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DPOOL, Pool);
          PULL_HND(pHandle);
          LPDIRECT3DCUBETEXTURE9 pCubeTexture;
@@ -10928,7 +10937,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -843,9 +1107,10 @@ void ProcessDeviceCommandQueue() {
+@@ -843,9 +1116,10 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DPOOL, Pool);
          PULL_HND(pHandle);
          LPDIRECT3DVERTEXBUFFER9 pVertexBuffer;
@@ -10940,7 +10949,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -860,9 +1125,10 @@ void ProcessDeviceCommandQueue() {
+@@ -860,9 +1134,10 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DPOOL, Pool);
          PULL_HND(pHandle);
          LPDIRECT3DINDEXBUFFER9 pIndexBuffer;
@@ -10952,7 +10961,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -879,9 +1145,10 @@ void ProcessDeviceCommandQueue() {
+@@ -879,9 +1154,10 @@ void ProcessDeviceCommandQueue() {
          PULL(BOOL, Lockable);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -10964,7 +10973,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -898,9 +1165,10 @@ void ProcessDeviceCommandQueue() {
+@@ -898,9 +1174,10 @@ void ProcessDeviceCommandQueue() {
          PULL(BOOL, Discard);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -10976,7 +10985,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -919,7 +1187,8 @@ void ProcessDeviceCommandQueue() {
+@@ -919,7 +1196,8 @@ void ProcessDeviceCommandQueue() {
          const auto& pDestinationSurface = (IDirect3DSurface9*) gpD3DResources[pDestHandle];
          assert(pDestinationSurface != nullptr);
          if (pSourceSurface != nullptr && pDestinationSurface != nullptr) {
@@ -10986,7 +10995,7 @@ index 86434ec..f403650 100644
            assert(SUCCEEDED(hresult));
          }
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
-@@ -936,7 +1205,8 @@ void ProcessDeviceCommandQueue() {
+@@ -936,7 +1214,8 @@ void ProcessDeviceCommandQueue() {
          const auto& pDestinationTexture = (IDirect3DBaseTexture9*) gpD3DResources[pDestinationTextureHandle];
          assert(pDestinationTexture != nullptr);
          if (pSourceTexture != nullptr && pDestinationTexture != nullptr) {
@@ -10996,7 +11005,7 @@ index 86434ec..f403650 100644
            assert(SUCCEEDED(hresult));
          }
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
-@@ -949,7 +1219,7 @@ void ProcessDeviceCommandQueue() {
+@@ -949,7 +1228,7 @@ void ProcessDeviceCommandQueue() {
          PULL_HND(pDestSurfaceHandle);
          const auto& pRenderTarget = (IDirect3DSurface9*) gpD3DResources[pRenderTargetHandle];
          const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources[pDestSurfaceHandle];
@@ -11005,7 +11014,7 @@ index 86434ec..f403650 100644
          hresult = ReturnSurfaceDataToClient(pDestSurface, hresult, currentUID);
          assert(SUCCEEDED(hresult));
          break;
-@@ -1002,9 +1272,10 @@ void ProcessDeviceCommandQueue() {
+@@ -1002,9 +1281,10 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DPOOL, Pool);
          PULL_HND(pHandle);
          LPDIRECT3DSURFACE9 pSurface;
@@ -11017,7 +11026,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
-@@ -1023,6 +1294,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1023,6 +1303,7 @@ void ProcessDeviceCommandQueue() {
          assert((pHandle != 0 && pRenderTarget != 0) || pHandle == 0);
          if ((pHandle != 0 && pRenderTarget != 0) || pHandle == 0) {
            hresult = pD3DDevice->SetRenderTarget(IN RenderTargetIndex, IN pRenderTarget);
@@ -11025,7 +11034,7 @@ index 86434ec..f403650 100644
            assert(SUCCEEDED(hresult));
          }
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
-@@ -1034,12 +1306,9 @@ void ProcessDeviceCommandQueue() {
+@@ -1034,12 +1315,9 @@ void ProcessDeviceCommandQueue() {
          PULL_D(RenderTargetIndex);
          PULL_HND(pSurfaceHandle);
          IDirect3DSurface9* pRenderTarget = nullptr;
@@ -11040,7 +11049,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DDevice9Ex_SetDepthStencilSurface:
-@@ -1054,6 +1323,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1054,6 +1332,7 @@ void ProcessDeviceCommandQueue() {
          assert((pHandle != 0 && pDepthStencil != 0) || pHandle == 0);
          if ((pHandle != 0 && pDepthStencil != 0) || pHandle == 0) {
            hresult = pD3DDevice->SetDepthStencilSurface(IN pDepthStencil);
@@ -11048,7 +11057,7 @@ index 86434ec..f403650 100644
            assert(SUCCEEDED(hresult));
          }
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
-@@ -1064,11 +1334,8 @@ void ProcessDeviceCommandQueue() {
+@@ -1064,11 +1343,8 @@ void ProcessDeviceCommandQueue() {
          GET_RES(pD3DDevice, gpD3DDevices);
          PULL_HND(pSurfaceHandle);
          IDirect3DSurface9* pZStencilSurface = nullptr;
@@ -11062,7 +11071,7 @@ index 86434ec..f403650 100644
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
        }
-@@ -1084,6 +1351,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1084,6 +1360,7 @@ void ProcessDeviceCommandQueue() {
        {
          GET_RES(pD3DDevice, gpD3DDevices);
          const auto hresult = pD3DDevice->EndScene();
@@ -11070,7 +11079,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1186,6 +1454,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1186,6 +1463,7 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DRENDERSTATETYPE, State);
          PULL_D(Value);
          const auto hresult = pD3DDevice->SetRenderState(IN State, IN Value);
@@ -11078,7 +11087,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1244,6 +1513,30 @@ void ProcessDeviceCommandQueue() {
+@@ -1244,6 +1522,30 @@ void ProcessDeviceCommandQueue() {
            assert(pTexture != nullptr);
          }
          const auto hresult = pD3DDevice->SetTexture(IN Stage, IN pTexture);
@@ -11109,7 +11118,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1270,6 +1563,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1270,6 +1572,7 @@ void ProcessDeviceCommandQueue() {
          PULL(D3DSAMPLERSTATETYPE, Type);
          PULL_D(Value);
          const auto hresult = pD3DDevice->SetSamplerState(IN Sampler, IN Type, IN Value);
@@ -11117,7 +11126,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1323,6 +1617,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1323,6 +1626,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_DrawPrimitive:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11125,7 +11134,7 @@ index 86434ec..f403650 100644
          PULL(D3DPRIMITIVETYPE, PrimitiveType);
          PULL_U(StartVertex);
          PULL_U(PrimitiveCount);
-@@ -1334,6 +1629,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1334,6 +1638,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_DrawIndexedPrimitive:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11133,7 +11142,7 @@ index 86434ec..f403650 100644
          PULL(D3DPRIMITIVETYPE, Type);
          PULL_I(BaseVertexIndex);
          PULL_U(MinVertexIndex);
-@@ -1348,6 +1644,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1348,6 +1653,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_DrawPrimitiveUP:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11141,7 +11150,7 @@ index 86434ec..f403650 100644
          PULL(D3DPRIMITIVETYPE, PrimitiveType);
          PULL_U(PrimitiveCount);
          void* pVertexStreamZeroData = nullptr;
-@@ -1361,6 +1658,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1361,6 +1667,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_DrawIndexedPrimitiveUP:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11149,7 +11158,7 @@ index 86434ec..f403650 100644
          PULL(D3DPRIMITIVETYPE, PrimitiveType);
          PULL_U(MinVertexIndex);
          PULL_U(NumVertices);
-@@ -1450,6 +1748,10 @@ void ProcessDeviceCommandQueue() {
+@@ -1450,6 +1757,10 @@ void ProcessDeviceCommandQueue() {
          if (SUCCEEDED(hresult)) {
            gpD3DVertexShaders[pHandle] = pShader;
          }
@@ -11160,7 +11169,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1463,6 +1765,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1463,6 +1774,7 @@ void ProcessDeviceCommandQueue() {
            pShader = gpD3DVertexShaders[pHandle];
          }
          const auto hresult = pD3DDevice->SetVertexShader(IN pShader);
@@ -11168,7 +11177,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1514,10 +1817,11 @@ void ProcessDeviceCommandQueue() {
+@@ -1514,10 +1826,11 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_SetStreamSource:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11184,7 +11193,7 @@ index 86434ec..f403650 100644
          IDirect3DVertexBuffer9* pStreamData = nullptr;
          if (pHandle != NULL) {
            pStreamData = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
-@@ -1544,7 +1848,8 @@ void ProcessDeviceCommandQueue() {
+@@ -1544,7 +1857,8 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DDevice9Ex_SetIndices:
        {
          GET_RES(pD3DDevice, gpD3DDevices);
@@ -11194,7 +11203,7 @@ index 86434ec..f403650 100644
          IDirect3DIndexBuffer9* pIndexData = NULL;
          if (pHandle != NULL) {
            pIndexData = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
-@@ -1568,6 +1873,10 @@ void ProcessDeviceCommandQueue() {
+@@ -1568,6 +1882,10 @@ void ProcessDeviceCommandQueue() {
          if (SUCCEEDED(hresult)) {
            gpD3DPixelShaders[pHandle] = pShader;
          }
@@ -11205,7 +11214,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1581,6 +1890,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1581,6 +1899,7 @@ void ProcessDeviceCommandQueue() {
            pShader = gpD3DPixelShaders[pHandle];
          }
          const auto hresult = pD3DDevice->SetPixelShader(IN pShader);
@@ -11213,7 +11222,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1595,6 +1905,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1595,6 +1914,7 @@ void ProcessDeviceCommandQueue() {
          float* pConstantData = nullptr;
          PULL_DATA(Count * sizeof(float) * 4, pConstantData);
          const auto hresult = pD3DDevice->SetPixelShaderConstantF(IN StartRegister, IN pConstantData, IN Count);
@@ -11221,7 +11230,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
-@@ -1734,6 +2045,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1734,6 +2054,7 @@ void ProcessDeviceCommandQueue() {
          const auto& pSB = gpD3DStateBlocks[pHandle];
          assert(pSB != nullptr);
          const auto hresult = pSB->Apply();
@@ -11229,7 +11238,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -1749,7 +2061,17 @@ void ProcessDeviceCommandQueue() {
+@@ -1749,7 +2070,17 @@ void ProcessDeviceCommandQueue() {
        {
          GET_HND(pHandle);
          const auto& pSwapChain = gpD3DSwapChains[pHandle];
@@ -11248,7 +11257,7 @@ index 86434ec..f403650 100644
          gpD3DSwapChains.erase(pHandle);
          break;
        }
-@@ -1757,7 +2079,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1757,7 +2088,7 @@ void ProcessDeviceCommandQueue() {
        {
          FrameMark;
  #ifdef ENABLE_PRESENT_SEMAPHORE_TRACE
@@ -11257,7 +11266,7 @@ index 86434ec..f403650 100644
  #endif
  
          GET_RES(pSwapChain, gpD3DSwapChains);
-@@ -1767,9 +2089,9 @@ void ProcessDeviceCommandQueue() {
+@@ -1767,9 +2098,16 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(RGNDATA, pDirtyRegion);
          PULL(uint32_t, dwFlags);
  
@@ -11265,11 +11274,18 @@ index 86434ec..f403650 100644
 +        HWND hwnd = overlayPresentWindow(TRUNCATE_HANDLE(HWND, hDestWindowOverride));
  
 -        const auto hresult = pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags);
++        IDirect3DDevice9* extensionDevice = nullptr;
++        uint32_t extensionId = 0;
++        if (ldb_host::active() && SUCCEEDED(pSwapChain->GetDevice(&extensionDevice)) && extensionDevice) {
++          for (const auto& entry : gpD3DDevices) if (entry.second == extensionDevice) { extensionId = entry.first; break; }
++          ldb_host::dispatch(ldb_host::BeforePresent, extensionId, extensionDevice, currentUID, S_OK, ldb_host::SwapChain, pSwapChain);
++        }
 +        const auto hresult = l4d2_api_wait::backend([&]() { return pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags); });
++        if (extensionDevice) { ldb_host::dispatch(ldb_host::AfterPresent, extensionId, extensionDevice, currentUID, hresult, ldb_host::SwapChain, pSwapChain); extensionDevice->Release(); }
  
          if (!SUCCEEDED(hresult)) {
            std::stringstream ss;
-@@ -1780,7 +2102,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1780,7 +2118,7 @@ void ProcessDeviceCommandQueue() {
          if (GlobalOptions::getPresentSemaphoreEnabled()) {
            gpPresent->release();
  #ifdef ENABLE_PRESENT_SEMAPHORE_TRACE
@@ -11278,7 +11294,7 @@ index 86434ec..f403650 100644
  #endif
          }
          break;
-@@ -1793,6 +2115,7 @@ void ProcessDeviceCommandQueue() {
+@@ -1793,6 +2131,7 @@ void ProcessDeviceCommandQueue() {
          auto hresult = pSwapChain->GetFrontBufferData(pDestSurface);
          if (SUCCEEDED(hresult)) {
            gpD3DResources[pDestSurfaceHandle] = pDestSurface;
@@ -11286,7 +11302,7 @@ index 86434ec..f403650 100644
          }
          hresult = ReturnSurfaceDataToClient(pDestSurface, hresult, currentUID);
          assert(SUCCEEDED(hresult));
-@@ -1807,7 +2130,9 @@ void ProcessDeviceCommandQueue() {
+@@ -1807,7 +2146,9 @@ void ProcessDeviceCommandQueue() {
          IDirect3DSurface9* pBackbuffer = nullptr;
          const auto hresult = pSwapChain->GetBackBuffer(iBackBuffer, Type, &pBackbuffer);
          if (SUCCEEDED(hresult)) {
@@ -11296,7 +11312,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
-@@ -2019,6 +2344,9 @@ void ProcessDeviceCommandQueue() {
+@@ -2019,6 +2360,9 @@ void ProcessDeviceCommandQueue() {
          const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
          safeDestroy(pTexture, pHandle);
          gpD3DResources.erase(pHandle);
@@ -11306,7 +11322,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DTexture9_GetDevice:
-@@ -2063,7 +2391,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2063,7 +2407,7 @@ void ProcessDeviceCommandQueue() {
          PULL_U(Level);
          const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
          D3DSURFACE_DESC pDesc;
@@ -11315,7 +11331,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2074,9 +2402,14 @@ void ProcessDeviceCommandQueue() {
+@@ -2074,9 +2418,14 @@ void ProcessDeviceCommandQueue() {
          PULL_HND(pSurfaceHandle);
          const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pTextureHandle];
          LPDIRECT3DSURFACE9 pSurfaceLevel;
@@ -11331,7 +11347,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          break;
-@@ -2120,6 +2453,9 @@ void ProcessDeviceCommandQueue() {
+@@ -2120,6 +2469,9 @@ void ProcessDeviceCommandQueue() {
          const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
          safeDestroy(pVolumeTexture, pHandle);
          gpD3DResources.erase(pHandle);
@@ -11341,7 +11357,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DVolumeTexture9_GetDevice:
-@@ -2164,7 +2500,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2164,7 +2516,7 @@ void ProcessDeviceCommandQueue() {
          PULL_U(Level);
          const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
          D3DVOLUME_DESC pDesc;
@@ -11350,7 +11366,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2175,9 +2511,13 @@ void ProcessDeviceCommandQueue() {
+@@ -2175,9 +2527,13 @@ void ProcessDeviceCommandQueue() {
          PULL_HND(pVolumeLevelHandle);
          const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pVolumeTextureHandle];
          LPDIRECT3DVOLUME9 pVolumeLevel;
@@ -11365,7 +11381,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          break;
-@@ -2193,40 +2533,79 @@ void ProcessDeviceCommandQueue() {
+@@ -2193,40 +2549,79 @@ void ProcessDeviceCommandQueue() {
          PULL_U(Level);
          PULL_OBJ(D3DBOX, pBox);
          PULL_D(Flags);
@@ -11468,7 +11484,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DVolumeTexture9_AddDirtyBox:
-@@ -2259,6 +2638,9 @@ void ProcessDeviceCommandQueue() {
+@@ -2259,6 +2654,9 @@ void ProcessDeviceCommandQueue() {
          const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
          safeDestroy(pCubeTexture, pHandle);
          gpD3DResources.erase(pHandle);
@@ -11478,7 +11494,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DCubeTexture9_GetDevice:
-@@ -2303,7 +2685,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2303,7 +2701,7 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
          D3DSURFACE_DESC pDesc;
@@ -11487,7 +11503,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2315,9 +2697,10 @@ void ProcessDeviceCommandQueue() {
+@@ -2315,9 +2713,10 @@ void ProcessDeviceCommandQueue() {
          PULL_HND(pCubeMapSurfaceHandle);
          const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pCubeTextureHandle];
          LPDIRECT3DSURFACE9 pCubeMapSurface;
@@ -11499,7 +11515,7 @@ index 86434ec..f403650 100644
          }
          assert(SUCCEEDED(hresult));
          break;
-@@ -2359,9 +2742,13 @@ void ProcessDeviceCommandQueue() {
+@@ -2359,9 +2758,13 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DVertexBuffer9_Destroy:
        {
          GET_HND(pHandle);
@@ -11513,7 +11529,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DVertexBuffer9_GetDevice:
-@@ -2384,6 +2771,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2384,6 +2787,7 @@ void ProcessDeviceCommandQueue() {
        {
          // This is a no-op right now because we're doing all the logic on Unlock
          GET_HND(pHandle);
@@ -11521,7 +11537,7 @@ index 86434ec..f403650 100644
          void* data = nullptr;
          DeviceBridge::get_data(&data);
          break;
-@@ -2391,31 +2779,61 @@ void ProcessDeviceCommandQueue() {
+@@ -2391,31 +2795,61 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DVertexBuffer9_Unlock:
        {
          GET_HND(pHandle);
@@ -11605,7 +11621,7 @@ index 86434ec..f403650 100644
  
          break;
        }
-@@ -2425,7 +2843,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2425,7 +2859,7 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DVERTEXBUFFER_DESC, orig_desc);
          const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
          D3DVERTEXBUFFER_DESC pDesc;
@@ -11614,7 +11630,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2445,9 +2863,13 @@ void ProcessDeviceCommandQueue() {
+@@ -2445,9 +2879,13 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DIndexBuffer9_Destroy:
        {
          GET_HND(pHandle);
@@ -11628,7 +11644,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DIndexBuffer9_GetDevice:
-@@ -2470,6 +2892,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2470,6 +2908,7 @@ void ProcessDeviceCommandQueue() {
        {
          // This is a no-op right now because we're doing all the logic on Unlock
          GET_HND(pHandle);
@@ -11636,7 +11652,7 @@ index 86434ec..f403650 100644
          void* data = nullptr;
          DeviceBridge::get_data(&data);
          break;
-@@ -2477,31 +2900,62 @@ void ProcessDeviceCommandQueue() {
+@@ -2477,31 +2916,62 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DIndexBuffer9_Unlock:
        {
          GET_HND(pHandle);
@@ -11721,7 +11737,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DIndexBuffer9_GetDesc:
-@@ -2510,7 +2964,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2510,7 +2980,7 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DINDEXBUFFER_DESC, orig_desc);
          const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
          D3DINDEXBUFFER_DESC pDesc;
@@ -11730,7 +11746,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2531,8 +2985,11 @@ void ProcessDeviceCommandQueue() {
+@@ -2531,8 +3001,11 @@ void ProcessDeviceCommandQueue() {
        {
          GET_HND(pHandle);
          const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
@@ -11743,7 +11759,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DSurface9_GetDevice:
-@@ -2559,10 +3016,55 @@ void ProcessDeviceCommandQueue() {
+@@ -2559,10 +3032,55 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DSURFACE_DESC, orig_desc);
          const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
          D3DSURFACE_DESC pDesc;
@@ -11800,7 +11816,7 @@ index 86434ec..f403650 100644
        case IDirect3DSurface9_LockRect:
        {
          // Currently we only recieve calls for LockRect in cases where backbuffer data is to be copied for screenshots
-@@ -2577,38 +3079,146 @@ void ProcessDeviceCommandQueue() {
+@@ -2577,38 +3095,146 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL_OBJ(RECT, pRect);
          PULL_D(Flags);
@@ -11971,7 +11987,7 @@ index 86434ec..f403650 100644
  
          break;
        }
-@@ -2635,6 +3245,8 @@ void ProcessDeviceCommandQueue() {
+@@ -2635,6 +3261,8 @@ void ProcessDeviceCommandQueue() {
          const auto& pVolume = gpD3DVolumes[pHandle];
          safeDestroy(pVolume, pHandle);
          gpD3DVolumes.erase(pHandle);
@@ -11980,7 +11996,7 @@ index 86434ec..f403650 100644
          break;
        }
        case IDirect3DVolume9_GetDevice:
-@@ -2653,7 +3265,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2653,7 +3281,7 @@ void ProcessDeviceCommandQueue() {
          PULL_OBJ(D3DVOLUME_DESC, orig_desc);
          const auto& pVolume = gpD3DVolumes[pHandle];
          D3DVOLUME_DESC pDesc;
@@ -11989,7 +12005,7 @@ index 86434ec..f403650 100644
          assert(SUCCEEDED(hresult));
          break;
        }
-@@ -2667,40 +3279,77 @@ void ProcessDeviceCommandQueue() {
+@@ -2667,40 +3295,77 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL_OBJ(D3DBOX, pBox);
          PULL_D(Flags);
@@ -12090,7 +12106,7 @@ index 86434ec..f403650 100644
          break;
        }
  
-@@ -2714,7 +3363,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2714,7 +3379,7 @@ void ProcessDeviceCommandQueue() {
        case IDirect3DQuery9_Destroy:
        {
          GET_HND(pHandle);
@@ -12099,7 +12115,7 @@ index 86434ec..f403650 100644
          safeDestroy(pQuery, pHandle);
          gpD3DQuery.erase(pHandle);
          break;
-@@ -2729,8 +3378,8 @@ void ProcessDeviceCommandQueue() {
+@@ -2729,8 +3394,8 @@ void ProcessDeviceCommandQueue() {
        {
          GET_HND(pHandle);
          PULL(DWORD, dwIssueFlags);
@@ -12110,7 +12126,7 @@ index 86434ec..f403650 100644
          SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
          break;
        }
-@@ -2739,25 +3388,37 @@ void ProcessDeviceCommandQueue() {
+@@ -2739,25 +3404,37 @@ void ProcessDeviceCommandQueue() {
          GET_HND(pHandle);
          PULL(DWORD, dwSize);
          PULL(DWORD, dwGetDataFlags);
@@ -12158,7 +12174,7 @@ index 86434ec..f403650 100644
          break;
        }
  
-@@ -2769,7 +3430,7 @@ void ProcessDeviceCommandQueue() {
+@@ -2769,7 +3446,7 @@ void ProcessDeviceCommandQueue() {
          PULL_U(i);
          const int length = DeviceBridge::getReaderChannel().data->peek();
          void* text = nullptr;
@@ -12167,7 +12183,7 @@ index 86434ec..f403650 100644
          std::stringstream ss;
          ss << "DebugMessage. i = " << i << ", length = " << length << " = " << size << ", text = '" << (char*) text << "'";
          Logger::info(ss.str().c_str());
-@@ -2792,26 +3453,37 @@ void ProcessDeviceCommandQueue() {
+@@ -2792,26 +3469,37 @@ void ProcessDeviceCommandQueue() {
          GET_HDR_VAL(_allocId);
          const auto allocId = (SharedHeap::AllocId) _allocId;
          PULL_U(chunkId);
@@ -12207,7 +12223,7 @@ index 86434ec..f403650 100644
          break;
        }
        /*
-@@ -3156,11 +3828,11 @@ void ProcessDeviceCommandQueue() {
+@@ -3156,11 +3844,11 @@ void ProcessDeviceCommandQueue() {
        case RemixApi_SetConfigVariable:
        {
          void* var_ptr = nullptr;
@@ -12221,7 +12237,7 @@ index 86434ec..f403650 100644
          std::string value_str((const char*) value_ptr, value_size);
  
          remixapi::g_remix.SetConfigVariable(var_str.c_str(), value_str.c_str());
-@@ -3191,41 +3863,29 @@ void ProcessDeviceCommandQueue() {
+@@ -3191,41 +3879,29 @@ void ProcessDeviceCommandQueue() {
        Logger::warn("Data not in sync");
      }
      assert(CHECK_DATA_OFFSET);
@@ -12273,7 +12289,7 @@ index 86434ec..f403650 100644
    }
  }
  
-@@ -3268,14 +3928,26 @@ bool InitializeD3D() {
+@@ -3268,14 +3944,26 @@ bool InitializeD3D() {
    // If vanilla dxvk is enabled attempt to load that first.
    if (ServerOptions::getUseVanillaDxvk()) {
      Logger::info("Loading standard Non-RTX DXVK d3d9 dll.");
@@ -12303,7 +12319,7 @@ index 86434ec..f403650 100644
      // Since vanilla dxvk is diabled attempt loading regular d3d9.dll which
      // could be either the system d3d9 one or our own Remix dxvk flavor of it.
      ghModule = LoadLibraryExA("d3d9.dll", nullptr,
-@@ -3285,6 +3957,10 @@ bool InitializeD3D() {
+@@ -3285,6 +3973,10 @@ bool InitializeD3D() {
    // create the D3D instance used for the lifetime of this process.
    if (ghModule != nullptr) {
      auto Direct3DCreate9 = (D3DC9) GetProcAddress(ghModule, "Direct3DCreate9");
@@ -12314,7 +12330,7 @@ index 86434ec..f403650 100644
      if (nullptr == (gpD3D = Direct3DCreate9(D3D_SDK_VERSION))) {
        Logger::err(format_string("D3D9 interface object creation failed: %ld\n", GetLastError()));
        return false;
-@@ -3311,6 +3987,10 @@ bool InitializeD3D() {
+@@ -3311,6 +4003,10 @@ bool InitializeD3D() {
    }
  
    CheckD3D9Type(ghModule);
@@ -12325,7 +12341,7 @@ index 86434ec..f403650 100644
    if (bDxvkModuleLoaded) {
      auto queryFeatureVersion = (version::QueryFunc)GetProcAddress(ghModule, version::QueryFuncName);
      if(queryFeatureVersion == NULL) {
-@@ -3343,18 +4023,30 @@ bool InitializeD3D() {
+@@ -3343,18 +4039,30 @@ bool InitializeD3D() {
  }
  
  void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
@@ -12365,7 +12381,7 @@ index 86434ec..f403650 100644
  
    // Give the server some time to shut down, but then force quit so it doesn't hang forever
    uint32_t numRetries = 0;
-@@ -3371,7 +4063,7 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
+@@ -3371,7 +4079,7 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
  }
  
  bool RegisterExitCallback(const uint32_t hProcess) {
@@ -12374,7 +12390,7 @@ index 86434ec..f403650 100644
    if (!result) {
      DWORD error = GetLastError();
      Logger::err(format_string("RegisterExitCallback() failed with error code %d", error));
-@@ -3480,30 +4172,73 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3480,30 +4188,74 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      return 1;
    }
  
@@ -12398,6 +12414,7 @@ index 86434ec..f403650 100644
 +#endif
 +    BRIDGE_VERSION);
    Logger::init();
++  ldb_host::initialize(Config::getOption<bool>("server.plugins", false), [](const char* message) { Logger::info(message); });
 +  // NV-DXVK start: Data/resource tracing is opt-in and independent of color/API wait diagnostics.
 +  try {
 +  if (Config::getOption<bool>("server.dataDiagnostics", false)) {
@@ -12458,7 +12475,7 @@ index 86434ec..f403650 100644
    if (wcscmp(argList[1], BRIDGE_VERSION_W) != 0) {
      Logger::err(format_string("Client (%ls) and server (%s) version numbers do not match. Mixed version runtime execution is currently not supported! Exiting...", argList[1], BRIDGE_VERSION));
      LocalFree(argList);
-@@ -3511,6 +4246,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3511,6 +4263,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    LocalFree(argList);
  
@@ -12471,7 +12488,7 @@ index 86434ec..f403650 100644
    initModuleBridge();
    initDeviceBridge();
  
-@@ -3541,6 +4282,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3541,6 +4299,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12479,7 +12496,7 @@ index 86434ec..f403650 100644
    }
    Logger::info("Registering exit callback in case client exits unexpectedly.");
    RegisterExitCallback(synResponse.pHandle);
-@@ -3554,6 +4296,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3554,6 +4313,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    const SentryShutdownOnExit sentryShutdownOnExit;
  
@@ -12488,7 +12505,7 @@ index 86434ec..f403650 100644
    // (3) Send ACK to Client. Connection has been established
    Logger::info("Sync request received, sending ACK response...");
    ServerMessage { Commands::Bridge_Ack, (uintptr_t) gpClientMessageChannel->getWorkerThreadId() };
-@@ -3576,6 +4320,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3576,6 +4337,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12496,7 +12513,7 @@ index 86434ec..f403650 100644
    }
    // (5) Ready to listen for incoming commands
    Logger::info("Handshake completed! Now waiting for incoming commands...");
-@@ -3589,12 +4334,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3589,12 +4351,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    bSignalDone.store(true);
    moduleCmdProcessingThread.join();
  
@@ -12514,7 +12531,7 @@ index 86434ec..f403650 100644
    if (ghModule) {
      // Skip unloading the d3d9.dll for now, since it seems to be doing more harm than good
      // especially with other dependencies loaded by dxvk and threads that may deadlock due
-@@ -3610,6 +4359,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3610,6 +4376,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      hWait = NULL;
    }
  
@@ -12525,7 +12542,7 @@ index 86434ec..f403650 100644
    Logger::info("Shutdown cleanup successful, exiting now!");
  
    const auto timeEnd = std::chrono::high_resolution_clock::now();
-@@ -3624,4 +4377,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3624,4 +4394,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      ServerMessage { Commands::Bridge_Ack };
    }
    return 0;
@@ -22755,4 +22772,91 @@ diff --git a/bridge/src/client/d3d9_resource.h b/bridge/src/client/d3d9_resource
 -    }
      return m_privateData.getData(refguid, pData, pSizeOfData);
    }
- 
+diff --git a/bridge/src/server/host_extension_api.h b/bridge/src/server/host_extension_api.h
+new file mode 100644
+--- /dev/null
++++ b/bridge/src/server/host_extension_api.h
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <windows.h>
++#include <d3d9.h>
++#include <cstdint>
++namespace ldb_host {
++constexpr uint32_t Version=1;
++enum Kind:uint32_t { DeviceCreated=1,DeviceDestroy=2,BeforePresent=3,AfterPresent=4,BeforeReset=5,AfterReset=6 };
++enum Flags:uint32_t { SwapChain=1,ResetEx=2 };
++#pragma pack(push,8)
++struct Event {
++ uint32_t size=sizeof(Event),version=Version,kind=0,deviceId=0,uid=0;
++ int32_t result=0;
++ uint32_t flags=0,reserved=0;
++ IDirect3DDevice9* device=nullptr;
++ IDirect3DSwapChain9* swapchain=nullptr;
++};
++using OnEvent=void(WINAPI*)(const Event*);
++struct Api {
++ uint32_t size=sizeof(Api),version=Version;
++ OnEvent onEvent=nullptr;
++};
++#pragma pack(pop)
++using Query=BOOL(WINAPI*)(uint32_t,Api*);
++#ifdef _WIN64
++static_assert(sizeof(Event)==48 && sizeof(Api)==16,"host ABI x64");
++#endif
++}
+diff --git a/bridge/src/server/host_extension_runtime.h b/bridge/src/server/host_extension_runtime.h
+new file mode 100644
+--- /dev/null
++++ b/bridge/src/server/host_extension_runtime.h
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include "host_extension_api.h"
++#include <string>
++namespace ldb_host {
++inline Api api{};
++inline HMODULE module=nullptr;
++inline void(*logger)(const char*)=nullptr;
++inline bool active() noexcept {return api.onEvent!=nullptr;}
++inline void note(const char* line) noexcept {if(logger)try{logger(line);}catch(...){}}
++// Single explicitly named trusted local plugin, x64 only. No directory scan,
++// no current-directory DLL resolution, no runtime unloading or worker.
++inline void initialize(bool enabled,void(*log)(const char*)) noexcept {
++#ifdef _WIN64
++ if(!enabled||module)return;
++ logger=log;
++ try{
++  wchar_t filename[32768]{};
++  DWORD n=GetModuleFileNameW(nullptr,filename,32768);
++  if(!n||n>=32768){note("LDB_HOST_EXTENSION refused executable path");return;}
++  std::wstring path(filename,n);
++  auto pos=path.find_last_of(L"\\/");
++  if(pos==std::wstring::npos)return;
++  path.resize(pos+1);path+=L"HostPlugins\\LDBHostExtension.dll";
++  HMODULE candidate=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
++  if(!candidate){note("LDB_HOST_EXTENSION unavailable (native rendering retained)");return;}
++  auto query=reinterpret_cast<Query>(GetProcAddress(candidate,"LDBHostExtensionGetApiV1"));
++  Api result{};
++  bool accepted=false;
++  if(query)try{accepted=query(Version,&result)!=FALSE;}catch(...){}
++  if(!accepted||result.size!=sizeof(Api)||result.version!=Version||!result.onEvent){
++   FreeLibrary(candidate);note("LDB_HOST_EXTENSION rejected ABI");return;
++  }
++  // Keep code loaded until process exit, even after a callback exception.
++  module=candidate;api=result;
++  note("LDB_HOST_EXTENSION V1 active");
++ }catch(...){note("LDB_HOST_EXTENSION initialization failed");}
++#else
++ (void)enabled;(void)log;
++#endif
++}
++inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid,
++                     HRESULT hr=S_OK,uint32_t flags=0,IDirect3DSwapChain9* chain=nullptr) noexcept {
++ auto callback=api.onEvent;
++ if(!callback||!device||!id)return;
++ Event event{};event.kind=kind;event.deviceId=id;event.uid=uid;event.result=static_cast<int32_t>(hr);
++ event.flags=flags;event.device=device;event.swapchain=chain;
++ try{callback(&event);}catch(...){api.onEvent=nullptr;note("LDB_HOST_EXTENSION disabled after C++ exception");}
++}
++}

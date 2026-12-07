@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - codex/ldb-v1.4.0-core-optimization
+      - research/v136-host-extension
 permissions:
   contents: read
 jobs:
@@ -13,7 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate parallel coverage and production patch structure
-        run: python3 scripts/check_core_ci.py
+        run: |
+          python3 scripts/check_core_ci.py
+          python3 -m unittest discover -s tests -p test_host_extension.py
   build-candidate:
     needs: preflight
     runs-on: windows-2022
