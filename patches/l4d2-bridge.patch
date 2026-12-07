@@ -857,7 +857,6 @@ index 9de506f..7a4901a 100644
 \ No newline at end of file
 +}
 diff --git a/bridge/src/client/d3d9_device.cpp b/bridge/src/client/d3d9_device.cpp
-index 1abdf20..5a5a91b 100644
 --- a/bridge/src/client/d3d9_device.cpp
 +++ b/bridge/src/client/d3d9_device.cpp
 @@ -1,3 +1,7 @@
@@ -888,7 +887,7 @@ index 1abdf20..5a5a91b 100644
  #include "d3d9_vertexbuffer.h"
  #include "d3d9_vertexdeclaration.h"
  #include "d3d9_vertexshader.h"
-@@ -46,6 +56,9 @@
+@@ -46,16 +56,19 @@
  #include "util_semaphore.h"
  
  #include <wingdi.h>
@@ -898,19 +897,46 @@ index 1abdf20..5a5a91b 100644
  #include <assert.h>
  
  #define GET_PRES_PARAM() (m_pSwapchain->getPresentationParameters())
-@@ -53,7 +66,7 @@
+ 
  #define SetShaderConst(func, StartRegister, pConstantData, Count, size, currentUID) \
    { \
 -    ClientMessage c(Commands::IDirect3DDevice9Ex_##func, getId()); \
--    currentUID = c.get_uid(); \
--    c.send_many(StartRegister, Count); \
--    c.send_data(size, (void*)pConstantData); \
 +    ClientMessage c(Commands::IDirect3DDevice9Ex_##func, getId(), 0, \
 +      bridge_data::payload(size, pConstantData, StartRegister, Count)); \
-+    currentUID = c.get_uid(); \
+     currentUID = c.get_uid(); \
+-    c.send_many(StartRegister, Count); \
+-    c.send_data(size, (void*)pConstantData); \
 +    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; } \
    }
-@@ -83,6 +96,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::releaseInternalObjects(bool resetState)
+ 
+ extern NamedSemaphore* gpPresent;
+@@ -71,6 +84,25 @@
+ }
+ 
+ template<bool EnableSync>
++void Direct3DDevice9Ex_LSS<EnableSync>::initializeStateDedup() {
++  const DWORD flags = m_createParams.BehaviorFlags;
++  bool serialized = (flags & D3DCREATE_MULTITHREADED) == 0;
++#ifdef WITH_MULTITHREADED_DEVICE
++  serialized = serialized || EnableSync;
++#endif
++  const bool eligible = serialized && (flags & D3DCREATE_HARDWARE_VERTEXPROCESSING)
++    && !(flags & (D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_MIXED_VERTEXPROCESSING))
++    && !GlobalOptions::getSendAllServerResponses()
++    && Config::getOption<bool>("server.useVanillaDxvk", true);
++  m_stateDedup.indicesEnabled = eligible && Config::getOption<bool>("client.dedupIndices", true);
++  m_stateDedup.streamsEnabled = eligible && Config::getOption<bool>("client.dedupStreamSource", true);
++  m_stateDedup.constantsEnabled = eligible && Config::getOption<bool>("client.dedupVertexConstants", true);
++  Logger::info(format_string("LDB R3 state dedup: eligible=%u indices=%u streams=%u vertex_constants=%u",
++    unsigned(eligible), unsigned(m_stateDedup.indicesEnabled), unsigned(m_stateDedup.streamsEnabled),
++    unsigned(m_stateDedup.constantsEnabled)));
++}
++
++template<bool EnableSync>
+ void Direct3DDevice9Ex_LSS<EnableSync>::releaseInternalObjects(bool resetState) {
+   // Take references first so that the device won't be
+   // destroyed unintentionally and to prevent releaseInternalObjects()
+@@ -83,6 +115,9 @@
    destroyImplicitObjects();
  
    if (resetState) {
@@ -920,7 +946,7 @@ index 1abdf20..5a5a91b 100644
      for (auto& texture : m_state.textures) {
        texture.reset(nullptr);
      }
-@@ -144,6 +160,9 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
+@@ -144,6 +179,9 @@
    LogFunctionCall();
  
    const ULONG cnt = D3DBase::Release();
@@ -930,7 +956,7 @@ index 1abdf20..5a5a91b 100644
    const bool bDestroy = !m_bIsDestroying && (cnt == m_implicitRefCnt);
    if (bDestroy) {
      m_bIsDestroying = true;
-@@ -161,15 +180,22 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
+@@ -161,15 +199,22 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::TestCooperativeLevel() {
@@ -957,7 +983,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    
-@@ -184,10 +210,11 @@ UINT Direct3DDevice9Ex_LSS<EnableSync>::GetAvailableTextureMem() {
+@@ -184,10 +229,11 @@
    DeviceBridge::pop_front();
  
    return mem;
@@ -971,7 +997,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -198,10 +225,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EvictManagedResources() {
+@@ -198,10 +244,11 @@
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EvictManagedResources()", D3DERR_INVALIDCALL, currentUID);
@@ -984,7 +1010,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -219,11 +247,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDirect3D(IDirect3D9** ppD3D9) {
+@@ -219,11 +266,12 @@
        ClientMessage { Commands::IDirect3DDevice9Ex_GetDirect3D, getId() };
      }
    }
@@ -999,7 +1025,7 @@ index 1abdf20..5a5a91b 100644
    UID currentUID = 0;
    {
      ClientMessage c(Commands::IDirect3DDevice9Ex_GetDeviceCaps, getId());
-@@ -234,20 +263,29 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::internalGetDeviceCaps(D3DCAPS9* pCaps
+@@ -234,20 +282,29 @@
  
    HRESULT hresult = DeviceBridge::get_data();
    if (SUCCEEDED(hresult)) {
@@ -1033,7 +1059,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -260,7 +298,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDeviceCaps(D3DCAPS9* pCaps) {
+@@ -260,7 +317,8 @@
  }
  
  template<bool EnableSync>
@@ -1043,7 +1069,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -285,10 +324,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayMode(UINT iSwapChain, D3DDI
+@@ -285,10 +343,11 @@
    }
    DeviceBridge::pop_front();
    return hresult;
@@ -1056,7 +1082,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -300,7 +340,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCreationParameters(D3DDEVICE_CREAT
+@@ -300,7 +359,8 @@
  }
  
  template<bool EnableSync>
@@ -1066,7 +1092,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -318,8 +359,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCursorProperties(UINT XHotSpot, UI
+@@ -318,8 +378,8 @@
      }
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetCursorProperties()", D3DERR_INVALIDCALL, currentUID);
    }
@@ -1077,7 +1103,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::SetCursorPosition(int X, int Y, DWORD Flags) {
-@@ -333,7 +374,7 @@ void Direct3DDevice9Ex_LSS<EnableSync>::SetCursorPosition(int X, int Y, DWORD Fl
+@@ -333,7 +393,7 @@
  }
  
  template<bool EnableSync>
@@ -1086,7 +1112,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -348,10 +389,11 @@ BOOL Direct3DDevice9Ex_LSS<EnableSync>::ShowCursor(BOOL bShow) {
+@@ -348,10 +408,11 @@
    DeviceBridge::pop_front();
  
    return prevShow;
@@ -1100,7 +1126,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -372,13 +414,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateAdditionalSwapChain(D3DPRESENT_
+@@ -372,13 +433,24 @@
      c.send_data((uint32_t) pLssSwapChain->getId());
      c.send_data(sizeof(D3DPRESENT_PARAMETERS), &presentationParameters);
    }
@@ -1127,7 +1153,7 @@ index 1abdf20..5a5a91b 100644
  
    if (pSwapChain == nullptr) {
      return D3DERR_INVALIDCALL;
-@@ -395,7 +448,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSwapChain(UINT iSwapChain, IDirect
+@@ -395,7 +467,7 @@
      c.send_data(iSwapChain);
    }
    
@@ -1136,11 +1162,10 @@ index 1abdf20..5a5a91b 100644
  }
  
  template<bool EnableSync>
-@@ -411,54 +464,61 @@ unsigned int Direct3DDevice9Ex_LSS<EnableSync>::GetNumberOfSwapChains() {
-   return kNumImplicitSwapChains;
+@@ -412,53 +484,60 @@
  }
  
-+template<bool EnableSync>
+ template<bool EnableSync>
 +HRESULT Direct3DDevice9Ex_LSS<EnableSync>::receiveResetResponse(const char* api, uint32_t uid) try {
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
 +  return bridge_reset::receive(
@@ -1158,7 +1183,7 @@ index 1abdf20..5a5a91b 100644
 +    });
 +} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; }
 +
- template<bool EnableSync>
++template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters) {
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
 +  l4d2_api_wait::ApiScope apiTiming(l4d2_api_wait::Api::Reset);
@@ -1228,7 +1253,7 @@ index 1abdf20..5a5a91b 100644
      const auto maxRetries = GlobalOptions::getCommandRetries();
      size_t numRetries = 0;
      while (gbBridgeRunning && RESULT_FAILURE(gpPresent->wait()) && numRetries++ < maxRetries) {
-@@ -472,7 +532,7 @@ HRESULT syncOnPresent() {
+@@ -472,7 +551,7 @@
        return ERROR_OPERATION_ABORTED;
  #ifdef ENABLE_PRESENT_SEMAPHORE_TRACE
      } else {
@@ -1237,7 +1262,7 @@ index 1abdf20..5a5a91b 100644
  #endif
      }
    }
-@@ -481,14 +541,19 @@ HRESULT syncOnPresent() {
+@@ -481,14 +560,19 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion) {
@@ -1258,7 +1283,7 @@ index 1abdf20..5a5a91b 100644
    }
  
    if (remixapi::g_bInterfaceInitialized && remixapi::g_presentCallback) {
-@@ -500,20 +565,30 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present(CONST RECT* pSourceRect, CONS
+@@ -500,20 +584,30 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetBackBuffer(UINT iSwapChain, UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface9** ppBackBuffer) {
@@ -1290,7 +1315,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
  
    UID currentUID = 0;
-@@ -524,7 +599,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDialogBoxMode(BOOL bEnableDialogs)
+@@ -524,7 +618,7 @@
      c.send_data(bEnableDialogs);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetDialogBoxMode()", D3DERR_INVALIDCALL, currentUID);
@@ -1299,7 +1324,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::SetGammaRamp(UINT iSwapChain, DWORD Flags, CONST D3DGAMMARAMP* pRamp) {
-@@ -556,7 +631,9 @@ void Direct3DDevice9Ex_LSS<EnableSync>::GetGammaRamp(UINT iSwapChain, D3DGAMMARA
+@@ -556,7 +650,9 @@
  }
  
  template<bool EnableSync>
@@ -1310,7 +1335,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -564,27 +641,69 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateTexture(UINT Width, UINT Height
+@@ -564,27 +660,69 @@
      return D3DERR_INVALIDCALL;
    }
  
@@ -1385,7 +1410,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -606,13 +725,23 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVolumeTexture(UINT Width, UINT
+@@ -606,13 +744,23 @@
        ClientMessage c(Commands::IDirect3DDevice9Ex_CreateVolumeTexture, getId());
        currentUID = c.get_uid();
        c.send_many(Width, Height, Depth, Levels, Usage, Format, Pool, (uint32_t) pLssVolumeTexture->getId());
@@ -1412,7 +1437,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -636,11 +765,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateCubeTexture(UINT EdgeLength, UI
+@@ -636,11 +784,19 @@
        c.send_many(EdgeLength, Levels, Usage, Format, Pool, (uint32_t) pLssCubeTexture->getId());
      }
    }
@@ -1435,7 +1460,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Length == 0) {
-@@ -662,11 +799,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexBuffer(UINT Length, DWORD
+@@ -662,11 +818,19 @@
        c.send_many(Length, Usage, FVF, Pool, (uint32_t) pLssVertexBuffer->getId());
      }
    }
@@ -1458,7 +1483,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -689,11 +834,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateIndexBuffer(UINT Length, DWORD
+@@ -689,11 +853,19 @@
        c.send_many(Length, Usage, Format, Pool, (uint32_t) pLssIndexBuffer->getId());
      }
    }
@@ -1481,7 +1506,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -724,11 +877,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTarget(UINT Width, UINT H
+@@ -724,11 +896,19 @@
        c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Lockable, pLssSurface->getId());
      }
    }
@@ -1504,7 +1529,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -757,11 +918,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurface(UINT Width,
+@@ -757,11 +937,19 @@
        c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Discard, pLssSurface->getId());
      }
    }
@@ -1527,7 +1552,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -781,10 +950,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateSurface(IDirect3DSurface9* pSou
+@@ -781,10 +969,11 @@
      c.send_data(sizeof(POINT), (void*) pDestPoint);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("UpdateSurface()", D3DERR_INVALIDCALL, currentUID);
@@ -1541,7 +1566,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
  
    if (pSourceTexture == nullptr || pDestinationTexture == nullptr) {
-@@ -803,16 +973,24 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTextureImpl(IDirect3DBaseTextur
+@@ -803,16 +992,24 @@
      c.send_data((uint32_t) pLssDestinationTexture->getId());
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("UpdateTextureImpl()", D3DERR_INVALIDCALL, currentUID);
@@ -1569,7 +1594,7 @@ index 1abdf20..5a5a91b 100644
    case D3DRTYPE_TEXTURE:
      return UpdateTextureImpl<Direct3DTexture9_LSS>(pSourceTexture, pDestinationTexture);
    case D3DRTYPE_CUBETEXTURE:
-@@ -827,7 +1005,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::UpdateTexture(IDirect3DBaseTexture9*
+@@ -827,7 +1024,8 @@
  }
  
  template<bool EnableSync>
@@ -1579,7 +1604,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -844,10 +1023,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTargetData(IDirect3DSurface9
+@@ -844,10 +1042,11 @@
  
    // Wait for response from server
    return copyServerSurfaceRawData(pLssDestinationSurface, currentUID);
@@ -1593,7 +1618,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -866,10 +1046,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFrontBufferData(UINT iSwapChain, I
+@@ -866,10 +1065,11 @@
    }
  
    return copyServerSurfaceRawData(pLssDestinationSurface, currentUID);
@@ -1607,7 +1632,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -895,10 +1076,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::StretchRect(IDirect3DSurface9* pSourc
+@@ -895,10 +1095,11 @@
      c.send_data(Filter);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("StretchRect()", D3DERR_INVALIDCALL, currentUID);
@@ -1621,7 +1646,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -916,10 +1098,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ColorFill(IDirect3DSurface9* pSurface
+@@ -916,10 +1117,12 @@
      c.send_data(sizeof(D3DCOLOR), (void*) &color);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("ColorFill()", D3DERR_INVALIDCALL, currentUID);
@@ -1636,7 +1661,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -929,18 +1113,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
+@@ -929,18 +1132,10 @@
  
    UID currentUID = 0;
    {
@@ -1657,7 +1682,7 @@ index 1abdf20..5a5a91b 100644
      (*ppSurface) = (IDirect3DSurface9*) pLssSurface;
  
      {
-@@ -950,11 +1126,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurface(UINT Widt
+@@ -950,11 +1145,18 @@
        c.send_many(Width, Height, Format, Pool, pLssSurface->getId());
      }
    }
@@ -1679,7 +1704,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    auto* const pLssRenderTarget = bridge_cast<Direct3DSurface9_LSS*>(pRenderTarget);
-@@ -978,10 +1161,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderTarget(DWORD RenderTargetInd
+@@ -978,10 +1180,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetRenderTarget()", D3DERR_INVALIDCALL, currentUID);
@@ -1693,7 +1718,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1003,14 +1187,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetRenderTarget(DWORD RenderTargetInd
+@@ -1003,14 +1206,19 @@
        currentUID = c.get_uid();
        c.send_many(RenderTargetIndex, pLssRenderTarget->getId());
      }
@@ -1717,7 +1742,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();  
    UID currentUID = 0;
-@@ -1033,10 +1222,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetDepthStencilSurface(IDirect3DSurfa
+@@ -1033,10 +1241,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetDepthStencilSurface()", D3DERR_INVALIDCALL, currentUID);
@@ -1731,7 +1756,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1058,11 +1248,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDepthStencilSurface(IDirect3DSurfa
+@@ -1058,11 +1267,16 @@
        }
      }
    }
@@ -1751,7 +1776,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1083,10 +1278,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginScene() {
+@@ -1083,10 +1297,11 @@
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("BeginScene()", D3DERR_INVALIDCALL, currentUID);
@@ -1765,7 +1790,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1107,10 +1303,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndScene() {
+@@ -1107,10 +1322,11 @@
      currentUID = c.get_uid();
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EndScene()", D3DERR_INVALIDCALL, currentUID);
@@ -1779,7 +1804,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1132,7 +1329,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Clear(DWORD Count, CONST D3DRECT* pRe
+@@ -1132,7 +1348,7 @@
      c.send_data(sizeof(D3DCOLOR), (void*) &Color);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("Clear()", D3DERR_INVALIDCALL, currentUID);
@@ -1788,7 +1813,7 @@ index 1abdf20..5a5a91b 100644
  
  namespace {
    static inline size_t mapXformStateTypeToIdx(const D3DTRANSFORMSTATETYPE Type) {
-@@ -1166,7 +1363,8 @@ bool isValidD3drtansformstatetype(D3DTRANSFORMSTATETYPE Type) {
+@@ -1166,7 +1382,8 @@
  }
  
  template<bool EnableSync>
@@ -1798,7 +1823,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1203,10 +1401,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTransform(D3DTRANSFORMSTATETYPE St
+@@ -1203,10 +1420,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTransform()", D3DERR_INVALIDCALL, currentUID);
@@ -1811,7 +1836,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1224,6 +1423,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTransform(D3DTRANSFORMSTATETYPE St
+@@ -1224,6 +1442,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::MultiplyTransform(D3DTRANSFORMSTATETYPE State, CONST D3DMATRIX* pMatrix) {
@@ -1819,7 +1844,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1257,7 +1457,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::MultiplyTransform(D3DTRANSFORMSTATETY
+@@ -1257,7 +1476,8 @@
  }
  
  template<bool EnableSync>
@@ -1829,7 +1854,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1283,10 +1484,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetViewport(CONST D3DVIEWPORT9* pView
+@@ -1283,10 +1503,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetViewport()", D3DERR_INVALIDCALL, currentUID);
@@ -1842,7 +1867,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1302,7 +1504,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetViewport(D3DVIEWPORT9* pViewport)
+@@ -1302,7 +1523,8 @@
  }
  
  template<bool EnableSync>
@@ -1852,7 +1877,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1328,10 +1531,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaterial(CONST D3DMATERIAL9* pMate
+@@ -1328,10 +1550,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetMaterial()", D3DERR_INVALIDCALL, currentUID);
@@ -1865,7 +1890,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1347,7 +1551,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaterial(D3DMATERIAL9* pMaterial)
+@@ -1347,7 +1570,8 @@
  }
  
  template<bool EnableSync>
@@ -1875,7 +1900,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1383,10 +1588,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetLight(DWORD Index, CONST D3DLIGHT9
+@@ -1383,10 +1607,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetLight()", D3DERR_INVALIDCALL, currentUID);
@@ -1888,7 +1913,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1402,7 +1608,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLight(DWORD Index, D3DLIGHT9* pLig
+@@ -1402,7 +1627,8 @@
  }
  
  template<bool EnableSync>
@@ -1898,7 +1923,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1433,10 +1640,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::LightEnable(DWORD LightIndex, BOOL bE
+@@ -1433,10 +1659,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("LightEnable()", D3DERR_INVALIDCALL, currentUID);
@@ -1911,7 +1936,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (pEnable == nullptr) {
-@@ -1453,7 +1661,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetLightEnable(DWORD Index, BOOL* pEn
+@@ -1453,7 +1680,8 @@
  }
  
  template<bool EnableSync>
@@ -1921,7 +1946,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1485,10 +1694,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipPlane(DWORD Index, CONST float
+@@ -1485,10 +1713,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetClipPlane()", D3DERR_INVALIDCALL, currentUID);
@@ -1934,7 +1959,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1506,7 +1716,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetClipPlane(DWORD Index, float* pPla
+@@ -1506,7 +1735,8 @@
  }
  
  template<bool EnableSync>
@@ -1944,7 +1969,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    
-@@ -1536,10 +1747,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetRenderState(D3DRENDERSTATETYPE Sta
+@@ -1536,10 +1766,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetRenderState()", D3DERR_INVALIDCALL, currentUID);
@@ -1957,7 +1982,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1744,7 +1956,8 @@ void Direct3DDevice9Ex_LSS<EnableSync>::StateBlockSetCaptureFlags(D3DSTATEBLOCKT
+@@ -1744,7 +1975,8 @@
  }
  
  template<bool EnableSync>
@@ -1967,7 +1992,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1770,11 +1983,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateStateBlock(D3DSTATEBLOCKTYPE Ty
+@@ -1770,19 +2002,25 @@
        c.send_many(Type, (uint32_t) pLssSB->getId());
      }
    }
@@ -1987,7 +2012,17 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1790,11 +2008,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::BeginStateBlock() {
++  BRIDGE_DEVICE_LOCKGUARD();
+   {
+-    BRIDGE_DEVICE_LOCKGUARD();
+     if (m_stateRecording) {
+       return D3DERR_INVALIDCALL;
+     }
++    invalidateDataState();
+     m_stateRecording = trackWrapper(new Direct3DStateBlock9_LSS(this));
+   }
+   UID currentUID = 0;
+@@ -1790,11 +2028,17 @@
      ClientMessage c(Commands::IDirect3DDevice9Ex_BeginStateBlock, getId());
      currentUID = c.get_uid();
    }
@@ -2008,7 +2043,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1807,7 +2031,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
+@@ -1807,7 +2051,7 @@
    if (!m_stateRecording) {
      return D3DERR_INVALIDCALL;
    }
@@ -2017,18 +2052,18 @@ index 1abdf20..5a5a91b 100644
  
    UID currentUID = 0;
    {
-@@ -1815,13 +2039,20 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(IDirect3DStateBlock9**
+@@ -1815,13 +2059,21 @@
      ClientMessage c(Commands::IDirect3DDevice9Ex_EndStateBlock, getId());
      currentUID = c.get_uid();
      c.send_data((uint32_t) m_stateRecording->getId());
 -    m_stateRecording = nullptr;
--  }
++    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
+   }
 -  WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EndStateBlock()", D3DERR_INVALIDCALL, currentUID);
 -}
-+    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
-+  }
 +  *ppSB = m_stateRecording;
 +  m_stateRecording = nullptr;
++  invalidateDataState();
 +  const auto result = [&]() -> HRESULT { try {
 +    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("EndStateBlock()", D3DERR_INVALIDCALL, currentUID);
 +  } catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; } }();
@@ -2042,7 +2077,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1838,6 +2069,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetClipStatus(CONST D3DCLIPSTATUS9* p
+@@ -1838,6 +2090,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetClipStatus(D3DCLIPSTATUS9* pClipStatus) {
@@ -2050,7 +2085,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1872,6 +2104,7 @@ namespace {
+@@ -1872,6 +2125,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) {
@@ -2058,7 +2093,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Stage) || ppTexture == nullptr) {
-@@ -1915,7 +2148,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTexture(DWORD Stage, IDirect3DBase
+@@ -1915,7 +2169,8 @@
  }
  
  template<bool EnableSync>
@@ -2068,7 +2103,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -1961,6 +2195,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
+@@ -1961,6 +2216,15 @@
        }
        type = pTexture->GetType();
      }
@@ -2084,7 +2119,7 @@ index 1abdf20..5a5a91b 100644
      if (m_stateRecording) {
        m_stateRecording->m_captureState.textures[idx] = std::move(objectRef);
        m_stateRecording->m_captureState.textureTypes[idx] = type;
-@@ -1977,7 +2220,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTexture(DWORD Stage, IDirect3DBase
+@@ -1977,7 +2241,7 @@
      c.send_many(Stage, (uint32_t) pD3DObject);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()", D3DERR_INVALIDCALL, currentUID);
@@ -2093,7 +2128,7 @@ index 1abdf20..5a5a91b 100644
  
  namespace {
    enum TextureStageStateType {
-@@ -2029,6 +2272,7 @@ namespace {
+@@ -2029,6 +2293,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD* pValue) {
@@ -2101,7 +2136,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Stage) || pValue == nullptr) {
-@@ -2047,7 +2291,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetTextureStageState(DWORD Stage, D3D
+@@ -2047,7 +2312,8 @@
  }
  
  template<bool EnableSync>
@@ -2111,7 +2146,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Stage >= caps::MaxSimultaneousTextures) {
-@@ -2084,10 +2329,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetTextureStageState(DWORD Stage, D3D
+@@ -2084,10 +2350,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTextureStageState()", D3DERR_INVALIDCALL, currentUID);
@@ -2124,7 +2159,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Sampler) || pValue == nullptr) {
-@@ -2106,7 +2352,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetSamplerState(DWORD Sampler, D3DSAM
+@@ -2106,7 +2373,8 @@
  }
  
  template<bool EnableSync>
@@ -2134,7 +2169,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (isInvalidSamplerStage(Sampler)) {
-@@ -2144,10 +2391,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSamplerState(DWORD Sampler, D3DSAM
+@@ -2144,10 +2412,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetSamplerState()", D3DERR_INVALIDCALL, currentUID);
@@ -2147,7 +2182,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2164,6 +2412,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ValidateDevice(DWORD* pNumPasses) {
+@@ -2164,6 +2433,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPaletteEntries(UINT PaletteNumber, CONST PALETTEENTRY* pEntries) {
@@ -2155,7 +2190,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2180,6 +2429,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPaletteEntries(UINT PaletteNumber,
+@@ -2180,6 +2450,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPaletteEntries(UINT PaletteNumber, PALETTEENTRY* pEntries) {
@@ -2163,7 +2198,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2196,6 +2446,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPaletteEntries(UINT PaletteNumber,
+@@ -2196,6 +2467,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCurrentTexturePalette(UINT PaletteNumber) {
@@ -2171,7 +2206,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -2207,6 +2458,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetCurrentTexturePalette(UINT Palette
+@@ -2207,6 +2479,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCurrentTexturePalette(UINT* pPaletteNumber) {
@@ -2179,7 +2214,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2222,7 +2474,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetCurrentTexturePalette(UINT* pPalet
+@@ -2222,7 +2495,8 @@
  }
  
  template<bool EnableSync>
@@ -2189,7 +2224,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2248,10 +2501,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetScissorRect(CONST RECT* pRect) {
+@@ -2248,10 +2522,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetScissorRect()", D3DERR_INVALIDCALL, currentUID);
@@ -2202,7 +2237,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2267,7 +2521,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetScissorRect(RECT* pRect) {
+@@ -2267,11 +2542,13 @@
  }
  
  template<bool EnableSync>
@@ -2211,8 +2246,14 @@ index 1abdf20..5a5a91b 100644
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
    ZoneScoped;
    LogFunctionCall();
++  BRIDGE_DEVICE_LOCKGUARD();
++  invalidateDataState();
    {
-@@ -2288,7 +2543,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetSoftwareVertexProcessing(BOOL bSof
+-    BRIDGE_DEVICE_LOCKGUARD();
+     if (m_bSoftwareVtxProcessing == bSoftware)
+       return D3D_OK;
+     m_bSoftwareVtxProcessing = bSoftware;
+@@ -2288,7 +2565,7 @@
    DeviceBridge::pop_front();
  
    return hresult;
@@ -2221,7 +2262,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  int Direct3DDevice9Ex_LSS<EnableSync>::GetSoftwareVertexProcessing() {
-@@ -2303,7 +2558,8 @@ int Direct3DDevice9Ex_LSS<EnableSync>::GetSoftwareVertexProcessing() {
+@@ -2303,7 +2580,8 @@
  }
  
  template<bool EnableSync>
@@ -2231,7 +2272,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
    UID currentUID = 0;
    {
-@@ -2318,7 +2574,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetNPatchMode(float nSegments) {
+@@ -2318,7 +2596,7 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetNPatchMode()", D3DERR_INVALIDCALL, currentUID);
@@ -2240,7 +2281,7 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
  float Direct3DDevice9Ex_LSS<EnableSync>::GetNPatchMode() {
-@@ -2333,7 +2589,8 @@ float Direct3DDevice9Ex_LSS<EnableSync>::GetNPatchMode() {
+@@ -2333,7 +2611,8 @@
  }
  
  template<bool EnableSync>
@@ -2250,7 +2291,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2343,10 +2600,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitive(D3DPRIMITIVETYPE Primit
+@@ -2343,10 +2622,11 @@
      c.send_many(PrimitiveType, StartVertex, PrimitiveCount);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawPrimitive()", D3DERR_INVALIDCALL, currentUID);
@@ -2264,7 +2305,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2356,10 +2614,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitive(D3DPRIMITIVETYPE
+@@ -2356,12 +2636,16 @@
      c.send_many(Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawIndexedPrimitive()", D3DERR_INVALIDCALL, currentUID);
@@ -2277,8 +2318,13 @@ index 1abdf20..5a5a91b 100644
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
    ZoneScoped;
    LogFunctionCall();
++  BRIDGE_DEVICE_LOCKGUARD();
++  m_stateDedup.afterDrawUP(false);
++  if (m_dataKnown) { m_dataKnown->streams[0] = false; }
    UID currentUID = 0;
-@@ -2375,10 +2634,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawPrimitiveUP(D3DPRIMITIVETYPE Prim
+   {
+     ClientMessage c(Commands::IDirect3DDevice9Ex_DrawPrimitiveUP, getId());
+@@ -2375,12 +2659,16 @@
      c.send_data(VertexStreamZeroStride);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawPrimitiveUP()", D3DERR_INVALIDCALL, currentUID);
@@ -2291,8 +2337,13 @@ index 1abdf20..5a5a91b 100644
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
    ZoneScoped;
    LogFunctionCall();
++  BRIDGE_DEVICE_LOCKGUARD();
++  m_stateDedup.afterDrawUP(true);
++  if (m_dataKnown) { m_dataKnown->streams[0] = false; m_dataKnown->indices = false; }
    UID currentUID = 0;
-@@ -2396,10 +2656,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitiveUP(D3DPRIMITIVETY
+   {
+     ClientMessage c(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitiveUP, getId());
+@@ -2396,10 +2684,11 @@
      c.send_data(vertexDataSize, (void*) pVertexStreamZeroData);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("DrawIndexedPrimitiveUP()", D3DERR_INVALIDCALL, currentUID);
@@ -2306,7 +2357,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -2424,10 +2685,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ProcessVertices(UINT SrcStartIndex, U
+@@ -2424,10 +2713,11 @@
      c.send_data(Flags);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("ProcessVertices()", D3DERR_INVALIDCALL, currentUID);
@@ -2320,7 +2371,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (pVertexElements == nullptr || ppDecl == nullptr) {
-@@ -2454,11 +2716,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexDeclaration(CONST D3DVERT
+@@ -2454,11 +2744,18 @@
        c.send_data((uint32_t) pLssVtxDecl->getId());
      }
    }
@@ -2342,7 +2393,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2477,10 +2746,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexDeclaration(IDirect3DVertexD
+@@ -2477,10 +2774,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexDeclaration()", D3DERR_INVALIDCALL, currentUID);
@@ -2355,7 +2406,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2500,7 +2770,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexDeclaration(IDirect3DVertexD
+@@ -2500,7 +2798,8 @@
  }
  
  template<bool EnableSync>
@@ -2365,7 +2416,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2516,10 +2787,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetFVF(DWORD FVF) {
+@@ -2516,10 +2815,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetFVF()", D3DERR_INVALIDCALL, currentUID);
@@ -2378,7 +2429,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2535,7 +2807,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetFVF(DWORD* pFVF) {
+@@ -2535,7 +2835,8 @@
  }
  
  template<bool EnableSync>
@@ -2388,7 +2439,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2565,11 +2838,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateVertexShader(CONST DWORD* pFunc
+@@ -2565,11 +2866,18 @@
      c.send_data(dataSize, (void*) pFunction);
      
    }
@@ -2410,7 +2461,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2594,10 +2874,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShader(IDirect3DVertexShader
+@@ -2594,10 +2902,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShader()", D3DERR_INVALIDCALL, currentUID);
@@ -2423,7 +2474,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2620,7 +2901,8 @@ using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;
+@@ -2620,7 +2929,8 @@
  using ConstantType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ConstantType;
  
  template<bool EnableSync>
@@ -2433,11 +2484,48 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2649,10 +2931,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantF(UINT StartRe
-     WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
+@@ -2629,8 +2939,19 @@
    }
-   return hresult;
+ 
+   HRESULT hresult = D3DERR_INVALIDCALL;
++  UID currentUID = 0;
+   {
+     BRIDGE_DEVICE_LOCKGUARD();
++    const bool dedup = m_stateDedup.constantsEnabled && !m_stateRecording && m_resetState.ready()
++      && StartRegister < m_caps.MaxVertexShaderConst
++      && Vector4fCount <= m_caps.MaxVertexShaderConst - StartRegister
++      && m_stateDedup.validRange(StartRegister, Vector4fCount);
++    const bool skip = dedup && m_stateDedup.sameConstants(StartRegister, Vector4fCount,
++      m_state.vertexConstants.fConsts[StartRegister].data, pConstantData);
++    // Preserve diagnostic observation if it is requested; otherwise skip the redundant local copy too.
++    if (skip && !l4d2_data::enabled.load(std::memory_order_relaxed)) {
++      return DeviceBridge::healthy() ? D3D_OK : D3DERR_DEVICELOST;
++    }
+     hresult =
+       setShaderConstants<
+       ShaderType::Vertex,
+@@ -2638,21 +2959,23 @@
+         StartRegister,
+         pConstantData,
+         Vector4fCount);
+-  }
+-  if (SUCCEEDED(hresult)) {
+-    UID currentUID = 0;
++    if (FAILED(hresult)) { return hresult; }
++    if (skip) { return DeviceBridge::healthy() ? D3D_OK : D3DERR_DEVICELOST; }
++    if (!dedup) { m_stateDedup.constants.fill(false); }
++    else { m_stateDedup.markConstants(StartRegister, Vector4fCount, false); }
+     SetShaderConst(SetVertexShaderConstantF,
+                    StartRegister,
+                    pConstantData,
+                    Vector4fCount,
+                    Vector4fCount * 4 * sizeof(float), currentUID);
+-    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
++    if (dedup) { m_stateDedup.markConstants(StartRegister, Vector4fCount, true); }
+   }
+-  return hresult;
 -}
++  WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
 +} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; }
  
  template<bool EnableSync>
@@ -2446,7 +2534,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2674,7 +2957,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantF(UINT StartRe
+@@ -2674,7 +2997,8 @@
  }
  
  template<bool EnableSync>
@@ -2456,7 +2544,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2702,10 +2986,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantI(UINT StartRe
+@@ -2702,10 +3026,11 @@
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantI()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2469,7 +2557,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2728,7 +3013,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantI(UINT StartRe
+@@ -2728,7 +3053,8 @@
  }
  
  template<bool EnableSync>
@@ -2479,7 +2567,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2757,10 +3043,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetVertexShaderConstantB(UINT StartRe
+@@ -2757,10 +3083,11 @@
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetVertexShaderConstantB()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2492,7 +2580,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2782,7 +3069,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetVertexShaderConstantB(UINT StartRe
+@@ -2782,15 +3109,34 @@
  }
  
  template<bool EnableSync>
@@ -2501,11 +2589,15 @@ index 1abdf20..5a5a91b 100644
 +  if (!gbBridgeRunning.load(std::memory_order_acquire)) { return D3DERR_DEVICELOST; }
    ZoneScoped;
    LogFunctionCall();
++  if (StreamNumber >= m_state.streams.size()) { return D3DERR_INVALIDCALL; }
    auto* const pLssStreamData = bridge_cast<Direct3DVertexBuffer9_LSS*>(pStreamData);
-@@ -2791,6 +3079,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
+   const UID id = (pStreamData) ? (UID) pLssStreamData->getId() : 0;
+   UID currentUID = 0;
    {
      {
        BRIDGE_DEVICE_LOCKGUARD();
++      const bool dedup = m_stateDedup.streamsEnabled && !m_stateRecording && m_resetState.ready() && pStreamData && StreamNumber < m_caps.MaxStreams && Stride <= m_caps.MaxStreamStride;
++      const bool skip = dedup && m_stateDedup.streams[StreamNumber] && (*m_state.streams[StreamNumber] == pLssStreamData && m_state.streamOffsets[StreamNumber] == OffsetInBytes && m_state.streamStrides[StreamNumber] == Stride);
 +      // NV-DXVK start: Observe binding equality in the existing state domain.
 +      if (l4d2_data::enabled.load(std::memory_order_relaxed)) {
 +        const auto& state = m_stateRecording ? m_stateRecording->m_captureState : m_state;
@@ -2518,18 +2610,27 @@ index 1abdf20..5a5a91b 100644
 +        if (inRange && !m_stateRecording && m_dataKnown) { m_dataKnown->streams[StreamNumber] = true; }
 +      }
 +      // NV-DXVK end
++      if (skip) { return DeviceBridge::healthy() ? D3D_OK : D3DERR_DEVICELOST; }
++      // Mark known only after the new command has been accepted into the ordered queue.
++      m_stateDedup.streams[StreamNumber] = false;
        if (m_stateRecording) {
          m_stateRecording->m_captureState.streams[StreamNumber] = MakeD3DAutoPtr(pLssStreamData);
          if (pStreamData != nullptr) {
-@@ -2808,16 +3108,17 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(UINT StreamNumber, ID
+@@ -2806,18 +3152,21 @@
+           m_state.streamStrides[StreamNumber] = Stride;
+         }
        }
-     }
-     {
+-    }
+-    {
 -      ClientMessage c(Commands::IDirect3DDevice9Ex_SetStreamSource, getId());
 +      ClientMessage c(Commands::IDirect3DDevice9Ex_SetStreamSource, getId(), 0,
 +        bridge_data::fields(StreamNumber, id, OffsetInBytes, Stride));
        currentUID = c.get_uid();
 -      c.send_many(StreamNumber, id, OffsetInBytes, Stride);
++      if (dedup) {
++        if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
++        m_stateDedup.streams[StreamNumber] = true;
++      }
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetStreamSource()", D3DERR_INVALIDCALL, currentUID);
@@ -2542,7 +2643,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2839,7 +3140,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSource(UINT StreamNumber, ID
+@@ -2839,7 +3188,8 @@
  }
  
  template<bool EnableSync>
@@ -2552,7 +2653,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    UID currentUID = 0;
-@@ -2860,10 +3162,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSourceFreq(UINT StreamNumber
+@@ -2860,10 +3210,11 @@
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetStreamSourceFreq()", D3DERR_INVALIDCALL, currentUID);
@@ -2565,7 +2666,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    if (Divider == nullptr) {
-@@ -2877,7 +3180,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetStreamSourceFreq(UINT StreamNumber
+@@ -2877,7 +3228,8 @@
  }
  
  template<bool EnableSync>
@@ -2575,10 +2676,12 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    auto* const pLssIndexData = bridge_cast<Direct3DIndexBuffer9_LSS*>(pIndexData);
-@@ -2886,6 +3190,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
+@@ -2886,24 +3238,40 @@
    {
      {
        BRIDGE_DEVICE_LOCKGUARD();
++      const bool dedup = m_stateDedup.indicesEnabled && !m_stateRecording && m_resetState.ready();
++      const bool skip = dedup && m_stateDedup.indices && (*m_state.indices == pLssIndexData);
 +      // NV-DXVK start: Observe binding equality without changing reference ownership.
 +      if (l4d2_data::enabled.load(std::memory_order_relaxed)) {
 +        const auto& state = m_stateRecording ? m_stateRecording->m_captureState : m_state;
@@ -2588,17 +2691,25 @@ index 1abdf20..5a5a91b 100644
 +        if (!m_stateRecording && m_dataKnown) { m_dataKnown->indices = true; }
 +      }
 +      // NV-DXVK end
++      if (skip) { return DeviceBridge::healthy() ? D3D_OK : D3DERR_DEVICELOST; }
++      // Mark known only after the new command has been accepted into the ordered queue.
++      m_stateDedup.indices = false;
        if (m_stateRecording) {
          m_stateRecording->m_captureState.indices = MakeD3DAutoPtr(pLssIndexData);
          m_stateRecording->m_dirtyFlags.indices = true;
-@@ -2894,16 +3207,16 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(IDirect3DIndexBuffer9* pIn
+       } else {
+         m_state.indices = MakeD3DAutoPtr(pLssIndexData);
        }
-     }
-     {
+-    }
+-    {
 -      ClientMessage c(Commands::IDirect3DDevice9Ex_SetIndices, getId());
 +      ClientMessage c(Commands::IDirect3DDevice9Ex_SetIndices, getId(), 0, bridge_data::fields(id));
        currentUID = c.get_uid();
 -      c.send_data(id);
++      if (dedup) {
++        if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
++        m_stateDedup.indices = true;
++      }
      }
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetIndices()", D3DERR_INVALIDCALL, currentUID);
@@ -2611,7 +2722,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -2923,7 +3236,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetIndices(IDirect3DIndexBuffer9** pp
+@@ -2923,7 +3291,8 @@
  }
  
  template<bool EnableSync>
@@ -2621,7 +2732,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
   
-@@ -2957,11 +3271,18 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreatePixelShader(CONST DWORD* pFunct
+@@ -2957,11 +3326,18 @@
      c.send_data(dataSize);
      c.send_data(dataSize, (void*) pFunction);
    }
@@ -2643,7 +2754,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    Direct3DPixelShader9_LSS* pLssPixelShader = bridge_cast<Direct3DPixelShader9_LSS*>(pShader);
-@@ -2982,10 +3303,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShader(IDirect3DPixelShader9*
+@@ -2982,10 +3358,11 @@
      c.send_data(id);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShader()", D3DERR_INVALIDCALL, currentUID);
@@ -2656,7 +2767,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3005,7 +3327,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShader(IDirect3DPixelShader9*
+@@ -3005,7 +3382,8 @@
  }
  
  template<bool EnableSync>
@@ -2666,7 +2777,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3029,10 +3352,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantF(UINT StartReg
+@@ -3029,10 +3407,11 @@
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantF()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2679,7 +2790,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3049,7 +3373,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantF(UINT StartReg
+@@ -3049,7 +3428,8 @@
  }
  
  template<bool EnableSync>
@@ -2689,7 +2800,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3072,10 +3397,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantI(UINT StartReg
+@@ -3072,10 +3452,11 @@
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantI()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2702,7 +2813,7 @@ index 1abdf20..5a5a91b 100644
    LogFunctionCall();
  
    HRESULT hresult = D3DERR_INVALIDCALL;
-@@ -3087,7 +3413,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantI(UINT StartReg
+@@ -3087,7 +3468,8 @@
  }
  
  template<bool EnableSync>
@@ -2712,7 +2823,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3110,10 +3437,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetPixelShaderConstantB(UINT StartReg
+@@ -3110,10 +3492,11 @@
      WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetPixelShaderConstantB()", D3DERR_INVALIDCALL, currentUID);
    }
    return hresult;
@@ -2725,7 +2836,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3127,6 +3455,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetPixelShaderConstantB(UINT StartReg
+@@ -3127,6 +3510,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawRectPatch(UINT Handle, CONST float* pNumSegs, CONST D3DRECTPATCH_INFO* pRectPatchInfo) {
@@ -2733,7 +2844,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3134,6 +3463,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawRectPatch(UINT Handle, CONST floa
+@@ -3134,6 +3518,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawTriPatch(UINT Handle, CONST float* pNumSegs, CONST D3DTRIPATCH_INFO* pTriPatchInfo) {
@@ -2741,7 +2852,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3141,6 +3471,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawTriPatch(UINT Handle, CONST float
+@@ -3141,6 +3526,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DeletePatch(UINT Handle) {
@@ -2749,7 +2860,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    return D3D_OK;
-@@ -3148,6 +3479,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DeletePatch(UINT Handle) {
+@@ -3148,6 +3534,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateQuery(D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) {
@@ -2757,7 +2868,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    // MSDN: This parameter can be set to NULL to see if a query is supported. 
-@@ -3164,11 +3496,15 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateQuery(D3DQUERYTYPE Type, IDirec
+@@ -3164,11 +3551,15 @@
      currentUID = c.get_uid();
      c.send_many(Type, (uint32_t) pLssQuery->getId());
    }
@@ -2775,7 +2886,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3183,10 +3519,11 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetConvolutionMonoKernel(UINT width,
+@@ -3183,10 +3574,11 @@
      c.send_data(sizeof(float) * height, (void*) columns);
    }
    WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetConvolutionMonoKernel()", E_FAIL, currentUID);
@@ -2789,7 +2900,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3212,10 +3549,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ComposeRects(IDirect3DSurface9* pSrc,
+@@ -3212,10 +3604,12 @@
      }
    }
    return D3DERR_INVALIDCALL;
@@ -2803,7 +2914,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
    assert(m_ex);
-@@ -3224,7 +3563,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
+@@ -3224,7 +3618,7 @@
    // out here so we don't spend time waiting on the Present semaphore or trying
    // to send keyboard state to the server.
    if (!gbBridgeRunning) {
@@ -2812,7 +2923,7 @@ index 1abdf20..5a5a91b 100644
    }
  
    return m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags);
-@@ -3232,8 +3571,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::PresentEx(CONST RECT* pSourceRect, CO
+@@ -3232,8 +3626,12 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetGPUThreadPriority(INT* pPriority) {
@@ -2825,7 +2936,7 @@ index 1abdf20..5a5a91b 100644
  
    // Function does not claim to support returning D3DERR_INVALIDCALL
    if (pPriority == nullptr) {
-@@ -3249,6 +3592,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetGPUThreadPriority(INT* pPriority)
+@@ -3249,6 +3647,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetGPUThreadPriority(INT Priority) {
@@ -2833,7 +2944,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -3260,6 +3604,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetGPUThreadPriority(INT Priority) {
+@@ -3260,6 +3659,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::WaitForVBlank(UINT iSwapChain) {
@@ -2841,7 +2952,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -3269,6 +3614,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::WaitForVBlank(UINT iSwapChain) {
+@@ -3269,6 +3669,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckResourceResidency(IDirect3DResource9** pResourceArray, UINT32 NumResources) {
@@ -2849,7 +2960,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogMissingFunctionCall();
  
-@@ -3277,6 +3623,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckResourceResidency(IDirect3DResou
+@@ -3277,6 +3678,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaximumFrameLatency(UINT MaxLatency) {
@@ -2857,7 +2968,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
    {
-@@ -3288,6 +3635,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetMaximumFrameLatency(UINT MaxLatenc
+@@ -3288,6 +3690,7 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaximumFrameLatency(UINT* pMaxLatency) {
@@ -2865,7 +2976,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3303,7 +3651,8 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetMaximumFrameLatency(UINT* pMaxLate
+@@ -3303,7 +3706,8 @@
  }
  
  template<bool EnableSync>
@@ -2875,7 +2986,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    LogFunctionCall();
  
-@@ -3319,10 +3668,12 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CheckDeviceState(HWND hDestinationWin
+@@ -3319,10 +3723,12 @@
    DeviceBridge::pop_front();
  
    return res;
@@ -2890,7 +3001,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3353,11 +3704,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateRenderTargetEx(UINT Width, UINT
+@@ -3353,11 +3759,19 @@
      c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Lockable, Usage, pLssSurface->getId());
    }
  
@@ -2913,7 +3024,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3366,18 +3725,10 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
+@@ -3366,18 +3780,10 @@
      return D3DERR_INVALIDCALL;
    }
  
@@ -2934,7 +3045,7 @@ index 1abdf20..5a5a91b 100644
    (*ppSurface) = (IDirect3DSurface9*) pLssSurface;
  
    UID currentUID = 0;
-@@ -3388,11 +3739,19 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateOffscreenPlainSurfaceEx(UINT Wi
+@@ -3388,11 +3794,19 @@
      c.send_many(Width, Height, Format, Pool, Usage, pLssSurface->getId());
    }
  
@@ -2957,7 +3068,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3421,53 +3780,50 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::CreateDepthStencilSurfaceEx(UINT Widt
+@@ -3421,53 +3835,50 @@
      c.send_many(Width, Height, Format, MultiSample, MultisampleQuality, Discard, Usage, pLssSurface->getId());
    }
  
@@ -3041,7 +3152,7 @@ index 1abdf20..5a5a91b 100644
    ZoneScoped;
    assert(m_ex);
    LogFunctionCall();
-@@ -3501,7 +3857,7 @@ HRESULT Direct3DDevice9Ex_LSS<EnableSync>::GetDisplayModeEx(UINT iSwapChain, D3D
+@@ -3501,7 +3912,7 @@
    }
    DeviceBridge::pop_front();
    return hresult;
@@ -3050,7 +3161,7 @@ index 1abdf20..5a5a91b 100644
  
  using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;
  using ConstantType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ConstantType;
-@@ -3517,10 +3873,60 @@ HRESULT BaseDirect3DDevice9Ex_LSS::setShaderConstants(const uint32_t startRegist
+@@ -3517,10 +3928,60 @@
    const auto [commonHresult, adjCount] =
      commonGetSetConstants<ShaderT, ConstantT, T>(startRegister, pConstantData, count);
    if (!SUCCEEDED(commonHresult) || adjCount == 0) {
@@ -3111,7 +3222,7 @@ index 1abdf20..5a5a91b 100644
      if constexpr (ConstantT == ConstantType::Float) {
        const size_t size = adjCount * sizeof(Vec4f);
        std::memcpy(set.fConsts[startRegister].data, pConstantData, size);
-@@ -3624,13 +4030,13 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
+@@ -3624,13 +4085,13 @@
                                                                              const uint32_t count) {
    const     uint32_t regCountHardware = ShaderConstants::getHardwareRegCount<ShaderT, ConstantT>();
    constexpr uint32_t regCountSoftware = ShaderConstants::getSoftwareRegCount<ShaderT, ConstantT>();
@@ -3130,7 +3241,7 @@ index 1abdf20..5a5a91b 100644
    if (adjCount == 0) {
      return { D3D_OK, adjCount };
    }
-@@ -3642,6 +4048,10 @@ std::tuple<HRESULT, size_t> BaseDirect3DDevice9Ex_LSS::commonGetSetConstants(con
+@@ -3642,6 +4103,10 @@
  
  template<bool EnableSync>
  HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetState() {
@@ -3141,7 +3252,7 @@ index 1abdf20..5a5a91b 100644
    for (uint32_t stageIdx = 0; stageIdx < kNumStageSamplers; ++stageIdx) {
      // Reset Texture States
      m_state.textureStageStates[stageIdx][TextureStageStateType::ColorOp] = stageIdx == 0 ? D3DTOP_MODULATE : D3DTOP_DISABLE;
-@@ -3876,31 +4286,32 @@ void Direct3DDevice9Ex_LSS<EnableSync>::initImplicitDepthStencil() {
+@@ -3876,31 +4341,32 @@
  
  template<bool EnableSync>
  void Direct3DDevice9Ex_LSS<EnableSync>::destroyImplicitObjects() {
@@ -3195,7 +3306,6 @@ index 1abdf20..5a5a91b 100644
  
  template<bool EnableSync>
 diff --git a/bridge/src/client/d3d9_device.h b/bridge/src/client/d3d9_device.h
-index df90d5f..33ca519 100644
 --- a/bridge/src/client/d3d9_device.h
 +++ b/bridge/src/client/d3d9_device.h
 @@ -1,3 +1,7 @@
@@ -3214,16 +3324,17 @@ index df90d5f..33ca519 100644
  
  #include <type_traits>
  
-@@ -57,6 +62,8 @@ public:
+@@ -57,6 +62,9 @@
  #endif
  
  protected:
 +  bridge_reset::ClientState m_resetState;
 +  HRESULT receiveResetResponse(const char* api, uint32_t uid);
++  void initializeStateDedup();
    // Releases the internal objects, if any.
    void releaseInternalObjects(bool resetState = true);
    void onDestroy() override;
-@@ -74,6 +81,12 @@ public:
+@@ -74,6 +82,12 @@
      }
      initImplicitObjects(presParams);
      ResetState();
@@ -3236,7 +3347,15 @@ index df90d5f..33ca519 100644
  
      if (!(createParams.BehaviorFlags & D3DCREATE_FPU_PRESERVE)) {
        setupFPU();
-@@ -229,7 +242,9 @@ public:
+@@ -81,6 +95,7 @@
+ 
+     // These are immutable so collect them once and re-use
+     internalGetDeviceCaps(&m_caps);
++    initializeStateDedup();
+   }
+ 
+   void StateBlockSetVertexCaptureFlags(BaseDirect3DDevice9Ex_LSS::StateCaptureDirtyFlags& flags);
+@@ -229,7 +244,9 @@
  private:
    bool m_bIsDestroying = false;
  
@@ -3247,7 +3366,7 @@ index df90d5f..33ca519 100644
    HRESULT internalGetDeviceCaps(D3DCAPS9* pCaps);
  
    void initImplicitObjects(const D3DPRESENT_PARAMETERS& presParam);
-@@ -241,4 +256,3 @@ private:
+@@ -241,4 +258,3 @@
    HRESULT UpdateTextureImpl(IDirect3DBaseTexture9* pSourceTexture, IDirect3DBaseTexture9* pDestinationTexture);
    void setupFPU();
  };
@@ -3325,28 +3444,28 @@ index 00264c5..56e8277 100644
 \ No newline at end of file
 +}
 diff --git a/bridge/src/client/d3d9_device_base.h b/bridge/src/client/d3d9_device_base.h
-index 63d0907..4a72ae9 100644
 --- a/bridge/src/client/d3d9_device_base.h
 +++ b/bridge/src/client/d3d9_device_base.h
-@@ -29,6 +29,9 @@
+@@ -29,6 +29,10 @@
  #include "shadow_map.h"
  
  #include <array>
 +// NV-DXVK start: Diagnostic validity is allocated only when tracing is enabled.
 +#include <memory>
++#include "state_dedup.h"
 +// NV-DXVK end
  
  class Direct3D9Ex_LSS;
  class Direct3DSwapChain9_LSS;
-@@ -292,4 +295,14 @@ protected:
+@@ -292,4 +296,16 @@
  
    State m_state;
    Direct3DStateBlock9_LSS* m_stateRecording = nullptr;
--};
-\ No newline at end of file
 +  // NV-DXVK start: Validity only; diagnostic comparisons reuse existing state values.
 +  std::unique_ptr<StateCaptureDirtyFlags> m_dataKnown;
++  ldb_state_dedup::Known<caps::MaxStreams, caps::MaxFloatConstantsVS> m_stateDedup;
 +  void invalidateDataState() {
++    m_stateDedup.invalidate();
 +    if (!m_dataKnown) { return; }
 +    m_dataKnown->textures.fill(false); m_dataKnown->streams.fill(false); m_dataKnown->indices = false;
 +    m_dataKnown->vertexConstants.fConsts.fill(false); m_dataKnown->pixelConstants.fConsts.fill(false);
@@ -3354,6 +3473,8 @@ index 63d0907..4a72ae9 100644
 +    m_dataKnown->vertexConstants.bConsts.fill(false); m_dataKnown->pixelConstants.bConsts.fill(false);
 +  }
 +  // NV-DXVK end
+-};
+\ No newline at end of file
 +};
 diff --git a/bridge/src/client/d3d9_indexbuffer.cpp b/bridge/src/client/d3d9_indexbuffer.cpp
 index 1593d51..31fe6f3 100644
@@ -4196,10 +4317,9 @@ index 5f70099..dfcca0a 100644
 -}
 +} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; }
 diff --git a/bridge/src/client/d3d9_stateblock.cpp b/bridge/src/client/d3d9_stateblock.cpp
-index 40cbd31..a1a9d7a 100644
 --- a/bridge/src/client/d3d9_stateblock.cpp
 +++ b/bridge/src/client/d3d9_stateblock.cpp
-@@ -203,14 +203,17 @@ HRESULT Direct3DStateBlock9_LSS::Capture() {
+@@ -203,14 +203,18 @@
    {
      ClientMessage { Commands::IDirect3DStateBlock9_Capture, getId() };
    }
@@ -4209,6 +4329,7 @@ index 40cbd31..a1a9d7a 100644
  
  HRESULT Direct3DStateBlock9_LSS::Apply() {
    LogFunctionCall();
++  BRIDGE_PARENT_DEVICE_LOCKGUARD();
    StateTransfer(m_dirtyFlags, m_captureState, m_pDevice->m_state);
 +  // NV-DXVK start: Do not compare against unverified captured storage.
 +  m_pDevice->invalidateDataState();
@@ -19847,6 +19968,52 @@ index 0000000..5e1605f
 +#ifdef L4D2_STUDIO_TEST
 +bool testHasStorage() noexcept;
 +#endif
++}
+diff --git a/bridge/src/util/state_dedup.h b/bridge/src/util/state_dedup.h
+new file mode 100644
+--- /dev/null
++++ b/bridge/src/util/state_dedup.h
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 yeyunyyds.
++// All newly added implementation code in this fork was generated by OpenAI Codex from prompts and specifications provided by yeyunyyds.
++#pragma once
++#include <array>
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++namespace ldb_state_dedup {
++// Only validity bits; actual values and resource references remain in Device::m_state.
++template<std::size_t Streams, std::size_t Registers>
++struct Known {
++  bool indicesEnabled = false, streamsEnabled = false, constantsEnabled = false;
++  bool indices = false;
++  std::array<bool, Streams> streams {};
++  std::array<bool, Registers> constants {};
++  void invalidate() noexcept {
++    indices = false;
++    streams.fill(false);
++    constants.fill(false);
++  }
++  void afterDrawUP(bool indexed) noexcept {
++    streams[0] = false;
++    if (indexed) { indices = false; }
++  }
++  bool validRange(uint32_t start, uint32_t count) const noexcept {
++    return count != 0 && start < Registers && count <= Registers - start;
++  }
++  bool sameConstants(uint32_t start, uint32_t count, const float* oldValues, const float* newValues) const noexcept {
++    if (!validRange(start, count) || !oldValues || !newValues) { return false; }
++    const auto first = constants.begin() + start;
++    return std::all_of(first, first + count, [](bool known) { return known; })
++      && std::memcmp(oldValues, newValues, std::size_t(count) * 4 * sizeof(float)) == 0;
++  }
++  void markConstants(uint32_t start, uint32_t count, bool known) noexcept {
++    if (validRange(start, count)) { std::fill_n(constants.begin() + start, count, known); }
++  }
++};
 +}
 diff --git a/bridge/src/util/util_atomiccircularqueue.h b/bridge/src/util/util_atomiccircularqueue.h
 index 4be48da..36c5e89 100644

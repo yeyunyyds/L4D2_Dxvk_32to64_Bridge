@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "api_wait_commands.h"
+#include "state_dedup.h"
 #include <cstdlib>
 #include <thread>
 #include <string>
@@ -21,6 +22,30 @@ static void earlyReturn() {
   return;
 }
 int main() {
+  // R3 validity is separate from diagnostic observation and stores no COM references.
+  ldb_state_dedup::Known<4, 8> known;
+  const float same[8] = {1,2,3,4,5,6,7,8};
+  const float changed[8] = {1,2,3,4,5,6,7,9};
+  require(!known.sameConstants(2,2,same,same), "unknown constants cannot skip");
+  known.markConstants(2,1,true);
+  require(!known.sameConstants(2,2,same,same), "partially known range cannot skip");
+  known.markConstants(3,1,true);
+  require(known.sameConstants(2,2,same,same) && !known.sameConstants(2,2,same,changed),
+    "whole-range bitwise equality only");
+  known.markConstants(3,1,false);
+  require(!known.sameConstants(2,2,same,same), "overlapping write invalidation");
+  require(!known.validRange(8,1) && !known.validRange(1,UINT32_MAX)
+    && !known.validRange(0,0), "range validation without overflow");
+  known.indices=true; known.streams.fill(true); known.markConstants(2,2,true);
+  known.afterDrawUP(false);
+  require(!known.streams[0] && known.streams[1] && known.indices
+    && known.sameConstants(2,2,same,same), "nonindexed UP invalidates stream zero only");
+  known.streams[0]=true;
+  known.afterDrawUP(true);
+  require(!known.streams[0] && !known.indices && known.streams[1], "indexed UP clears indices");
+  known.invalidate();
+  require(!known.indices && !known.streams[1] && !known.sameConstants(2,2,same,same),
+    "reset/state block invalidates all known state");
   require(!initialize(false, "client"), "disabled initialization remains inert");
   require(!state, "disabled API wait has no statistics table");
   { ApiScope api(Api::CreateTexture); Span wait(Metric::ResponseWait); queued(); }
