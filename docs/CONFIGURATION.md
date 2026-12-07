@@ -6,7 +6,7 @@
 
 配置所有权与 Client 安全持久化实现见 [技术架构](ARCHITECTURE.md#configuration-persistence)，接口的分别失败和重启判定见 [API 参考](API.md#general-control)。
 
-本文对应正式版 **1.3.3**。表中的“随包值”是当前 [config/bridge.conf](../config/bridge.conf) 写明的值；“缺省值”指不写该键时实现采用的值，两者不一定相同。升级保留已有配置，旧实验 ZIP 保持原样。安装见 [v1.3.3 说明](RELEASE-V1.3.3.md)。
+本文包含 **1.3.6** 的新增配置。表中的“随包值”是当前 [config/bridge.conf](../config/bridge.conf) 写明的值；“缺省值”指不写该键时实现采用的值，两者不一定相同。升级保留已有配置，旧实验 ZIP 保持原样。安装见 [v1.3.6 说明](RELEASE-V1.3.6.md)。
 
 运行配置位于游戏的 **`bin/.l4d2bridge/bridge.conf`**。`client.*` 作用于游戏内的 Bridge Client；`server.*` 作用于渲染 Host，不指联机游戏服务器。更改后退出游戏及 Host，再重启；同一个键只保留一份。可选片段需要合并到该文件，不会因为放在旁边就自动生效。`dxvk.conf` 是后端配置，不能与 `bridge.conf` 混用。
 
@@ -177,3 +177,16 @@ Presenter 全关闭组合为 presenterWindow=False、hookMessagePump=False、ove
 关闭时不分配 resource detail、不更新统计/histogram、不比较状态/载荷、不创建 data 线程或日志。固定空 token 与启用检查保留。
 
 同一开关也控制新增的静态/动态 VB/IB 存储分类、动态锁大小直方图，以及绑定/常量同值比较。开启会增加载荷比较和 Device 有效性标记开销；关闭时不比较载荷、不分配该标记。没有 RANGE_STAGING 开关或新增静态回收行为，详见 [BUFFER-SHADOW-CONTRACT.md](BUFFER-SHADOW-CONTRACT.md)。
+
+## v1.3.6 高频渲染优化
+
+四项均为启动开关，随包值及省略键的实现缺省均为 True，完整退出游戏和 Host 后修改。实际生效受设备/后端/响应模式条件限制。
+
+| 键 | 作用 |
+|---|---|
+| `client.dedupIndices` | 条件性跳过已知相同索引绑定 |
+| `client.dedupStreamSource` | 条件性跳过已知相同 stream/buffer/offset/stride |
+| `client.dedupVertexConstants` | 条件性跳过已知且逐位相同的 VS float 常量范围 |
+| `client.batchInlineShaderConstants` | 允许完全复制的内联 VS/PS float 常量加入原 C2–C32 批次；外部上传及同步边界保持立即发布 |
+
+普通配置保持 C8。任何一项可独立关闭；四项全关不等于完整回退到 v1.3.5。诊断默认关闭，详细限制见 [发布说明](RELEASE-V1.3.6.md)。

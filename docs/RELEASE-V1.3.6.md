@@ -1,8 +1,8 @@
-# v1.3.6 — 发布候选 / Release candidate
+# v1.3.6 — 安装、默认值与回退
 
-状态：准备发布，尚未正式发布。main 与 GitHub 正式 Release 仍为 v1.3.5。仅经项目维护者后续明确授权，才合并、打 Tag 或发布 Release。
+[正式版附件](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.6) · [更新说明](RELEASE-V1.3.6-NOTES.md) · [配置参考](CONFIGURATION.md)
 
-## 拟定更新说明 / Proposed release notes
+## 更新说明
 
 - 优化 learned-aggressive (LG) 的资源身份捕获及 Parent 分配：仅在现有能力条件满足时执行，会话 fallback 后跳过不必要的新建记录；保持旧数据库格式、KEEP 决策、回收和恢复安全约束。
 - 精简 Host Query GetData 临时缓冲分配、六类 Shader Constant 和 Query Issue/GetData 的 IPC 封包；保留原调用、返回值及同步语义。
@@ -18,12 +18,12 @@ English: Core bridge overhead refinements, conditional redundant-state eliminati
 
 完全退出游戏及所有 Bridge Host，备份 `bin/dxvk_d3d9.dll`、`bin/.l4d2bridge/` 及可选插件。
 
-| 拟发布附件 | 用途 |
+| 发布附件 | 用途 |
 |---|---|
 | `l4d2-bridge-v1.3.6.zip` | 首次安装，包含配套 Client / x86 Host / x64 Host、官方 DXVK 2.6.1 和默认配置 |
 | `l4d2-bridge-patch-v1.3.6.zip` | 已有安装，优先选择；只更新配套三件套，保留运行配置、自选 DXVK、ReShade 和 retention DB |
 | `l4d2-bridge-l4n-v1.3.6.zip` | 可选独立 L4N 插件，非本体依赖 |
-| `SHA256SUMS.txt` | 正式发布时校验附件；候选包已有内部 SHA256.json / BUILD-INFO.json |
+| `SHA256SUMS.txt` | 校验附件；包内另有 SHA256.json / BUILD-INFO.json |
 
 将包内 bin 合入游戏根目录。三个桥二进制必须同批更新。不要直接启动 Host EXE；沿用项目 README 的 Steam 启动与使用条件。已有用户不需更换 DXVK 或删除 retention DB。
 
@@ -45,9 +45,6 @@ client.batchInlineShaderConstants = True
 - R3 实机记录显示 call-to-wire 差值；R4 实机与不匹配负载的 R3 比较显示平均独占 Shader 提交 span 成本约低 28%。均为诊断口径，不能当作 FPS 增幅或受控因果证明。R4 短会话正常结束，非长期或全硬件兼容保证。
 - 纹理 hash/provider/row-copy Stage 3A/B 仍撤回。R5、直接动态 Lease、DXVK 策略修改、Host extension 和引擎模型修复均不纳入本次发布。64 位后端内存成本不作本版本已解决声明。
 
-## 发布门槛（尚未执行正式发布）
+## 发布验证
 
-1. 确认最终候选 commit 的完整 CI、配套包、版本/构建标识、source_commit、哈希和正式包说明一致。已有候选包不因文档更新而自动变成最终包。
-2. 实机关闭诊断检查连续换图、动画、手电筒、Alt-Tab、常用插件与正常退出；如未进行对照 FPS/长期测试，发布说明不宣称该结果。
-3. 获得维护者明确发布授权后，更新 README/LDBREADME/CHANGELOG 的正式版标记及链接，完成最终构建校验；保持现行默认后端与独立插件分发。
-4. 使用仓库正式发布校验流程，确保 draft/tag 指向已通过验证的准确提交，生成 SHA256SUMS，核验附件后发布。当前不创建 draft、Tag、Release，不合并 main。
+发布须由 main 的匹配构建和仓库正式发布校验流程通过后生成附件。用户已授权正式发布；现有实机记录不替代关闭诊断的严格 FPS 对照、长期及全硬件验证。遇到画面、换图或插件异常请使用独立回退开关并保留完整 Session 日志。
