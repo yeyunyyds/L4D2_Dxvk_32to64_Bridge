@@ -12,6 +12,7 @@
 #include <utility>
 #include "data_diagnostics.h"
 #include "util_commands.h"
+#include "state_dedup.h"
 
 struct BaseDirect3DDevice9Ex_LSS {
   struct ShaderConstants {
@@ -43,6 +44,7 @@ struct BaseDirect3DDevice9Ex_LSS {
   }
   template<ShaderConstants::ShaderType ShaderT, ShaderConstants::ConstantType ConstantT, typename T>
   HRESULT setShaderConstants(uint32_t startRegister, const T* pConstantData, uint32_t count);
+  ldb_state_dedup::Known<16,16> m_stateDedup;
   void invalidateDataState();
 };
 using ShaderType = BaseDirect3DDevice9Ex_LSS::ShaderConstants::ShaderType;

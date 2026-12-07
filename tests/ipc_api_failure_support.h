@@ -9,6 +9,7 @@
 #include "util_common.h"
 #include "util_commands.h"
 #include "api_wait_diagnostics.h"
+#include "state_dedup.h"
 using namespace bridge_util;
 struct BridgeReadFailure {};
 inline std::atomic<bool> gbBridgeRunning{true};
@@ -77,6 +78,8 @@ struct Direct3DStateBlock9_LSS:IDirect3DStateBlock9 {
 inline void StateBlockSetCaptureFlags(D3DSTATEBLOCKTYPE,unsigned&){}
 template<bool EnableSync>struct Direct3DDevice9Ex_LSS {
  D3DCAPS9 m_caps{};Direct3DStateBlock9_LSS* m_stateRecording=nullptr;
+ ldb_state_dedup::Known<16,256> m_stateDedup;
+ void invalidateDataState(){m_stateDedup.invalidate();}
  Direct3DDevice9Ex_LSS(){m_caps.VertexShaderVersion=D3DVS_VERSION(3,0);m_caps.PixelShaderVersion=D3DPS_VERSION(3,0);}
  ~Direct3DDevice9Ex_LSS(){if(m_stateRecording){m_stateRecording->Release();}}
  uint32_t getId(){return 1;}
