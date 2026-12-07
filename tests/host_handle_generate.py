@@ -6,6 +6,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from generate_buffer_contract_test import method
 p=argparse.ArgumentParser();p.add_argument('--source',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--control',choices=['none','strict-destroy'],default='none');a=p.parse_args()
 s=(a.source/'bridge/src/server/main.cpp').read_text(encoding='utf-8');out=[]
+if 'ldb_host::dispatch(ldb_host::DeviceDestroy,' in s:
+ out.append('#define TEST_HOST_EXTENSION_DESTROY 1')
 if 'static typename Map::mapped_type lookupHostHandle(' in s:
  b,e=method(s,'static typename Map::mapped_type lookupHostHandle(')
  out.append('template<typename Map>\n'+s[b:e])
