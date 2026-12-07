@@ -152,3 +152,15 @@ CreateTexture 是否同步等 Host 取决于现有 `sendCreateFunctionServerResp
 ## residency dev.2 的归因范围
 
 `d3d9_surface.cpp::unlock` 的 Retention span 现在包住 Parent learned 分类和 Entry idle reclaim，Drop/AGC 相关的自动 ACK/释放不会仅因位于旧 span 之外而落入 unattributed。指标名称、开关、API-wait 日志 schema 和原有禁用路径不变；这不是新的加载提速措施。新增 Client memory schema=3 是另一份日志，不能与 API-wait schema 混用。
+
+## v1.3.6 R1 — 高频渲染指令归因实验
+
+保持现有 API wait 开关与 1000 ms 周期。快照新增 `render_classification=1`，schema=2、计时边界和累计口径不变。对 DrawPrimitive、DrawIndexedPrimitive、DrawUP、ShaderConstant、RenderState、SamplerState（含 TextureStageState）、TextureBinding、ShaderBinding、VertexInput、RenderTargetBinding 分类。Client 复用既有 Command Submit span，未插桩的顶层 API 不新增计时；其内阶段继承分类，原有顶层 ApiScope 优先。Host 使用原有 handler scope 分类，handler wall time 不等于 GPU time。没有新增逐 API 计时、线程、IPC 字段、过滤或渲染行为变化。Client 分类 Submit calls 是计时范围次数（含失败），不是精确成功发布计数；Host handler 次数也不等于 Client API 次数。
+
+精确 opcode 的成功发送次数、字节及状态相等观察已由既有 Data Diagnostics 提供，第二轮需要时单独开启 `client.dataDiagnostics = True`、`server.dataDiagnostics = True`、`client.dataSnapshotMs = 1000`、`server.dataSnapshotMs = 1000`。该诊断本身有成本，不与关闭诊断的帧率直接比较。先测试 API wait only，随后 data only/两者均关的对照。
+
+实机固定地图、人物、视角及 FPS 上限，关闭 AFK 运镜、其他插件，稳定后关灯/开灯各 10 秒，交替三轮；记录实际切换时间，忽略切换边界约一秒。C8 基线后可对比 C16/C32，其他设置不变。按每帧及每秒统计各组 submit/handler wall time、Present 与 VB/IB 上传量。R3 固定数据包、R4 状态去重、R5 动态上传均待此轮测量；不先合并优化，避免污染基线。该版不是性能提升声明。
+
+## R3 combined state dedup experiment (v1.3.6)
+
+Three independent startup switches default true in this experimental branch: `client.dedupIndices`, `client.dedupStreamSource`, `client.dedupVertexConstants`. Set all three False for the same-binary baseline. Hardware vertex processing, vanilla DXVK and normal asynchronous-response policy only; a multithreaded device requires the existing device synchronization support. No new engine hooks or protocol changes. Device-local validity tracks only successfully enqueued commands, not Host execution acknowledgments; this inherits the normal asynchronous setter success assumption, and is not proof of backend success. StateBlock recording/Apply, Reset/release, software-processing transition and DrawUP invalidate relevant validity; stream dedup only compares non-null bindings with exact stream, buffer, offset and stride. VS float ranges require full bitwise equality, nonzero validated range and every register known. No PS/int/bool/texture filtering. Original API entry timing and diagnostics preserved; skipped calls do not transmit. Existing state observation is not used as correctness evidence. Startup log reports effective eligibility and switches. Test with diagnostics off for performance, fixed view/scene, same executable, all-off vs all-on and individual fallbacks; inspect animations, flex, third-person, flashlight, UI, state blocks, map transition and window reset. No measured performance claim yet.

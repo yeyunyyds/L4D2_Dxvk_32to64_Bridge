@@ -1,16 +1,16 @@
-# LDB v1.3.5
+# LDB v1.3.6
 
-本次修复 D3D9 PrivateData 资源所有权问题，并精简 LG 持久 KEEP 数据库读写，改善长期使用时的地图加载与纹理读取性能。
+本次优化 LG 资源识别、Query 与 Shader 封包、VB/IB Lock 元数据，以及高频渲染状态去重与 IPC 批量发布；保持现有资源策略及可替换 DXVK 后端。
 
-[更新说明](docs/RELEASE-V1.3.5-NOTES.md) · [安装、默认值与回退](docs/RELEASE-V1.3.5.md)
+[更新说明](docs/RELEASE-V1.3.6-NOTES.md) · [安装、默认值与回退](docs/RELEASE-V1.3.6.md)
 
 # L4D2 DXVK Bridge
 
-[中文](#chinese) | [English](#english) · [v1.3.5 更新说明](docs/RELEASE-V1.3.5-NOTES.md) · [简明版本记录](LDBREADME.md) · [详细更新历史](CHANGELOG.md)
+[中文](#chinese) | [English](#english) · [v1.3.6 更新说明](docs/RELEASE-V1.3.6-NOTES.md) · [简明版本记录](LDBREADME.md) · [详细更新历史](CHANGELOG.md)
 
-**当前正式版：v1.3.5。** 修复 D3D9 资源 PrivateData 所有权与缓冲区处理；LG 命中已知 KEEP 时不再重复写入数据库，新学习仅校验追加记录。保留 v1.3.4 的 Session 日志和诊断功能，默认 C8、Shadow 映射关闭，详细诊断关闭。
+**当前主线版本：v1.3.6。** 核心桥接开销优化，默认 C8、Shadow 映射关闭、详细诊断关闭。正式附件以通过发布校验的 Release 为准。
 
-[下载 v1.3.5](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.5)：已有安装优先选三件套补丁，保留配置、DXVK、ReShade 和 retention DB。完整包用于首次安装；L4N 插件单独下载。历史附件保持原样。
+[下载 v1.3.6](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.6)：已有安装优先选三件套补丁，保留配置、DXVK、ReShade 和 retention DB。完整包用于首次安装；L4N 插件单独下载。历史附件保持原样。
 
 开发者参考：[当前技术架构](docs/ARCHITECTURE.md) · [API 与 ABI](docs/API.md) · [配置说明](docs/CONFIGURATION.md)。
 
@@ -21,6 +21,13 @@
 在 Windows《Left 4 Dead 2》的 **32 位游戏进程**中接收 D3D9 调用，通过共享内存和命令队列交给独立 x86/x64 Bridge Host，由 DXVK 转为 Vulkan 渲染。游戏引擎和 Bridge Client 始终是 32 位；x64 Host 提供更大的渲染端地址空间。
 
 桥负责 D3D9 接口、桥接资源、跨进程传输与呈现，以及这些实现引起的问题。它不修改 Source 游戏逻辑、私有对象或任务队列。项目没有显卡厂商白名单，不要求 NVIDIA/RTX，实际支持取决于所选 DXVK、GPU 和驱动。
+
+## v1.3.6 的变化
+
+- 精简 LG 资源身份识别和 Parent 分配，优化 Query、Shader 固定封包和 VB/IB Lock 元数据。
+- 条件性去除 Indices、StreamSource 和 VS float 常量重复指令，小型 VS/PS float 常量参与现有批量发布。
+- 默认关闭的高频渲染诊断与已有 StudioRender 身份适配；无新增 Hook 入口，不改变后端、IPC 协议或默认回收策略。四项优化独立回退，详见 [配置说明](docs/RELEASE-V1.3.6.md)。
+- 无严格同场景 FPS 对照，性能收益依实际负载而异。
 
 ## v1.3.5 的变化
 
@@ -60,9 +67,9 @@
 
 | Release 文件 | 选择方式 |
 |---|---|
-| `l4d2-bridge-v1.3.5.zip` | 首次安装；包含 Client、x86/x64 Host、官方 DXVK 2.6.1 和默认配置 |
-| `l4d2-bridge-patch-v1.3.5.zip` | 已有安装；只更新三个桥二进制，保留运行配置、后端、ReShade 和 retention DB |
-| `l4d2-bridge-l4n-v1.3.5.zip` | 可选 L4N SDK v2 菜单插件，独立于本体和补丁 |
+| `l4d2-bridge-v1.3.6.zip` | 首次安装；包含 Client、x86/x64 Host、官方 DXVK 2.6.1 和默认配置 |
+| `l4d2-bridge-patch-v1.3.6.zip` | 已有安装；只更新三个桥二进制，保留运行配置、后端、ReShade 和 retention DB |
+| `l4d2-bridge-l4n-v1.3.6.zip` | 可选 L4N SDK v2 菜单插件，独立于本体和补丁 |
 | `SHA256SUMS.txt` | 下载文件校验；包内另有二进制 SHA256 和构建记录 |
 
 1. 完全退出游戏与所有 Host，备份 `bin/dxvk_d3d9.dll` 和 `bin/.l4d2bridge/`。已有用户优先使用补丁包，完整包会覆盖同路径默认配置与 DXVK。
@@ -114,6 +121,10 @@ server.dataDiagnostics = False
 server.presenterWindow = True
 server.presenterInput = True
 client.ipcBatchSize = 8
+client.dedupIndices = True
+client.dedupStreamSource = True
+client.dedupVertexConstants = True
+client.batchInlineShaderConstants = True
 client.vbibMappedShadow = False
 logApiCalls = False
 logServerCommands = False
@@ -158,7 +169,7 @@ L4D2 Bridge
 
 另有基于 2.6.1 x64 的可选 mem1 后端，只限制普通可映射分配块；不随本次本体升级重编，安装和历史观察见 [内存实验说明](docs/DXVK-MEMORY-EXPERIMENT.md)。相关 `dxvk.bridge*` 键写入 `dxvk.conf`，不能写入 `bridge.conf`。
 
-历史实机验证组合为 **x64 Host + Vulkan ReShade 6.0.1**；v1.3.5 保留 [ReShade 6.8 输入修复](docs/RESHADE-6.8-INPUT.md)。在安装器选择 `bin/.l4d2bridge/L4D2Bridge64.exe`，API 选 Vulkan；保持窗口模式。不要把 D3D9 ReShade 代理覆盖到游戏侧 Client 上。
+历史实机验证组合为 **x64 Host + Vulkan ReShade 6.0.1**；v1.3.6 保留 [ReShade 6.8 输入修复](docs/RESHADE-6.8-INPUT.md)。在安装器选择 `bin/.l4d2bridge/L4D2Bridge64.exe`，API 选 Vulkan；保持窗口模式。不要把 D3D9 ReShade 代理覆盖到游戏侧 Client 上。
 
 合并 [OVERLAY-INPUT.conf](config/OVERLAY-INPUT.conf)，或通过 L4N 的 Presenter 菜单保存配套配置。Home 开关面板，Host 选择独立设置，菜单不会自动切换为 x64。ReShade 本体、shader 和预设需要另行安装。说明见 [输入文档](docs/OVERLAY-INPUT-EXPERIMENT.md)。
 
@@ -184,9 +195,9 @@ L4D2 Bridge
 
 ## English
 
-**v1.3.5 is the current stable release.** It fixes D3D9 resource PrivateData ownership and buffer handling, and reduces learned-aggressive database overhead by skipping known KEEP writes and validating only newly appended records. It retains v1.3.4 session logging, failure-chain reports, opt-in StudioRender diagnostics and Host TCP 443 fail-fast behavior. It retains the v1.3.3 Steam Renderer 11.15.70.27 and ReShade 6.8 input fixes, full IPC v2, optional mapped Shadow, and L4N configuration menus. This Windows bridge forwards D3D9 calls from the 32-bit L4D2 process to an independent x86/x64 Host running DXVK.
+**v1.3.6 is the current mainline version.** It refines LG resource identity work, Query and shader packet construction, VB/IB lock metadata, conditional state deduplication and inline shader batching. Existing IPC, recovery, overlay compatibility and user-selectable DXVK backends are retained. Official release assets are available after the verified publication gate; performance varies by workload.
 
-The release retains the confirmed fullscreen/windowed Reset and Volume byte-pitch fixes, selective PageBlock management, and optional L4N settings. Detailed diagnostics default off. See [release notes](docs/RELEASE-V1.3.5-NOTES.md) and the [version ledger](LDBREADME.md).
+The release retains the confirmed fullscreen/windowed Reset and Volume byte-pitch fixes, selective PageBlock management, and optional L4N settings. Detailed diagnostics default off. See [release notes](docs/RELEASE-V1.3.6-NOTES.md) and the [version ledger](LDBREADME.md).
 
 Download the full ZIP for a fresh installation, the matched three-binary patch for an existing installation, and the **separate optional L4N ZIP** only if needed. Exit L4D2 and all Hosts before updating. Merge `bin` into the game directory and preserve custom backends, configuration, ReShade and retention DB files. The full package includes official DXVK 2.6.1 and default configuration; the patch preserves installed runtime configuration and backends. Start through Steam with `-vulkan -insecure -windowed`; do not launch Host EXEs directly.
 
@@ -194,7 +205,7 @@ Fresh installations default to **x64 Host + learned-aggressive**. Keep `forceX64
 
 Optional L4N SDK v2 controls install to `bin/neko/plugins/`. Menus include Status, GC, Memory Policy, ReShade Presenter, Host, IPC/Shadow configuration and English/Chinese language selection. Policy selection changes runtime only until explicitly saved; Host selection also requires Save and a full restart. Presenter settings apply after a full restart and do not install ReShade. Bridge works without the plugin.
 
-The historically validated combination remains **x64 Host + Vulkan ReShade 6.0.1**; v1.3.5 retains the scoped ReShade 6.8 native-input fix. Select the x64 Host EXE and Vulkan in its installer, use windowed mode and the presenter configuration described above. Replace only matching DXVK backend DLLs, never the Bridge Client.
+The historically validated combination remains **x64 Host + Vulkan ReShade 6.0.1**; v1.3.6 retains the scoped ReShade 6.8 native-input fix. Select the x64 Host EXE and Vulkan in its installer, use windowed mode and the presenter configuration described above. Replace only matching DXVK backend DLLs, never the Bridge Client.
 
 Steam Overlay fixes require matching configuration. The scoped Workshop proxy uses x64 Host and preserves original behavior for unknown GameUI/Renderer versions. IPC failures require a full restart; there is no automatic reconnection. Recovery is selective, experimental drop may cause repeated recovery stalls, and performance/compatibility depend on hardware, drivers, maps, MODs and overlays. Native CI and recorded gameplay checks have separate scopes.
 

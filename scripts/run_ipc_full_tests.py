@@ -22,6 +22,8 @@ for batch in batches:
 rows=[]
 modes=('stream','mixed','threaded','upload-wrap','surface-boundaries','surface-small-generic','surface-small-declared','concurrent-replies','handshake')
 if (out/'mapped_buffer_template.h').exists(): modes+=('vbib-mapped',)
+if '#define LDB_INLINE_SHADER_BATCH 1' in (out/'ipc_transport.cpp').read_text():
+    modes+=('shader-batch','shader-batch-off')
 for iteration in range(3):
     for batch in (batches if iteration%2==0 else tuple(reversed(batches))):
         for arch in ('32','64'):

@@ -5,7 +5,14 @@
 
 # 更新记录 / Changelog
 
-当前正式版为 **v1.3.5**。简明记录见 [LDBREADME](LDBREADME.md)。
+当前主线版本为 **v1.3.6**，正式附件以发布校验通过为准。简明记录见 [LDBREADME](LDBREADME.md)。
+
+## 1.3.6（正式版 / Stable）
+
+- 精简 LG 资源身份捕获与 Parent 分配，优化 Host Query scratch、六类 Shader 常量和 Query 固定封包、VB/IB Lock 元数据；保留资源内容和同步语义。
+- 条件性 Indices、StreamSource、VS float 去重（R3）及小型内联 VS/PS float 常量批量发布（R4）；默认开启四项独立回退开关，保持 C8。
+- 新增默认关闭的渲染归因诊断，扩展已有 StudioRender 诊断身份；无新 Hook 入口、工作线程、IPC 命令或 DXVK 策略。Stage 3A/B 不纳入。
+- R4 内部候选 CI 和短时实机验证通过；无受控 FPS 或长期全硬件保证。安装、默认值及回退见 [1.3.6](docs/RELEASE-V1.3.6.md)。
 
 ## 1.3.5（正式发布 / Stable）
 

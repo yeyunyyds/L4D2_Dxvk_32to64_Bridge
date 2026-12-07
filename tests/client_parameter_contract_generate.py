@@ -37,6 +37,13 @@ def main():
     constants = block(header, "  struct ShaderConstants {") + ";\n"
     (args.output / "constant_layout.h").write_text(constants, encoding="utf-8")
     (args.output / "constant_caps.h").write_text(caps, encoding="utf-8")
+    # Use the actual R3 validity helper; frozen negative controls retain their original methods.
+    dedup = source / "util/state_dedup.h"
+    if dedup.exists():
+        (args.output / "state_dedup.h").write_text(dedup.read_text(encoding="utf-8"), encoding="utf-8")
+        (args.output / "state_dedup_fixture.h").write_text('#define LDB_FIXTURE_HAS_STATE_DEDUP 1\n#include "state_dedup.h"\n', encoding="utf-8")
+    else:
+        (args.output / "state_dedup_fixture.h").write_text('#define LDB_FIXTURE_HAS_STATE_DEDUP 0\n', encoding="utf-8")
     methods = []
     for operation in ("set", "get", "commonGetSet"):
         token = ("std::tuple<HRESULT, size_t>" if operation == "commonGetSet" else "HRESULT")

@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <vector>
 #include "constant_caps.h"
+#include "state_dedup_fixture.h"
 
 void check(bool ok, const char* reason) { if (!ok) throw std::runtime_error(reason); }
 using UID = uint32_t;
@@ -103,6 +104,9 @@ struct BaseDirect3DDevice9Ex_LSS {
   State m_state;
   Recording* m_stateRecording = nullptr;
   std::unique_ptr<StateCaptureDirtyFlags> m_dataKnown;
+#if LDB_FIXTURE_HAS_STATE_DEDUP
+  ldb_state_dedup::Known<caps::MaxStreams, caps::MaxFloatConstantsVS> m_stateDedup;
+#endif
   template<ShaderType ShaderT, ConstantType ConstantT, typename T>
   std::tuple<HRESULT, size_t> commonGetSetConstants(uint32_t startRegister, const T* pConstantData, uint32_t count);
   template<ShaderType ShaderT, ConstantType ConstantT, typename T>
@@ -120,6 +124,12 @@ struct Direct3DVolumeTexture9_LSS {};
 template<bool EnableSync> struct Direct3DDevice9Ex_LSS : BaseDirect3DDevice9Ex_LSS {
   uint32_t getId() const { return 7; }
   uint32_t textureCalls = 0;
+#if LDB_FIXTURE_HAS_STATE_DEDUP
+  // Device readiness/capability adapters; actual constant methods are extracted intact.
+  struct ResetState { bool valid = true; bool ready() const { return valid; } } m_resetState;
+  D3DCAPS9 m_caps {};
+  Direct3DDevice9Ex_LSS() { m_caps.MaxVertexShaderConst = caps::MaxFloatConstantsVS; }
+#endif
 #include "device_declarations.h"
   HRESULT UpdateTexture(IDirect3DBaseTexture9*, IDirect3DBaseTexture9*);
   template<typename T> HRESULT UpdateTextureImpl(IDirect3DBaseTexture9*, IDirect3DBaseTexture9*) {
@@ -217,6 +227,36 @@ void publicConstants() {
   PUBLIC(Pixel, F, f, 32); PUBLIC(Pixel, I, i, 32); PUBLIC(Pixel, B, b, 8);
 #undef PUBLIC
 }
+
+#if LDB_FIXTURE_HAS_STATE_DEDUP
+void dedupConstantContracts() {
+  auto d = std::make_unique<Direct3DDevice9Ex_LSS<false>>();
+  d->m_stateDedup.constantsEnabled = true;
+  float data[8] {1,2,3,4,5,6,7,8};
+  capture = {};
+  check(d->SetVertexShaderConstantF(0,data,2)==S_OK && capture.sends==1, "first range not submitted");
+  check(d->SetVertexShaderConstantF(0,data,2)==S_OK && capture.sends==1, "identical range was not skipped");
+  float change[4] {9,6,7,8};
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==2, "overlapping changed register not sent");
+  check(d->SetVertexShaderConstantF(0,data,2)==S_OK && capture.sends==3, "overlapping restore not sent");
+  d->m_stateDedup.invalidate();
+  check(d->SetVertexShaderConstantF(0,data,2)==S_OK && capture.sends==4, "invalidated range was skipped");
+  failFinish=true;
+  check(d->SetVertexShaderConstantF(1,change,1)==D3DERR_DEVICELOST && capture.sends==5, "failed submit succeeded");
+  failFinish=false;
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==6, "failed submit became known");
+  d->m_resetState.valid=false;
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==7, "not-ready state filtered");
+  d->m_resetState.valid=true;
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==8, "recovery did not resubmit");
+  BaseDirect3DDevice9Ex_LSS::Recording recording;
+  d->m_stateRecording=&recording;
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==9, "recorded constant filtered");
+  d->m_stateRecording=nullptr;
+  d->m_stateDedup.constantsEnabled=false;
+  check(d->SetVertexShaderConstantF(1,change,1)==S_OK && capture.sends==10, "disabled filter skipped command");
+}
+#endif
 
 void queryContracts() {
   const std::pair<D3DQUERYTYPE, size_t> sizes[] = {
@@ -318,6 +358,9 @@ int main(int argc, char** argv) {
     constants<ShaderType::Pixel, ConstantType::Int, int>();
     constants<ShaderType::Pixel, ConstantType::Bool, BOOL>();
     publicConstants();
+#if LDB_FIXTURE_HAS_STATE_DEDUP
+    dedupConstantContracts();
+#endif
     }
     if (stage == "query" || stage == "all") queryContracts();
     if (stage == "texture" || stage == "all") textureContracts();

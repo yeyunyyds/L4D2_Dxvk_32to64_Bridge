@@ -93,6 +93,12 @@ struct GlobalOptions {
     prefix=cpp[cpp.index('namespace {'):cpp.index('DECL_BRIDGE_FUNC(void, init,')]
     definitions=cpp[cpp.index('#define DECL_COMMAND_FUNC'):]
     support=(ROOT/'tests/ipc_transport_support.h').read_text(encoding='utf-8')
+    if 'l4d2_api_wait::renderCommandApi' in cpp:
+        name = 'api_wait_commands.h'
+        text = (util / name).read_text(encoding='utf-8')
+        hashes[name] = hashlib.sha256(text.encode()).hexdigest()
+        (output / name).write_text(text, encoding='utf-8')
+        support += '\n#include "api_wait_commands.h"\n'
     generated=support+'\n'+bridge+'\n'+prefix+'\n'+'\n'.join(bodies)+'\n'+definitions+'\n#include "ipc_transport_cases.cpp"\n'
     (output/'ipc_transport.cpp').write_text(generated,encoding='utf-8')
     (output/'source-manifest.json').write_text(json.dumps({'source_sha256':hashes,

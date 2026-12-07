@@ -1,10 +1,8 @@
-# LDB v1.3.5
+# LDB v1.3.6
 
-本次修复 D3D9 PrivateData 内存所有权与接口边界，精简 LG 数据库的重复读写；保留原有回收策略和历史学习数据。
+核心桥接开销优化：LG、Query、Shader 封包、VB/IB Lock 元数据、渲染状态去重及小型常量批量发布。保留默认后端、回收策略及四项优化的独立回退开关。
 
-新安装默认 x64 Host + learned-aggressive。已有安装使用配套三件套升级包并保留配置/DXVK/ReShade/retention DB；插件独立更新。配置菜单保存后完整重启游戏与 Host 生效。
-
-[本次改动](docs/RELEASE-V1.3.5-NOTES.md) · [安装与回退](docs/RELEASE-V1.3.5.md) · [L4N 菜单](docs/L4N-CONFIG-MENU.md)
+[本次改动](docs/RELEASE-V1.3.6-NOTES.md) · [安装与回退](docs/RELEASE-V1.3.6.md) · [L4N 菜单](docs/L4N-CONFIG-MENU.md)
 
 以下保留旧版本记录。
 
@@ -15,6 +13,12 @@
 # L4D2 Bridge 简明版本记录
 
 这里只记录已经加入各版本的功能和修复。安装见 [README](README.md)，详细历史见 [CHANGELOG](CHANGELOG.md)。
+
+## v1.3.6
+
+- LG 身份/Parent、Query/Shader 固定封包、VB/IB Lock 元数据优化。
+- 条件性状态去重和内联 Shader 常量批量发布；保留四项独立回退开关。
+- 不新增 Hook 入口，不改变默认 DXVK、内存策略或 IPC 协议；原生回归通过，短时实机验证正常，未量化整体 FPS 收益。
 
 ## v1.3.5
 
