@@ -22772,6 +22772,7 @@ diff --git a/bridge/src/client/d3d9_resource.h b/bridge/src/client/d3d9_resource
 -    }
      return m_privateData.getData(refguid, pData, pSizeOfData);
    }
+ 
 diff --git a/bridge/src/server/host_extension_api.h b/bridge/src/server/host_extension_api.h
 new file mode 100644
 --- /dev/null
