@@ -34,6 +34,14 @@ bridge=bridge.replace('public:\n  static void init(','''public:
   static void init(''',1)
 support=(pr6/'tests/ipc_transport_support.h').read_text()
 cpp=(util/'util_bridgecommand.cpp').read_text()
+# Current production policy requires two options in the frozen adapter.
+if 'canDeferInlineShaderConstants' in cpp:
+    option_text=options.read_text()
+    extra='\n static bool getBatchInlineShaderConstants(){return true;}'
+    if 'getSendAllServerResponses(' not in option_text:
+        extra+='\n static bool getSendAllServerResponses(){return false;}'
+    options.write_text(option_text.replace('struct GlobalOptions {','struct GlobalOptions {'+extra))
+    support += '\n#define LDB_INLINE_SHADER_BATCH 1\n'
 # The frozen fixture supplies support adapters, not the current diagnostics API.
 # Keep both headers from the same production revision when transport uses R1.
 render_headers=[]

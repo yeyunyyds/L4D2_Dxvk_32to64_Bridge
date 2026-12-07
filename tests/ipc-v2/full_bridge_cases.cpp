@@ -237,6 +237,54 @@ int faultCase(const std::wstring& mode) {
   std::puts("IPC_FULL_FAIL_CLOSED_PASS");return 0;
 }
 #endif
+
+#ifdef LDB_INLINE_SHADER_BATCH
+template<class B> void shaderBatch(bool enabled) {
+  // First two small packets (one per shader type), then a large external packet,
+  // then a small packet that must be visible before a synchronous reply wait.
+  const std::array<unsigned,4> counts{{1,15,16,2}};
+  for(unsigned i=0;i<counts.size();++i) {
+    const auto command=i%2 ? Commands::IDirect3DDevice9Ex_SetPixelShaderConstantF
+                           : Commands::IDirect3DDevice9Ex_SetVertexShaderConstantF;
+    std::array<uint32_t,64> payload{};
+    for(unsigned j=0;j<counts[i]*4;++j) payload[j]=0x3f800000u+i*100+j;
+    const uint32_t bytes=counts[i]*16;
+#ifdef REMIX_BRIDGE_CLIENT
+    auto& queue=B::getWriterChannel().commands;
+    const auto batch=queue->batchSize();
+    if(i<2) require(B::flushCommands(),"fresh batch boundary");
+    UID uid=0;
+    {
+      typename B::Command c(command,42,0,bridge_data::payload(bytes,payload.data(),i,counts[i]));
+      uid=static_cast<UID>(c.get_uid());
+      require(c.finish()==Result::Success,"shader batch submit");
+    }
+    if(i<2) require(queue->pending()==(enabled && batch>1),"inline shader publication policy");
+    if(i==2) require(!queue->pending(),"external shader must publish immediately");
+    if(i==3) {
+      require(B::waitForCommand(Commands::Bridge_Response,2000,nullptr,true,uid)==Result::Success,
+              "shader tail reply wait must flush");
+      require(B::get_data()==uid,"shader reply UID"); B::pop_front();
+      require(!queue->pending(),"reply wait left shader tail");
+    }
+#else
+    (void)enabled;
+    require(B::waitForCommand(Commands::Bridge_Any,2000)==Result::Success,"shader batch receive");
+    const auto h=B::pop_front();
+    require(h.command==command && h.pHandle==42,"shader opcode/resource order");
+    const auto uid=B::get_data();require(uid==i,"shader UID order");
+    require(B::get_data()==i && B::get_data()==counts[i],"shader fields");
+    void* data=nullptr;
+    require(B::get_data(&data)==bytes && data && std::memcmp(data,payload.data(),bytes)==0,"shader payload");
+    B::end_read_data();
+    if(i==3){typename B::Command reply(Commands::Bridge_Response,uid);reply.send_data(uid);
+      require(reply.finish()==Result::Success,"shader reply");}
+#endif
+  }
+  std::puts("IPC_FULL_SHADER_BATCH_PASS");
+}
+#endif
+
 #include "ipc_reply_budget_cases.h"
 int wmain(int argc,wchar_t** argv) {
   try {
@@ -252,12 +300,22 @@ int wmain(int argc,wchar_t** argv) {
     WriterChannel dw("DeviceClient2Server",memory,256,32768),mw("ModuleClient2Server",memory,256,32768);
     ReaderChannel dr("DeviceServer2Client",memory,256,32768),mr("ModuleServer2Client",memory,256,32768);
     const auto* setting=std::getenv("LDB_TEST_IPC_BATCH");const uint32_t batch=setting?static_cast<uint32_t>(std::strtoul(setting,nullptr,10)):1;
-    dw.commands->configureBatch(batch);mw.commands->configureBatch(batch);
+#ifdef LDB_INLINE_SHADER_BATCH
+    dw.commands->configureBatch(batch,std::wstring(argv[2])==L"shader-batch");
+#else
+    dw.commands->configureBatch(batch);
+#endif
+    mw.commands->configureBatch(batch);
 #else
     ReaderChannel dr("DeviceClient2Server",memory,256,32768),mr("ModuleClient2Server",memory,256,32768);
     WriterChannel dw("DeviceServer2Client",memory,256,32768),mw("ModuleServer2Client",memory,256,32768);
 #endif
     Device::install(&dw,&dr);Module::install(&mw,&mr);
+#ifdef LDB_INLINE_SHADER_BATCH
+    if(std::wstring(argv[2])==L"shader-batch" || std::wstring(argv[2])==L"shader-batch-off"){
+      shaderBatch<Device>(std::wstring(argv[2])==L"shader-batch");
+    } else
+#endif
     if(std::wstring(argv[2])==L"upload-wrap"){uploadWrap<Device>();uploadWrap<Module>();}
     else if(std::wstring(argv[2])==L"surface-boundaries"){surfaceBoundaries<Device>();surfaceBoundaries<Module>();}
     else if(std::wstring(argv[2])==L"surface-small-generic"){surfaceSmall<Device>(false);surfaceSmall<Module>(false);}
