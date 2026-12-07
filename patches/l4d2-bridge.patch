@@ -921,7 +921,7 @@ index 1abdf20..5a5a91b 100644
      for (auto& texture : m_state.textures) {
        texture.reset(nullptr);
      }
-@@ -119,14 +136,48 @@
+@@ -119,17 +136,51 @@
    }
  
    *ppvObj = nullptr;
@@ -970,6 +970,9 @@ index 1abdf20..5a5a91b 100644
 +  ClientMessage c(Commands::Bridge_HostExtensionMessage,getId(),0,bridge_data::payload(bytes,data,channel,type));
 +  return c.finish()==Result::Success?S_OK:D3DERR_DEVICELOST;
 +} catch (const BridgeReadFailure&) { return D3DERR_DEVICELOST; } catch (...) { return E_FAIL; }
+ template<bool EnableSync>
+ ULONG Direct3DDevice9Ex_LSS<EnableSync>::AddRef() {
+   ZoneScoped;
 @@ -144,6 +195,9 @@ ULONG Direct3DDevice9Ex_LSS<EnableSync>::Release() {
    LogFunctionCall();
  
