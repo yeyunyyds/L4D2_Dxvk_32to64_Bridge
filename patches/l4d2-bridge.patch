@@ -15899,7 +15899,7 @@ index 0000000..18f00cd
 +}
 diff --git a/bridge/src/util/device_reset.h b/bridge/src/util/device_reset.h
 new file mode 100644
-index 0000000..8590947
+index 0000000..a41dbe4
 --- /dev/null
 +++ b/bridge/src/util/device_reset.h
 @@ -0,0 +1,56 @@
@@ -20646,7 +20646,8 @@ diff --git a/bridge/src/util/util_bridgecommand.cpp b/bridge/src/util/util_bridg
 +          if (attemptNum) { --attemptNum; }
 +          continue;
 +        }
-         Sleep(peekTimeoutMS);
+-        Sleep(peekTimeoutMS);
++        Sleep(extendedReplyWait ? 1 : peekTimeoutMS);
        }
        break;
      }
