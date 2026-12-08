@@ -130,6 +130,22 @@ static void testReferences() {
 
 int main() {
   testReferences();
+  // Default and opt-in ordinary IPC reply budgets, including retry exhaustion.
+  assert(bridge_reset::ordinaryReplyBudget(0, false) == 10000);
+  assert(bridge_reset::ordinaryReplyBudget(3000, false) == 3000);
+  assert(bridge_reset::ordinaryReplyBudget(120000, false) == 10000);
+  assert(bridge_reset::ordinaryReplyBudget(0, true) == 60000);
+  assert(bridge_reset::ordinaryReplyBudget(3000, true) == 60000);
+  assert(bridge_reset::ordinaryReplyBudget(120000, true) == 60000);
+  uint32_t attempt = 0;
+  assert(bridge_reset::replyRetryAllowed(false, attempt, 0));
+  assert(!bridge_reset::replyRetryAllowed(false, attempt, 0));
+  for (unsigned i = 0; i < 100; ++i) {
+    assert(bridge_reset::replyRetryAllowed(true, attempt, 0));
+  }
+  assert(bridge_reset::waitSlice(100, 60000, 32397, 1000) == 1000);
+  assert(bridge_reset::waitSlice(100, 60000, 60099, 1000) == 1);
+  assert(bridge_reset::waitSlice(100, 60000, 60100, 1000) == 0);
   assert(bridge_reset::waitSlice(100, 300000, 100, 1000) == 1000);
   assert(bridge_reset::waitSlice(100, 300000, 300099, 1000) == 1);
   assert(bridge_reset::waitSlice(100, 300000, 300100, 1000) == 0);

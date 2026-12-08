@@ -8,12 +8,21 @@ $source = Join-Path $repoRoot '.deps/dxvk-remix'
 SetupVS -Platform x86 -VcVarsVer '14.29'
 $output = Join-Path $repoRoot '.deps/l4n-plugin'
 New-Item -ItemType Directory -Force $output | Out-Null
+# VERSION is the single source for the HUD and plugin metadata.
+$version = (Get-Content (Join-Path $repoRoot 'VERSION') -Raw).Trim()
+if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)*$') {
+  throw "Invalid LDB VERSION: $version"
+}
+Set-Content -LiteralPath (Join-Path $output 'ldb_plugin_version.generated.h') -Encoding Ascii -Value @(
+  '#pragma once'
+  ('inline constexpr char kLdbPluginVersion[] = "{0}";' -f $version)
+)
 Push-Location $output
 try {
   # Keep the supplied SDK verbatim; unused parameters inside that header are expected.
   $imgui = Join-Path $repoRoot 'plugins/l4n/vendor/imgui'
   & cl.exe /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W4 /WX /utf-8 /wd4100 /wd4458 /LD `
-    "/I$source/bridge/src/util" "/I$repoRoot/plugins/l4n" "/I$imgui" "/I$imgui/backends" `
+    "/I$output" "/I$source/bridge/src/util" "/I$repoRoot/plugins/l4n" "/I$imgui" "/I$imgui/backends" `
     "$repoRoot/plugins/l4n/L4D2BridgePlugin.cpp" `
     "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" `
     "$imgui/backends/imgui_impl_dx9.cpp" "$imgui/backends/imgui_impl_win32.cpp" `

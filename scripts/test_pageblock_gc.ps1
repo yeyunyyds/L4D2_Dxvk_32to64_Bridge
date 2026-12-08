@@ -47,7 +47,8 @@ try {
     $compileArgs = @('/nologo', '/std:c++17', '/EHsc', '/W4', '/WX', '/utf-8', '/wd4100', "$repoRoot/tests/l4n_plugin.cpp", '/Fe:l4n-plugin.exe')
     & cl.exe @compileArgs
     if ($LASTEXITCODE -ne 0) { throw 'L4N native HUD loader-contract compilation failed' }
-    & '.\l4n-plugin.exe' (Join-Path $repoRoot '.deps/l4n-plugin/L4D2BridgePlugin.dll')
+    $expectedVersion = (Get-Content (Join-Path $repoRoot 'VERSION') -Raw).Trim()
+    & '.\l4n-plugin.exe' (Join-Path $repoRoot '.deps/l4n-plugin/L4D2BridgePlugin.dll') $expectedVersion
     if ($LASTEXITCODE -ne 0) { throw "L4N native HUD loader-contract test failed: $LASTEXITCODE" }
   }
 } finally { Pop-Location }

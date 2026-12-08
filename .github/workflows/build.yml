@@ -14,6 +14,7 @@ on:
       - codex/steam-renderer-1112307
       - codex/ipc-data-queue-correctness
       - codex/l4n-native-hud
+      - codex/l4n-reply-wait-field-test
       - codex/v133-studio-persistent-menu
   workflow_dispatch:
     inputs:
