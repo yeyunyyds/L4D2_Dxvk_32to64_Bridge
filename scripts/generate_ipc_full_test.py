@@ -34,6 +34,15 @@ bridge=bridge.replace('public:\n  static void init(','''public:
   static void init(''',1)
 support=(pr6/'tests/ipc_transport_support.h').read_text()
 cpp=(util/'util_bridgecommand.cpp').read_text()
+# The frozen fixture supplies a stub configuration layer and an old reset header.
+# Use the actual policy header so the production reply budget is tested verbatim.
+reply_headers=[]
+if 'client.extendedReplyWait' in cpp:
+    reply_headers=[util/'device_reset.h']
+    shutil.copy2(reply_headers[0],out/'device_reset.h')
+    support += '\nnamespace bridge_util { struct Config {\n'
+    support += 'template<typename T> static T getOption(const char*, T fallback) { return fallback; }\n'
+    support += '}; }\n'
 # Current production policy requires two options in the frozen adapter.
 if 'canDeferInlineShaderConstants' in cpp:
     option_text=options.read_text()
@@ -58,7 +67,7 @@ fault_adapter='namespace bridge_exception { inline void recordFault(const char*,
 shutil.copy2(ROOT/'tests/ipc-v2/full_bridge_cases.cpp',out/'full_bridge_cases.cpp')
 shutil.copy2(ROOT/'tests/ipc_reply_budget_cases.h',out/'ipc_reply_budget_cases.h')
 shutil.copy2(pr6/'tests/ipc_wait_injection.h',out/'ipc_wait_injection.h')
-manifest={p.relative_to(util).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in [util/'util_bridgecommand.h',util/'util_bridgecommand.cpp',util/'util_ipcchannel.h',*render_headers,*sorted((util/'ipc_full').glob('*.h')),*sorted((util/'ipc_v2').glob('*.h'))]}
+manifest={p.relative_to(util).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in [util/'util_bridgecommand.h',util/'util_bridgecommand.cpp',util/'util_ipcchannel.h',*render_headers,*reply_headers,*sorted((util/'ipc_full').glob('*.h')),*sorted((util/'ipc_v2').glob('*.h'))]}
 (out/'full-source-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
 # Add actual mapped LockableBuffer to the existing cross-process harness.
