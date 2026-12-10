@@ -6,6 +6,7 @@ on:
       - 'scripts/prepare_pscs_native_hotpath.py'
       - 'scripts/run_pscs_native_matched.py'
       - 'scripts/run_pscs_native_startup.py'
+      - 'scripts/check_pscs_test_roles.py'
       - '.github/workflows/ipc-3-native-hotpath.yml'
   workflow_dispatch:
 permissions:
@@ -40,9 +41,11 @@ jobs:
           python scripts/prepare_pscs_native_hotpath.py matched
           if ($LASTEXITCODE -ne 0) { throw 'matched prepare' }
           foreach ($role in @('client32','host64')) {
-            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
             if ($LASTEXITCODE -ne 0) { throw "compile $role" }
           }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw "matched PE role mismatch" }
       - run: python scripts/run_pscs_native_matched.py
       - name: Native interleaved regression and startup isolation
         shell: powershell
@@ -50,9 +53,11 @@ jobs:
           python scripts/prepare_pscs_native_hotpath.py interleave
           if ($LASTEXITCODE -ne 0) { throw 'regression prepare' }
           foreach ($role in @('client32','host32','host64')) {
-            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
             if ($LASTEXITCODE -ne 0) { throw "regression compile $role" }
           }
+          python scripts/check_pscs_test_roles.py client32 host32 host64
+          if ($LASTEXITCODE -ne 0) { throw "regression PE role mismatch" }
           python scripts/run_pscs_native_startup.py
           if ($LASTEXITCODE -ne 0) { throw 'targeted startup/RPC regression failed' }
           python scripts/run_ipc_full_tests.py
