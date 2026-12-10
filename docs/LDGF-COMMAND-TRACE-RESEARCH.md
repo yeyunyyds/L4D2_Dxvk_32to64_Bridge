@@ -12,28 +12,33 @@ The opt-in trace records an integer-only sequence of attempted
 `BeginScene`, `EndScene`, `SetRenderTarget(0)`,
 `SetDepthStencilSurface`, `Clear`,
 `DrawPrimitive`, `DrawIndexedPrimitive` and UP variants,
-`Present`/`PresentEx`, and `Reset`/`ResetEx`.
+the *published* `IDirect3DSwapChain9_Present` command,
+and `Reset`/`ResetEx`.
 
-Each D3D9 device Present/PresentEx **attempt** emits at most one
-bounded text record with sequence ordinals, call counts, resource
-binding event positions, and balanced/unbalanced scene calls.
+Each successfully published swapchain Present command emits one bounded
+schema-3 record with the existing Bridge Client command UID,
+swapchain resource ID, per-thread sequence ordinals, call counts,
+resource binding positions and balanced/unbalanced scene attempts.
+The UID is captured from the actual ClientMessage at publication,
+not guessed from nearby Device::Present calls or wall-clock time.
 The schema-2 receipt additionally reports completed Begin/End scene
 cycles, Draw attempts in the most recently completed scene, the
 maximum Draw attempts in a completed scene, and the last EndScene
 ordinal. These are still Client API-attempt statistics, **not**
 world/HUD/viewmodel classification or native GPU execution. The
 statistics reset at each Present or Reset.
-Direct calls to an additional swapchain's `Present` bypass these
-device-method counters and can therefore leave missing records.
-The present Client observer is intentionally NOT a complete
-swapchain/global Present recorder. It does not
+Direct additional-swapchain Presents now also pass this publication
+observer when they use the same Client proxy implementation. This is
+still **not** a complete D3D9 API or GPU command trace: commands on
+other producer threads are not globally ordered, and a failed
+publication or a bypassed proxy cannot be certified. The trace does not
 intercept actual GPU queue completion, identify main world versus
 HUD, identify a Vulkan image, read shader resources or
 infer source render authority. A D3D9 method might fail after
 the observer receives it. Multi-threaded Client calls are
 accounted for per-producer-thread, not globally ordered.
 
-The output is **at most 64 Present-attempt rows per thread**.
+The output is **at most 64 published Present rows per producer thread**.
 Do not use an enabled command trace for FPS benchmarking: even a
 bounded synchronous log append at Present can change CPU-side timing.
 
@@ -67,8 +72,10 @@ python scripts/apply_ldgf_d3d9_command_trace.py
 The overlay rejects the wrong upstream commit, an unapplied or
 changed base patch, missing D3D9 method anchors, and partial prior
 instrumentation. It copies two small observer headers alongside the
-pinned Client D3D9 translation unit and inserts one conditional
-integer observation call after each existing healthy-Bridge guard.
+pinned Client D3D9 and swapchain translation units. It observes
+individual API attempts at the original guarded methods, but records
+each final Present receipt only after a successful command publication
+from the swapchain send site. The complete overlay is reversible.
 The original Bridge command payloads, protocol, return values,
 call order and error propagation are otherwise untouched.
 
@@ -98,9 +105,12 @@ made for experimental builds.
 
 ## Next evidence gate
 
-Pair independent x86 Client API attempt records with the
-custom Host's actual D3D9/DXVK command processing using
-separate, explicitly verified ordinal/UID domains. Do not
+Pair the x86 Client's **published** Present command UID with the same
+Bridge command UID carried into the custom Host lifecycle callback.
+LDGF's separately guarded `LDGF_HOST_WIRE_PRESENT` observer and
+`scripts/audit_ldgf_wire_pair.py` can compare manually collected logs.
+An ordered numeric match remains only a bounded transport evidence
+candidate: the two files do not authenticate a shared process session. Do not
 assume a Client Begin/EndScene sequence equals one L4D2 frame
 or that the last Draw before Present is the world/HUD boundary.
 A true renderer-phase producer still needs independent
