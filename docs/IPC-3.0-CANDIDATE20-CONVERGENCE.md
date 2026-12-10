@@ -13,7 +13,7 @@ Status: experimental-only, no v1.3.8/main promotion. This is a small follow-up t
 1. Keep Client/reply receive spin at 128.
 2. On the experimental Host MessageQueue receive path, use 512 only for batch `>= 32` and 128 otherwise (including C8/C16). No new config, worker, timer, protocol or mapping. This follows *configured* batch size, not a dynamically inferred per-scene switch.
 3. Decode native opcode body-word count once in `validNative`, retaining exact nonzero word-length validation.
-4. Reuse the same validated block reference for Native inline record data. The ownership lock, bounds validation, dispatch order, full-block credits and fault path remain unchanged.
+4. Keep the original Channel::data(Block&) access. A proposed const-block reference reuse was withdrawn after the first x86 Host compile failed; ownership lock, bounds validation, dispatch order, full-block credits and fault path remain unchanged.
 5. Preserve all eight native API sites and the generic/lease/reply fallback. Maintain the matched x86 Client / x86+x64 Host build identity and three-binary packaging.
 
 No change to `main`, frozen `backup/v1.3.8-pscs-compat`, DXVK, game files, render quality, VAC-risk assumptions or original evidence.
@@ -26,3 +26,7 @@ No change to `main`, frozen `backup/v1.3.8-pscs-compat`, DXVK, game files, rende
 - Preserve exact exception logs. Existing PSCS `0xc0000005` exit observations and shared `1x1 DXT1` allocation errors remain unresolved and are not silently reclassified as fixed.
 
 Rollback: restore all three matched Candidate 19 binaries. Never mix different experimental build identities.
+
+## Corrective build note
+
+First C20 build [48538243770](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48538243770) failed the host32 C++ compile because a proposed reuse passed a const Block to an API requiring Block&. That microchange was reverted in the follow-up patch; no runtime results were obtained from that failed workflow. Do not infer performance from it. The next CI must qualify the corrected script before any user test.
