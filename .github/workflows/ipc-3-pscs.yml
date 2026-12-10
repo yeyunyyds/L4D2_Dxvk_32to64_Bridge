@@ -1,0 +1,58 @@
+name: IPC 3.0 PSCS independent P1
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/**'
+      - 'tests/ipc-3.0/**'
+      - 'scripts/run_ipc_3_pscs.py'
+      - '.github/workflows/ipc-3-pscs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build x86 client
+        shell: cmd
+        run: |
+          mkdir work\pscs
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /wd4324 /DNOMINMAX tests\ipc-3.0\benchmark.cpp /Fe:work\pscs\client32.exe /link /LARGEADDRESSAWARE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build x64 host
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /wd4324 /DNOMINMAX tests\ipc-3.0\benchmark.cpp /Fe:work\pscs\host64.exe
+      - name: Verify and compare
+        run: python scripts/run_ipc_3_pscs.py --client work/pscs/client32.exe --host work/pscs/host64.exe --out work/pscs/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-p1-windows
+          path: work/pscs/
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native prototype
+        run: |
+          mkdir -p work/pscs
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread tests/ipc-3.0/benchmark.cpp -o work/pscs/benchmark
+      - name: Verify and compare
+        run: python3 scripts/run_ipc_3_pscs.py --client work/pscs/benchmark --host work/pscs/benchmark --out work/pscs/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-p1-linux
+          path: work/pscs/
