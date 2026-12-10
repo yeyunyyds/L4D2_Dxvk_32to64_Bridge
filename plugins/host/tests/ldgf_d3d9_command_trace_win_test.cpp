@@ -37,7 +37,10 @@ int main(int argc,char** argv){
   CloseHandle(h);
   if(!ok||actual==0)return 6;
   const std::string text(raw,actual);
-  if(text.find("origin=client_attempt")==std::string::npos ||
+  if(text.find("schema=2 origin=client_attempt")==std::string::npos ||
+     text.find("scenes=1")==std::string::npos ||
+     text.find("last_scene_draws=1")==std::string::npos ||
+     text.find("max_scene_draws=1")==std::string::npos ||
      text.find("set_rt0=1")==std::string::npos ||
      text.find("set_depth=1")==std::string::npos ||
      text.find("draw_indexed=1")==std::string::npos ||

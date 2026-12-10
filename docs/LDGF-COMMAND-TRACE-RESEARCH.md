@@ -17,6 +17,12 @@ The opt-in trace records an integer-only sequence of attempted
 Each D3D9 device Present/PresentEx **attempt** emits at most one
 bounded text record with sequence ordinals, call counts, resource
 binding event positions, and balanced/unbalanced scene calls.
+The schema-2 receipt additionally reports completed Begin/End scene
+cycles, Draw attempts in the most recently completed scene, the
+maximum Draw attempts in a completed scene, and the last EndScene
+ordinal. These are still Client API-attempt statistics, **not**
+world/HUD/viewmodel classification or native GPU execution. The
+statistics reset at each Present or Reset.
 Direct calls to an additional swapchain's `Present` bypass these
 device-method counters and can therefore leave missing records.
 The present Client observer is intentionally NOT a complete

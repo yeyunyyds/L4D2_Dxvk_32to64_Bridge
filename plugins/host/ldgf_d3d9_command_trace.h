@@ -53,12 +53,13 @@ inline void observe(ldgf_command_trace::Op kind) noexcept {
  if(file==INVALID_HANDLE_VALUE)return;
  char msg[768]{};
  const int n=std::snprintf(msg,sizeof(msg),
-  "LDB_D3D9_COMMAND schema=1 origin=client_attempt "
+  "LDB_D3D9_COMMAND schema=2 origin=client_attempt "
   "thread=%lu epoch=%u present_attempt=%llu "
   "first=%llu last=%llu last_target=%llu last_depth=%llu "
   "first_draw=%llu last_draw=%llu begin=%u end=%u "
   "set_rt0=%u set_depth=%u draw=%u draw_indexed=%u "
-  "clear=%u balanced=%u native_gpu_executed=0 "
+  "clear=%u scenes=%u last_scene_draws=%u max_scene_draws=%u "
+  "last_scene_end=%llu balanced=%u native_gpu_executed=0 "
   "world_verified=0 prehud_verified=0 depth_pixels_verified=0 "
   "sdk_dispatch=0\n",
   static_cast<unsigned long>(GetCurrentThreadId()),r.epoch,
@@ -70,6 +71,8 @@ inline void observe(ldgf_command_trace::Op kind) noexcept {
   static_cast<unsigned long long>(r.firstDraw),
   static_cast<unsigned long long>(r.lastDraw),
   r.begins,r.ends,r.targets,r.depths,r.draws,r.indexed,r.clears,
+  r.completedScenes,r.lastSceneDraws,r.maxSceneDraws,
+  static_cast<unsigned long long>(r.lastSceneEnd),
   unsigned(r.sceneBalanced));
  if(n<=0||static_cast<size_t>(n)>=sizeof(msg))return;
  DWORD wrote=0;
