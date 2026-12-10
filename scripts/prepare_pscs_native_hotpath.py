@@ -357,6 +357,8 @@ def overlay():
         accessed = [int(v) for v in re.findall(r"\ba\[(\d+)\]", native[match.end():end])]
         if not accessed or max(accessed) >= expected_words[match.group(1)]:
             raise RuntimeError("Native Host reads an uninitialized word: " + match.group(1))
+        if native[match.end():end].count("l4d2_api_wait::backend(") != 1:
+            raise RuntimeError("Native Host backend metric is missing or duplicated: " + match.group(1))
     # The generic Host path already wraps backend D3D9 execution in this
     # existing opt-in Span; mirror that semantic boundary for every native API.
     # Strictly no change to errors, ordering, COM ownership or per-command I/O.
