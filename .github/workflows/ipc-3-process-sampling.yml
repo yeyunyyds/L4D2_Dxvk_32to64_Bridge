@@ -1,0 +1,44 @@
+name: IPC 3.0 external scene process sampling
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/measure_pscs_processes.ps1'
+      - '.github/workflows/ipc-3-process-sampling.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-sampler:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Windows PowerShell 5 syntax and live two-PID capture
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = (Resolve-Path './scripts/measure_pscs_processes.ps1').Path
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+          $client = Start-Process powershell.exe -ArgumentList '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 25"' -WindowStyle Hidden -PassThru
+          $bridgeHost = Start-Process powershell.exe -ArgumentList '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 25"' -WindowStyle Hidden -PassThru
+          try {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $path -ClientProcessId $client.Id -HostProcessId $bridgeHost.Id -DurationSeconds 5 -IntervalMs 500 -OutputPath './pscs-process-selftest.csv'
+            if ($LASTEXITCODE -ne 0) { throw 'Sampler PowerShell 5 invocation failed' }
+            $rows = @(Import-Csv './pscs-process-selftest.csv')
+            if ($rows.Count -lt 12) { throw 'Insufficient live samples' }
+            foreach ($name in @('client','host')) {
+              $specific = @($rows | Where-Object { $_.role -eq $name })
+              if ($specific.Count -lt 6) { throw "Missing samples for $name" }
+              if (@($specific | Where-Object { $_.status -ne 'ok' }).Count) { throw "Invalid sampler status for $name" }
+              if (@($specific | Where-Object { $_.cpu_cores -ne '' }).Count -lt 3) { throw "No CPU deltas for $name" }
+              if (@($specific | Where-Object { [long]$_.tick_ms -le 0 }).Count) { throw "Invalid tick data for $name" }
+              $ids = @($specific | Select-Object -ExpandProperty pid -Unique)
+              if ($ids.Count -ne 1) { throw "PID drift for $name" }
+            }
+            Write-Output "PSCS_EXTERNAL_SCENE_SAMPLER_PASS rows=$($rows.Count)"
+          } finally {
+            Stop-Process -Id $client.Id,$bridgeHost.Id -Force -ErrorAction SilentlyContinue
+          }
