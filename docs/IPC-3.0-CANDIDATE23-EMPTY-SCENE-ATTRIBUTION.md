@@ -17,7 +17,7 @@ Only the isolated `scripts/prepare_pscs_native_hotpath.py` Native Host overlay i
 - Reuse `client/server.apiWaitDiagnostics`, default `False`; no new diagnostic thread, file format, IPC header, timer, worker, map, persistent allocation or per-call file I/O is introduced. When disabled, the existing `Span` implementation returns before QPC, statistics and file work. There can still be a small compiler-dependent call/check cost; do not claim it is exactly zero without measuring.
 - The overlay generator checks **exactly one** backend span within each of the eight Host Native handler branches, in addition to its existing wire-width/initialized-read checks.
 - The offline `scripts/analyze_pscs_scene.py` summarizes windows using the already present `scripts/analyze_api_wait.py`. It refuses mismatched roles or non-overlapping windows, requires complete snapshots, and does not infer GPU time, true Client/Host CPU use, frame latency or queue delay from thread-wall durations.
-- No original game-source or leaked-source references are added to the repository.
+- All edits are confined to the Bridge experiment and its local diagnostic tools.
 
 This does not alter the successful Candidate 22 Host wait policy: C8/C16 Host 128, C32 Host 512; Client response receiver 128. No automatic gear switch.
 
