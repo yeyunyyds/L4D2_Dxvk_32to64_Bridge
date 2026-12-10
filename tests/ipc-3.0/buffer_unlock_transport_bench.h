@@ -24,7 +24,6 @@ inline void bufferUnlockTransportBench() {
   const auto payloadBytes=bufferBenchOption("LDB_PSCS_BUFFER_BYTES",64,16,4096);
   const auto count=bufferBenchOption("LDB_PSCS_BUFFER_COUNT",12003,100,50000);
   const auto variant=bufferBenchOption("LDB_PSCS_BUFFER_PACKED",1,0,1);
-  const auto command=Commands::IDirect3DVertexBuffer9_Unlock;
   std::vector<uint8_t> bytes(payloadBytes);
   for(uint32_t k=0;k<payloadBytes;++k)bytes[k]=static_cast<uint8_t>((k*37u+payloadBytes*13u)&0xffu);
   ULONG64 cycles0=0,cycles1=0;
@@ -32,6 +31,8 @@ inline void bufferUnlockTransportBench() {
   const auto t0=std::chrono::steady_clock::now();
 #ifdef REMIX_BRIDGE_CLIENT
   for(uint32_t i=0;i<count;++i) {
+    const auto command=i&1u?Commands::IDirect3DIndexBuffer9_Unlock:
+                            Commands::IDirect3DVertexBuffer9_Unlock;
     const uint32_t offset=(i%8u)*4u;
     const uint32_t flags=i%3u==0 ? D3DLOCK_DISCARD :
                          i%3u==1 ? D3DLOCK_NOOVERWRITE : 0u;
@@ -50,6 +51,8 @@ inline void bufferUnlockTransportBench() {
   require(Device::flushCommands(),"buffer benchmark final flush");
 #else
   for(uint32_t i=0;i<count;++i) {
+    const auto command=i&1u?Commands::IDirect3DIndexBuffer9_Unlock:
+                            Commands::IDirect3DVertexBuffer9_Unlock;
     require(Device::waitForCommand(Commands::Bridge_Any,5000)==Result::Success,
             "buffer upload Host wait");
     const auto h=Device::pop_front();
