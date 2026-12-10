@@ -1,0 +1,75 @@
+name: IPC 3.0 Candidate 13 production Bridge adapter
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_bridge_adapter.py'
+      - '.github/workflows/ipc-3-bridge-adapter.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare frozen production bridge
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'production prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'support prepare' }
+          python scripts/prepare_pscs_matched_commands.py
+          if ($LASTEXITCODE -ne 0) { throw 'baseline fixture' }
+      - name: Build same-load baseline
+        shell: powershell
+        run: |
+          foreach ($role in @('client32','host64')) {
+            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "baseline $role" }
+          }
+          New-Item -ItemType Directory -Force work/pscs-bulk/baseline | Out-Null
+          Copy-Item work/ipc-full-native/transport-*.exe work/pscs-bulk/baseline/
+          Copy-Item work/ipc-full-native/*source-manifest.json work/pscs-bulk/baseline/
+      - name: Replace actual prepared MessageQueue
+        run: python scripts/prepare_pscs_bridge_adapter.py
+      - name: Build matched adapter fixture
+        shell: powershell
+        run: |
+          python scripts/prepare_pscs_matched_commands.py
+          if ($LASTEXITCODE -ne 0) { throw 'adapter extraction' }
+          foreach ($role in @('client32','host64')) {
+            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "adapter $role" }
+          }
+          New-Item -ItemType Directory -Force work/pscs-bulk/candidate | Out-Null
+          Copy-Item work/ipc-full-native/transport-*.exe work/pscs-bulk/candidate/
+          Copy-Item work/ipc-full-native/*source-manifest.json work/pscs-bulk/candidate/
+      - name: Build and run unchanged production Full IPC regression
+        shell: powershell
+        run: |
+          ./scripts/test_ipc_full.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Full IPC adapter regression' }
+      - name: Same-load performance comparison
+        run: python scripts/run_pscs_bulk_comparison.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-bridge-adapter-evidence
+          path: |
+            work/pscs-bridge-adapter/
+            work/pscs-bulk/
+            work/ipc-full-native/*manifest.json
+            work/ipc-full-native/*results.json
+          if-no-files-found: warn
