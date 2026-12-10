@@ -1,0 +1,81 @@
+name: IPC 3.0 Candidate 03 span allocator
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/free_spans.h'
+      - 'scripts/prepare_pscs_span_pool.py'
+      - 'scripts/run_pscs_span_pool.py'
+      - 'tests/ipc-3.0/pool_contract.cpp'
+      - '.github/workflows/ipc-3-span-pool.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/prepare_pscs_span_pool.py
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build and test x86
+        shell: pwsh
+        run: |
+          foreach ($v in @('include','span-include')) {
+            $base = "work/pscs-upload"
+            & cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX "/I$base/$v" tests/ipc-3.0/upload_pipeline.cpp "/Fe:$base/$v-client32.exe" /link /LARGEADDRESSAWARE
+            if ($LASTEXITCODE -ne 0) { throw "client compile $v" }
+            & cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX "/I$base/$v" tests/ipc-3.0/pool_contract.cpp "/Fe:$base/$v-contract32.exe" /link /LARGEADDRESSAWARE
+            if ($LASTEXITCODE -ne 0) { throw "contract compile $v" }
+            & "./$base/$v-contract32.exe"
+            if ($LASTEXITCODE -ne 0) { throw "contract failed $v" }
+          }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and test x64
+        shell: pwsh
+        run: |
+          foreach ($v in @('include','span-include')) {
+            $base = "work/pscs-upload"
+            & cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX "/I$base/$v" tests/ipc-3.0/upload_pipeline.cpp "/Fe:$base/$v-host64.exe"
+            if ($LASTEXITCODE -ne 0) { throw "host compile $v" }
+            & cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX "/I$base/$v" tests/ipc-3.0/pool_contract.cpp "/Fe:$base/$v-contract64.exe"
+            if ($LASTEXITCODE -ne 0) { throw "contract compile $v" }
+            & "./$base/$v-contract64.exe"
+            if ($LASTEXITCODE -ne 0) { throw "contract failed $v" }
+          }
+      - run: python scripts/run_pscs_span_pool.py --old-client work/pscs-upload/include-client32.exe --old-host work/pscs-upload/include-host64.exe --new-client work/pscs-upload/span-include-client32.exe --new-host work/pscs-upload/span-include-host64.exe --out work/pscs-upload/span-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-span-windows
+          path: work/pscs-upload/
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/prepare_pscs_span_pool.py
+      - run: |
+          for v in include span-include; do
+            g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/$v tests/ipc-3.0/upload_pipeline.cpp -o work/pscs-upload/$v-bench
+            g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/$v tests/ipc-3.0/pool_contract.cpp -o work/pscs-upload/$v-contract
+            work/pscs-upload/$v-contract
+          done
+      - run: python3 scripts/run_pscs_span_pool.py --old-client work/pscs-upload/include-bench --old-host work/pscs-upload/include-bench --new-client work/pscs-upload/span-include-bench --new-host work/pscs-upload/span-include-bench --out work/pscs-upload/span-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-span-linux
+          path: work/pscs-upload/
