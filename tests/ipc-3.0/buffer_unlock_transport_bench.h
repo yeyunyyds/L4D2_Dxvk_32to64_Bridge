@@ -81,6 +81,7 @@ inline void bufferUnlockTransportBench() {
   {Device::Command response(Commands::Bridge_Response);
    response.send_data(0xB28B00Fu);
    require(response.finish()==Result::Success,"buffer benchmark Host ack");}
+  require(Device::flushCommands(),"Host reply publish");
 #endif
   const auto completeNs=static_cast<uint64_t>(
     std::chrono::duration_cast<std::chrono::nanoseconds>(
