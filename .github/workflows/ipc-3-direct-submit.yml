@@ -1,0 +1,66 @@
+name: IPC 3.0 Candidate 07 direct production submit
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_direct_submit.py'
+      - 'scripts/run_pscs_direct_comparison.py'
+      - '.github/workflows/ipc-3-direct-submit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare frozen production and direct overlay
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'production prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'support prepare' }
+          python scripts/prepare_pscs_direct_submit.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'overlay' }
+          python scripts/prepare_pscs_direct_submit.py matched
+          if ($LASTEXITCODE -ne 0) { throw 'matched fixture' }
+      - name: Build matched same-wire fixture
+        shell: powershell
+        run: |
+          foreach ($role in @('client32','host64')) {
+            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "compile $role" }
+          }
+      - name: Measure generic vs direct vs interleaved
+        run: python scripts/run_pscs_direct_comparison.py
+      - name: Rebuild real production regression fixture with direct interleave
+        shell: powershell
+        run: |
+          python scripts/prepare_pscs_direct_submit.py regression
+          if ($LASTEXITCODE -ne 0) { throw 'regression extraction' }
+          foreach ($role in @('client32','host32','host64')) {
+            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "regression compile $role" }
+          }
+          python scripts/run_ipc_full_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'regression failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-direct-evidence
+          path: |
+            work/pscs-direct/
+            work/ipc-full-native/*manifest.json
+            work/ipc-full-native/*results.json
+          if-no-files-found: warn
