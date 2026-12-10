@@ -29,6 +29,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Sampler PowerShell 5 invocation failed' }
             $rows = @(Import-Csv './pscs-process-selftest.csv')
             if ($rows.Count -lt 12) { throw 'Insufficient live samples' }
+            if ('foreground_role' -notin $rows[0].PSObject.Properties.Name -or
+                'foreground_pid' -notin $rows[0].PSObject.Properties.Name) {
+              throw 'Foreground ownership columns missing'
+            }
+            foreach ($row in $rows) {
+              if ($row.foreground_role -notin @('client','host','other','unknown')) {
+                throw 'Invalid foreground classification'
+              }
+              if ([int]$row.foreground_pid -lt 0) { throw 'Invalid foreground PID' }
+            }
             foreach ($name in @('client','host')) {
               $specific = @($rows | Where-Object { $_.role -eq $name })
               if ($specific.Count -lt 6) { throw "Missing samples for $name" }
