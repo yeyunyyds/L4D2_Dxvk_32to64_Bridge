@@ -1,0 +1,58 @@
+name: IPC 3.0 Candidate 10 real render closure
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/production_opcodes.h'
+      - 'tests/ipc-3.0/render_smoke.cpp'
+      - 'scripts/prepare_pscs_render.py'
+      - 'scripts/run_pscs_render.py'
+      - '.github/workflows/ipc-3-render-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare frozen production opcode table and independent core
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'production prepare' }
+          python scripts/prepare_pscs_render.py
+          if ($LASTEXITCODE -ne 0) { throw 'render prepare' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build x86 Client
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\render_smoke.cpp /Fe:work\pscs-upload\render-client32.exe /link /LARGEADDRESSAWARE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build x64 Host
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /DPSCS_RENDER_HOST /Iwork\pscs-upload\include tests\ipc-3.0\render_smoke.cpp /Fe:work\pscs-upload\render-host64.exe /link user32.lib
+      - name: Package standalone test
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force work/pscs-render | Out-Null
+          Copy-Item work/pscs-upload/render-*.exe work/pscs-render/
+          Copy-Item work/pscs-upload/render-source-manifest.json work/pscs-render/
+          Copy-Item scripts/run_pscs_render.py work/pscs-render/
+      - name: Native D3D9 pixel readback (requires HAL)
+        run: python scripts/run_pscs_render.py --client work/pscs-render/render-client32.exe --host work/pscs-render/render-host64.exe --backend system --out work/pscs-render/native-evidence --allow-system-unavailable
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-render-smoke
+          path: work/pscs-render/
+          if-no-files-found: warn
