@@ -53,8 +53,9 @@ def overlay():
     }
   }
   static bool validNative(const pscs_core::Header& h) {
-    return h.lane == pscs_core::Lane::Native && nativeWords(h.opcode) &&
-           h.bytes == nativeWords(h.opcode)*4;
+    const uint32_t words = nativeWords(h.opcode);
+    return h.lane == pscs_core::Lane::Native && words != 0 &&
+           h.bytes == words * sizeof(uint32_t);
   }""")
     s=once(s,"  bool begin(const Header &h) {","""  // Caller holds the original shared submission gate. UID lives in the new
   // header, not in a transient legacy body. No begin/declare/finish object.
@@ -97,7 +98,7 @@ def overlay():
     try {
       auto& shared=m_channel.shared();
       const auto& block=m_channel.block(m_sequence);
-      const auto* base=m_channel.data(m_channel.block(m_sequence));
+      const auto* base=m_channel.data(block);
       uint32_t n=0;
       while(n<limit && m_recordsRead<block.records) {
         if(m_offset>block.bytes || block.bytes-m_offset<sizeof(pscs_core::Header))
@@ -128,7 +129,7 @@ def overlay():
   void finishRead() {""")
     # Experimental Host-only short active wait. Avoid changing Client reply
     # spin behavior or the old compatibility/lease path. One receiver, one owner.
-    s=once(s,"timeout ? timeout : 2000, 128, shared.cold.producerPid.load(), metrics","timeout ? timeout : 2000,\n#if defined(REMIX_BRIDGE_CLIENT)\n              128,\n#else\n              512,\n#endif\n              shared.cold.producerPid.load(), metrics")
+    s=once(s,"timeout ? timeout : 2000, 128, shared.cold.producerPid.load(), metrics","timeout ? timeout : 2000,\n#if defined(REMIX_BRIDGE_CLIENT)\n              128,\n#else\n              (m_batch >= 32 ? 512u : 128u),\n#endif\n              shared.cold.producerPid.load(), metrics")
     put(p,old,s)
     p=UTIL/"util_bridgecommand.h";old=p.read_text(encoding="utf-8")
     s=once(old,"  static void apiEntry();","""  static void apiEntry();
