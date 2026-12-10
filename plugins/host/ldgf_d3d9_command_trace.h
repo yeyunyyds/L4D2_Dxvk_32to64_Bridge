@@ -37,8 +37,10 @@ inline HANDLE output() noexcept {
    if(prefix+(sizeof(name)/sizeof(name[0]))>MAX_PATH)
      return INVALID_HANDLE_VALUE;
    std::wmemcpy(path+prefix,name,sizeof(name)/sizeof(name[0]));
-   return CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,
-       nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+   // One log belongs to one Client process run. Never silently append
+   // earlier game sessions with reused thread/Present ordinals.
+   return CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,
+       nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
  }();
  return file;
 }
