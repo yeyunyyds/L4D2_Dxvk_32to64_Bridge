@@ -14,9 +14,13 @@ The opt-in trace records an integer-only sequence of attempted
 `DrawPrimitive`, `DrawIndexedPrimitive` and UP variants,
 `Present`/`PresentEx`, and `Reset`/`ResetEx`.
 
-Each Present **attempt** emits at most one bounded text record
-with sequence ordinals, call counts, resource binding event
-positions, and balanced/unbalanced scene calls. It does not
+Each D3D9 device Present/PresentEx **attempt** emits at most one
+bounded text record with sequence ordinals, call counts, resource
+binding event positions, and balanced/unbalanced scene calls.
+Direct calls to an additional swapchain's `Present` bypass these
+device-method counters and can therefore leave missing records.
+The present Client observer is intentionally NOT a complete
+swapchain/global Present recorder. It does not
 intercept actual GPU queue completion, identify main world versus
 HUD, identify a Vulkan image, read shader resources or
 infer source render authority. A D3D9 method might fail after
