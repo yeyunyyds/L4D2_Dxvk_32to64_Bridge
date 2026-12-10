@@ -44,6 +44,11 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure pinned overlay parser and LF writes work on Windows too
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_apply_ldgf_d3d9_command_trace.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Bridge overlay Windows newline or anchor regression' }
       - name: Build self-contained x86 Client-side observer without external game or LDB binaries
         shell: pwsh
         run: |
