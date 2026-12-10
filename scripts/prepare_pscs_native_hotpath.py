@@ -38,11 +38,17 @@ def overlay():
     s=once(s,"std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128)",
         "std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128, false, m_name.c_str())")
     s=once(s,"  bool m_building = false;","""  bool m_building = false, m_native = false;
-  std::array<uint32_t,5> m_nativeBody{};
+  std::array<uint32_t,7> m_nativeBody{};
   static uint32_t nativeWords(uint16_t op) {
     switch (static_cast<Commands::D3D9Command>(op)) {
     case Commands::IDirect3DDevice9Ex_SetRenderState: return 2;
     case Commands::IDirect3DDevice9Ex_SetStreamSource: return 4;
+    case Commands::IDirect3DDevice9Ex_SetSamplerState: return 3;
+    case Commands::IDirect3DDevice9Ex_SetIndices: return 1;
+    case Commands::IDirect3DDevice9Ex_SetVertexShader: return 1;
+    case Commands::IDirect3DDevice9Ex_SetPixelShader: return 1;
+    case Commands::IDirect3DDevice9Ex_DrawPrimitive: return 3;
+    case Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive: return 6;
     default: return 0;
     }
   }
@@ -144,7 +150,13 @@ def overlay():
   static Result submitNativeScalar(Commands::D3D9Command c, uintptr_t object,
       const std::array<uint32_t,N>& fields, uint32_t& uidOut) {
     const bool allowed=(c==Commands::IDirect3DDevice9Ex_SetRenderState&&N==2)||
-                       (c==Commands::IDirect3DDevice9Ex_SetStreamSource&&N==4);
+                       (c==Commands::IDirect3DDevice9Ex_SetStreamSource&&N==4)||
+                       (c==Commands::IDirect3DDevice9Ex_SetSamplerState&&N==3)||
+                       (c==Commands::IDirect3DDevice9Ex_SetIndices&&N==1)||
+                       (c==Commands::IDirect3DDevice9Ex_SetVertexShader&&N==1)||
+                       (c==Commands::IDirect3DDevice9Ex_SetPixelShader&&N==1)||
+                       (c==Commands::IDirect3DDevice9Ex_DrawPrimitive&&N==3)||
+                       (c==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive&&N==6);
     if(!allowed||!std::is_same<BridgeId,::BridgeId::Device>::value||
        !s_pWriterChannel||s_commandOwned) {
       reportFault("native-invalid-submit",static_cast<uint32_t>(c),0);
@@ -203,6 +215,41 @@ def overlay():
           std::array<uint32_t,4>{StreamNumber,id,OffsetInBytes,Stride},currentUID)!=Result::Success)
         return D3DERR_DEVICELOST;
       if (dedup) m_stateDedup.streams[StreamNumber] = true;""")
+    s=once(s,"""      ClientMessage c(Commands::IDirect3DDevice9Ex_SetIndices, getId(), 0, bridge_data::fields(id));
+      currentUID = c.get_uid();
+      if (dedup) {
+        if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }
+        m_stateDedup.indices = true;
+      }""","""      if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_SetIndices,getId(),
+          std::array<uint32_t,1>{id},currentUID)!=Result::Success)
+        return D3DERR_DEVICELOST;
+      if (dedup) m_stateDedup.indices = true;""")
+    s=once(s,"""      ClientMessage c(Commands::IDirect3DDevice9Ex_SetSamplerState, getId());
+      currentUID = c.get_uid();
+      c.send_many(Sampler, Type, Value);""","""      if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_SetSamplerState,getId(),
+          std::array<uint32_t,3>{Sampler,static_cast<uint32_t>(Type),Value},currentUID)!=Result::Success)
+        return D3DERR_DEVICELOST;""")
+    s=once(s,"""      ClientMessage c(Commands::IDirect3DDevice9Ex_SetVertexShader, getId());
+      currentUID = c.get_uid();
+      c.send_data(id);""","""      if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_SetVertexShader,getId(),
+          std::array<uint32_t,1>{id},currentUID)!=Result::Success)
+        return D3DERR_DEVICELOST;""")
+    s=once(s,"""    ClientMessage c(Commands::IDirect3DDevice9Ex_SetPixelShader, getId());
+    currentUID = c.get_uid();
+    c.send_data(id);""","""    if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_SetPixelShader,getId(),
+        std::array<uint32_t,1>{id},currentUID)!=Result::Success)
+      return D3DERR_DEVICELOST;""")
+    s=once(s,"""    ClientMessage c(Commands::IDirect3DDevice9Ex_DrawPrimitive, getId());
+    currentUID = c.get_uid();
+    c.send_many(PrimitiveType, StartVertex, PrimitiveCount);""","""    if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_DrawPrimitive,getId(),
+        std::array<uint32_t,3>{static_cast<uint32_t>(PrimitiveType),StartVertex,PrimitiveCount},currentUID)!=Result::Success)
+      return D3DERR_DEVICELOST;""")
+    s=once(s,"""    ClientMessage c(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive, getId());
+    currentUID = c.get_uid();
+    c.send_many(Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);""","""    if (DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive,getId(),
+        std::array<uint32_t,6>{static_cast<uint32_t>(Type),static_cast<uint32_t>(BaseVertexIndex),
+          MinVertexIndex,NumVertices,startIndex,primCount},currentUID)!=Result::Success)
+      return D3DERR_DEVICELOST;""")
     put(p,old,s)
     p=UTIL.parent/"server/main.cpp";old=p.read_text(encoding="utf-8")
     s=once(old,"""  while (!done && DeviceBridge::waitForCommand() == Result::Success) {
@@ -220,7 +267,7 @@ def overlay():
       l4d2_data::received(h.opcode,false);
       l4d2_data::Dispatch dataHandler(h.opcode,false);
       l4d2_api_wait::ApiScope timing(l4d2_api_wait::commandApi(command));
-      uint32_t a[4]{};std::memcpy(a,body,h.bytes);
+      uint32_t a[6]{};std::memcpy(a,body,h.bytes);
       HRESULT hr=D3DERR_INVALIDCALL;
       if(command==Commands::IDirect3DDevice9Ex_SetRenderState) {
         const auto State=static_cast<D3DRENDERSTATETYPE>(a[0]);const auto Value=a[1];
@@ -234,6 +281,41 @@ def overlay():
           vb=static_cast<IDirect3DVertexBuffer9*>(resource->second);
         }
         hr=device->SetStreamSource(a[0],vb,a[2],a[3]);
+      } else if(command==Commands::IDirect3DDevice9Ex_SetSamplerState) {
+        hr=device->SetSamplerState(a[0],static_cast<D3DSAMPLERSTATETYPE>(a[1]),a[2]);
+      } else if(command==Commands::IDirect3DDevice9Ex_SetIndices) {
+        IDirect3DIndexBuffer9* ib=nullptr;
+        if(a[0]) {
+          const auto resource=gpD3DResources.find(a[0]);
+          if(resource==gpD3DResources.end()||!resource->second)return false;
+          ib=(IDirect3DIndexBuffer9*)resource->second;
+        }
+        hr=device->SetIndices(ib);
+      } else if(command==Commands::IDirect3DDevice9Ex_SetVertexShader) {
+        IDirect3DVertexShader9* shader=nullptr;
+        if(a[0]) {
+          const auto resource=gpD3DVertexShaders.find(a[0]);
+          if(resource==gpD3DVertexShaders.end()||!resource->second)return false;
+          shader=resource->second;
+        }
+        hr=device->SetVertexShader(shader);
+      } else if(command==Commands::IDirect3DDevice9Ex_SetPixelShader) {
+        IDirect3DPixelShader9* shader=nullptr;
+        if(a[0]) {
+          const auto resource=gpD3DPixelShaders.find(a[0]);
+          if(resource==gpD3DPixelShaders.end()||!resource->second)return false;
+          shader=resource->second;
+        }
+        hr=device->SetPixelShader(shader);
+      } else if(command==Commands::IDirect3DDevice9Ex_DrawPrimitive) {
+        l4d2_color::backendSnapshot(device,h.object,gpD3DResources,gpD3DPixelShaders,
+          gpD3DVertexShaders,"DrawPrimitive");
+        hr=device->DrawPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),a[1],a[2]);
+      } else if(command==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive) {
+        l4d2_color::backendSnapshot(device,h.object,gpD3DResources,gpD3DPixelShaders,
+          gpD3DVertexShaders,"DrawIndexedPrimitive");
+        hr=device->DrawIndexedPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),
+          static_cast<INT>(a[1]),a[2],a[3],a[4],a[5]);
       } else return false;
       SEND_OPTIONAL_SERVER_RESPONSE(hr,h.uid);
       return true;
@@ -315,6 +397,71 @@ def interleave():
       }
     }
     const auto h=B::pop_front();require(h.pHandle==(threaded ? 0 : i%17),"resource order");''')
+    s=once(s,'#include "ipc_reply_budget_cases.h"', '''
+struct NativeOpcodeCase {
+  Commands::D3D9Command opcode;
+  uint32_t words;
+  std::array<uint32_t,6> values;
+};
+template<class B> void nativeOpcodeMatrix() {
+  const std::array<NativeOpcodeCase,9> cases{{
+    {Commands::IDirect3DDevice9Ex_SetRenderState,2,{5,7}},
+    {Commands::IDirect3DDevice9Ex_SetStreamSource,4,{0,20,0,32}},
+    {Commands::IDirect3DDevice9Ex_SetSamplerState,3,{0,1,3}},
+    {Commands::IDirect3DDevice9Ex_SetIndices,1,{31}},
+    {Commands::IDirect3DDevice9Ex_SetRenderState,0,{}}, // legacy fallback boundary
+    {Commands::IDirect3DDevice9Ex_SetVertexShader,1,{41}},
+    {Commands::IDirect3DDevice9Ex_SetPixelShader,1,{43}},
+    {Commands::IDirect3DDevice9Ex_DrawPrimitive,3,{4,0,2}},
+    {Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive,6,{4,0xffffffffu,0,32,0,10}}
+  }};
+#ifdef REMIX_BRIDGE_CLIENT
+  for(uint32_t i=0;i<cases.size();++i) {
+    const auto& x=cases[i];
+    if(!x.words) {
+      typename B::Command c(x.opcode,42,0,bridge_data::fields(5u,7u));
+      require(c.get_uid()==i&&c.finish()==Result::Success,"native matrix generic fallback submit");
+      continue;
+    }
+    uint32_t uid=UINT32_MAX;Result result=Result::Failure;
+    switch(x.words) {
+    case 1: result=B::submitNativeScalar(x.opcode,42,std::array<uint32_t,1>{x.values[0]},uid);break;
+    case 2: result=B::submitNativeScalar(x.opcode,42,std::array<uint32_t,2>{x.values[0],x.values[1]},uid);break;
+    case 3: result=B::submitNativeScalar(x.opcode,42,std::array<uint32_t,3>{x.values[0],x.values[1],x.values[2]},uid);break;
+    case 4: result=B::submitNativeScalar(x.opcode,42,std::array<uint32_t,4>{x.values[0],x.values[1],x.values[2],x.values[3]},uid);break;
+    case 6: result=B::submitNativeScalar(x.opcode,42,x.values,uid);break;
+    default:require(false,"native matrix word count");
+    }
+    require(result==Result::Success&&uid==i,"native matrix submit");
+  }
+  require(B::flushCommands(),"native matrix final publish");
+#else
+  for(uint32_t i=0;i<cases.size();++i) {
+    const auto& x=cases[i];
+    require(B::waitForCommand(Commands::Bridge_Any,2000)==Result::Success,"native matrix wait");
+    if(!x.words) {
+      const auto h=B::pop_front();
+      require(h.command==x.opcode&&h.pHandle==42&&B::get_data()==i,
+              "native matrix legacy fallback order");
+      const auto p=B::template get_packet<2>(false);
+      require(p.fields[0]==5&&p.fields[1]==7,"native matrix legacy fields");
+      B::end_read_data();
+    } else {
+      const int consumed=B::drainNativeScalar([&](const pscs_core::Header& h,const uint8_t* p){
+        return h.uid==i&&h.opcode==x.opcode&&h.object==42&&h.bytes==x.words*4&&
+          std::memcmp(p,x.values.data(),h.bytes)==0;
+      },1);
+      require(consumed==1,"native matrix ordered dispatch");
+    }
+  }
+#endif
+  std::puts("PSCS_NATIVE_OPCODE_MATRIX_PASS count=9 fallback=1");
+}
+
+#include "ipc_reply_budget_cases.h"''')
+    s=once(s,'''    else if(std::wstring(argv[2])==L"concurrent-replies"){concurrentReplies<Device>();concurrentReplies<Module>();}''',
+      '''    else if(std::wstring(argv[2])==L"native-opcodes"){nativeOpcodeMatrix<Device>();}
+    else if(std::wstring(argv[2])==L"concurrent-replies"){concurrentReplies<Device>();concurrentReplies<Module>();}''')
     p.write_text(s,encoding="utf-8")
 if __name__=="__main__":
     import argparse

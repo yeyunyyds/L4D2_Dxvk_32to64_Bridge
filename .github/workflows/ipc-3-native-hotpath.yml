@@ -4,6 +4,7 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_native_hotpath.py'
+      - 'scripts/run_ipc_full_tests.py'
       - 'scripts/run_pscs_native_matched.py'
       - 'scripts/run_pscs_native_startup.py'
       - 'scripts/check_pscs_test_roles.py'

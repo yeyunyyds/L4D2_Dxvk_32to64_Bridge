@@ -1,0 +1,9 @@
+# Candidate 15 — render path native promotion
+
+Built atop Candidate 14 verified run [48511977672](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48511977672): 432 Full IPC native/generic regression process pairs, 32/32 startup cases, actual x86 Client and x64 Host Release build, correct PE machine IDs. Native paired throughput vs compatibility scalar baseline state C1/C8/C32 1.359/1.180/0.770, mixed 1.451/1.188/0.779. C32 remains a measured regression; no gameplay or FPS claim.
+
+Expand actual native D3D9 call sites from two to eight: SetRenderState, SetStreamSource, SetSamplerState, SetIndices, SetVertexShader, SetPixelShader, DrawPrimitive and DrawIndexedPrimitive. Keep same single ordered command plane, same UID and submit mutex, old Host resource ownership maps, optional reply semantics and color/Draw snapshot hook. Preserve dedup and wrapper state tracking. Six DWORDs for indexed draw require scratch buffer growth from five to seven (one UID+six parameters); validate exact per-opcode lengths before writing to it. Full generic fallback, external lease and synchronous reply behavior remain untouched.
+
+New dedicated native-opcodes cross-process test interleaves eight native command packets with one generic fallback in between, checks opcode/object/UID/field layout for 1/2/3/4/6 DWORDs, and validates in-order dispatcher credit release. Existing 432 process pairs must still pass plus 36 additional mode cases; previous 32 startup cases and x86/x64 actual game Bridge compilation retained. Performance fixtures still contain only SetRenderState/StreamSource and cannot be used to claim faster Draw execution. No release artifacts generated. No changes to main or frozen v1.3.8 checkpoint.
+
+Follow-up priorities: complete game smoke test, match production C32 attribution, expand texture/shader constants only after verification. No assertion of tenfold IPC improvement.
