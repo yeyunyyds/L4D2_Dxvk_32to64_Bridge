@@ -1,0 +1,56 @@
+name: IPC 3.0 Candidate 04 matched production commands
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/matched_commands.h'
+      - 'scripts/prepare_pscs_matched_commands.py'
+      - 'scripts/run_pscs_matched_commands.py'
+      - '.github/workflows/ipc-3-matched-commands.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Extract frozen production and fixed candidate
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Production prepare failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture support prepare failed' }
+          python scripts/prepare_pscs_matched_commands.py
+          if ($LASTEXITCODE -ne 0) { throw 'Matched extraction failed' }
+      - name: Build actual production fixture with both candidate paths
+        shell: powershell
+        run: |
+          ./scripts/test_ipc_full.ps1 -CompileRole client32
+          if ($LASTEXITCODE -ne 0) { throw 'Client compile failed' }
+          ./scripts/test_ipc_full.ps1 -CompileRole host64
+          if ($LASTEXITCODE -ne 0) { throw 'Host compile failed' }
+      - name: Measure matched C1 C8 C32 state and mixed scalar streams
+        run: python scripts/run_pscs_matched_commands.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-matched-production
+          path: |
+            work/pscs-matched/
+            work/ipc-full-native/matched-source-manifest.json
+            work/ipc-full-native/full-source-manifest.json
+            work/ipc-full-native/transport-client32.exe
+            work/ipc-full-native/transport-host64.exe
+          if-no-files-found: warn
