@@ -171,7 +171,7 @@ int wmain(int argc,wchar_t** argv){
     D3D9Backend<Renderer> backend(renderer);
     uint32_t uid=0,draws=0,uploads=0;bool done=false;
     while(!done){
-      reader.consume([&](const Header& h,const uint8_t* p){
+      reader.consume([&](const pscs_core::Header& h,const uint8_t* p){
         require(!done&&h.uid==uid++,"render command order");
         if(h.opcode==UploadFixture){
           require(h.lane==Lane::Upload&&h.bytes==sizeof(Descriptor),"upload descriptor");
@@ -186,7 +186,7 @@ int wmain(int argc,wchar_t** argv){
         }else if(h.lane==Lane::Scalar){
           const auto op=codes.lookup(h.opcode);
           if(op==DeviceOp::Draw||op==DeviceOp::DrawIndexed){require(renderer.scene,"draw outside scene");++draws;}
-          require(dispatchDevice(codes,backend,[](const Header&,int32_t hr){hrCheck(hr,"typed D3D9 operation");},h,p)
+          require(dispatchDevice(codes,backend,[](const pscs_core::Header&,int32_t hr){hrCheck(hr,"typed D3D9 operation");},h,p)
             ==DispatchResult::Executed,"typed dispatch");
         }else{
           require(h.lane==Lane::Control&&h.object==DeviceId,"control header");
@@ -242,7 +242,7 @@ int wmain(int argc,wchar_t** argv){
     emit(IDirect3DDevice9Ex_EndScene,Lane::Control,{});
     const uint32_t fence=uid;
     emit(FinishFixture,Lane::Control,{});
-    replies.consume([&](const Header& h,const uint8_t* p){
+    replies.consume([&](const pscs_core::Header& h,const uint8_t* p){
       uint32_t pixels[3]{};
       if(h.opcode!=FinishFixture||h.lane!=Lane::Control||h.uid!=fence||h.object!=DeviceId||h.bytes!=sizeof(pixels))return false;
       std::memcpy(pixels,p,sizeof(pixels));
