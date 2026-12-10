@@ -44,7 +44,15 @@ Run offline analysis using **real tick values** that fall inside both API-wait l
 python scripts/analyze_pscs_scene.py --client "client.log" --host "host.log" --process-csv "empty-cpu.csv" --scene empty --begin-tick-ms 100000 --end-tick-ms 130000 > empty-attribution.json
 ```
 
-The example tick bounds are **placeholders only**. Use the actual `tick_ms` values printed in the two completed API-wait snapshots and the external CSV. The report aligns with the overlapping snapshot boundary; a 30-second window and its `process_cpu` samples must not accidentally include the preceding load/menu period. Close diagnostic logs only after a complete snapshot interval. Always retain the original CSV/logs and exact package build identity.
+The example tick bounds are **placeholders only**. Use the actual `tick_ms` values printed in the two completed API-wait snapshots and the external CSV.
+
+**Simpler and safer (Candidate 25):** once the external capture and both logs are available, run:
+
+```powershell
+python scripts/analyze_pscs_scene.py --client "client.log" --host "host.log" --process-csv "empty-cpu.csv" --window-from-process-csv --scene empty > empty-attribution.json
+```
+
+This mode selects overlapping complete snapshots **within** the valid CSV capture and rejects mismatched Client/Host process identities. Capture only a stationary stabilized scene; automatic tick selection cannot detect game-level loading or camera movement. See [Candidate 25 verification and limitations](IPC-3.0-CANDIDATE25-RELIABLE-SCENE-WINDOWS.md). The report aligns with the overlapping snapshot boundary; a 30-second window and its `process_cpu` samples must not accidentally include the preceding load/menu period. Close diagnostic logs only after a complete snapshot interval. Always retain the original CSV/logs and exact package build identity.
 
 ## How to interpret findings
 
