@@ -98,7 +98,7 @@ def overlay():
     try {
       auto& shared=m_channel.shared();
       const auto& block=m_channel.block(m_sequence);
-      const auto* base=m_channel.data(block);
+      const auto* base=m_channel.data(m_channel.block(m_sequence));
       uint32_t n=0;
       while(n<limit && m_recordsRead<block.records) {
         if(m_offset>block.bytes || block.bytes-m_offset<sizeof(pscs_core::Header))
