@@ -1,0 +1,10 @@
+variant,scene,instant_fps,overlay_mean_fps,instant_frametime_ms,overlay_1pct_low_fps,overlay_0_1pct_low_fps
+native-c19-c32,empty,168,167,6.2,114,92
+native-c19-c32,crowd-flashlight-off,48,47,21.3,40,23
+native-c19-c32,crowd-flashlight-on,37,36,30.7,32,28
+native-c19-c8,empty,162,170,6.6,117,91
+native-c19-c8,crowd-flashlight-off,48,47,19.7,39,35
+native-c19-c8,crowd-flashlight-on,36,35,29.3,30,28
+stable-v137-c8,empty,206,208,3.7,128,85
+stable-v137-c8,crowd-flashlight-off,46,46,23.0,36,
+stable-v137-c8,crowd-flashlight-on,31,31,34.4,26,24

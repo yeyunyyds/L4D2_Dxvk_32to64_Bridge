@@ -1,0 +1,397 @@
+{
+  "title": "L4D2 Bridge PSCS real game field test archive (2026-12-10)",
+  "root": "docs/field-tests/2026-12-10-pscs-c8-c32-v137",
+  "source": "Five user-uploaded Bridge log ZIPs and nine direct user screenshots, copied byte-for-byte",
+  "raw_files": [
+    {
+      "path": "evidence/screenshots/native-c19-c32-empty.webp",
+      "source_filename": "image(6).webp",
+      "bytes": 22744,
+      "sha256": "71ff4c83a64c93dc159caa5df5c00d43d069d33e5b8c73ca800b5ede4ea99c3b"
+    },
+    {
+      "path": "evidence/screenshots/native-c19-c32-crowd-flashlight-off.webp",
+      "source_filename": "image(7).webp",
+      "bytes": 24028,
+      "sha256": "716ba72f6aa39b7bf1547290885c6c5139bad3e8542fdaea04dd72e1abdbb2cc"
+    },
+    {
+      "path": "evidence/screenshots/native-c19-c32-crowd-flashlight-on.webp",
+      "source_filename": "image(8).webp",
+      "bytes": 24076,
+      "sha256": "19e4c99308dbc657bcca92c2b8fcae69236cb6c90dfa246caeab0f9e532f22f3"
+    },
+    {
+      "path": "evidence/screenshots/native-c19-c8-empty.webp",
+      "source_filename": "image(9).webp",
+      "bytes": 22740,
+      "sha256": "7c64bc2c39c9c1cd509f14a016c72493687c29c3f556e1ec809e8cbcb826c3ac"
+    },
+    {
+      "path": "evidence/screenshots/native-c19-c8-crowd-flashlight-off.webp",
+      "source_filename": "image(10).webp",
+      "bytes": 24094,
+      "sha256": "49ed1beb63f76c4004d87c57c8e385e0c708572a4ed1b151da78ac1accb09f61"
+    },
+    {
+      "path": "evidence/screenshots/native-c19-c8-crowd-flashlight-on.webp",
+      "source_filename": "image(20261210-110020).webp",
+      "bytes": 23978,
+      "sha256": "37b7fec070178b18edaa330ba454975c1ab3ad5dec485f23ef8fd8038b99e0be"
+    },
+    {
+      "path": "evidence/screenshots/stable-v137-c8-empty.webp",
+      "source_filename": "ChatGPT 图像 2026年12月10日 03_18_03.webp",
+      "bytes": 21914,
+      "sha256": "443d006150adfb0c2aa7eb5f8cc223ce43fb16daacb66220afc532b96662f08f"
+    },
+    {
+      "path": "evidence/screenshots/stable-v137-c8-crowd-flashlight-off.webp",
+      "source_filename": "ChatGPT 图像 2026年12月10日 03_18_07.webp",
+      "bytes": 23848,
+      "sha256": "7467b23d7a9cbf944b599844cf61cb42531a582b4a099babc5e83d158c8303c1"
+    },
+    {
+      "path": "evidence/screenshots/stable-v137-c8-crowd-flashlight-on.webp",
+      "source_filename": "ChatGPT 图像 2026年12月10日 03_18_12.webp",
+      "bytes": 24778,
+      "sha256": "81e12407dbde28536c09f3df2a3804651796302052b940979c213d534fa306c4"
+    },
+    {
+      "path": "evidence/logs/pscs-compat-c8-first-smoke.zip",
+      "source_filename": "77d785ee-eb68-443c-93ad-9f4205ae86bc.zip",
+      "bytes": 8468,
+      "sha256": "b225e7be6836a1c9c0a50f6ddf8c87c13fb521a310a5cd0116f8328dfa4615b5",
+      "zip_members": [
+        {
+          "path": "bridge-client.log",
+          "bytes": 13737
+        },
+        {
+          "path": "bridge-host-x64.log",
+          "bytes": 13899
+        },
+        {
+          "path": "exception-client.txt",
+          "bytes": 3510
+        },
+        {
+          "path": "session-active.lock",
+          "bytes": 0
+        },
+        {
+          "path": "session-info.txt",
+          "bytes": 268
+        }
+      ]
+    },
+    {
+      "path": "evidence/logs/pscs-native-c16-c8-first-smoke.zip",
+      "source_filename": "a6c80571-5121-4ab3-bf38-17da97d7a400.zip",
+      "bytes": 8643,
+      "sha256": "9667afa190184774d40f2aea8c0e1e417017c6a2ad75f6ba1c9f3874e1f2316d",
+      "zip_members": [
+        {
+          "path": "bridge-client.log",
+          "bytes": 14662
+        },
+        {
+          "path": "bridge-host-x64.log",
+          "bytes": 14815
+        },
+        {
+          "path": "exception-client.txt",
+          "bytes": 3510
+        },
+        {
+          "path": "session-active.lock",
+          "bytes": 0
+        },
+        {
+          "path": "session-info.txt",
+          "bytes": 268
+        }
+      ]
+    },
+    {
+      "path": "evidence/logs/pscs-native-c19-c32.zip",
+      "source_filename": "19e444d9-8d9a-4d43-810b-a68af8c47e14.zip",
+      "bytes": 8627,
+      "sha256": "2f559101e5d3160055727ee390c708091772b621c686f19da3cb21f5b6c93954",
+      "zip_members": [
+        {
+          "path": "bridge-client.log",
+          "bytes": 14661
+        },
+        {
+          "path": "bridge-host-x64.log",
+          "bytes": 14818
+        },
+        {
+          "path": "exception-client.txt",
+          "bytes": 3506
+        },
+        {
+          "path": "session-active.lock",
+          "bytes": 0
+        },
+        {
+          "path": "session-info.txt",
+          "bytes": 268
+        }
+      ]
+    },
+    {
+      "path": "evidence/logs/pscs-native-c19-c8.zip",
+      "source_filename": "d1006364-9fbf-4a45-88e0-55a71a380fc7.zip",
+      "bytes": 8581,
+      "sha256": "f7094584a27a9a4ef786b6a0590bc8dd7e9118a41393f2dc72b82a7366216779",
+      "zip_members": [
+        {
+          "path": "bridge-client.log",
+          "bytes": 14473
+        },
+        {
+          "path": "bridge-host-x64.log",
+          "bytes": 14622
+        },
+        {
+          "path": "exception-client.txt",
+          "bytes": 3506
+        },
+        {
+          "path": "session-active.lock",
+          "bytes": 0
+        },
+        {
+          "path": "session-info.txt",
+          "bytes": 267
+        }
+      ]
+    },
+    {
+      "path": "evidence/logs/stable-v137-c8.zip",
+      "source_filename": "02e4ff27-a229-4a55-8999-5b04495f6c8e(1).zip",
+      "bytes": 6718,
+      "sha256": "86698503deed1c355bc6c051b5ec6df85f96d190d86eeed716700f0c0af33d8f",
+      "zip_members": [
+        {
+          "path": "bridge-client.log",
+          "bytes": 10957
+        },
+        {
+          "path": "bridge-host-x64.log",
+          "bytes": 14624
+        },
+        {
+          "path": "session-active.lock",
+          "bytes": 0
+        },
+        {
+          "path": "session-info.txt",
+          "bytes": 250
+        }
+      ]
+    }
+  ],
+  "sessions": {
+    "evidence/logs/pscs-compat-c8-first-smoke.zip": {
+      "build_client_host": [
+        "ldb-pscs-compat-dev+ae5a96a12bde2767"
+      ],
+      "matching_client_host_build": true,
+      "effective_batch_client": 8,
+      "start_utc": "2026-12-10T08:29:45.933Z",
+      "uptime_client_seconds": 186,
+      "uptime_host_seconds": 185,
+      "host_create_texture_1x1_dxt1_failure": true,
+      "host_create_texture_failure_details": [
+        [
+          "0x8876086c",
+          "1",
+          "1",
+          "0x31545844"
+        ]
+      ],
+      "client_exception_log": true,
+      "client_av_0xc0000005": true,
+      "api_wait_diagnostics": false,
+      "memory_monitoring": false
+    },
+    "evidence/logs/pscs-native-c16-c8-first-smoke.zip": {
+      "build_client_host": [
+        "ldb-pscs-native-dev+4fb6321b616a58bb"
+      ],
+      "matching_client_host_build": true,
+      "effective_batch_client": 8,
+      "start_utc": "2026-12-10T10:20:40.559Z",
+      "uptime_client_seconds": 318,
+      "uptime_host_seconds": 317,
+      "host_create_texture_1x1_dxt1_failure": true,
+      "host_create_texture_failure_details": [
+        [
+          "0x8876086c",
+          "1",
+          "1",
+          "0x31545844"
+        ]
+      ],
+      "client_exception_log": true,
+      "client_av_0xc0000005": true,
+      "api_wait_diagnostics": false,
+      "memory_monitoring": false
+    },
+    "evidence/logs/pscs-native-c19-c32.zip": {
+      "build_client_host": [
+        "ldb-pscs-native-dev+e28e7ba79152ecb6"
+      ],
+      "matching_client_host_build": true,
+      "effective_batch_client": 32,
+      "start_utc": "2026-12-10T10:31:17.825Z",
+      "uptime_client_seconds": 891,
+      "uptime_host_seconds": 890,
+      "host_create_texture_1x1_dxt1_failure": true,
+      "host_create_texture_failure_details": [
+        [
+          "0x8876086c",
+          "1",
+          "1",
+          "0x31545844"
+        ]
+      ],
+      "client_exception_log": true,
+      "client_av_0xc0000005": true,
+      "api_wait_diagnostics": false,
+      "memory_monitoring": false
+    },
+    "evidence/logs/pscs-native-c19-c8.zip": {
+      "build_client_host": [
+        "ldb-pscs-native-dev+e28e7ba79152ecb6"
+      ],
+      "matching_client_host_build": true,
+      "effective_batch_client": 8,
+      "start_utc": "2026-12-10T10:50:13.060Z",
+      "uptime_client_seconds": 610,
+      "uptime_host_seconds": 610,
+      "host_create_texture_1x1_dxt1_failure": true,
+      "host_create_texture_failure_details": [
+        [
+          "0x8876086c",
+          "1",
+          "1",
+          "0x31545844"
+        ]
+      ],
+      "client_exception_log": true,
+      "client_av_0xc0000005": true,
+      "api_wait_diagnostics": false,
+      "memory_monitoring": false
+    },
+    "evidence/logs/stable-v137-c8.zip": {
+      "build_client_host": [
+        "l4d2-1.3.7+139a25f5b1ca4c16"
+      ],
+      "matching_client_host_build": true,
+      "effective_batch_client": 8,
+      "start_utc": "2026-12-10T11:11:03.238Z",
+      "uptime_client_seconds": 382,
+      "uptime_host_seconds": 381,
+      "host_create_texture_1x1_dxt1_failure": true,
+      "host_create_texture_failure_details": [
+        [
+          "0x8876086c",
+          "1",
+          "1",
+          "0x31545844"
+        ]
+      ],
+      "client_exception_log": false,
+      "client_av_0xc0000005": false,
+      "api_wait_diagnostics": false,
+      "memory_monitoring": false
+    }
+  },
+  "metrics": [
+    {
+      "variant": "native-c19-c32",
+      "scene": "empty",
+      "instant_fps": 168,
+      "overlay_mean_fps": 167,
+      "instant_frametime_ms": 6.2,
+      "overlay_1pct_low_fps": 114,
+      "overlay_0_1pct_low_fps": 92
+    },
+    {
+      "variant": "native-c19-c32",
+      "scene": "crowd-flashlight-off",
+      "instant_fps": 48,
+      "overlay_mean_fps": 47,
+      "instant_frametime_ms": 21.3,
+      "overlay_1pct_low_fps": 40,
+      "overlay_0_1pct_low_fps": 23
+    },
+    {
+      "variant": "native-c19-c32",
+      "scene": "crowd-flashlight-on",
+      "instant_fps": 37,
+      "overlay_mean_fps": 36,
+      "instant_frametime_ms": 30.7,
+      "overlay_1pct_low_fps": 32,
+      "overlay_0_1pct_low_fps": 28
+    },
+    {
+      "variant": "native-c19-c8",
+      "scene": "empty",
+      "instant_fps": 162,
+      "overlay_mean_fps": 170,
+      "instant_frametime_ms": 6.6,
+      "overlay_1pct_low_fps": 117,
+      "overlay_0_1pct_low_fps": 91
+    },
+    {
+      "variant": "native-c19-c8",
+      "scene": "crowd-flashlight-off",
+      "instant_fps": 48,
+      "overlay_mean_fps": 47,
+      "instant_frametime_ms": 19.7,
+      "overlay_1pct_low_fps": 39,
+      "overlay_0_1pct_low_fps": 35
+    },
+    {
+      "variant": "native-c19-c8",
+      "scene": "crowd-flashlight-on",
+      "instant_fps": 36,
+      "overlay_mean_fps": 35,
+      "instant_frametime_ms": 29.3,
+      "overlay_1pct_low_fps": 30,
+      "overlay_0_1pct_low_fps": 28
+    },
+    {
+      "variant": "stable-v137-c8",
+      "scene": "empty",
+      "instant_fps": 206,
+      "overlay_mean_fps": 208,
+      "instant_frametime_ms": 3.7,
+      "overlay_1pct_low_fps": 128,
+      "overlay_0_1pct_low_fps": 85
+    },
+    {
+      "variant": "stable-v137-c8",
+      "scene": "crowd-flashlight-off",
+      "instant_fps": 46,
+      "overlay_mean_fps": 46,
+      "instant_frametime_ms": 23.0,
+      "overlay_1pct_low_fps": 36,
+      "overlay_0_1pct_low_fps": null
+    },
+    {
+      "variant": "stable-v137-c8",
+      "scene": "crowd-flashlight-on",
+      "instant_fps": 31,
+      "overlay_mean_fps": 31,
+      "instant_frametime_ms": 34.4,
+      "overlay_1pct_low_fps": 26,
+      "overlay_0_1pct_low_fps": 24
+    }
+  ]
+}
