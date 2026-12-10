@@ -230,5 +230,60 @@ class SceneTests(unittest.TestCase):
 
 
 
+    def test_external_focus_owner_flags_Alt_Tab_without_affecting_cpu_math(self):
+        sample = Path(self.client.parent) / "focus.csv"
+        header = "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes,foreground_pid,foreground_role"
+        rows = [header]
+        for i, tick in enumerate((1000, 1500, 2000, 2500, 3000, 3500)):
+            owner = ("11", "client") if i in (0, 1) else ("999", "other")
+            for role, pid, cores in (("client", 11, "0.4"), ("host", 22, "0.8")):
+                rows.append(f"{i},{tick},{role},{pid},ok,{cores},100,200,{owner[0]},{owner[1]}")
+        sample.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        result = analyze_pscs_scene.process_cpu_window(sample, 1000, 3500)
+        self.assertTrue(result["roles"]["client"]["foreground_capture_available"])
+        self.assertEqual(result["roles"]["host"]["foreground_game_samples"], 2)
+        self.assertEqual(result["roles"]["client"]["foreground_other_samples"], 4)
+        self.assertEqual(result["roles"]["client"]["foreground_game_fraction"], 0.333)
+        self.assertEqual(result["roles"]["host"]["weighted_mean_cpu_cores"], 0.8)
+        self.assertTrue(any("Alt-Tab" in warning for warning in result["warnings"]))
+
+    def test_focus_accepts_host_presenter_and_legacy_csv(self):
+        sample = Path(self.client.parent) / "focus-host.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes,foreground_pid,foreground_role\n"
+            "0,1000,client,11,ok,,100,200,22,host\n"
+            "0,1000,host,22,ok,,100,200,22,host\n"
+            "1,1500,client,11,ok,0.3,100,200,22,host\n"
+            "1,1500,host,22,ok,0.3,100,200,22,host\n",
+            encoding="utf-8"
+        )
+        result = analyze_pscs_scene.process_cpu_window(sample, 1000, 1500)
+        self.assertEqual(result["roles"]["client"]["foreground_game_fraction"], 1.0)
+        self.assertFalse(any("Alt-Tab" in note for note in result["warnings"]))
+        sample.write_text(
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes\n"
+            "0,1000,client,11,ok,,100,200\n"
+            "0,1000,host,22,ok,,100,200\n"
+            "1,1500,client,11,ok,0.3,100,200\n"
+            "1,1500,host,22,ok,0.3,100,200\n", encoding="utf-8"
+        )
+        result = analyze_pscs_scene.process_cpu_window(sample, 1000, 1500)
+        self.assertFalse(result["roles"]["client"]["foreground_capture_available"])
+        self.assertTrue(any("legacy CSV" in note for note in result["warnings"]))
+
+    def test_reject_invalid_foreground_identity(self):
+        sample = Path(self.client.parent) / "badfocus.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes,foreground_pid,foreground_role\n"
+            "0,1000,client,11,ok,,100,200,999,client\n"
+            "0,1000,host,22,ok,,100,200,999,client\n"
+            "1,1500,client,11,ok,0.3,100,200,999,client\n"
+            "1,1500,host,22,ok,0.3,100,200,999,client\n",
+            encoding="utf-8"
+        )
+        with self.assertRaisesRegex(ValueError, "Foreground Client PID"):
+            analyze_pscs_scene.process_cpu_window(sample, 1000, 1500)
+
+
 if __name__ == "__main__":
     unittest.main()
