@@ -27,12 +27,12 @@ def mock_source():
 
 
 def mock_swapchain():
-    return ('#include "d3d9_swapchain.h"\\n'
-            'void Direct3DSwapChain9_LSS::Present() {\\n'
-            '    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());\\n'
-            '    c.send_data(dwFlags);\\n'
-            '    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }\\n'
-            '}\\n')
+    return ('#include "d3d9_swapchain.h"\n'
+            'void Direct3DSwapChain9_LSS::Present() {\n'
+            '    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());\n'
+            '    c.send_data(dwFlags);\n'
+            '    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }\n'
+            '}\n')
 
 class Overlay(unittest.TestCase):
     def test_real_swapchain_publish_uid_is_observed_once_and_reversible(self):
