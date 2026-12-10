@@ -137,11 +137,11 @@ class SceneTests(unittest.TestCase):
     def test_external_capture_pid_must_match_both_api_logs(self):
         sample = Path(self.client.parent) / "pid-mismatch.csv"
         sample.write_text(
-            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes\\n"
-            "0,1000,client,99,ok,,100,200\\n"
-            "0,1000,host,22,ok,,100,200\\n"
-            "1,2000,client,99,ok,0.1,100,200\\n"
-            "1,2000,host,22,ok,0.2,100,200\\n",
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes\n"
+            "0,1000,client,99,ok,,100,200\n"
+            "0,1000,host,22,ok,,100,200\n"
+            "1,2000,client,99,ok,0.1,100,200\n"
+            "1,2000,host,22,ok,0.2,100,200\n",
             encoding="utf-8"
         )
         capture = analyze_pscs_scene.inspect_capture(sample)
@@ -174,7 +174,7 @@ class SceneTests(unittest.TestCase):
             for role, pid, cpu in (("client", 11, 0.4), ("host", 22, 0.7)):
                 lines.append(f"{i},{tick},{role},{pid},ok,"
                              f"{'' if i == 0 else cpu},1000,2000")
-        sample.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        sample.write_text("\n".join(lines) + "\n", encoding="utf-8")
         stdout = io.StringIO()
         with mock.patch.object(sys, "argv", [
             "analyze_pscs_scene.py", "--client", str(self.client), "--host", str(self.host),
@@ -196,11 +196,11 @@ class SceneTests(unittest.TestCase):
     def test_auto_rejects_capture_without_shared_complete_snapshots(self):
         sample = Path(self.client.parent) / "short-automatic.csv"
         sample.write_text(
-            "sample,tick_ms,role,pid,status\\n"
-            "0,1200,client,11,ok\\n"
-            "0,1200,host,22,ok\\n"
-            "1,1800,client,11,ok\\n"
-            "1,1800,host,22,ok\\n",
+            "sample,tick_ms,role,pid,status\n"
+            "0,1200,client,11,ok\n"
+            "0,1200,host,22,ok\n"
+            "1,1800,client,11,ok\n"
+            "1,1800,host,22,ok\n",
             encoding="utf-8"
         )
         capture = analyze_pscs_scene.inspect_capture(sample)
@@ -210,11 +210,11 @@ class SceneTests(unittest.TestCase):
     def test_auto_rejects_manual_ticks_and_wrong_pid(self):
         sample = Path(self.client.parent) / "badauto.csv"
         sample.write_text(
-            "sample,tick_ms,role,pid,status\\n"
-            "0,1000,client,99,ok\\n"
-            "0,1000,host,22,ok\\n"
-            "1,2000,client,99,ok\\n"
-            "1,2000,host,22,ok\\n",
+            "sample,tick_ms,role,pid,status\n"
+            "0,1000,client,99,ok\n"
+            "0,1000,host,22,ok\n"
+            "1,2000,client,99,ok\n"
+            "1,2000,host,22,ok\n",
             encoding="utf-8"
         )
         with mock.patch.object(sys, "argv", [
