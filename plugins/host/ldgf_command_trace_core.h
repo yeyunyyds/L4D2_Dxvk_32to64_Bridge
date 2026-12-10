@@ -72,7 +72,8 @@ public:
       out.begins=begins_;out.ends=ends_;out.targets=targets_;
       out.depths=depths_;out.draws=draws_;out.indexed=indexed_;
       out.clears=clears_;
-      out.sceneBalanced=!unbalanced_&&sceneDepth_==0&&begins_==ends_;
+      out.sceneBalanced=begins_>0&&!unbalanced_&&
+        sceneDepth_==0&&begins_==ends_;
       resetSpan();return true;
     case Op::Reset:break;
     }
