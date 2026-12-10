@@ -32,12 +32,12 @@ foreach ($item in $processes) {
 }
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
   $tag = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss', $culture)
-  $OutputPath = Join-Path (Get-Location).Path "pscs-process-$tag.csv"
+  $OutputPath = Join-Path (Get-Location).Path "pscs-process-$tag-$ClientProcessId-$HostProcessId.csv"
 }
 $dest = [IO.Path]::GetFullPath($OutputPath)
 $directory = [IO.Path]::GetDirectoryName($dest)
 [IO.Directory]::CreateDirectory($directory) | Out-Null
-$writer = New-Object IO.StreamWriter($dest, $false, (New-Object Text.UTF8Encoding($false)))
+$writer = [System.IO.StreamWriter]::new($dest, $false, [System.Text.UTF8Encoding]::new($false))
 $writer.AutoFlush = $true
 $started = [PscsExternalClock]::GetTickCount64()
 $exited = $false
@@ -52,7 +52,7 @@ try {
       $cpuText = ''; $cores = ''; $working = ''; $private = ''; $handles = ''; $threads = ''
       try {
         $p = Get-Process -Id $item.Pid -ErrorAction Stop
-        if ($p.StartTime.ToUniversalTime().Ticks -ne $start[$item.Role]) { throw 'PID reused' }
+        if ($p.HasExited -or $p.StartTime.ToUniversalTime().Ticks -ne $start[$item.Role]) { throw 'PID reused or exited' }
         $cpu = $p.TotalProcessorTime.TotalSeconds
         $cpuText = $cpu.ToString('F6', $culture)
         if ($tickLast.ContainsKey($item.Role)) {
