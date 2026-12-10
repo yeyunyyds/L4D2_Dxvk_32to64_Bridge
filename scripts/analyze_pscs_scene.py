@@ -6,7 +6,10 @@ No new game/Host runtime probes. Results are accumulated thread-wall durations,
 NOT GPU time, CPU utilization, unique frame cost, or IPC queue latency.
 """
 import argparse
+import csv
 import json
+import statistics
+from pathlib import Path
 
 import analyze_api_wait
 
@@ -94,6 +97,89 @@ def summarize(client, host, scene="unlabeled"):
     }
 
 
+def process_cpu_window(path, begin_tick_ms, end_tick_ms):
+    """Analyze two explicitly selected Windows processes in the overlapping scene window.
+
+    CPU deltas are attributed only if the preceding/current sampling timestamps
+    both fall inside the selected API-wait snapshot interval. They are not
+    frame times, percentages of all system cores, or Bridge internal clocks.
+    """
+    if end_tick_ms <= begin_tick_ms:
+        raise ValueError("Invalid external CPU scene interval")
+    required = {"tick_ms", "role", "pid", "status", "cpu_cores",
+                "private_bytes", "working_set_bytes", "sample"}
+    summary = {role: [] for role in ("client", "host")}
+    last = {}
+    identities = {}
+    observed_rows = {role: 0 for role in summary}
+    bad_status = {role: 0 for role in summary}
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as stream:
+        data = csv.DictReader(stream)
+        if not required.issubset(set(data.fieldnames or ())):
+            raise ValueError("Missing external process CSV fields")
+        for item in data:
+            role = item["role"]
+            if role not in summary:
+                raise ValueError("Unexpected external process role: " + role)
+            tick = int(item["tick_ms"])
+            pid = int(item["pid"])
+            if pid <= 0 or tick < 0:
+                raise ValueError("Invalid external process PID/tick")
+            if role in identities and identities[role] != pid:
+                raise ValueError("Mixed process PID in external scene CSV: " + role)
+            identities[role] = pid
+            previous = last.get(role)
+            if previous is not None and tick <= previous:
+                raise ValueError("Non-monotonic external CPU timestamps: " + role)
+            last[role] = tick
+            if not (begin_tick_ms <= tick <= end_tick_ms):
+                continue
+            observed_rows[role] += 1
+            if item["status"] != "ok":
+                bad_status[role] += 1
+                continue
+            if (previous is None or previous < begin_tick_ms
+                    or not item["cpu_cores"]):
+                continue
+            value = float(item["cpu_cores"])
+            if not (0 <= value < 1024):
+                raise ValueError("Invalid external CPU core count")
+            duration_s = (tick - previous) / 1000.0
+            summary[role].append((value, duration_s, tick,
+                                  int(item["private_bytes"]), int(item["working_set_bytes"])))
+    if set(identities) != set(summary):
+        raise ValueError("External CSV must contain both Client and Host process IDs")
+    out = {}
+    for role, samples in summary.items():
+        coverage = sum(x[1] for x in samples)
+        weighted = sum(x[0] * x[1] for x in samples) / coverage if coverage else None
+        out[role] = {
+            "pid": identities[role],
+            "sample_rows_in_window": observed_rows[role],
+            "complete_cpu_deltas": len(samples),
+            "invalid_or_missing_rows": bad_status[role],
+            "covered_seconds": round(coverage, 3),
+            "window_coverage_ratio": round(coverage * 1000 / (end_tick_ms - begin_tick_ms), 3),
+            "weighted_mean_cpu_cores": round(weighted, 4) if weighted is not None else None,
+            "median_cpu_cores": round(statistics.median(x[0] for x in samples), 4) if samples else None,
+            "end_private_bytes": samples[-1][3] if samples else None,
+            "end_working_set_bytes": samples[-1][4] if samples else None,
+        }
+    return {
+        "path": str(path),
+        "window_tick_ms": [begin_tick_ms, end_tick_ms],
+        "cpu_units": "average logical cores, 1.0 = one full core",
+        "roles": out,
+        "warnings": [
+            "External low-frequency CPU samples are approximate and may perturb the process slightly.",
+            "Time inside backend_call is wall time; it must not be subtracted from external CPU cores.",
+            "Coverage less than 0.8 or any missing/status error limits CPU attribution."
+        ] + (["Missing or partial CPU coverage for scene."]
+             if any(x["window_coverage_ratio"] < 0.8 or x["invalid_or_missing_rows"]
+                    for x in out.values()) else [])
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", required=True, help="Existing l4d2-api-wait-client-<PID>.log")
@@ -101,12 +187,17 @@ def main():
     parser.add_argument("--begin-tick-ms", type=int, required=True, help="Actual GetTickCount64 scene start, same machine")
     parser.add_argument("--end-tick-ms", type=int, required=True, help="Actual GetTickCount64 scene end, same machine")
     parser.add_argument("--scene", default="unlabeled")
+    parser.add_argument("--process-csv", help="Optional external Client/Host CSV from measure_pscs_processes.ps1")
     args = parser.parse_args()
     if args.begin_tick_ms < 0 or args.end_tick_ms <= args.begin_tick_ms:
         parser.error("end-tick-ms must be greater than nonnegative begin-tick-ms")
     client = analyze_api_wait.report(args.client, args.begin_tick_ms, args.end_tick_ms)
     host = analyze_api_wait.report(args.host, args.begin_tick_ms, args.end_tick_ms)
-    print(json.dumps(summarize(client, host, args.scene), indent=2, ensure_ascii=False))
+    result = summarize(client, host, args.scene)
+    if args.process_csv:
+        left, right = result["overlap_window_tick_ms"]
+        result["external_process_cpu"] = process_cpu_window(args.process_csv, left, right)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
