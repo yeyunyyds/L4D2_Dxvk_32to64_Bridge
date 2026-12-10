@@ -1,0 +1,13 @@
+# PSCS compatibility experimental matched update
+
+Private/local test artifact from experimental/ipc-3.0-pscs. Not a stable release or a performance recommendation. Baseline v1.3.7. Candidate 13 full regression [48501318643](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48501318643) passed 432 cross-process samples, 24 close-tail cases per bitness, Full IPC policy and fault cases, and 120 paired scalar performance samples. Paired ratios state C1/C8/C32 0.893/0.929/1.013; mixed 0.846/1.105/1.038. Compatibility adapter alone is not a throughput win; native fast submit/whole-block dispatch still absent. This build is intended to establish an actual gameplay compatibility baseline before the hot-path migration.
+
+## Test preparation
+
+Close game and all Bridge processes. Save the existing matched three-file installation, actual current configuration and logs. Verify ZIP checksum and BUILD-INFO.json. Only replace the three matched Bridge binaries in the existing test installation: bin/dxvk_d3d9.dll, bin/.l4d2bridge/L4D2Bridge64.exe, bin/.l4d2bridge/L4D2Bridge32.exe. Keep existing backend, configuration, retention DB and unrelated files unchanged. All three must come from the same experimental archive. If the installation uses a different actual client DLL name, verify the loaded file first rather than blindly overwriting another component. To revert, close both processes and restore all three original files. No automatic installation.
+
+This package contains no new DXVK, L4N plugin, or configuration. Build identity ldb-pscs-compat-dev+... must match across processes. Existing resource handling and optional response policy remain unchanged. x64 backend stays in Host. No AV gain or game compatibility has been established; no anti-cheat compatibility claim. For the initial test use local/offline rendering only, not a multiplayer server.
+
+## Record results
+
+First establish successful launch, map load, movement, normal scene and map transition, then clean exit. Preserve Client/Host logs including build identities. Compare identical v1.3.7 baseline and PSCS compatibility build on same map, same resolution/settings and mods, same batch C8 and same backend. Capture FPS and frametime (including p95/p99), client/host CPU, lowest free x86 virtual address space and largest free region if available, and failures. Test a high-model scene and flashlight only after basic rendering works. Do not interpret low frame rate alone as IPC attribution. Repeat at least three comparable runs; this artifact is a compatibility baseline, not final PSCS. If startup or rendering fails, restore original installation and retain logs. No release or stable version modification.

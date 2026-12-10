@@ -1,0 +1,5 @@
+# Candidate 13 result and build decision
+
+[48501318643](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48501318643) succeeded. Full IPC policy including raw protocol-aware tests, 24 close-tail cases per architecture, 432 cross-process cases and 120 paired samples passed. Paired speedups state C1/C8/C32 0.893/0.929/1.013, mixed 0.846/1.105/1.038. Do not claim this compatibility layer is fast. It retains old Bridge Command and per-record Handler execution.
+
+Build first matched experimental three-binary package, using existing Release compiler and architecture validation, independently hashed prepared adapter/core and isolated protocol identity. Re-run production IPC regression with exact final build identity before packaging. No public release, no stable version change, no backend or plugin replacement. Actual gameplay remains unvalidated. After establishing first game compatibility, migrate explicit typed hot calls to same ordered stream and whole-block Host execution. Keep original resource lifetimes and full ABI behavior. Do not repeat marginal serialization-only experiments.
