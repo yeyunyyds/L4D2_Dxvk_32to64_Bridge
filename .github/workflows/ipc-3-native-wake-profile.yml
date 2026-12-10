@@ -1,0 +1,55 @@
+name: IPC 3.0 native wake-vs-spin experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/profile_pscs_native_wake.py'
+      - '.github/workflows/ipc-3-native-wake-profile.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare test-only native spin fixture
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'support' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
+          python scripts/profile_pscs_native_wake.py --prepare
+          if ($LASTEXITCODE -ne 0) { throw 'test fixture' }
+      - name: Compile and confirm exact PE roles
+        shell: pwsh
+        run: |
+          foreach ($role in @('client32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "compile $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'PE check' }
+      - name: Profile C8/C32 receive sleep-vs-spin
+        run: python scripts/profile_pscs_native_wake.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-native-wake-evidence
+          path: |
+            work/pscs-native-wake-profile/
+            work/ipc-full-native/*manifest.json
+          if-no-files-found: warn
