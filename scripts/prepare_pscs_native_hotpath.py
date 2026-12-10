@@ -278,7 +278,7 @@ def matched():
       }
       auto h=Device::pop_front();""")
     # Enforce exact UID order, not merely range, for every record in prefix.
-    s=once(s,"        const int consumed=Device::getReaderChannel()", "        uint32_t next=uid;\n        const int consumed=Device::getReaderChannel()")
+    s=once(s,"        const int consumed=Device::drainNativeScalar(", "        uint32_t next=uid;\n        const int consumed=Device::drainNativeScalar(")
     s=once(s,"return h.uid>=uid&&h.uid<base+n&&h.opcode", "return h.uid==next++&&h.uid<base+n&&h.opcode")
     s=once(s,'variant==L"production"||variant==L"fixed-lock"||variant==L"fixed-spsc"', 'variant==L"production"||variant==L"native"')
     s=once(s,'''const auto m=variant==L"production"?production(client,signals,uint32_t(n),uint32_t(b),workload==L"mixed"):
