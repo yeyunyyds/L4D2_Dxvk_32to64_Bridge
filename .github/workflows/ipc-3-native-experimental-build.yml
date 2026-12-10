@@ -5,6 +5,7 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/prepare_pscs_native_hotpath.py'
       - '.github/workflows/ipc-3-native-experimental-build.yml'
       - 'docs/IPC-3.0-PSCS-NATIVE-TEST.md'
 permissions:

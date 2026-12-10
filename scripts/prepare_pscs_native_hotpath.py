@@ -126,6 +126,9 @@ def overlay():
     } catch (...) { fault();return -1; }
   }
   void finishRead() {""")
+    # Experimental Host-only short active wait. Avoid changing Client reply
+    # spin behavior or the old compatibility/lease path. One receiver, one owner.
+    s=once(s,"timeout ? timeout : 2000, 128, shared.cold.producerPid.load(), metrics","timeout ? timeout : 2000,\n#if defined(REMIX_BRIDGE_CLIENT)\n              128,\n#else\n              512,\n#endif\n              shared.cold.producerPid.load(), metrics")
     put(p,old,s)
     p=UTIL/"util_bridgecommand.h";old=p.read_text(encoding="utf-8")
     s=once(old,"  static void apiEntry();","""  static void apiEntry();

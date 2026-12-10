@@ -24,11 +24,13 @@ def prepare():
   }
 """
     before="timeout ? timeout : 2000, 128, shared.cold.producerPid.load(), metrics"
-    if s.count(before)!=1 or s.count(marker)!=1 or s.count('#include "pscs_stream.h"')!=1:
+    host_policy="timeout ? timeout : 2000,\n#if defined(REMIX_BRIDGE_CLIENT)\n              128,\n#else\n              512,\n#endif\n              shared.cold.producerPid.load(), metrics"
+    expected=before if s.count(before)==1 else host_policy
+    if s.count(expected)!=1 or s.count(marker)!=1 or s.count('#include "pscs_stream.h"')!=1:
         raise RuntimeError("receive spin fixture seam changed")
     s=s.replace('#include "pscs_stream.h"','#include "pscs_stream.h"\n#include <cstdlib>',1)
     s=s.replace(marker,insertion+marker,1)
-    s=s.replace(before,"timeout ? timeout : 2000, profileReceiveSpins(), shared.cold.producerPid.load(), metrics",1)
+    s=s.replace(expected,"timeout ? timeout : 2000, profileReceiveSpins(), shared.cold.producerPid.load(), metrics",1)
     p.write_text(s,encoding="utf-8")
     print("PSCS_TEST_ONLY_RX_SPINS_INSTALLED",flush=True)
 def run():
