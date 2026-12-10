@@ -16,6 +16,12 @@ Candidate 20 corrected-source build `a4e6c22cca4242972fa1f0603c761e13862c9358` p
 - This avoids a *source-level* zero-fill of unused array entries. The release compiler may already optimize the original initialization away, so **there is no guaranteed instruction, CPU or FPS saving**. No payload bounds, session health, ownership, ordering, replies, wake spins, resource identities, shader snapshots, or semantic failure behavior is changed.
 - Native coverage remains eight APIs. The C20 Host spin policy remains 128 for C1/C8/C16 and 512 for C32; Client remains 128. All other APIs retain generic fallback.
 
+## Build-time safety proof
+
+The native hotpath generator now verifies the **generated** Host dispatcher, not only the opcode declaration. It requires exactly the eight expected handlers, confirms `validNative` exact length/bounds checks remain before consumption, and scans each handler's `a[index]` reads to ensure every accessed word is covered by the opcode's recorded word count. If this contract changes, overlay preparation fails before any binary is packaged. This checker runs only during preparation (zero runtime overhead).
+
+The first guard commit was corrected for Python raw-regex escaping before acceptance. Treat the latest run as authoritative: [Candidate 21 native package CI](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48540954719) and [full hotpath matrix CI](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48540954739). These checks must be green before describing Candidate 21 as verified.
+
 ## Required acceptance
 
 - Require same CI gates as C20: 468 cross-process full IPC cases, 32 startup pairs, native opcode length/order matrix, x86/x64 Release binaries, package identity/hash, and matched synthetic measurements.
