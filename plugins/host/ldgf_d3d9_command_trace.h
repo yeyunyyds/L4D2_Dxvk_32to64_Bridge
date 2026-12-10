@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "ldgf_command_trace_core.h"
+#include <windows.h>
+#include <cstdio>
+#include <cwchar>
+
+// Opt-in, x86 Bridge Client D3D9 API *attempt* trace. All hot calls perform
+// only bounded integer accounting; up to 64 Present attempts can append
+// aggregate text. Never install hooks, take game pointers, or send a D3D9
+// command across IPC from here. This cannot prove a renderer phase or GPU
+// execution, nor safely expose scene images to FSR3.
+namespace ldgf_d3d9_trace {
+inline bool enabled() noexcept {
+ static const bool active=[]{
+   wchar_t v[3]{};
+   const DWORD n=GetEnvironmentVariableW(
+       L"LDGF_BRIDGE_D3D9_COMMAND_TRACE",v,3);
+   return n==1&&v[0]==L'1'&&v[1]==L'\0';
+ }();
+ return active;
+}
+inline HANDLE output() noexcept {
+ static HANDLE file=[]() -> HANDLE {
+   HMODULE module=nullptr;
+   if(!GetModuleHandleExW(
+       GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+       reinterpret_cast<LPCWSTR>(&output),&module))return INVALID_HANDLE_VALUE;
+   wchar_t path[MAX_PATH]{};
+   const DWORD n=GetModuleFileNameW(module,path,MAX_PATH);
+   if(!n||n>=MAX_PATH)return INVALID_HANDLE_VALUE;
+   wchar_t* slash=std::wcsrchr(path,L'\\');
+   if(!slash)return INVALID_HANDLE_VALUE;
+   static constexpr wchar_t name[]=L"LDBCommandTrace.log";
+   const size_t prefix=static_cast<size_t>(slash-path)+1;
+   if(prefix+(sizeof(name)/sizeof(name[0]))>MAX_PATH)
+     return INVALID_HANDLE_VALUE;
+   std::wmemcpy(path+prefix,name,sizeof(name)/sizeof(name[0]));
+   return CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,
+       nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+ }();
+ return file;
+}
+inline void observe(ldgf_command_trace::Op kind) noexcept {
+ if(!enabled())return; // default OFF; no file, observer state or IPC
+ thread_local ldgf_command_trace::Tracker trace;
+ ldgf_command_trace::Receipt r{};
+ if(!trace.observe(kind,r)||r.presentAttempt>64)return;
+ HANDLE file=output();
+ if(file==INVALID_HANDLE_VALUE)return;
+ char msg[768]{};
+ const int n=std::snprintf(msg,sizeof(msg),
+  "LDB_D3D9_COMMAND schema=1 origin=client_attempt "
+  "thread=%lu epoch=%u present_attempt=%llu "
+  "first=%llu last=%llu last_target=%llu last_depth=%llu "
+  "first_draw=%llu last_draw=%llu begin=%u end=%u "
+  "set_rt0=%u set_depth=%u draw=%u draw_indexed=%u "
+  "clear=%u balanced=%u native_gpu_executed=0 "
+  "world_verified=0 prehud_verified=0 depth_pixels_verified=0 "
+  "sdk_dispatch=0\n",
+  static_cast<unsigned long>(GetCurrentThreadId()),r.epoch,
+  static_cast<unsigned long long>(r.presentAttempt),
+  static_cast<unsigned long long>(r.first),
+  static_cast<unsigned long long>(r.last),
+  static_cast<unsigned long long>(r.lastTarget),
+  static_cast<unsigned long long>(r.lastDepth),
+  static_cast<unsigned long long>(r.firstDraw),
+  static_cast<unsigned long long>(r.lastDraw),
+  r.begins,r.ends,r.targets,r.depths,r.draws,r.indexed,r.clears,
+  unsigned(r.sceneBalanced));
+ if(n<=0||static_cast<size_t>(n)>=sizeof(msg))return;
+ DWORD wrote=0;
+ (void)WriteFile(file,msg,static_cast<DWORD>(n),&wrote,nullptr);
+}
+} // namespace ldgf_d3d9_trace
