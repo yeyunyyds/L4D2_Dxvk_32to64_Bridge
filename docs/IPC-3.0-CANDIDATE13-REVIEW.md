@@ -1,0 +1,5 @@
+# Candidate 13 first run review
+
+Run [48500623294](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48500623294) compiled baseline and adapter for the matched fixture and all regression binaries, then failed in full-x86.exe before the cross-process matrix, with IPC v2 protocol/build/config mismatch. The raw fixture constructs the legacy build identity while the adapter deliberately uses a new one. No performance measurement or full regression pass exists yet.
+
+This follow-up preserves all raw fixture cases with a protocol-specific message config, including malformed lengths, invalid record kind, invalid lease descriptor, close-tail and sequence wrap. Standalone UploadPool test config is unchanged; normal v1.3.7 fixture behavior is unchanged when the adapter macro is absent. Also corrected writer/reader initial sequence frontier for wrap and adapter empty flush after fault. These are source-inspection fixes, not yet verified. No weakening of the original 432 cross-process cases or fault cases. Next rerun all gates before packaging a full bridge. Main and frozen production patch untouched.

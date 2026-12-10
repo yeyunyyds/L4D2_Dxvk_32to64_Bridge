@@ -57,6 +57,9 @@ public:
     require(gear&&gear<=128&&c.shared().config.blockBytes>=sizeof(Header)+MaxBody,"PSCS geometry");
     uint32_t zero=0;
     require(c.shared().cold.producerPid.compare_exchange_strong(zero,ldb_ipc_v2::processId()),"PSCS duplicate writer");
+    // Attach to the established sequence frontier, including counter wrap.
+    seq=c.shared().producer.published.load(std::memory_order_acquire);
+    cached=c.shared().consumer.completed.load(std::memory_order_acquire);
   }
   StreamWriter(const StreamWriter&)=delete;
   ~StreamWriter() noexcept {
@@ -105,6 +108,7 @@ public:
   explicit StreamReader(Channel& channel,uint32_t spin=128):c(channel),spins(spin){
     uint32_t zero=0;
     require(c.shared().cold.consumerPid.compare_exchange_strong(zero,ldb_ipc_v2::processId()),"PSCS duplicate reader");
+    seq=c.shared().consumer.completed.load(std::memory_order_acquire);
   }
   StreamReader(const StreamReader&)=delete;
   ~StreamReader() noexcept{

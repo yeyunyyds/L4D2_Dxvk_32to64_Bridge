@@ -13,6 +13,13 @@ std::string name(){static unsigned i=0;return "full-"+std::to_string(ldb_ipc_v2:
 void send(ldb_full::MessageQueue& w,unsigned i){check(w.begin({Commands::IDirect3DDevice9Ex_SetRenderState,0,0,i}),"begin");check(w.scalar(i),"scalar");check(w.finish(false),"finish");}
 void read(ldb_full::MessageQueue& r,unsigned i){Result result;auto h=r.pull(result,1000);check(result==Result::Success && h.pHandle==i,"header");check(r.readWord()==i,"body");r.finishRead();}
 ldb_ipc_v2::Config fullConfig(){ldb_ipc_v2::Config c;c.blockCount=64;c.blockBytes=4096;return c;}
+ldb_ipc_v2::Config messageConfig(){
+  auto c=fullConfig();
+#ifdef LDB_PSCS_BRIDGE_ADAPTER
+  c.build[0]^=pscs_core::BuildTag^0x41444150u;
+#endif
+  return c;
+}
 // Close scheduling regressions adapted from NPCodex Nightly Build c2e7694 (MIT).
 std::unique_ptr<ldb_full::MessageQueue>* tailCloseQueue = nullptr;
 void closeQueueAfterSnapshot() {
@@ -29,7 +36,7 @@ void closeTailCases() {
           gbBridgeRunning.store(true);
           auto n = name() + (kind == 2 ? "-Module" : "-Device")
             + (direction ? "-Server2Client" : "-Client2Server");
-          auto c = fullConfig(); c.kind = kind; c.direction = direction;
+          auto c = messageConfig(); c.kind = kind; c.direction = direction;
           ldb_ipc_v2::Channel raw(n + "-full", c, true);
           raw.shared().producer.published.store(initial);
           raw.shared().consumer.completed.store(initial);
@@ -97,16 +104,27 @@ void corruptionCases(){
    check(w.allocate(4,current),"next generation allocate");current.bytes=4;w.publish(current);
    auto forged=current;--forged.generation;bool rejected=false;try{r.acquire(forged);}catch(...){rejected=true;}check(rejected,"old generation accepted");r.acquire(current);r.release(current);}
   // Malformed bodies and upload descriptors cannot return a message credit.
-  for(unsigned variant=0;variant<3;++variant){gbBridgeRunning.store(true);auto n=name();ldb_ipc_v2::Channel raw(n+"-full",fullConfig(),true);
+  for(unsigned variant=0;variant<3;++variant){gbBridgeRunning.store(true);auto n=name();ldb_ipc_v2::Channel raw(n+"-full",messageConfig(),true);
    ldb_full::MessageQueue r(n,2*1024*1024,false);auto& block=raw.block(0);
-   block.bytes=variant==2?40:28;block.records=1;block.sequence=0;
+   block.records=1;block.sequence=0;
+#ifdef LDB_PSCS_BRIDGE_ADAPTER
+   block.bytes=variant==2?32:20;
+   pscs_core::Header bad{static_cast<uint16_t>(Commands::Bridge_Response),
+     variant==2?pscs_core::Lane::Upload:pscs_core::Lane::Scalar,0,0,block.bytes-16};
+   if(variant==0)bad.bytes=UINT32_MAX;
+   if(variant==1)bad.lane=static_cast<pscs_core::Lane>(0xffffu);
+   std::memcpy(raw.data(block),&bad,sizeof(bad));
+   if(variant==2){const ldb_full::Descriptor invalid{ldb_full::Slots,1,0,4};std::memcpy(raw.data(block)+16,&invalid,16);}
+#else
+   block.bytes=variant==2?40:28;
    ldb_ipc_v2::Record bad{block.bytes,0,static_cast<uint16_t>(variant==2?ldb_full::External:ldb_full::Inline),0,0,0,block.bytes-24};
    if(variant==0)bad.bodyBytes=UINT32_MAX;if(variant==1)bad.flags=ldb_full::Inline|ldb_full::External;
    std::memcpy(raw.data(block),&bad,sizeof(bad));if(variant==2){const ldb_full::Descriptor invalid{ldb_full::Slots,1,0,4};std::memcpy(raw.data(block)+24,&invalid,16);}
+#endif
    raw.shared().producer.published.store(1);Result result;r.peek(result,100);
    check(result==Result::Failure&&raw.shared().fault.load()&&raw.shared().consumer.completed.load()==0,"malformed message consumed");}
   // Sequence arithmetic must survive the 32-bit counter wrap on both sides.
-  {auto n=name();ldb_ipc_v2::Channel raw(n+"-full",fullConfig(),true);
+  {auto n=name();ldb_ipc_v2::Channel raw(n+"-full",messageConfig(),true);
    raw.shared().producer.published.store(UINT32_MAX-2);raw.shared().consumer.completed.store(UINT32_MAX-2);
    ldb_full::MessageQueue w(n,2*1024*1024,true),r(n,2*1024*1024,false);
    for(unsigned i=0;i<128;++i){send(w,i);read(r,i);}check(raw.shared().consumer.completed.load()==125,"sequence wrap");}

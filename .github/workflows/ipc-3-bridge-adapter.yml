@@ -4,6 +4,8 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_bridge_adapter.py'
+      - 'tests/ipc-v2/full.cpp'
+      - 'experiments/ipc-3.0/core/stream.h'
       - '.github/workflows/ipc-3-bridge-adapter.yml'
   workflow_dispatch:
 permissions:
@@ -56,7 +58,7 @@ jobs:
           New-Item -ItemType Directory -Force work/pscs-bulk/candidate | Out-Null
           Copy-Item work/ipc-full-native/transport-*.exe work/pscs-bulk/candidate/
           Copy-Item work/ipc-full-native/*source-manifest.json work/pscs-bulk/candidate/
-      - name: Build and run unchanged production Full IPC regression
+      - name: Build and run production Full IPC regression (protocol-aware raw fixtures)
         shell: powershell
         run: |
           ./scripts/test_ipc_full.ps1

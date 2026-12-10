@@ -22,7 +22,7 @@ def main():
     subprocess.run(["git","diff","--exit-code",BASE,"HEAD","--","VERSION","patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
     p=UTIL/"ipc_full/message_queue.h"
     old=p.read_text(encoding="utf-8")
-    s=once(old,'#include "upload_pool.h"','#include "upload_pool.h"\n#include "pscs_stream.h"')
+    s=once(old,'#include "upload_pool.h"','#include "upload_pool.h"\n#include "pscs_stream.h"\n#define LDB_PSCS_BRIDGE_ADAPTER 1')
     s=once(s,"  std::unique_ptr<ldb_ipc_v2::Writer> m_writer;\n  std::optional<ldb_ipc_v2::Encoder> m_encoder;",
         """  std::unique_ptr<pscs_core::StreamWriter> m_writer;
   std::array<uint8_t,InlineBytes> m_inline{};
@@ -48,6 +48,7 @@ def main():
     end=s.index("  bool declare(",start)
     s=s[:start]+"""private:
   bool flushPending() {
+    if (!healthy()) return false;
     if (!m_writerSide) return true;
     try { m_writer->flush(); }
     catch (...) { fault(); return false; }
