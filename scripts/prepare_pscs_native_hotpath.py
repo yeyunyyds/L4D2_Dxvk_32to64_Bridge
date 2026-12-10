@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Native typed lane on the tested PSCS adapter; exact production source seams."""
 from pathlib import Path
-import hashlib,json,subprocess,sys
+import hashlib,json,re,subprocess,sys
 from prepare_pscs_bridge_adapter import ROOT,UTIL,once,main as compatibility
 
 OUT=ROOT/"work/pscs-native-hotpath"
@@ -334,6 +334,29 @@ def overlay():
     # typed VB map. Preserve the original handler's cast convention.
     s=once(s,"vb=static_cast<IDirect3DVertexBuffer9*>(resource->second);",
         "vb=(IDirect3DVertexBuffer9*)resource->second;")
+    # The uninitialized scratch array is safe only while every dispatched
+    # opcode has a strict payload width and reads no words beyond that width.
+    # Check the actual generated Host handler, never just a hand-maintained list.
+    expected_words = {
+        "SetRenderState": 2, "SetStreamSource": 4, "SetSamplerState": 3,
+        "SetIndices": 1, "SetVertexShader": 1, "SetPixelShader": 1,
+        "DrawPrimitive": 3, "DrawIndexedPrimitive": 6,
+    }
+    start = s.index("const int native=DeviceBridge::drainNativeScalar(")
+    native = s[start:s.index("if(native<0)break;", start)]
+    handlers = list(re.finditer(r"if\\(command==Commands::IDirect3DDevice9Ex_(\\w+)\\)", native))
+    if [m.group(1) for m in handlers] != list(expected_words):
+        raise RuntimeError("Native Host handlers drifted from exact-width allowlist")
+    if "uint32_t a[6];std::memcpy(a,body,h.bytes);" not in native:
+        raise RuntimeError("Native scratch decode changed")
+    queue_source = (UTIL/"ipc_full/message_queue.h").read_text(encoding="utf-8")
+    if "if(!validNative(h)||h.bytes>block.bytes-m_offset-sizeof(h))" not in queue_source:
+        raise RuntimeError("Native width/bounds proof was removed")
+    for i, match in enumerate(handlers):
+        end = handlers[i + 1].start() if i + 1 < len(handlers) else len(native)
+        accessed = [int(v) for v in re.findall(r"\\ba\\[(\\d+)\\]", native[match.end():end])]
+        if not accessed or max(accessed) >= expected_words[match.group(1)]:
+            raise RuntimeError("Native Host reads an uninitialized word: " + match.group(1))
     put(p,old,s)
     # Receipt from compatibility step must reflect the actual native overlay.
     q=ROOT/"work/pscs-bridge-adapter/adapter-manifest.json"
