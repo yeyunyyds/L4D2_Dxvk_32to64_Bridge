@@ -1,0 +1,61 @@
+name: IPC 3.0 Candidate 28 VB IB packed-vs-incremental transport profile
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/buffer_unlock_transport_bench.h'
+      - 'scripts/prepare_pscs_buffer_hotpath.py'
+      - 'scripts/run_pscs_buffer_hotpath.py'
+      - '.github/workflows/ipc-3-buffer-hotpath-profile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x86-x64:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare actual Bridge Client/Host source and native experimental adapter
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge source prepare failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline fixture prepare failed' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'Exact native overlay failed' }
+          python scripts/prepare_pscs_buffer_hotpath.py
+          if ($LASTEXITCODE -ne 0) { throw 'Buffer upload microbenchmark fixture failed' }
+      - name: Verify existing real Client Lock/Unlock contract
+        shell: powershell
+        run: ./scripts/test_buffer_contract.ps1
+      - name: Compile actual PSCS production transport on two architectures
+        shell: powershell
+        run: |
+          foreach ($role in @('client32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "Compiler failed: $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'PE architecture validation failed' }
+      - name: Measure paired production wire with identical content and CPU affinity
+        run: python scripts/run_pscs_buffer_hotpath.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-buffer-hotpath-c28-evidence
+          path: |
+            work/pscs-buffer-unlock/
+            work/ipc-full-native/full-source-manifest.json
+            work/ipc-full-native/full-native-results.json
+          if-no-files-found: warn
