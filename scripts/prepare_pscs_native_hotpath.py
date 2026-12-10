@@ -271,7 +271,9 @@ def overlay():
       l4d2_data::received(h.opcode,false);
       l4d2_data::Dispatch dataHandler(h.opcode,false);
       l4d2_api_wait::ApiScope timing(l4d2_api_wait::commandApi(command));
-      uint32_t a[6]{};std::memcpy(a,body,h.bytes);
+      // validNative() proves the opcode-specific word count before dispatch.
+      // Only those initialized words are read by the eight fixed handlers.
+      uint32_t a[6];std::memcpy(a,body,h.bytes);
       HRESULT hr=D3DERR_INVALIDCALL;
       if(command==Commands::IDirect3DDevice9Ex_SetRenderState) {
         const auto State=static_cast<D3DRENDERSTATETYPE>(a[0]);const auto Value=a[1];
