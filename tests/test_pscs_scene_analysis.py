@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: MIT
+"""Pure-Python contract tests for offline C23 Client/Host scene analysis."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import analyze_api_wait
+import analyze_pscs_scene
+
+
+def snapshot(role, seq, tick, metrics, commands, pid):
+    lines = [
+        f"L4D2_API_WAIT_SUMMARY snapshot={seq} role={role} pid={pid} tick_ms={tick} "
+        "frequency=1000000 commands=" + str(commands) + " dropped_threads=0 schema=2",
+        f"L4D2_API_WAIT_THREAD snapshot={seq} tid=11 inflight=0"
+    ]
+    for name, calls, total in metrics:
+        lines.append(
+            f"L4D2_API_WAIT snapshot={seq} tid=11 api=DrawIndexedPrimitive "
+            f"metric={name} calls={calls} total_us={total} inclusive_us={total} "
+            f"max_us={total} ge_1ms=0 ge_5ms=0 ge_10ms=0 ge_50ms=0 ge_100ms=0"
+        )
+    return "\n".join(lines + [f"L4D2_API_WAIT_END snapshot={seq}"]) + "\n"
+
+
+class SceneTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.client = Path(folder.name) / "client.log"
+        self.host = Path(folder.name) / "host.log"
+        self.client.write_text(
+            snapshot("client", 1, 1000, [("api", 2, 100000), ("server_response_wait", 2, 10000)], 20, 11)
+            + snapshot("client", 2, 2000, [("api", 8, 280000), ("server_response_wait", 4, 14000)], 60, 11),
+            encoding="utf-8"
+        )
+        self.host.write_text(
+            snapshot("host", 1, 1000, [("api", 2, 170000), ("backend_call", 2, 120000)], 2, 22)
+            + snapshot("host", 2, 2000, [("api", 8, 430000), ("backend_call", 8, 300000)], 6, 22),
+            encoding="utf-8"
+        )
+
+    def test_valid_interval_separates_native_host_backend_and_client_wait(self):
+        client = analyze_api_wait.report(self.client, 1000, 2000)
+        host = analyze_api_wait.report(self.host, 1000, 2000)
+        report = analyze_pscs_scene.summarize(client, host, "empty")
+        self.assertEqual(report["scene"], "empty")
+        self.assertEqual(report["overlap_window_tick_ms"], [1000, 2000])
+        self.assertEqual(report["client"]["queued_commands_per_second"], 40)
+        self.assertEqual(report["client"]["metrics_thread_wall_ms"]["server_response_wait"], 4)
+        self.assertEqual(report["host"]["metrics_thread_wall_ms"]["backend_call"], 180)
+        self.assertEqual(report["host"]["top_apis"][0]["calls"], 6)
+        self.assertEqual(report["host"]["top_apis"][0]["summed_thread_wall_ms"], 260)
+        self.assertFalse(any("backend_call is zero" in note for note in report["warnings"]))
+
+    def test_missing_backend_is_unknown_not_proven_zero(self):
+        data = self.host.read_text().splitlines()
+        self.host.write_text("\n".join(x for x in data if "metric=backend_call" not in x) + "\n")
+        report = analyze_pscs_scene.summarize(
+            analyze_api_wait.report(self.client), analyze_api_wait.report(self.host)
+        )
+        self.assertTrue(any("not proof" in note for note in report["warnings"]))
+
+    def test_nonoverlap_and_role_swap_rejected(self):
+        c = analyze_api_wait.report(self.client)
+        h = analyze_api_wait.report(self.host)
+        h["begin_tick_ms"] = 5000
+        h["end_tick_ms"] = 6000
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            analyze_pscs_scene.summarize(c, h)
+        h = analyze_api_wait.report(self.host)
+        with self.assertRaisesRegex(ValueError, "roles"):
+            analyze_pscs_scene.summarize(h, c)
+
+    def test_truncated_snapshot_never_enters_window(self):
+        with self.host.open("a", encoding="utf-8") as out:
+            out.write(
+                "L4D2_API_WAIT_SUMMARY snapshot=3 role=host pid=22 tick_ms=3000 "
+                "frequency=1000000 commands=999 dropped_threads=0 schema=2\n"
+            )
+        result = analyze_api_wait.report(self.host)
+        self.assertEqual(result["end_snapshot"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
