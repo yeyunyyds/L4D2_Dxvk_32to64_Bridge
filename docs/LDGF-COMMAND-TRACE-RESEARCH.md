@@ -28,6 +28,9 @@ the observer receives it. Multi-threaded Client calls are
 accounted for per-producer-thread, not globally ordered.
 
 The output is **at most 64 Present-attempt rows per thread**.
+Do not use an enabled command trace for FPS benchmarking: even a
+bounded synchronous log append at Present can change CPU-side timing.
+
 There is no per-Draw logging, no thread, timer, network transport,
 COM hook, dynamic allocation or additional game/Bridge IPC.
 Default is completely OFF. When enabled the log is
