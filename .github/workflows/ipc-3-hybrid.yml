@@ -1,0 +1,57 @@
+name: IPC 3.0 Candidate 05 ordered hybrid
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/hybrid_stream.cpp'
+      - 'scripts/prepare_pscs_hybrid.py'
+      - 'scripts/run_pscs_hybrid.py'
+      - '.github/workflows/ipc-3-hybrid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/prepare_pscs_hybrid.py
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build Client32
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\hybrid_stream.cpp /Fe:work\pscs-upload\hybrid32.exe /link /LARGEADDRESSAWARE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build Host64
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\hybrid_stream.cpp /Fe:work\pscs-upload\hybrid64.exe
+      - run: python scripts/run_pscs_hybrid.py --client work/pscs-upload/hybrid32.exe --host work/pscs-upload/hybrid64.exe --out work/pscs-upload/hybrid-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-hybrid-windows
+          path: work/pscs-upload/
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/prepare_pscs_hybrid.py
+      - run: g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/include tests/ipc-3.0/hybrid_stream.cpp -o work/pscs-upload/hybrid
+      - run: python3 scripts/run_pscs_hybrid.py --client work/pscs-upload/hybrid --host work/pscs-upload/hybrid --out work/pscs-upload/hybrid-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-hybrid-linux
+          path: work/pscs-upload/
