@@ -22,7 +22,7 @@ BIN = ROOT / "work/ipc-full-native"
 OUT = ROOT / "work/pscs-buffer-unlock"
 COUNT = 12003
 BATCHES = (8, 32)
-SIZES = (64, 4096)
+SIZES = (16, 32, 64, 128, 256, 512, 1024, 4096)
 VARIANTS = ("packed", "incremental")
 PAIRS = 5
 
