@@ -23,6 +23,7 @@ int main() {
  assert(t.observe(Op::Present,r));
  assert(r.presentAttempt==2&&r.draws==0&&r.indexed==0);
  assert(r.targets==0&&r.depths==0&&r.begins==0&&r.ends==0);
+ assert(!r.sceneBalanced); // Present alone cannot prove a scene
  assert(r.lastTarget==0&&r.lastDepth==0);
  assert(!t.observe(Op::Begin,r));
  assert(!t.observe(Op::Draw,r));
