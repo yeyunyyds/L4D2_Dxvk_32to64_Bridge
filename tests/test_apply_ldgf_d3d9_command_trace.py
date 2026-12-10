@@ -56,7 +56,6 @@ class Overlay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pinned.cpp"
             sample = "one\\ntwo\\n"
-            sample = sample.replace("\\\\n", "\\n")
             _write_lf(path, sample)
             self.assertEqual(path.read_bytes(), b"one\\ntwo\\n")
 
