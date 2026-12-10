@@ -17,6 +17,9 @@ ldb_ipc_v2::Config messageConfig(){
   auto c=fullConfig();
 #ifdef LDB_PSCS_BRIDGE_ADAPTER
   c.build[0]^=pscs_core::BuildTag^0x41444150u;
+#ifdef LDB_PSCS_NATIVE_HOTPATH
+  c.build[0]^=0x4e415449u;
+#endif
 #endif
   return c;
 }

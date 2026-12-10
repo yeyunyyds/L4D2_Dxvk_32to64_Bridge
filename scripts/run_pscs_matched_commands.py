@@ -45,7 +45,7 @@ def main():
         for batch in (1,8,32):
             group=[]
             for i in range(-1,7):
-                order=VARIANTS[i%3:]+VARIANTS[:i%3]
+                order=VARIANTS[i%len(VARIANTS):]+VARIANTS[:i%len(VARIANTS)]
                 if i%2:order=order[::-1]
                 for v in order:
                     row=sample(v,mode,batch,i);group.append(row);data["rows"].append(row)
