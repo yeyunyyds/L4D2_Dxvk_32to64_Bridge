@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Pure-Python contract tests for offline C23 Client/Host scene analysis."""
 from pathlib import Path
+import contextlib
+import io
+import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -128,6 +132,101 @@ class SceneTests(unittest.TestCase):
         result = analyze_pscs_scene.process_cpu_window(sample, 1000, 5000)
         self.assertEqual(result["roles"]["client"]["window_coverage_ratio"], 0.125)
         self.assertIn("Missing or partial CPU coverage for scene.", result["warnings"])
+
+
+    def test_external_capture_pid_must_match_both_api_logs(self):
+        sample = Path(self.client.parent) / "pid-mismatch.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes\\n"
+            "0,1000,client,99,ok,,100,200\\n"
+            "0,1000,host,22,ok,,100,200\\n"
+            "1,2000,client,99,ok,0.1,100,200\\n"
+            "1,2000,host,22,ok,0.2,100,200\\n",
+            encoding="utf-8"
+        )
+        capture = analyze_pscs_scene.inspect_capture(sample)
+        with self.assertRaisesRegex(ValueError, "PIDs do not match"):
+            analyze_pscs_scene.verify_process_identity(
+                analyze_api_wait.report(self.client),
+                analyze_api_wait.report(self.host), capture
+            )
+        with mock.patch.object(sys, "argv", [
+            "analyze_pscs_scene.py", "--client", str(self.client), "--host", str(self.host),
+            "--process-csv", str(sample), "--begin-tick-ms", "1000", "--end-tick-ms", "2000"
+        ]):
+            with self.assertRaisesRegex(ValueError, "PIDs do not match"):
+                analyze_pscs_scene.main()
+
+    def test_auto_snapshot_window_full_cli_selects_overlap_and_reports_alignment(self):
+        client = []
+        host = []
+        for i in range(1, 11):
+            client.append(snapshot("client", i, i * 1000,
+                                   [("api", i * 10, i * 10000)], i * 20, 11))
+            host.append(snapshot("host", i, i * 1000 + 200,
+                                 [("api", i * 10, i * 11000),
+                                  ("backend_call", i * 10, i * 7000)], i * 3, 22))
+        self.client.write_text("".join(client), encoding="utf-8")
+        self.host.write_text("".join(host), encoding="utf-8")
+        sample = Path(self.client.parent) / "automatic.csv"
+        lines = ["sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes"]
+        for i, tick in enumerate(range(1500, 10501, 1000)):
+            for role, pid, cpu in (("client", 11, 0.4), ("host", 22, 0.7)):
+                lines.append(f"{i},{tick},{role},{pid},ok,"
+                             f"{'' if i == 0 else cpu},1000,2000")
+        sample.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        stdout = io.StringIO()
+        with mock.patch.object(sys, "argv", [
+            "analyze_pscs_scene.py", "--client", str(self.client), "--host", str(self.host),
+            "--process-csv", str(sample), "--window-from-process-csv", "--scene", "empty"
+        ]):
+            with contextlib.redirect_stdout(stdout):
+                analyze_pscs_scene.main()
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result["window_selection"]["mode"], "capture_snapshots")
+        self.assertEqual(result["window_selection"]["requested_tick_ms"], [2200, 10000])
+        self.assertEqual(result["window_selection"]["capture_tick_ms"], [1500, 10500])
+        self.assertEqual(result["window_selection"]["capture_pid_check"], "match")
+        self.assertEqual(result["client"]["pid"], 11)
+        self.assertEqual(result["host"]["pid"], 22)
+        self.assertEqual(result["external_process_cpu"]["roles"]["host"]["pid"], 22)
+        self.assertTrue(any("interval differs from shared intersection" in x
+                            for x in result["warnings"]))
+
+    def test_auto_rejects_capture_without_shared_complete_snapshots(self):
+        sample = Path(self.client.parent) / "short-automatic.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status\\n"
+            "0,1200,client,11,ok\\n"
+            "0,1200,host,22,ok\\n"
+            "1,1800,client,11,ok\\n"
+            "1,1800,host,22,ok\\n",
+            encoding="utf-8"
+        )
+        capture = analyze_pscs_scene.inspect_capture(sample)
+        with self.assertRaisesRegex(ValueError, "Not enough complete"):
+            analyze_pscs_scene.auto_snapshot_window(self.client, self.host, capture)
+
+    def test_auto_rejects_manual_ticks_and_wrong_pid(self):
+        sample = Path(self.client.parent) / "badauto.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status\\n"
+            "0,1000,client,99,ok\\n"
+            "0,1000,host,22,ok\\n"
+            "1,2000,client,99,ok\\n"
+            "1,2000,host,22,ok\\n",
+            encoding="utf-8"
+        )
+        with mock.patch.object(sys, "argv", [
+            "analyze_pscs_scene.py", "--client", str(self.client), "--host", str(self.host),
+            "--process-csv", str(sample), "--window-from-process-csv",
+            "--begin-tick-ms", "1000", "--end-tick-ms", "2000"
+        ]):
+            with self.assertRaises(SystemExit):
+                analyze_pscs_scene.main()
+        capture = analyze_pscs_scene.inspect_capture(sample)
+        with self.assertRaisesRegex(ValueError, "PIDs do not match"):
+            analyze_pscs_scene.auto_snapshot_window(self.client, self.host, capture)
 
 
 
