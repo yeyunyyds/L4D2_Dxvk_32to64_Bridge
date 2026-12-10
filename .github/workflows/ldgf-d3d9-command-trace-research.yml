@@ -1,0 +1,39 @@
+name: LDGF research-only Bridge command trace
+on:
+  push:
+    branches: [research/ldgf-d3d9-command-trace]
+    paths:
+      - 'plugins/host/ldgf_*command_trace*.h'
+      - 'plugins/host/tests/**'
+      - 'scripts/apply_ldgf_d3d9_command_trace.py'
+      - 'tests/test_apply_ldgf_d3d9_command_trace.py'
+      - '.github/workflows/ldgf-d3d9-command-trace-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse drifted pinned Client method anchors and test reversible overlay
+        run: python -m unittest discover -s tests -p test_apply_ldgf_d3d9_command_trace.py -v
+      - name: Verify bounded attempted-command timelines and default zero FSR3 authority
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic plugins/host/tests/ldgf_command_trace_core_test.cpp -o /tmp/ldgf-command-core
+          /tmp/ldgf-command-core
+  windows-x86:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build self-contained x86 Client-side observer without external game or LDB binaries
+        shell: pwsh
+        run: |
+          cmake -S plugins/host/tests -B build/ldgf-command-trace -A Win32
+          if ($LASTEXITCODE -ne 0) { throw 'D3D9 research observer x86 configure failed' }
+          cmake --build build/ldgf-command-trace --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'D3D9 research observer x86 build failed' }
+          ctest --test-dir build/ldgf-command-trace -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'D3D9 research observer default-off/opt-in Windows log test failed' }
