@@ -54,7 +54,7 @@ def summarize(client, host, scene="unlabeled"):
         warnings.append("Client/Host snapshots differ by over 1 second at a boundary; align or shorten snapshot intervals.")
     if any(p["dropped_threads"] for p in (client, host)):
         warnings.append("Some diagnostic thread slots were dropped; observed API coverage is incomplete.")
-    if not host["metric_totals_us"].get("backend", 0) and host["metric_totals_us"].get("api", 0):
+    if not host["metric_totals_us"].get("backend_call", 0) and host["metric_totals_us"].get("api", 0):
         warnings.append("Host backend_call is zero/missing. This is not proof that backend work is zero; verify matched Native diagnostic coverage.")
     if any(p["inflight_at_begin"] != p["inflight_at_end"] for p in (client, host)):
         warnings.append("In-flight calls differ at the selected boundaries; phase totals may be incomplete.")
