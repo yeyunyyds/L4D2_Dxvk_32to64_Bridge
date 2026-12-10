@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/prepare_pscs_native_hotpath.py'
       - 'scripts/run_pscs_native_matched.py'
+      - 'scripts/run_pscs_native_startup.py'
       - '.github/workflows/ipc-3-native-hotpath.yml'
   workflow_dispatch:
 permissions:
@@ -43,7 +44,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "compile $role" }
           }
       - run: python scripts/run_pscs_native_matched.py
-      - name: Full regression with native interleaving
+      - name: Native interleaved regression and startup isolation
         shell: powershell
         run: |
           python scripts/prepare_pscs_native_hotpath.py interleave
@@ -52,6 +53,8 @@ jobs:
             ./scripts/test_ipc_full.ps1 -CompileRole $role
             if ($LASTEXITCODE -ne 0) { throw "regression compile $role" }
           }
+          python scripts/run_pscs_native_startup.py
+          if ($LASTEXITCODE -ne 0) { throw 'targeted startup/RPC regression failed' }
           python scripts/run_ipc_full_tests.py
           if ($LASTEXITCODE -ne 0) { throw 'regression failed' }
       - name: Compile actual game bridge source

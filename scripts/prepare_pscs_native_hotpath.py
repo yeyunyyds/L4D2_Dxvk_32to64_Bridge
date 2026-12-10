@@ -22,12 +22,21 @@ def overlay():
     s=once(s,"deadline=ldb_ipc_v2::milliseconds()+1;","if(ownDeadline)deadline=ldb_ipc_v2::milliseconds()+1;")
     s=once(s,"if(records>=batch||h.lane!=Lane::Scalar)flush();",
         "if(records>=batch||(h.lane!=Lane::Scalar&&h.lane!=Lane::Native))flush();")
+    s=once(s,"bool clock=true)\n    :c(channel)", "bool clock=true,const char* channelName=nullptr)\n    :c(channel)")
+    s=once(s,'require(c.shared().cold.producerPid.compare_exchange_strong(zero,ldb_ipc_v2::processId()),"PSCS duplicate writer");',
+        '''if(!c.shared().cold.producerPid.compare_exchange_strong(zero,ldb_ipc_v2::processId()))
+      throw std::runtime_error(std::string("PSCS duplicate writer name=")+(channelName?channelName:"unknown")+
+        " existing_pid="+std::to_string(zero)+" own_pid="+std::to_string(ldb_ipc_v2::processId())+
+        " kind="+std::to_string(c.shared().config.kind)+" direction="+std::to_string(c.shared().config.direction)+
+        " published="+std::to_string(c.shared().producer.published.load())+
+        " completed="+std::to_string(c.shared().consumer.completed.load())+
+        " closed="+std::to_string(c.shared().cold.producerClosed.load()));''')
     put(p,old,s)
     p=UTIL/"ipc_full/message_queue.h";old=p.read_text(encoding="utf-8")
     s=once(old,"#define LDB_PSCS_BRIDGE_ADAPTER 1","#define LDB_PSCS_BRIDGE_ADAPTER 1\n#define LDB_PSCS_NATIVE_HOTPATH 1")
     s=once(s,"pscs_core::BuildTag ^ 0x41444150u","pscs_core::BuildTag ^ 0x41444150u ^ 0x4e415449u")
     s=once(s,"std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128)",
-        "std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128, false)")
+        "std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128, false, m_name.c_str())")
     s=once(s,"  bool m_building = false;","""  bool m_building = false, m_native = false;
   std::array<uint32_t,5> m_nativeBody{};
   static uint32_t nativeWords(uint16_t op) {
@@ -75,6 +84,7 @@ def overlay():
   // Consume a contiguous native prefix of this published block with ONE lock.
   // Generic/leased records remain in place for the normal handler. No overtaking.
   // Handler must not read this queue or retain the inline body.
+  bool nativeReady() const { return m_current && m_native && !m_readCursor; }
   template<class Handler> int drainNative(Handler&& handler,uint32_t limit=128) {
     std::lock_guard<std::mutex> lock(m_peekMutex);
     if (!m_current || !m_native || m_readCursor || !limit) return 0;
@@ -113,6 +123,20 @@ def overlay():
     put(p,old,s)
     p=UTIL/"util_bridgecommand.h";old=p.read_text(encoding="utf-8")
     s=once(old,"  static void apiEntry();","""  static void apiEntry();
+#ifndef REMIX_BRIDGE_CLIENT
+  // waitForCommand installs Bridge read ownership even for the first native
+  // record. Tear it down before returning any block credit; sole Host reader.
+  template<class Handler>
+  static int drainNativeScalar(Handler&& handler,uint32_t limit=128) {
+    auto& q=getReaderChannel().commands;
+    if(!q->nativeReady()||!limit)return 0;
+    if(!s_readActive.load(std::memory_order_acquire)) {
+      reportFault("native-read-ownership",0,0);return -1;
+    }
+    s_readActive.store(false,std::memory_order_release);
+    return q->drainNative(std::forward<Handler>(handler),limit);
+  }
+#endif
 #ifdef REMIX_BRIDGE_CLIENT
   // Explicit native calls only. Same mutex, UID and pending-deadline domain
   // as ordinary Command, without constructing a Command or generic packet.
@@ -127,6 +151,8 @@ def overlay():
       return Result::Failure;
     }
     // Preserve history and diagnostics while removing Command object lifetime.
+    bridge_exception::CommandScope context(bridge_exception::Queue::Device,
+      static_cast<uint16_t>(c),static_cast<uint32_t>(object),"pscs-native-submit");
     l4d2_api_wait::Span timing(l4d2_api_wait::Metric::Submit,
       l4d2_api_wait::enabled.load(std::memory_order_relaxed)?
         l4d2_api_wait::renderCommandApi(c):l4d2_api_wait::Api::Other);
@@ -139,6 +165,7 @@ def overlay():
     const auto uid=static_cast<uint32_t>(s_cmdUID);uidOut=uid;
     bool ok=false;
     try {
+      context.setUid(uid);
       auto& q=s_pWriterChannel->commands;
       if(q->pending()&&q->due(ldb_ipc_v2::milliseconds())&&!q->flush())
         throw std::runtime_error("native pending flush");
@@ -181,7 +208,7 @@ def overlay():
     s=once(old,"""  while (!done && DeviceBridge::waitForCommand() == Result::Success) {
     ZoneScopedN("Process Command");""","""  while (!done && DeviceBridge::waitForCommand() == Result::Success) {
 #if !defined(_DEBUG) && !defined(DEBUGOPT)
-    const int native=DeviceBridge::getReaderChannel().commands->drainNative(
+    const int native=DeviceBridge::drainNativeScalar(
         [&](const pscs_core::Header& h,const uint8_t* body) {
       const auto found=gpD3DDevices.find(h.object);
       if(found==gpD3DDevices.end()||!found->second)return false;
@@ -241,7 +268,7 @@ def matched():
       }else if(streamSource(a)){
         Device::Command c""")
     s=once(s,"      auto h=Device::pop_front();","""      if(native){
-        const int consumed=Device::getReaderChannel().commands->drainNative([&](const pscs_core::Header& h,const uint8_t* p){
+        const int consumed=Device::drainNativeScalar([&](const pscs_core::Header& h,const uint8_t* p){
           const auto expected=command(h.uid,mixed);
           const auto bytes=streamSource(expected)?16u:8u;
           return h.uid>=uid&&h.uid<base+n&&h.opcode==expected[0]&&h.object==expected[1]&&
@@ -276,7 +303,7 @@ def interleave():
     # Direct prefix (limit 1) exercises ordering across upload and RPC.
     s=once(s,'''    const auto h=B::pop_front();require(h.pHandle==(threaded ? 0 : i%17),"resource order");''','''    if constexpr(std::is_same<B,Device>::value) {
       if(!threaded&&i%3==0&&i%2==0) {
-        const int consumed=B::getReaderChannel().commands->drainNative([&](const pscs_core::Header& h,const uint8_t* p){
+        const int consumed=B::drainNativeScalar([&](const pscs_core::Header& h,const uint8_t* p){
           uint32_t a[2]{};if(h.bytes!=8)return false;std::memcpy(a,p,8);
           return h.uid==i&&h.object==i%17&&h.opcode==Commands::IDirect3DDevice9Ex_SetRenderState&&a[0]==i&&a[1]==(i^0x1234u);
         },1);
