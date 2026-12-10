@@ -1,0 +1,32 @@
+name: IPC 3.0 opt-in scene attribution analyzer
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/analyze_pscs_scene.py'
+      - 'scripts/analyze_api_wait.py'
+      - 'tests/test_pscs_scene_analysis.py'
+      - 'tests/test_api_wait_analysis.py'
+      - '.github/workflows/ipc-3-scene-attribution.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate no game runtime dependency
+        run: python -m py_compile scripts/analyze_pscs_scene.py scripts/analyze_api_wait.py
+      - name: Test scene-window attribution and snapshot delta semantics
+        run: python -m unittest discover -s tests -p 'test_*api_wait_analysis.py' -v
+      - name: Test PSCS scene analyzer
+        run: python -m unittest discover -s tests -p 'test_pscs_scene_analysis.py' -v
