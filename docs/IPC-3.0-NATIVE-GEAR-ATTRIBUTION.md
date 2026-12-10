@@ -21,3 +21,5 @@ isolates process placement and exposes paired distribution without masking
 disappointing measurements. Still does not establish renderer FPS or x86 VA
 relief. The native game package is independently gated by its full IPC regressions.
 No default gear change, source leak, or main/fallback modification.
+
+First profiler run [48521859897](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48521859897) completed C8/state ten paired samples: median 1.205, range 1.181–1.248, with pinned Client/Host cores. It then failed at C16/iteration -1 with `PSCS_MATCHED_FAIL limits` because the old matched fixture hard-codes batches 1/8/32. This follow-up changes **only the generated profiling fixture** to admit C16, not the production MessageQueue, and fixes a host/client metric column label. No C16/C32 findings yet.

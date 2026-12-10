@@ -5,6 +5,7 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/profile_pscs_native_gears.py'
+      - 'scripts/prepare_pscs_native_gear_fixture.py'
       - '.github/workflows/ipc-3-native-gear-profile.yml'
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'support prepare' }
           python scripts/prepare_pscs_native_hotpath.py overlay
           if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
-          python scripts/prepare_pscs_native_hotpath.py matched
+          python scripts/prepare_pscs_native_gear_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'matched extraction' }
       - name: Compile and prove exact x86 and x64 roles
         shell: pwsh

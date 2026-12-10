@@ -126,7 +126,7 @@ def main():
                 median_speedup=statistics.median(speedups),
                 min_speedup=min(speedups),max_speedup=max(speedups),
                 per_role={v:{role:{
-                    "client_complete_ns_per_command":statistics.median(
+                    "complete_ns_per_command":statistics.median(
                         r["metrics"][role]["complete_ns"]/COUNT for r in rows[v].values()),
                     "cycles_per_command":statistics.median(
                         r["metrics"][role]["cycles"]/COUNT for r in rows[v].values())
