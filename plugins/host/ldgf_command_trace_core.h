@@ -76,10 +76,14 @@ public:
     case Op::SetDepthStencil:inc(depths_);lastDepth_=n;break;
     case Op::Draw:
       inc(draws_);if(sceneDepth_)inc(sceneDraws_);
-      if(!firstDraw_)firstDraw_=n;lastDraw_=n;break;
+      if(!firstDraw_)firstDraw_=n;
+      lastDraw_=n;
+      break;
     case Op::DrawIndexed:
       inc(indexed_);if(sceneDepth_)inc(sceneDraws_);
-      if(!firstDraw_)firstDraw_=n;lastDraw_=n;break;
+      if(!firstDraw_)firstDraw_=n;
+      lastDraw_=n;
+      break;
     case Op::Clear:inc(clears_);break;
     case Op::Present:
       if(presents_<std::numeric_limits<uint64_t>::max())++presents_;
