@@ -1,0 +1,56 @@
+name: IPC 3.0 native gear attribution
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/profile_pscs_native_gears.py'
+      - '.github/workflows/ipc-3-native-gear-profile.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare actual native transport
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'support prepare' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
+          python scripts/prepare_pscs_native_hotpath.py matched
+          if ($LASTEXITCODE -ne 0) { throw 'matched extraction' }
+      - name: Compile and prove exact x86 and x64 roles
+        shell: pwsh
+        run: |
+          foreach ($role in @('client32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "compile $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'PE role' }
+      - name: Repeat paired C8/C16/C32 under fixed CPU placement
+        run: python scripts/profile_pscs_native_gears.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-native-gear-profile
+          path: |
+            work/pscs-native-gear-profile/
+            work/pscs-native-hotpath/
+            work/ipc-full-native/*manifest.json
+          if-no-files-found: warn
