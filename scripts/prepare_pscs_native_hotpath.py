@@ -361,9 +361,6 @@ def overlay():
     # existing opt-in Span; mirror that semantic boundary for every native API.
     # Strictly no change to errors, ordering, COM ownership or per-command I/O.
     if native.count("l4d2_api_wait::backend(") != len(expected_words):
-        # Re-read generated Host snippet after the replacements below.
-        native = s[start:s.index("if(native<0)break;", start)]
-    if native.count("l4d2_api_wait::backend(") != len(expected_words):
         raise RuntimeError("Native Host backend timing coverage drifted")
     put(p,old,s)
     # Receipt from compatibility step must reflect the actual native overlay.
