@@ -1,0 +1,110 @@
+name: IPC 3.0 Candidate 08 replacement core
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/**'
+      - 'scripts/prepare_pscs_replacement.py'
+      - 'scripts/run_pscs_replacement_matched.py'
+      - 'tests/ipc-3.0/replacement_contract.cpp'
+      - '.github/workflows/ipc-3-replacement-core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hybrid-windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/prepare_pscs_replacement.py hybrid
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Client32 and contract
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include work\pscs-upload\replacement_hybrid.cpp /Fe:work\pscs-upload\replacement32.exe /link /LARGEADDRESSAWARE
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\replacement_contract.cpp /Fe:work\pscs-upload\contract32.exe
+          if errorlevel 1 exit /b 1
+          work\pscs-upload\contract32.exe
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Host64 and contract
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include work\pscs-upload\replacement_hybrid.cpp /Fe:work\pscs-upload\replacement64.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\replacement_contract.cpp /Fe:work\pscs-upload\contract64.exe
+          if errorlevel 1 exit /b 1
+          work\pscs-upload\contract64.exe
+      - run: python scripts/run_pscs_hybrid.py --client work/pscs-upload/replacement32.exe --host work/pscs-upload/replacement64.exe --out work/pscs-upload/replacement-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-replacement-windows
+          path: work/pscs-upload/
+  hybrid-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/prepare_pscs_replacement.py hybrid
+      - run: |
+          g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/include work/pscs-upload/replacement_hybrid.cpp -o work/pscs-upload/replacement
+          g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/include tests/ipc-3.0/replacement_contract.cpp -o work/pscs-upload/contract
+          work/pscs-upload/contract
+      - run: python3 scripts/run_pscs_hybrid.py --client work/pscs-upload/replacement --host work/pscs-upload/replacement --out work/pscs-upload/replacement-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-replacement-linux
+          path: work/pscs-upload/
+  matched-windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare frozen production and replacement comparison
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'production prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'support prepare' }
+          python scripts/prepare_pscs_replacement.py matched
+          if ($LASTEXITCODE -ne 0) { throw 'matched extraction' }
+      - name: Build matched fixture
+        shell: powershell
+        run: |
+          foreach ($role in @('client32','host64')) {
+            ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "compile $role" }
+          }
+      - run: python scripts/run_pscs_replacement_matched.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-replacement-matched
+          path: |
+            work/pscs-replacement/
+            work/ipc-full-native/*source-manifest.json
+          if-no-files-found: warn
