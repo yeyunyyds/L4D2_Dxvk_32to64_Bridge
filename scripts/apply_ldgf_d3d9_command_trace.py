@@ -108,6 +108,14 @@ def _git(source: pathlib.Path, *args):
                           capture_output=True, text=True)
 
 
+def _write_lf(path: pathlib.Path, text: str) -> None:
+    # The pinned upstream checkout explicitly sets core.autocrlf=false.
+    # Python's default Windows newline translation would rewrite the entire
+    # 1MB-patched D3D9 source to CRLF and break git-apply reversibility.
+    with path.open("w", encoding="utf-8", newline="\n") as stream:
+        stream.write(text)
+
+
 def apply(source: pathlib.Path, *, check: bool = False, remove: bool = False) -> str:
     source = source.resolve()
     if _git(source, "rev-parse", "HEAD").stdout.strip() != UPSTREAM:
@@ -141,7 +149,7 @@ def apply(source: pathlib.Path, *, check: bool = False, remove: bool = False) ->
             return "already removed"
         updated = remove_instrumentation(raw)
         if not check:
-            path.write_text(updated, encoding="utf-8")
+            _write_lf(path, updated)
             for filename, _ in originals:
                 filename.unlink()
         return "removed" if not check else "would remove"
@@ -151,7 +159,7 @@ def apply(source: pathlib.Path, *, check: bool = False, remove: bool = False) ->
     if not check:
         for filename, contents in originals:
             filename.write_bytes(contents)
-        path.write_text(updated, encoding="utf-8")
+        _write_lf(path, updated)
     return "applied" if not check else "would apply"
 
 
