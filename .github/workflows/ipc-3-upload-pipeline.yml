@@ -1,0 +1,57 @@
+name: IPC 3.0 Candidate 02 upload preparation
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/upload_pipeline.cpp'
+      - 'scripts/*pscs*pool.py'
+      - 'scripts/run_pscs_upload_pipeline.py'
+      - '.github/workflows/ipc-3-upload-pipeline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/extract_pscs_production_pool.py
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build Client32
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\upload_pipeline.cpp /Fe:work\pscs-upload\client32.exe /link /LARGEADDRESSAWARE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build Host64
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\upload_pipeline.cpp /Fe:work\pscs-upload\host64.exe
+      - run: python scripts/run_pscs_upload_pipeline.py --client work/pscs-upload/client32.exe --host work/pscs-upload/host64.exe --out work/pscs-upload/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-upload-windows
+          path: work/pscs-upload/
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/extract_pscs_production_pool.py
+      - run: g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/include tests/ipc-3.0/upload_pipeline.cpp -o work/pscs-upload/bench
+      - run: python3 scripts/run_pscs_upload_pipeline.py --client work/pscs-upload/bench --host work/pscs-upload/bench --out work/pscs-upload/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-upload-linux
+          path: work/pscs-upload/
