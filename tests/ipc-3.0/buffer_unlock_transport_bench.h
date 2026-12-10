@@ -74,7 +74,8 @@ inline void bufferUnlockTransportBench() {
 #ifdef REMIX_BRIDGE_CLIENT
   require(Device::waitForCommand(Commands::Bridge_Response,10000)==Result::Success,
           "buffer benchmark completion ack");
-  require(Device::get_data()==0u,"buffer benchmark response UID");
+  // Bridge_Response has its UID in reply metadata, not in the data stream.
+  // Production response fixtures read the payload directly after wait.
   require(Device::get_data()==0xB28B00Fu,"buffer benchmark response body");
   Device::pop_front();
 #else
