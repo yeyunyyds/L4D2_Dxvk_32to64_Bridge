@@ -18,7 +18,7 @@ int main(int argc,char** argv){
   ldgf_d3d9_trace::observe(Op::SetDepthStencil);
   ldgf_d3d9_trace::observe(Op::DrawIndexed);
   ldgf_d3d9_trace::observe(Op::End);
-  ldgf_d3d9_trace::observe(Op::Present);
+  ldgf_d3d9_trace::observePublishedPresent(2718u,19u);
   wchar_t path[MAX_PATH]{};
   DWORD size=GetModuleFileNameW(nullptr,path,MAX_PATH);
   if(!size||size>=MAX_PATH)return 3;
@@ -37,7 +37,9 @@ int main(int argc,char** argv){
   CloseHandle(h);
   if(!ok||actual==0)return 6;
   const std::string text(raw,actual);
-  if(text.find("schema=2 origin=client_attempt")==std::string::npos ||
+  if(text.find("schema=3 origin=client_publish")==std::string::npos ||
+     text.find("client_uid=2718")==std::string::npos ||
+     text.find("swapchain_id=19")==std::string::npos ||
      text.find("scenes=1")==std::string::npos ||
      text.find("last_scene_draws=1")==std::string::npos ||
      text.find("max_scene_draws=1")==std::string::npos ||

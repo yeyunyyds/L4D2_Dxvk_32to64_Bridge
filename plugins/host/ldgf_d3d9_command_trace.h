@@ -44,17 +44,21 @@ inline HANDLE output() noexcept {
  }();
  return file;
 }
-inline void observe(ldgf_command_trace::Op kind) noexcept {
- if(!enabled())return; // default OFF; no file, observer state or IPC
+inline ldgf_command_trace::Tracker& threadTracker() noexcept {
  thread_local ldgf_command_trace::Tracker trace;
+ return trace;
+}
+inline void observe(ldgf_command_trace::Op kind,
+                    uint32_t clientUid=0,uint32_t swapchainId=0) noexcept {
+ if(!enabled())return; // default OFF; no file, observer state or IPC
  ldgf_command_trace::Receipt r{};
- if(!trace.observe(kind,r)||r.presentAttempt>64)return;
+ if(!threadTracker().observe(kind,r)||r.presentAttempt>64)return;
  HANDLE file=output();
  if(file==INVALID_HANDLE_VALUE)return;
  char msg[768]{};
  const int n=std::snprintf(msg,sizeof(msg),
-  "LDB_D3D9_COMMAND schema=2 origin=client_attempt "
-  "thread=%lu epoch=%u present_attempt=%llu "
+  "LDB_D3D9_COMMAND schema=3 origin=client_publish "
+  "thread=%lu epoch=%u present_attempt=%llu client_uid=%u swapchain_id=%u published=1 "
   "first=%llu last=%llu last_target=%llu last_depth=%llu "
   "first_draw=%llu last_draw=%llu begin=%u end=%u "
   "set_rt0=%u set_depth=%u draw=%u draw_indexed=%u "
@@ -63,7 +67,7 @@ inline void observe(ldgf_command_trace::Op kind) noexcept {
   "world_verified=0 prehud_verified=0 depth_pixels_verified=0 "
   "sdk_dispatch=0\n",
   static_cast<unsigned long>(GetCurrentThreadId()),r.epoch,
-  static_cast<unsigned long long>(r.presentAttempt),
+  static_cast<unsigned long long>(r.presentAttempt),clientUid,swapchainId,
   static_cast<unsigned long long>(r.first),
   static_cast<unsigned long long>(r.last),
   static_cast<unsigned long long>(r.lastTarget),
@@ -77,5 +81,8 @@ inline void observe(ldgf_command_trace::Op kind) noexcept {
  if(n<=0||static_cast<size_t>(n)>=sizeof(msg))return;
  DWORD wrote=0;
  (void)WriteFile(file,msg,static_cast<DWORD>(n),&wrote,nullptr);
+}
+inline void observePublishedPresent(uint32_t clientUid,uint32_t swapchainId) noexcept {
+ observe(ldgf_command_trace::Op::Present,clientUid,swapchainId);
 }
 } // namespace ldgf_d3d9_trace

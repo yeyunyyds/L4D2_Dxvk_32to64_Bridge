@@ -15,6 +15,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 UPSTREAM = "9aa74f8dfad2188efbd0f717c64d9f8fa909787e"
 RELATIVE = pathlib.Path("bridge/src/client/d3d9_device.cpp")
+SWAPCHAIN_RELATIVE = pathlib.Path("bridge/src/client/d3d9_swapchain.cpp")
+SWAPCHAIN_ANCHOR = '#include "d3d9_swapchain.h"\n'
+SWAPCHAIN_PUBLISH = '    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());\n'
+SWAPCHAIN_FINISH = '    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }\n'
+SWAPCHAIN_WIRE = ('    const auto ldgfWireUid = static_cast<uint32_t>(c.get_uid());\n'
+                  + SWAPCHAIN_FINISH
+                  + '    ldgf_d3d9_trace::observePublishedPresent(ldgfWireUid, getId());\n')
 CORE_NAME = "ldgf_command_trace_core.h"
 ADAPTER_NAME = "ldgf_d3d9_command_trace.h"
 HEADER = '#include "ldgf_d3d9_command_trace.h"\n'
@@ -32,8 +39,6 @@ HOOKS = {
     "DrawPrimitiveUP": ("Draw", ""),
     "DrawIndexedPrimitiveUP": ("DrawIndexed", ""),
     "Clear": ("Clear", ""),
-    "Present": ("Present", ""),
-    "PresentEx": ("Present", ""),
     "Reset": ("Reset", ""),
     "ResetEx": ("Reset", ""),
 }
@@ -103,6 +108,34 @@ def remove_instrumentation(content: str) -> str:
     return out
 
 
+def instrument_swapchain(content: str) -> str:
+    if HEADER in content:
+        verify_swapchain(content)
+        return content
+    if content.count(SWAPCHAIN_ANCHOR) != 1 or content.count(SWAPCHAIN_PUBLISH) != 1:
+        raise ValueError("Unrecognized pinned swapchain Present source")
+    if content.count(SWAPCHAIN_FINISH) != 1:
+        raise ValueError("Missing unique published Present finish site")
+    updated = content.replace(SWAPCHAIN_ANCHOR, SWAPCHAIN_ANCHOR + HEADER)
+    updated = updated.replace(SWAPCHAIN_FINISH, SWAPCHAIN_WIRE, 1)
+    verify_swapchain(updated)
+    return updated
+
+
+def verify_swapchain(content: str) -> None:
+    if content.count(HEADER) != 1 or content.count(SWAPCHAIN_PUBLISH) != 1:
+        raise ValueError("Missing/duplicated swapchain observer include or command")
+    if content.count(SWAPCHAIN_WIRE) != 1:
+        raise ValueError("Missing/duplicated published Present UID observation")
+    if content.count(SWAPCHAIN_FINISH) != 1:
+        raise ValueError("Unexpected swapchain publish path")
+
+
+def remove_swapchain(content: str) -> str:
+    verify_swapchain(content)
+    return content.replace(HEADER, "", 1).replace(SWAPCHAIN_WIRE, SWAPCHAIN_FINISH, 1)
+
+
 def _git(source: pathlib.Path, *args):
     return subprocess.run(["git", "-C", str(source), *args],
                           capture_output=True, text=True)
@@ -121,17 +154,22 @@ def apply(source: pathlib.Path, *, check: bool = False, remove: bool = False) ->
     if _git(source, "rev-parse", "HEAD").stdout.strip() != UPSTREAM:
         raise ValueError("Refused: checkout is not the exact pinned upstream Bridge commit")
     path = source / RELATIVE
-    if not path.is_file():
-        raise ValueError("Missing pinned D3D9 Client source")
+    swap_path = source / SWAPCHAIN_RELATIVE
+    if not path.is_file() or not swap_path.is_file():
+        raise ValueError("Missing pinned D3D9 Client source or swapchain")
     raw = path.read_text(encoding="utf-8")
+    raw_swap = swap_path.read_text(encoding="utf-8")
     dest = path.parent
     core = ROOT / "plugins/host" / CORE_NAME
     adapter = ROOT / "plugins/host" / ADAPTER_NAME
     originals = ((dest / CORE_NAME, core.read_bytes()),
                  (dest / ADAPTER_NAME, adapter.read_bytes()))
     already = HEADER in raw
+    if already != (HEADER in raw_swap):
+        raise ValueError("Partial Client/swapchain instrumentation")
     if already:
         verify_instrumented(raw)
+        verify_swapchain(raw_swap)
         for filename, content in originals:
             if not filename.is_file() or filename.read_bytes() != content:
                 raise ValueError(f"Partial or drifted observer: {filename.name}")
@@ -148,18 +186,22 @@ def apply(source: pathlib.Path, *, check: bool = False, remove: bool = False) ->
         if not already:
             return "already removed"
         updated = remove_instrumentation(raw)
+        updated_swap = remove_swapchain(raw_swap)
         if not check:
             _write_lf(path, updated)
+            _write_lf(swap_path, updated_swap)
             for filename, _ in originals:
                 filename.unlink()
         return "removed" if not check else "would remove"
     if already:
         return "already applied"
     updated = instrument(raw)
+    updated_swap = instrument_swapchain(raw_swap)
     if not check:
         for filename, contents in originals:
             filename.write_bytes(contents)
         _write_lf(path, updated)
+        _write_lf(swap_path, updated_swap)
     return "applied" if not check else "would apply"
 
 
