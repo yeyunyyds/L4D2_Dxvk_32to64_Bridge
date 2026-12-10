@@ -113,10 +113,15 @@ def process_cpu_window(path, begin_tick_ms, end_tick_ms):
     identities = {}
     observed_rows = {role: 0 for role in summary}
     bad_status = {role: 0 for role in summary}
+    foreground = {role: {"game": 0, "other": 0, "unknown": 0} for role in summary}
+    has_focus = False
     with Path(path).open("r", encoding="utf-8-sig", newline="") as stream:
         data = csv.DictReader(stream)
         if not required.issubset(set(data.fieldnames or ())):
             raise ValueError("Missing external process CSV fields")
+        has_focus = "foreground_role" in (data.fieldnames or [])
+        if has_focus and "foreground_pid" not in (data.fieldnames or []):
+            raise ValueError("Foreground capture must include foreground_pid")
         for item in data:
             role = item["role"]
             if role not in summary:
@@ -138,6 +143,21 @@ def process_cpu_window(path, begin_tick_ms, end_tick_ms):
             if item["status"] != "ok":
                 bad_status[role] += 1
                 continue
+            if has_focus:
+                focus_role = item["foreground_role"]
+                focus_pid = int(item["foreground_pid"])
+                if focus_role not in ("client", "host", "other", "unknown"):
+                    raise ValueError("Invalid foreground role in capture")
+                if focus_role == "client" and focus_pid != identities["client"]:
+                    raise ValueError("Foreground Client PID does not match capture Client")
+                if focus_role == "host" and "host" in identities and focus_pid != identities["host"]:
+                    raise ValueError("Foreground Host PID does not match capture Host")
+                if focus_role == "unknown" and focus_pid != 0:
+                    raise ValueError("Unknown foreground role requires PID 0")
+                if focus_role == "other" and focus_pid in identities.values():
+                    raise ValueError("Foreground other PID is a captured game process")
+                category = "game" if focus_role in ("client", "host") else focus_role
+                foreground[role][category] += 1
             if (previous is None or previous < begin_tick_ms
                     or not item["cpu_cores"]):
                 continue
@@ -153,8 +173,15 @@ def process_cpu_window(path, begin_tick_ms, end_tick_ms):
     for role, samples in summary.items():
         coverage = sum(x[1] for x in samples)
         weighted = sum(x[0] * x[1] for x in samples) / coverage if coverage else None
+        focus_total = sum(foreground[role].values()) if has_focus else 0
+        game_fraction = foreground[role]["game"] / focus_total if focus_total else None
         out[role] = {
             "pid": identities[role],
+            "foreground_capture_available": has_focus,
+            "foreground_game_samples": foreground[role]["game"] if has_focus else None,
+            "foreground_other_samples": foreground[role]["other"] if has_focus else None,
+            "foreground_unknown_samples": foreground[role]["unknown"] if has_focus else None,
+            "foreground_game_fraction": round(game_fraction, 3) if game_fraction is not None else None,
             "sample_rows_in_window": observed_rows[role],
             "complete_cpu_deltas": len(samples),
             "invalid_or_missing_rows": bad_status[role],
@@ -177,6 +204,12 @@ def process_cpu_window(path, begin_tick_ms, end_tick_ms):
         ] + (["Missing or partial CPU coverage for scene."]
              if any(x["window_coverage_ratio"] < 0.8 or x["invalid_or_missing_rows"]
                     for x in out.values()) else [])
+          + (["Foreground ownership is absent from this legacy CSV; game focus was not verified."]
+             if not has_focus else [])
+          + (["Foreground PID was not Client or Host for over 20% of valid capture samples; "
+              "this may be a background/Alt-Tab measurement, not gameplay foreground FPS."]
+             if has_focus and any(x["foreground_game_fraction"] is not None and
+                                  x["foreground_game_fraction"] < 0.8 for x in out.values()) else [])
     }
 
 
