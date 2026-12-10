@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Freeze a coherent native PSCS client/host/IPC build identity for packaging.
+Run *after* the native hotpath overlay and *before* any fixture extraction/build.
+"""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+ROOT=Path(__file__).resolve().parents[1]
+BRIDGE=ROOT/".deps/dxvk-remix/bridge"
+MANIFEST=ROOT/"work/pscs-native-hotpath/overlay-manifest.json"
+SOURCE_FILES=(
+    "src/util/ipc_full/message_queue.h",
+    "src/util/ipc_full/pscs_stream.h",
+    "src/util/ipc_full/upload_pool.h",
+    "src/util/ipc_v2/transport.h",
+    "src/util/ipc_v2/platform.h",
+    "src/util/util_bridgecommand.h",
+    "src/client/d3d9_device.cpp",
+    "src/server/main.cpp",
+)
+FROZEN="70bb218ddc62d4ec70d26ee6470884627195e7a5"
+def main():
+    subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
+                    "patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
+    overlay=json.loads(MANIFEST.read_text(encoding="utf-8"))
+    source_hashes={}
+    for rel in SOURCE_FILES:
+        p=BRIDGE/rel
+        key=p.relative_to(ROOT).as_posix()
+        digest=hashlib.sha256(p.read_bytes()).hexdigest()
+        source_hashes[key]=digest
+        if key in overlay and digest != overlay[key]["after"]:
+            raise RuntimeError("Native overlay differs from prepared source: "+key)
+    if not overlay or len(overlay)<5:
+        raise RuntimeError("Expected native Client + Host + transport overlay")
+    for name in overlay:
+        if name not in source_hashes:
+            raise RuntimeError("Overlay source missing from identity: "+name)
+    message=(BRIDGE/"src/util/ipc_full/message_queue.h").read_text(encoding="utf-8")
+    server=(BRIDGE/"src/server/main.cpp").read_text(encoding="utf-8")
+    client=(BRIDGE/"src/client/d3d9_device.cpp").read_text(encoding="utf-8")
+    if "#define LDB_PSCS_NATIVE_HOTPATH 1" not in message:
+        raise RuntimeError("Native PSCS protocol not enabled")
+    if "drainNativeScalar(" not in server or client.count("submitNativeScalar(")<8:
+        raise RuntimeError("Native production callers/dispatcher not installed")
+    source_hashes["patches/l4d2-bridge.patch"]=hashlib.sha256(
+        (ROOT/"patches/l4d2-bridge.patch").read_bytes()).hexdigest()
+    hashval=hashlib.sha256(json.dumps(source_hashes,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    build="ldb-pscs-native-dev+"+hashval[:16]
+    (BRIDGE/"src/util/ipc_v2/ipc_v2_build.h").write_text("".join(
+        f"#define LDB_IPC_V2_BUILD{i} 0x{hashval[i*8:i*8+8]}u\n"for i in range(4)),
+        encoding="utf-8")
+    receipt=dict(
+        variant="pscs-native",build_id=build,protocol_source_sha256=hashval,
+        source_hashes=source_hashes,
+        protocol="PSCS compatibility + native typed Client/Host ordered lanes",
+        protocol_version="0x00020004",
+        protocol_build_tag="native; distinct from pscs-compat",
+        message_blocks=64,message_block_bytes=4096,record_header_bytes=16,
+        upload_page_bytes=4096,upload_slots=1024,default_batch=8,
+        supported_batches=[1,2,4,8,16,32],legacy_data_ring=False,
+        upload_leases=True,direct_typed_dispatch=True,
+        native_commands=[
+            "SetRenderState","SetStreamSource","SetSamplerState","SetIndices",
+            "SetVertexShader","SetPixelShader","DrawPrimitive","DrawIndexedPrimitive"],
+        native_reply_router=False,
+        game_tested=False,gameplay_validated=False,
+        install_document="docs/IPC-3.0-PSCS-NATIVE-TEST.md",
+        baseline="v1.3.7 70bb218ddc62d4ec70d26ee6470884627195e7a5",
+        fallback_checkpoint="backup/v1.3.8-pscs-compat",
+        last_native_ci_success=48519260154)
+    out=ROOT/"work/ipc-full-build.json"
+    out.parent.mkdir(parents=True,exist_ok=True)
+    out.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
+    print("PSCS_NATIVE_BUILD_ID",build,flush=True)
+
+if __name__=="__main__":
+    main()

@@ -1,0 +1,82 @@
+name: IPC 3.0 native hot path matched experimental package
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_native_build.py'
+      - '.github/workflows/ipc-3-native-experimental-build.yml'
+      - 'docs/IPC-3.0-PSCS-NATIVE-TEST.md'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Prepare native production Client/Host and unique build identity
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'bridge prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'fixture support prepare' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'native identity' }
+      - name: Run native/generic/upload RPC regressions with final build identity
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_native_hotpath.py interleave
+          if ($LASTEXITCODE -ne 0) { throw 'native regression fixture' }
+          foreach ($role in @('client32','host32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "compile $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'PE role mismatch' }
+          python scripts/run_pscs_native_startup.py
+          if ($LASTEXITCODE -ne 0) { throw 'native startup matrix' }
+          python scripts/run_ipc_full_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'native full IPC regressions' }
+      - name: Compile three matched game Bridge Release binaries
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Validate experimental package and manifest
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('dist/pscs-native'); r=json.loads((p/'BUILD-INFO.json').read_text()); assert r['build_id'].startswith('ldb-pscs-native-dev+') and r['source_commit']=='${{ github.sha }}' and r['distribution']=='experimental' and r['direct_typed_dispatch'] and not r['gameplay_validated']; assert len(r['native_commands'])==8 and len(r['files'])==3; assert all(hashlib.sha256((p/k).read_bytes()).hexdigest()==v for k,v in r['files'].items()); print('PSCS_NATIVE_MATCHED_PACKAGE_PASS',r['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'package validation' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ldb-pscs-native-experimental-${{ github.run_id }}
+          path: |
+            dist/l4d2-bridge-pscs-native-dev-*.zip
+            dist/SHA256SUMS.txt
+            dist/pscs-native/BUILD-INFO.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-native-build-evidence-${{ github.run_id }}
+          path: |
+            work/pscs-native-hotpath/
+            work/pscs-bridge-adapter/
+            work/ipc-full-build.json
+            work/ipc-full-native/*manifest.json
+            work/ipc-full-native/*results.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
