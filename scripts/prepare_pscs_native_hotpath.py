@@ -277,7 +277,7 @@ def overlay():
       HRESULT hr=D3DERR_INVALIDCALL;
       if(command==Commands::IDirect3DDevice9Ex_SetRenderState) {
         const auto State=static_cast<D3DRENDERSTATETYPE>(a[0]);const auto Value=a[1];
-        hr=device->SetRenderState(State,Value);
+        hr=l4d2_api_wait::backend([&]() { return device->SetRenderState(State,Value); });
         if (State == D3DRS_SRGBWRITEENABLE || State == D3DRS_FOGENABLE || State == D3DRS_FOGCOLOR || State == D3DRS_FOGSTART || State == D3DRS_FOGEND || State == D3DRS_COLORWRITEENABLE || State == D3DRS_FOGDENSITY || State == D3DRS_FOGTABLEMODE || State == D3DRS_FOGVERTEXMODE) { l4d2_color::observe(h.object,l4d2_color::State::Render,State,Value,hr); }
       } else if(command==Commands::IDirect3DDevice9Ex_SetStreamSource) {
         IDirect3DVertexBuffer9* vb=nullptr;
@@ -286,9 +286,9 @@ def overlay():
           if(resource==gpD3DResources.end()||!resource->second)return false;
           vb=static_cast<IDirect3DVertexBuffer9*>(resource->second);
         }
-        hr=device->SetStreamSource(a[0],vb,a[2],a[3]);
+        hr=l4d2_api_wait::backend([&]() { return device->SetStreamSource(a[0],vb,a[2],a[3]); });
       } else if(command==Commands::IDirect3DDevice9Ex_SetSamplerState) {
-        hr=device->SetSamplerState(a[0],static_cast<D3DSAMPLERSTATETYPE>(a[1]),a[2]);
+        hr=l4d2_api_wait::backend([&]() { return device->SetSamplerState(a[0],static_cast<D3DSAMPLERSTATETYPE>(a[1]),a[2]); });
       } else if(command==Commands::IDirect3DDevice9Ex_SetIndices) {
         IDirect3DIndexBuffer9* ib=nullptr;
         if(a[0]) {
@@ -296,7 +296,7 @@ def overlay():
           if(resource==gpD3DResources.end()||!resource->second)return false;
           ib=(IDirect3DIndexBuffer9*)resource->second;
         }
-        hr=device->SetIndices(ib);
+        hr=l4d2_api_wait::backend([&]() { return device->SetIndices(ib); });
       } else if(command==Commands::IDirect3DDevice9Ex_SetVertexShader) {
         IDirect3DVertexShader9* shader=nullptr;
         if(a[0]) {
@@ -304,7 +304,7 @@ def overlay():
           if(resource==gpD3DVertexShaders.end()||!resource->second)return false;
           shader=resource->second;
         }
-        hr=device->SetVertexShader(shader);
+        hr=l4d2_api_wait::backend([&]() { return device->SetVertexShader(shader); });
       } else if(command==Commands::IDirect3DDevice9Ex_SetPixelShader) {
         IDirect3DPixelShader9* shader=nullptr;
         if(a[0]) {
@@ -312,16 +312,16 @@ def overlay():
           if(resource==gpD3DPixelShaders.end()||!resource->second)return false;
           shader=resource->second;
         }
-        hr=device->SetPixelShader(shader);
+        hr=l4d2_api_wait::backend([&]() { return device->SetPixelShader(shader); });
       } else if(command==Commands::IDirect3DDevice9Ex_DrawPrimitive) {
         l4d2_color::backendSnapshot(device,h.object,gpD3DResources,gpD3DPixelShaders,
           gpD3DVertexShaders,"DrawPrimitive");
-        hr=device->DrawPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),a[1],a[2]);
+        hr=l4d2_api_wait::backend([&]() { return device->DrawPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),a[1],a[2]); });
       } else if(command==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive) {
         l4d2_color::backendSnapshot(device,h.object,gpD3DResources,gpD3DPixelShaders,
           gpD3DVertexShaders,"DrawIndexedPrimitive");
-        hr=device->DrawIndexedPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),
-          static_cast<INT>(a[1]),a[2],a[3],a[4],a[5]);
+        hr=l4d2_api_wait::backend([&]() { return device->DrawIndexedPrimitive(static_cast<D3DPRIMITIVETYPE>(a[0]),
+          static_cast<INT>(a[1]),a[2],a[3],a[4],a[5]); });
       } else return false;
       SEND_OPTIONAL_SERVER_RESPONSE(hr,h.uid);
       return true;
@@ -357,6 +357,14 @@ def overlay():
         accessed = [int(v) for v in re.findall(r"\ba\[(\d+)\]", native[match.end():end])]
         if not accessed or max(accessed) >= expected_words[match.group(1)]:
             raise RuntimeError("Native Host reads an uninitialized word: " + match.group(1))
+    # The generic Host path already wraps backend D3D9 execution in this
+    # existing opt-in Span; mirror that semantic boundary for every native API.
+    # Strictly no change to errors, ordering, COM ownership or per-command I/O.
+    if native.count("l4d2_api_wait::backend(") != len(expected_words):
+        # Re-read generated Host snippet after the replacements below.
+        native = s[start:s.index("if(native<0)break;", start)]
+    if native.count("l4d2_api_wait::backend(") != len(expected_words):
+        raise RuntimeError("Native Host backend timing coverage drifted")
     put(p,old,s)
     # Receipt from compatibility step must reflect the actual native overlay.
     q=ROOT/"work/pscs-bridge-adapter/adapter-manifest.json"
