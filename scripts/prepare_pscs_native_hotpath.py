@@ -344,7 +344,7 @@ def overlay():
     }
     start = s.index("const int native=DeviceBridge::drainNativeScalar(")
     native = s[start:s.index("if(native<0)break;", start)]
-    handlers = list(re.finditer(r"if\\(command==Commands::IDirect3DDevice9Ex_(\\w+)\\)", native))
+    handlers = list(re.finditer(r"if\(command==Commands::IDirect3DDevice9Ex_(\w+)\)", native))
     if [m.group(1) for m in handlers] != list(expected_words):
         raise RuntimeError("Native Host handlers drifted from exact-width allowlist")
     if "uint32_t a[6];std::memcpy(a,body,h.bytes);" not in native:
@@ -354,7 +354,7 @@ def overlay():
         raise RuntimeError("Native width/bounds proof was removed")
     for i, match in enumerate(handlers):
         end = handlers[i + 1].start() if i + 1 < len(handlers) else len(native)
-        accessed = [int(v) for v in re.findall(r"\\ba\\[(\\d+)\\]", native[match.end():end])]
+        accessed = [int(v) for v in re.findall(r"\ba\[(\d+)\]", native[match.end():end])]
         if not accessed or max(accessed) >= expected_words[match.group(1)]:
             raise RuntimeError("Native Host reads an uninitialized word: " + match.group(1))
     put(p,old,s)
