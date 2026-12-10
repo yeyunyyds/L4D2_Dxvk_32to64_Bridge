@@ -50,7 +50,7 @@ def summarize(client, host, scene="unlabeled"):
         "Client wait and Host backend time can overlap; never sum them as a frame budget.",
         "Host backend_call is D3D9/DXVK CPU-side call wall time, not GPU execution time.",
         "API-wait diagnostics and periodic snapshots are opt-in and may perturb performance; compare matched OFF runs.",
-        "Queue submit-to-dispatch delay, per-frame p95/p99, GPU time and true CPU utilization are not measured.",
+        "Queue delay, per-frame p95/p99 and GPU time are not available in API-wait logs; external CPU samples are a separate approximation.",
         "FPS gains/regressions need independent frame-time captures and repeated matched scenes."
     ]
     if abs(client["begin_tick_ms"] - host["begin_tick_ms"]) > 1000 or abs(client["end_tick_ms"] - host["end_tick_ms"]) > 1000:
@@ -180,23 +180,126 @@ def process_cpu_window(path, begin_tick_ms, end_tick_ms):
     }
 
 
+def inspect_capture(path):
+    """Read external process CSV identities and valid shared capture boundaries.
+
+    Sampling requires two live processes; only "ok" samples qualify as capture
+    boundaries. The captured scene must start before invoking the sampler.
+    """
+    bounds = {"client": [], "host": []}
+    identities = {}
+    last_tick = {}
+    required = {"tick_ms", "role", "pid", "status", "sample"}
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not required.issubset(reader.fieldnames or []):
+            raise ValueError("Missing capture CSV identity/timestamp fields")
+        for row in reader:
+            role = row["role"]
+            if role not in bounds:
+                raise ValueError("Unknown capture role: " + role)
+            pid, tick = int(row["pid"]), int(row["tick_ms"])
+            if pid <= 0 or tick < 0:
+                raise ValueError("Invalid capture process identity or timestamp")
+            if role in identities and identities[role] != pid:
+                raise ValueError("Mixed capture process PID: " + role)
+            identities[role] = pid
+            if role in last_tick and tick <= last_tick[role]:
+                raise ValueError("Non-monotonic capture clock: " + role)
+            last_tick[role] = tick
+            if row["status"] == "ok":
+                bounds[role].append(tick)
+    if set(identities) != set(bounds) or identities["client"] == identities["host"]:
+        raise ValueError("Expected two distinct Client and Host capture PIDs")
+    if any(len(v) < 2 for v in bounds.values()):
+        raise ValueError("Need at least two valid capture samples per role")
+    start = max(bounds[role][0] for role in bounds)
+    end = min(bounds[role][-1] for role in bounds)
+    if end <= start:
+        raise ValueError("Client and Host captures do not overlap")
+    return {"pids": identities, "capture_tick_ms": [start, end],
+            "per_role_valid_sample_count": {r: len(x) for r, x in bounds.items()}}
+
+
+def verify_process_identity(client, host, capture):
+    """Reject logs from other process identities; never silently join sessions."""
+    if client["pid"] != capture["pids"]["client"] or host["pid"] != capture["pids"]["host"]:
+        raise ValueError("External CSV Client/Host PIDs do not match API-wait log PIDs")
+
+
+def auto_snapshot_window(client_path, host_path, capture):
+    """Choose complete snapshots strictly within the valid external capture.
+
+    Both processes use the same Windows GetTickCount64 basis. Cross-process
+    snapshots cannot be exactly simultaneous: report each selected boundary
+    separately; never assume the intersection has exact per-thread totals.
+    """
+    bounds = {}
+    left, right = capture["capture_tick_ms"]
+    for role, path in (("client", client_path), ("host", host_path)):
+        complete = analyze_api_wait.snapshots(path)
+        if complete[0]["header"]["role"] != role:
+            raise ValueError("API-wait log role mismatch: " + role)
+        if int(complete[0]["header"]["pid"]) != capture["pids"][role]:
+            raise ValueError("External CSV Client/Host PIDs do not match API-wait log PIDs")
+        ticks = [int(s["header"]["tick_ms"]) for s in complete]
+        if any(t2 <= t1 for t1, t2 in zip(ticks, ticks[1:])):
+            raise ValueError("Non-monotonic API-wait snapshots: " + role)
+        valid = [x for x in ticks if left <= x <= right]
+        if len(valid) < 2:
+            raise ValueError("Not enough complete API-wait snapshots inside capture: " + role)
+        bounds[role] = [valid[0], valid[-1]]
+    begin = max(b[0] for b in bounds.values())
+    end = min(b[1] for b in bounds.values())
+    if end - begin < 5000:
+        raise ValueError("Too little shared complete-snapshot coverage: need >=5 seconds")
+    return begin, end, bounds
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", required=True, help="Existing l4d2-api-wait-client-<PID>.log")
     parser.add_argument("--host", required=True, help="Existing l4d2-api-wait-host64-<PID>.log")
-    parser.add_argument("--begin-tick-ms", type=int, required=True, help="Actual GetTickCount64 scene start, same machine")
-    parser.add_argument("--end-tick-ms", type=int, required=True, help="Actual GetTickCount64 scene end, same machine")
+    parser.add_argument("--begin-tick-ms", type=int, help="Actual GetTickCount64 scene start, same machine")
+    parser.add_argument("--end-tick-ms", type=int, help="Actual GetTickCount64 scene end, same machine")
+    parser.add_argument("--window-from-process-csv", action="store_true",
+                        help="Automatically select overlapping complete API snapshots inside external capture")
     parser.add_argument("--scene", default="unlabeled")
     parser.add_argument("--process-csv", help="Optional external Client/Host CSV from measure_pscs_processes.ps1")
     args = parser.parse_args()
-    if args.begin_tick_ms < 0 or args.end_tick_ms <= args.begin_tick_ms:
-        parser.error("end-tick-ms must be greater than nonnegative begin-tick-ms")
-    client = analyze_api_wait.report(args.client, args.begin_tick_ms, args.end_tick_ms)
-    host = analyze_api_wait.report(args.host, args.begin_tick_ms, args.end_tick_ms)
+    if args.window_from_process_csv:
+        if not args.process_csv or args.begin_tick_ms is not None or args.end_tick_ms is not None:
+            parser.error("--window-from-process-csv requires --process-csv and no manual tick bounds")
+        capture = inspect_capture(args.process_csv)
+        begin, end, snapshot_bounds = auto_snapshot_window(args.client, args.host, capture)
+    else:
+        if (args.begin_tick_ms is None or args.end_tick_ms is None
+                or args.begin_tick_ms < 0 or args.end_tick_ms <= args.begin_tick_ms):
+            parser.error("Provide a valid --begin-tick-ms and --end-tick-ms pair")
+        begin, end = args.begin_tick_ms, args.end_tick_ms
+        capture = inspect_capture(args.process_csv) if args.process_csv else None
+        snapshot_bounds = None
+    client = analyze_api_wait.report(args.client, begin, end)
+    host = analyze_api_wait.report(args.host, begin, end)
     result = summarize(client, host, args.scene)
-    if args.process_csv:
+    result["window_selection"] = {
+        "mode": "capture_snapshots" if args.window_from_process_csv else "manual",
+        "requested_tick_ms": [begin, end],
+        "complete_snapshot_bounds_by_role": snapshot_bounds
+    }
+    if capture:
+        verify_process_identity(client, host, capture)
         left, right = result["overlap_window_tick_ms"]
         result["external_process_cpu"] = process_cpu_window(args.process_csv, left, right)
+        result["window_selection"]["capture_tick_ms"] = capture["capture_tick_ms"]
+        result["window_selection"]["capture_pid_check"] = "match"
+        for role in ("client", "host"):
+            side = result[role]
+            if side["window_tick_ms"] != [left, right]:
+                result["warnings"].append(
+                    role + " API wait interval differs from shared intersection; "
+                    "its totals contain boundary-only observations outside the common window."
+                )
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
