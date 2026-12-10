@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from apply_ldgf_d3d9_command_trace import (
     HOOKS, GUARD, PATTERN, instrument, remove_instrumentation,
-    verify_instrumented,
+    verify_instrumented, _write_lf,
 )
 
 
@@ -50,6 +51,14 @@ class Overlay(unittest.TestCase):
         )
         self.assertRaises(ValueError, instrument, altered)
         self.assertRaises(ValueError, remove_instrumentation, altered)
+
+    def test_write_preserves_lf_on_windows_or_linux(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pinned.cpp"
+            sample = "one\\ntwo\\n"
+            sample = sample.replace("\\\\n", "\\n")
+            _write_lf(path, sample)
+            self.assertEqual(path.read_bytes(), b"one\\ntwo\\n")
 
     def test_exact_research_patch_anchors(self):
         # Verify the script does not invent a method absent from the *pinned*
