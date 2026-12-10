@@ -6,6 +6,7 @@ param(
   [Parameter(Mandatory=$true)][ValidateRange(1,2147483647)][int]$HostProcessId,
   [ValidateRange(500,5000)][int]$IntervalMs = 1000,
   [ValidateRange(5,600)][int]$DurationSeconds = 40,
+  [ValidateRange(0,30)][int]$StartDelaySeconds = 0,
   [string]$OutputPath = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,10 @@ using System.Runtime.InteropServices;
 public static class PscsExternalClock {
   [DllImport("kernel32.dll", ExactSpelling=true)]
   public static extern UInt64 GetTickCount64();
+  [DllImport("user32.dll", ExactSpelling=true)]
+  public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", ExactSpelling=true)]
+  public static extern UInt32 GetWindowThreadProcessId(IntPtr hWnd, out UInt32 processId);
 }
 '@
 }
@@ -39,14 +44,35 @@ $directory = [IO.Path]::GetDirectoryName($dest)
 [IO.Directory]::CreateDirectory($directory) | Out-Null
 $writer = [System.IO.StreamWriter]::new($dest, $false, [System.Text.UTF8Encoding]::new($false))
 $writer.AutoFlush = $true
+# Allow the operator to return the game to foreground before sampling starts.
+if ($StartDelaySeconds -gt 0) { Start-Sleep -Seconds $StartDelaySeconds }
 $started = [PscsExternalClock]::GetTickCount64()
 $exited = $false
 $count = 0
 try {
-  $writer.WriteLine('sample,tick_ms,utc,role,pid,status,cpu_seconds,cpu_cores,working_set_bytes,private_bytes,handle_count,thread_count')
+  $writer.WriteLine('sample,tick_ms,utc,role,pid,status,cpu_seconds,cpu_cores,working_set_bytes,private_bytes,handle_count,thread_count,foreground_pid,foreground_role')
   do {
     $tick = [PscsExternalClock]::GetTickCount64()
     $utc = [DateTime]::UtcNow.ToString('o', $culture)
+    # Sample foreground ownership once per timestamp, not per process.
+    $foregroundPid = 0
+    try {
+      $window = [PscsExternalClock]::GetForegroundWindow()
+      if ($window -ne [IntPtr]::Zero) {
+        $ownerPid = [uint32]0
+        [void][PscsExternalClock]::GetWindowThreadProcessId($window, [ref]$ownerPid)
+        $foregroundPid = [int]$ownerPid
+      }
+    } catch { $foregroundPid = 0 }
+    $foregroundRole = if ($foregroundPid -eq $ClientProcessId) {
+      'client'
+    } elseif ($foregroundPid -eq $HostProcessId) {
+      'host'
+    } elseif ($foregroundPid -eq 0) {
+      'unknown'
+    } else {
+      'other'
+    }
     foreach ($item in $processes) {
       $status = 'ok'
       $cpuText = ''; $cores = ''; $working = ''; $private = ''; $handles = ''; $threads = ''
@@ -71,7 +97,7 @@ try {
         $exited = $true
       }
       $writer.WriteLine((@($count,$tick,$utc,$item.Role,$item.Pid,$status,
-        $cpuText,$cores,$working,$private,$handles,$threads) -join ','))
+        $cpuText,$cores,$working,$private,$handles,$threads,$foregroundPid,$foregroundRole) -join ','))
     }
     $count++
     $elapsed = [double]([PscsExternalClock]::GetTickCount64() - $started)
