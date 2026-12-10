@@ -1,0 +1,58 @@
+name: IPC 3.0 frozen production baseline
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/run_pscs_production_baseline.py'
+      - '.github/workflows/ipc-3-production-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify frozen production patch and version
+        shell: bash
+        run: |
+          git diff --exit-code 70bb218ddc62d4ec70d26ee6470884627195e7a5 HEAD -- VERSION patches/l4d2-bridge.patch
+          test "$(tr -d '\r\n' < VERSION)" = '1.3.7'
+      - name: Prepare actual production and frozen fixture support
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Production prepare failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture support prepare failed' }
+          python scripts/generate_ipc_full_test.py
+          if ($LASTEXITCODE -ne 0) { throw 'Production extraction failed' }
+      - name: Compile actual Full IPC Client32 and Host64 fixtures
+        shell: powershell
+        run: |
+          ./scripts/test_ipc_full.ps1 -CompileRole client32
+          if ($LASTEXITCODE -ne 0) { throw 'Client compile failed' }
+          ./scripts/test_ipc_full.ps1 -CompileRole host64
+          if ($LASTEXITCODE -ne 0) { throw 'Host compile failed' }
+      - name: Measure production C1 C8 C32 scenarios
+        run: python scripts/run_pscs_production_baseline.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-production-baseline
+          path: |
+            work/pscs-production-baseline/
+            work/ipc-full-native/full-source-manifest.json
+            work/ipc-full-native/ipc_transport.cpp
+            work/ipc-full-native/full_bridge_cases.cpp
+          if-no-files-found: warn
