@@ -5,10 +5,13 @@
 #include <windows.h>
 #include <string>
 #include <cstring>
-int main(){
-  if(!SetEnvironmentVariableW(L"LDGF_BRIDGE_D3D9_COMMAND_TRACE",L"1"))
-    return 1;
-  if(!ldgf_d3d9_trace::enabled())return 2;
+int main(int argc,char** argv){
+  const bool disabled=argc==2&&std::strcmp(argv[1],"--disabled")==0;
+  const bool malformed=argc==2&&std::strcmp(argv[1],"--malformed")==0;
+  if(argc>2||(argc==2&&!disabled&&!malformed))return 8;
+  if(!SetEnvironmentVariableW(L"LDGF_BRIDGE_D3D9_COMMAND_TRACE",
+                                disabled?L"0":malformed?L"yes":L"1"))return 1;
+  if(ldgf_d3d9_trace::enabled()==(disabled||malformed))return 2;
   using namespace ldgf_command_trace;
   ldgf_d3d9_trace::observe(Op::Begin);
   ldgf_d3d9_trace::observe(Op::SetRenderTarget0);
@@ -25,6 +28,8 @@ int main(){
   std::wmemcpy(slash+1,leaf,sizeof(leaf)/sizeof(leaf[0]));
   HANDLE h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,
                        nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(disabled||malformed)
+    return h==INVALID_HANDLE_VALUE?0:9;
   if(h==INVALID_HANDLE_VALUE)return 5;
   char raw[2048]{};
   DWORD actual=0;
