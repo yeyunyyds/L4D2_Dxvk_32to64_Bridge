@@ -37,6 +37,32 @@ The external CPU CSV covers **14:47:33.999–14:48:13.987**, approximately **39.
 
 **Decision:** reject the externally sampled interval as evidence for the foreground empty-scene performance comparison. Preserve the observed numbers as background behavior. No automatic gear/spin/runtime optimization is warranted.
 
+## Correction after reviewing the full pre-Alt-Tab session
+
+The 40-second external CPU CSV was indeed captured in the background, but this **does not invalidate the preceding long idle-scene test**. A subsequent full scan of both original API-wait logs shows approximately **21 minutes of high-frequency foreground Present activity** between ~14:26 and the first explicit `Client window became inactive` event at **14:47:09.049**. The operator confirms the scene was kept idle/empty during that period.
+
+Cumulative snapshots, with adjacent `tick_ms` normalization and no extrapolation across the focus transition:
+
+| Foreground interval | Client Present/s | Host SwapChainPresent/s | Client commands/s (approx.) | Host responses/s (approx.) |
+| --- | ---: | ---: | ---: | ---: |
+| 14:30–14:35 | 193.6 | 193.5 | 527,031 | 1,744 |
+| 14:35–14:40 | 195.8 | 195.8 | 532,615 | 1,765 |
+| 14:40–14:45 | 194.8 | 194.8 | 529,688 | 1,756 |
+| 14:45–14:47:08 | 195.1 | 195.0 | 530,571 | 1,757 |
+
+The 14:46 minute alone averaged ~193.9 Presents/s, and the last ~35 seconds through 14:47:08 were predominantly ~190–198 Presents/s. These figures are **native API Present counts**, not independently captured GPU/displayed-frame timings or frametime percentiles. They agree with the submitted screenshot's approximately 194 FPS but do not establish a perfect one-to-one relationship to displayed frames.
+
+The full 17-minute table shows **no monotonic degradation across the pre-focus period**. Broad minute-to-minute variation (e.g., 14:32 and 14:38 ~202; 14:34 ~186) existed, but the later intervals returned to ~194–202. It is incorrect to interpret the subsequent focus-loss drop as a ten-minute progressive regression.
+
+The Client instrumented `ipc_submit` exclusive thread-wall time averaged approximately 0.164–0.166 seconds per wall-second in these foreground windows, and `server_response_wait` about 0.025–0.026 seconds per wall-second. Host `backend_call` accumulated approximately 0.039 seconds per wall-second. These wall-duration sums overlap other phases and threads, so they cannot be subtracted from frame budget or mistaken for actual process CPU demand. **There was no external CPU capture while the game remained in foreground**; its CPU usage in the earlier interval therefore remains unknown.
+
+Interpretation revision:
+
+1. **Valid evidence**: prolonged stable foreground empty-scene performance around 194–196 Native Presents/s, Client and Host matched; no progressive long-idle fade seen in this session.
+2. **Invalid for foreground attribution**: the later 40-second external CPU CSV (~64 Presents/s), because focus was lost before sampling began.
+3. **Still unresolved**: the absolute difference between this Candidate 23 experimental empty-scene result and the historical stable v1.3.7 screenshot (~208 average FPS). A screenshot-to-log cross-version comparison with diagnostics ON in one build is not a controlled matched A/B and is not proof of a code regression or improvement.
+4. **Follow-up priority**: no need to repeat the ten-minute idle test to prove long-term stability; if further attribution is required, capture *foreground* CPU alongside an identical stable/experimental comparison, with diagnostic perturbation controlled.
+
 ## Candidate 26 code correction
 
 External PowerShell sampler now:
