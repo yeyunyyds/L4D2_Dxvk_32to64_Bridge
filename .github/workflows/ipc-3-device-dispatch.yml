@@ -1,0 +1,44 @@
+name: IPC 3.0 Candidate 09 typed D3D9 dispatch
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/device_dispatch.h'
+      - 'experiments/ipc-3.0/core/d3d9_backend.h'
+      - 'tests/ipc-3.0/device_dispatch_contract.cpp'
+      - 'scripts/prepare_pscs_dispatch.py'
+      - '.github/workflows/ipc-3-device-dispatch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/prepare_pscs_dispatch.py
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W4 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\device_dispatch_contract.cpp /Fe:work\pscs-upload\dispatch64.exe
+          if errorlevel 1 exit /b 1
+          work\pscs-upload\dispatch64.exe
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/prepare_pscs_dispatch.py
+      - run: |
+          g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Werror -pthread -Iwork/pscs-upload/include tests/ipc-3.0/device_dispatch_contract.cpp -o work/pscs-upload/dispatch
+          work/pscs-upload/dispatch
