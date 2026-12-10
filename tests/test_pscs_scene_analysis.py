@@ -85,5 +85,51 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(result["end_snapshot"], 2)
 
 
+    def test_external_cpu_uses_only_complete_deltas_in_scene(self):
+        sample = Path(self.client.parent) / "process.csv"
+        fields = ("sample,tick_ms,utc,role,pid,status,cpu_seconds,cpu_cores,"
+                  "working_set_bytes,private_bytes,handle_count,thread_count")
+        rows = [fields]
+        for i, tick in enumerate((1000, 1500, 2000, 2500, 3000)):
+            for role, pid, core in (("client", 11, "0.50000"), ("host", 22, "1.25000")):
+                rows.append(f"{i},{tick},2026-12-10T12:00:00Z,{role},{pid},ok,"
+                            f"{i * 0.5},{'' if i == 0 else core},2048,1024,5,2")
+        sample.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        result = analyze_pscs_scene.process_cpu_window(sample, 1000, 3000)
+        self.assertEqual(result["roles"]["client"]["complete_cpu_deltas"], 4)
+        self.assertEqual(result["roles"]["client"]["covered_seconds"], 2.0)
+        self.assertEqual(result["roles"]["client"]["weighted_mean_cpu_cores"], 0.5)
+        self.assertEqual(result["roles"]["host"]["weighted_mean_cpu_cores"], 1.25)
+        self.assertEqual(result["roles"]["client"]["window_coverage_ratio"], 1.0)
+        self.assertNotIn("Missing or partial CPU coverage for scene.", result["warnings"])
+
+    def test_external_csv_rejects_cross_session_pid_and_nonmonotonic_tick(self):
+        sample = Path(self.client.parent) / "process-bad.csv"
+        header = "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes"
+        rows = [header, "0,1000,client,11,ok,,100,200", "0,1000,host,22,ok,,100,200",
+                "1,1500,client,12,ok,0.25,100,200", "1,1500,host,22,ok,0.25,100,200"]
+        sample.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Mixed process PID"):
+            analyze_pscs_scene.process_cpu_window(sample, 1000, 2000)
+        sample.write_text("\n".join([header] + [x.replace("client,12", "client,11")
+                        for x in rows[1:]] + ["2,1400,host,22,ok,0.25,100,200"]) + "\n",
+                          encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Non-monotonic"):
+            analyze_pscs_scene.process_cpu_window(sample, 1000, 2000)
+
+    def test_external_cpu_reports_partial_coverage_without_guessing(self):
+        sample = Path(self.client.parent) / "process-short.csv"
+        sample.write_text(
+            "sample,tick_ms,role,pid,status,cpu_cores,private_bytes,working_set_bytes\n"
+            "0,1000,client,11,ok,,100,200\n"
+            "0,1000,host,22,ok,,100,200\n"
+            "1,1500,client,11,ok,0.2,100,200\n"
+            "1,1500,host,22,ok,0.3,100,200\n", encoding="utf-8")
+        result = analyze_pscs_scene.process_cpu_window(sample, 1000, 5000)
+        self.assertEqual(result["roles"]["client"]["window_coverage_ratio"], 0.125)
+        self.assertIn("Missing or partial CPU coverage for scene.", result["warnings"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
