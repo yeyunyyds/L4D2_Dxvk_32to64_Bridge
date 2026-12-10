@@ -1,0 +1,56 @@
+name: IPC 3.0 Candidate 12 session contracts
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/packet.h'
+      - 'experiments/ipc-3.0/core/replies.h'
+      - 'tests/ipc-3.0/session_contract.cpp'
+      - 'scripts/run_pscs_session_contract.py'
+      - '.github/workflows/ipc-3-session-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/prepare_pscs_dispatch.py
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\session_contract.cpp /Fe:work\pscs-upload\session32.exe /link /LARGEADDRESSAWARE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /W3 /DNOMINMAX /Iwork\pscs-upload\include tests\ipc-3.0\session_contract.cpp /Fe:work\pscs-upload\session64.exe
+      - run: python scripts/run_pscs_session_contract.py --client work/pscs-upload/session32.exe --host work/pscs-upload/session64.exe --out work/pscs-upload/session-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-session-windows
+          path: work/pscs-upload/session-evidence/
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/prepare_pscs_dispatch.py
+      - run: g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pthread -Iwork/pscs-upload/include tests/ipc-3.0/session_contract.cpp -o work/pscs-upload/session
+      - run: python3 scripts/run_pscs_session_contract.py --client work/pscs-upload/session --host work/pscs-upload/session --out work/pscs-upload/session-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-session-linux
+          path: work/pscs-upload/session-evidence/

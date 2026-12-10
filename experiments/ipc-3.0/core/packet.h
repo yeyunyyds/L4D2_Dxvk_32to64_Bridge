@@ -10,11 +10,55 @@ namespace pscs_core {
 using ldb_full::Descriptor;
 using ldb_full::UploadPool;
 
+// Bounded wait using the same forward credits as the original production pool.
+class UploadWait {
+  Channel& channel;
+  StreamWriter& writer;
+  uint32_t timeout;
+  uint32_t waits=0;
+  bool alive()const{
+    return channel.healthy()&&!channel.shared().cold.consumerClosed.load(std::memory_order_acquire);
+  }
+  template<class F> bool waitFor(F&& attempt){
+    if(!alive())return false;
+    if(attempt())return true;
+    writer.flush();
+    ++waits;
+    Metrics metrics;
+    bool success=false;
+    const auto r=channel.wait(true,[&]{
+      return !alive()||success||(success=attempt());
+    },timeout,128,channel.shared().cold.consumerPid.load(std::memory_order_acquire),metrics);
+    // Ownership remains with the caller if an attempt succeeded. It must
+    // separately check health before publishing; never lose an allocated lease.
+    return success&&r==ldb_ipc_v2::Result::Success;
+  }
+public:
+  UploadWait(Channel& ch,StreamWriter& w,uint32_t timeoutMs=2000)
+    :channel(ch),writer(w),timeout(timeoutMs){require(timeoutMs>0,"upload wait budget");}
+  bool allocate(UploadPool& pool,uint32_t bytes,Descriptor& out){
+    if(!bytes||bytes>pool.capacity())return false;
+    bool owned=false;
+    try{
+      const bool ok=waitFor([&]{return owned=pool.allocate(bytes,out);});
+      if(ok&&alive())return true;
+    }catch(...){if(owned)pool.abort(out);throw;}
+    if(owned)pool.abort(out);
+    return false;
+  }
+  bool grow(UploadPool& pool,Descriptor& d,uint32_t bytes,bool borrowed){
+    if(!bytes||bytes>pool.capacity())return false;
+    return waitFor([&]{return pool.grow(d,bytes,borrowed);})&&alive();
+  }
+  uint32_t waitCount()const{return waits;}
+};
+
 // Generic inline bodies use the same 32-bit scalar and length-prefixed,
 // four-byte-aligned blob layout as existing bridge handlers. External bodies
 // carry ONLY the production upload descriptor in the new record.
 class PacketBuilder {
   UploadPool& pool;
+  UploadWait* backpressure;
   std::array<uint8_t,MaxBody> local{};
   Descriptor lease{};
   uint32_t used=0;
@@ -27,21 +71,21 @@ class PacketBuilder {
     if(!external&&total<=MaxBody&&!reserve)return true;
     if(!external){
       Descriptor d{};
-      if(!pool.allocate(total,d))return false;
+      if(!(backpressure?backpressure->allocate(pool,total,d):pool.allocate(total,d)))return false;
       lease=d;external=true;
       if(used)std::memcpy(pool.pointer(lease),local.data(),used);
       lease.bytes=used;
       return true;
     }
     lease.bytes=used;
-    return pool.grow(lease,total,borrowed);
+    return backpressure?backpressure->grow(pool,lease,total,borrowed):pool.grow(lease,total,borrowed);
   }
   static uint32_t blobWire(uint32_t n){
     require(n<=UINT32_MAX-7,"blob length");
     return 4+((n+3)&~3u);
   }
 public:
-  explicit PacketBuilder(UploadPool& p):pool(p){}
+  explicit PacketBuilder(UploadPool& p,UploadWait* wait=nullptr):pool(p),backpressure(wait){}
   PacketBuilder(const PacketBuilder&)=delete;
   PacketBuilder& operator=(const PacketBuilder&)=delete;
   ~PacketBuilder() noexcept{
