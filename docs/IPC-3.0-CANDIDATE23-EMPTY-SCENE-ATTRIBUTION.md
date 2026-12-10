@@ -27,6 +27,18 @@ Require the normal experimental Native release workflow and Native hotpath workf
 
 The [new offline analyzer workflow](../.github/workflows/ipc-3-scene-attribution.yml) runs pure Python regression cases on Windows and Linux, including an actual complete-snapshot parser and role/window/backend-missing assertions. None of those CI paths execute real L4D2 rendering, so **no in-game improvement is claimed**.
 
+## Verified Candidate 23 build and external continuation
+
+The Native diagnostic parity edit was verified in the following **passing** Windows CI runs at `d86a4c7bf1c1b9a6760cd4863db77bed1901793b`:
+
+- [Native full IPC regression, x86/x64 Release build and matched three-binary package](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48644388844); build identity `ldb-pscs-native-dev+d70291d9db94a2b4`. [Experimental package artifact](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48644388844/artifacts/16454912203).
+- [Matched Native/compat and interleaved hotpath regression](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48644388884); this scalar fixture does not run the actual game's Host renderer.
+- [Offline scene analyzer Windows/Linux checks](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48644717792).
+
+[Candidate 24](IPC-3.0-CANDIDATE24-EXTERNAL-CPU-SCENES.md) adds an independently tested, opt-in external Windows process CPU sampler and matching offline CPU/Host/API-wait interval analysis; it makes **no changes to the qualified Candidate 23 game binaries**.
+
+No game performance claim was established by the CI runs. The artifact is experimental only and must not be mixed with any other Client/Host build identities.
+
 ## Minimal matched empty-scene measurement, only if game test is desired
 
 Run two independent comparisons, with identical map/viewpoint/resolution/model setup, ReShade/plugins and DXVK version:
