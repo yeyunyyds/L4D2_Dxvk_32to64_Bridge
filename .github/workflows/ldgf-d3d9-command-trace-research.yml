@@ -23,6 +23,22 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic plugins/host/tests/ldgf_command_trace_core_test.cpp -o /tmp/ldgf-command-core
           /tmp/ldgf-command-core
+  pinned-upstream-overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact base LDB patch against pinned upstream source
+        run: |
+          python scripts/prepare_bridge.py --source "$RUNNER_TEMP/ldgf-upstream"
+          python scripts/apply_ldgf_d3d9_command_trace.py --source "$RUNNER_TEMP/ldgf-upstream" --check
+      - name: Apply and exactly revert D3D9 Client method observation overlay
+        run: |
+          python scripts/apply_ldgf_d3d9_command_trace.py --source "$RUNNER_TEMP/ldgf-upstream"
+          python scripts/apply_ldgf_d3d9_command_trace.py --source "$RUNNER_TEMP/ldgf-upstream"
+          python scripts/apply_ldgf_d3d9_command_trace.py --source "$RUNNER_TEMP/ldgf-upstream" --remove
+          python scripts/apply_ldgf_d3d9_command_trace.py --source "$RUNNER_TEMP/ldgf-upstream" --check
+          git -C "$RUNNER_TEMP/ldgf-upstream" apply --reverse --check "$GITHUB_WORKSPACE/patches/l4d2-bridge.patch"
   windows-x86:
     runs-on: windows-latest
     timeout-minutes: 12
