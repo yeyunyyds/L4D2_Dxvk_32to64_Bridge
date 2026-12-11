@@ -1,0 +1,74 @@
+name: IPC 3.0 C63 real Host opt-in v5 upload overlay compile
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_c63_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h'
+      - '.github/workflows/ipc-3-c63-real-host-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-paired-bridge-build:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: ldb/.deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: MSVC x86-x64 Bridge build requirements
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Prepare authentic public Bridge and source-matched C53/C63 Host
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 upstream Bridge preparation failed' }
+          python ldb/.deps/ipc-v2-pr6/scripts/prepare_bridge.py --source ldb/.deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'C63 pinned IPC transport baseline preparation failed' }
+          python ldb/scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'C63 original Native Bridge overlay failed' }
+          python ldb/scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 C46 Host preparation failed' }
+          python ldb/scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 C50 original Draw overlay failed' }
+          python ldb/scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 C51 v3 resource Host overlay failed' }
+          python ldb/scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 C53 shared Host resource map failed' }
+          python ldb/scripts/prepare_pscs_c63_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 source-locked real Host upload aggregator failed' }
+          python ldb/scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 frozen matched protocol identity failed' }
+          python ldb/scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C63 Host v3 receipt compatibility damaged' }
+          python -c "from pathlib import Path; s=Path('ldb/.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert 'LDB_C63_BUFFER_UPLOAD_V5' in s and 'c63HasPublishedTail' in s and 'C63_REAL_HOST_V5_MULTI_UNLOCK_BATCH_PASS' in s; print('C63_REAL_HOST_OPT_IN_SOURCE_INTEGRATION_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'C63 source integration missing' }
+      - name: Build actual matched x64 Host, x86 Client and x86 Host Release binaries
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./ldb/scripts/build_ipc_full.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'C63 actual matched Bridge Release compile failed' }
+          Write-Host 'C63_REAL_X64_HOST_AND_X86_CLIENT_COMPILE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c63-OPTIN-X64-HOST-COMPILE-NOT-GAME-${{ github.run_id }}
+          path: |
+            ldb/work/pscs-c63-host/overlay-manifest.json
+            ldb/work/ipc-full-build.json
+          if-no-files-found: warn
