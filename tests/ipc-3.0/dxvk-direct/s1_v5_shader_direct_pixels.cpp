@@ -289,6 +289,82 @@ void run(HMODULE module) {
       check(d->EndScene(),"S1 negative EndScene");
       require(pixels(d.p,rt.p,sys.p)!=baseline,
               "S1 v5 constant mutation is not visible in rendered pixels");
+      // Adversarial preflight matrix: every case has an earlier native
+      // RenderState record that would be observable if execution started.
+      // The state is deliberately different from the batch's first record.
+      auto rejectedCase=[&](const std::vector<uint8_t>& sample,
+                            uint32_t declaredCount,
+                            const char* label) {
+        check(d->SetRenderState(D3DRS_ZENABLE,TRUE),
+              "S1 set state before refused native batch");
+        uint32_t attempted=999u;
+        const auto rejected=receiver->submit(d.p,Object,sample.data(),
+            static_cast<uint32_t>(sample.size()),declaredCount,
+            refs,4,results,16,&attempted);
+        require(rejected==ldb_s1v5::Status::Unsupported && attempted==0,
+                label);
+        DWORD zEnable=0;
+        check(d->GetRenderState(D3DRS_ZENABLE,&zEnable),
+              "S1 read back Z state after rejected native batch");
+        require(zEnable==TRUE,"S1 rejected native batch modified prior state");
+        float v[4]{},p[4]{};
+        check(d->GetVertexShaderConstantF(5,v,1),
+              "S1 rejected native batch VS readback");
+        check(d->GetPixelShaderConstantF(2,p,1),
+              "S1 rejected native batch PS readback");
+        require(std::memcmp(v,wrongShift,16)==0 &&
+                std::memcmp(p,wrongTint,16)==0,
+                "S1 rejected native batch modified shader constants");
+      };
+      // Locate the two float constant packets without assuming adjacency.
+      auto recordOffset=[&](uint16_t opcode)->size_t {
+        size_t position=0;
+        while(position<native.size()) {
+          ldb_s1v5::Record header{};
+          std::memcpy(&header,native.data()+position,sizeof(header));
+          if(header.opcode==opcode)return position;
+          position+=sizeof(header)+header.bytes;
+        }
+        throw std::runtime_error("S1 missing original float constant record");
+      };
+      const size_t vsOffset=recordOffset(ldb_s1v5::VertexConstF);
+      const size_t psOffset=recordOffset(ldb_s1v5::PixelConstF);
+      auto invalidU32=[&](size_t packet,size_t argument,uint32_t value,
+                          const char* description) {
+        auto bad=native;
+        std::memcpy(bad.data()+packet+sizeof(ldb_s1v5::Record)+argument,
+                    &value,sizeof(value));
+        rejectedCase(bad,11,description);
+      };
+      invalidU32(vsOffset,4,0u,"S1 rejects empty native VS constants");
+      invalidU32(vsOffset,4,2u,"S1 rejects truncated native VS constants");
+      invalidU32(vsOffset,4,15u,"S1 rejects oversized native VS constants");
+      invalidU32(vsOffset,0,0xffffffffu,
+                 "S1 rejects overflow native VS constant start");
+      invalidU32(vsOffset,0,256u,
+                 "S1 rejects native VS constant beyond conservative cap");
+      invalidU32(psOffset,0,224u,
+                 "S1 rejects native PS constant beyond conservative cap");
+      auto badHeader=native;
+      ldb_s1v5::Record wrongObject{};
+      std::memcpy(&wrongObject,badHeader.data(),sizeof(wrongObject));
+      wrongObject.object^=0x40000000u;
+      std::memcpy(badHeader.data(),&wrongObject,sizeof(wrongObject));
+      rejectedCase(badHeader,11,
+                   "S1 rejects object mismatch before prefix effects");
+      badHeader=native;
+      ldb_s1v5::Record badLength{};
+      std::memcpy(&badLength,badHeader.data()+vsOffset,sizeof(badLength));
+      badLength.bytes=23; // unaligned, truncated native float4 payload
+      std::memcpy(badHeader.data()+vsOffset,&badLength,sizeof(badLength));
+      rejectedCase(badHeader,11,
+                   "S1 rejects misaligned float payload before prefix effects");
+      badHeader=native;
+      badHeader.push_back(0x5au);
+      rejectedCase(badHeader,11,
+                   "S1 rejects trailing garbage before prefix effects");
+      std::printf("S1_REAL_DXVK_V5_ADVERSARIAL_ZERO_SIDE_EFFECT_PASS "
+                  "cycle=%u cases=9\\n",cycle);
       // A tampered constant count must be rejected BEFORE the first opcode.
       auto malformed=native;
       cursor=0;
