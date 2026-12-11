@@ -91,6 +91,44 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(profile["runs_with_draw"],3)
         self.assertEqual(profile["run_record_length"]["max"],2)
 
+    def test_native_v5_range_limit_and_unknown_payload_are_distinct(self):
+        sample=[
+            event(1,105),
+            event(2,142,constant_start=5,constant_count=14,
+                  payload_bytes=232),
+            event(3,130),
+            event(4,142,constant_start=5,constant_count=15,
+                  payload_bytes=248),
+            event(5,142,constant_start=255,constant_count=2,
+                  payload_bytes=40),
+            event(6,157,constant_start=2,constant_count=1,
+                  payload_bytes=12),
+            event(7,157),
+            event(8,129)
+        ]
+        out=analyze(records(sample))
+        p=out["profiles"]["s1-v5"]
+        self.assertEqual(p["barriers_by_reason"]
+                         ["v5_constant_over_14_vectors"],1)
+        self.assertEqual(p["barriers_by_reason"]
+                         ["v5_constant_register_out_of_range"],1)
+        self.assertEqual(p["barriers_by_reason"]
+                         ["v5_constant_record_bytes_mismatch"],1)
+        self.assertEqual(p["unknown_constant_payload_records"],1)
+        self.assertEqual(p["opcode_eligible_records"],5)
+        self.assertEqual(p["run_record_length"]["max"],3)
+        self.assertIsNone(out["observed_draw_route_coverage"]["direct_draw_share"])
+
+    def test_constant_metadata_invalid_types_rejected(self):
+        for case in (
+            event(1,142,constant_start=-1),
+            event(1,157,constant_count="14"),
+            event(1,142,payload_bytes=0.5),
+            event(1,113,texture_stage=True),
+        ):
+            with self.subTest(case=case),self.assertRaises(ValueError):
+                analyze(records([case]))
+
     def test_native_128_record_limit_is_flagged_not_assumed_fallback(self):
         sample=[event(i,105) for i in range(1,131)]
         sample.append(event(131,129))
