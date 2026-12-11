@@ -4,6 +4,7 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_native_hotpath.py'
+      - 'experiments/ipc-3.0/core/c39_native_observer.h'
       - 'scripts/run_ipc_full_tests.py'
       - 'scripts/run_pscs_native_matched.py'
       - 'scripts/run_pscs_native_startup.py'
@@ -72,6 +73,10 @@ jobs:
           Push-Location .deps/dxvk-remix/bridge
           try {
             foreach ($arch in @('x86','x64')) {
+              # Only this non-publishing compilation enables C39 for the x86 Client.
+              # Native package production remains default-off.
+              if ($arch -eq 'x86') { $env:CL = '/DLDB_PSCS_C39_DRY_RUN=1' }
+              else { Remove-Item Env:CL -ErrorAction SilentlyContinue }
               $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _pscsNative_$arch --buildtype release --backend ninja; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _pscsNative_$arch; & meson compile -C _pscsNative_$arch; exit `$LASTEXITCODE"
               & powershell.exe -NoProfile -Command $cmd
               if ($LASTEXITCODE -ne 0) { throw "actual bridge $arch" }
