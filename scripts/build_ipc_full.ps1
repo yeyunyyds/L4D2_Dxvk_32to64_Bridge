@@ -5,10 +5,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $receipt = Get-Content "$root/work/ipc-full-build.json" -Raw | ConvertFrom-Json
 $env:L4D2_BRIDGE_BUILD_ID = $receipt.build_id
+# Diagnostic mode is opt-in by receipt and applies to the x86 Client only.
+$diagnostic = $receipt.variant -eq 'pscs-native-c41-diagnostic'
+if ($diagnostic -and ($receipt.diagnostic_compile_definition -ne 'LDB_PSCS_C39_DRY_RUN=1' -or !$receipt.diagnostic_enabled)) {
+  throw 'Invalid C41 diagnostic receipt'
+}
 Push-Location "$root/.deps/dxvk-remix/bridge"
 try {
   foreach ($arch in @('x64','x86')) {
-    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
+    $diagnosticCppArgs = if ($diagnostic -and $arch -eq 'x86') { ' -Dcpp_args=/DLDB_PSCS_C39_DRY_RUN=1' } else { '' }
+    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja$diagnosticCppArgs; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
     & powershell.exe -NoProfile -Command $command
     if ($LASTEXITCODE -ne 0) { throw "Full Release build failed: $arch" }
   }
