@@ -64,8 +64,79 @@ public VS/PS constants, submits correct values in one native Draw batch,
 then checks full pixels and `Get*ShaderConstantF` state. A variant with
 mutated *native constant payloads* must paint different pixels. Invalid
 constant count must reject with `executed=0`; v3/v4/v5 exports must all
-remain independently negotiable. **Not validated until a green exact-head
-real MSVC+DXVK+Lavapipe job including the v5 executable**.
+remain independently negotiable. **Validated** by real DXVK/Lavapipe Windows CI #48895606100; its
+exact source SHA and scope are recorded below.
+
+## Strategy 2.0 sync: Remote-DXVK, S1 continuous-render execution
+
+The controlling plan is [IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md at
+\`experimental/ipc-3.0-pscs\`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/experimental/ipc-3.0-pscs/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md),
+content blob SHA \`fa736a3f0573ddff3859efc27d78abd5c29d1c2e\`, **version 2.0,
+2026-12-11**. The integration branch owns the roadmap; no old local
+subnode copy overrides that plan. S1 supplies proven isolated render
+semantics and the evidence needed to choose the next opcode **by measured
+frequency/cost of interruptions**, not by ability to grow the opcode list.
+
+### Second independent real-DXVK validation: v5 direct VS/PS constants
+
+[S1 Windows CI #48895606100](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48895606100)
+is **SUCCESS** at commit \`170c09ec582c0313e1ab96bcf75477207599f7a6\`.
+This is the pinned public x64 DXVK DLL built using MSVC and executed
+against Lavapipe, **not** a paired Bridge or real-game benchmark.
+
+- \`S1_REAL_DXVK_V3_V4_V5_SEPARATE_EXPORT_ABI_PASS\`: all three independently
+  negotiated capabilities remain present; v3 and v4 are unchanged.
+- Four \`S1_REAL_DXVK_V5_DIRECT_SHADER_CONSTANT_PIXEL_PARITY_PASS\` events:
+  128×128 full-frame equality to ordinary D3D9, 5,253 colored pixels,
+  identical hash \`4d0dc1af4fa23e6d\`, VS register c5 + PS register c2.
+- \`S1_REAL_DXVK_V5_SHADER_CONSTANT_NEGATIVE_CONTROL_PASS\`: modifying only
+  the **native batch constant values** changes pixels; malformed constant
+  count rejects with \`executed=0\`. Public D3D9 getters read back
+  the values actually written by the native receiver.
+- Previously proven v4 direct texture/StateBlock boundary and original
+  scalar constant-sensitive tests re-ran and passed in the same job.
+
+An additional v5 adversarial gate was subsequently authored at commit
+\`f2024cdad433cd3db4f72f7aef8ba6d73e5e83ad\`: checks nine separate
+wrong-size, range, count, object and trailing-garbage cases. Before each
+test the Draw-state and VS/PS registers are primed to detect partial
+mutation. **This extension is not proven until a separate exact-head
+Windows job logs \`S1_REAL_DXVK_V5_ADVERSARIAL_ZERO_SIDE_EFFECT_PASS\`.**
+
+### Read-only contiguous execution / barrier evidence
+
+The version-2.0 offline tool \`scripts/s1_direct_coverage.py\` accepts an
+**existing, ordered JSONL snapshot** with \`seq\`, \`frame\`,
+\`device\`, \`opcode\` and optionally \`epoch\`, \`preflight_ok\`,
+\`route\`, \`fallback_reason\`, \`fallback_wall_ns\`.
+It cannot capture, replay, change, or time a running game. It exposes
+stage-specific *opcode* eligible-record share, consecutive intervals
+with Draw, interval length, draw density, 128-record-boundary risk, and
+explicit fallback reasons with separate sample distributions. An
+**observed** direct Draw share is included **only** if every Draw in
+the capture is labeled by the recorder. Missing costs are \`null\`;
+overlapping timings are never summed to manufacture frame savings.
+
+- v3: state, sampler, stream, VB/IB, VS/PS, Draw.
+- v4: v3 plus texture opcode 113.
+- S1 v5: v4 plus VS/PS float constants opcodes 142/157.
+- All other opcodes remain **barriers** in the static profile, not assumed
+  irrelevant or safely removable. \`preflight_ok=false\` forces a barrier
+  despite otherwise eligible opcode.
+- Synthetic tests at \`tests/ipc-3.0/dxvk-direct/s1_coverage_probe.py\`
+  check three profile differences, route nullability, malformed input
+  rejection, interleaved frame/device boundaries, and 128-record limits.
+  CI \`.github/workflows/ipc-3-s1-coverage.yml\` is a cheap independent
+  Python gate; its generated artifact is explicitly **synthetic, not
+  evidence of actual game workload**.
+
+**Immediate M/S4 integration request:** when low-overhead route evidence
+is available, preserve the true original sequence with frame/device/Reset
+generation and Draw route. Capture only at a known low-overhead point;
+do not turn on per-Draw string logs for formal timing. Feed existing
+snapshots to this standalone analyzer, then prioritize only interruptions
+with both measured frequency and independently attributable cost.
+S1 does not edit M/S4 runtime instrumentation or common Host routing.
 
 ## Evidence interpretation / known gaps
 
@@ -79,8 +150,8 @@ establishes the independent x64 DXVK S1 gate. Early CI
 issues, not evidence that rendering or the v4 implementation is correct.
 The isolated S1 workflow is the authoritative status source.
 
-Unproven: genuine paired x86 Client/x64 Host dispatch of v4 texture
-commands; direct shader constants; native StateBlock protocol;
+Unproven: genuine paired x86 Client/x64 Host dispatch of S1 v5 shader
+constants; native StateBlock protocol;
 failing Reset/device loss and concurrent release; all texture kinds
 and multiple texture stages; any game/frametime improvement. Existing
 C60 paired-Bridge Reset pixels still used **legacy** SetTexture.
