@@ -164,6 +164,8 @@ int main(int argc,char** argv) {
       Com<ID3DBlob> vsCode,psCode;
       compile(fn,VsText,"vs_3_0",vsCode);
       compile(fn,PsText,"ps_3_0",psCode);
+      vsCode.p->Release();vsCode.p=nullptr;
+      psCode.p->Release();psCode.p=nullptr;
       FreeLibrary(compiler);
       std::puts("C59_X86_HLSL_VS3_PS3_REAL_COMPILER_PASS");
       return 0;
@@ -231,6 +233,10 @@ int main(int argc,char** argv) {
       checked(device->Present(nullptr,nullptr,nullptr,nullptr),"C59 Present");
     }
     DestroyWindow(win);
+    // Both compiled bytecode Blobs use the compiler DLL's COM vtables.
+    // Never FreeLibrary until the last Blob has been Released.
+    vsCode.p->Release();vsCode.p=nullptr;
+    psCode.p->Release();psCode.p=nullptr;
     FreeLibrary(compiler);
     std::puts("C59_REAL_BRIDGE_NON_NULL_VS_PS_RESET_REBIND_LIFECYCLE_PASS");
     FreeLibrary(bridge);
