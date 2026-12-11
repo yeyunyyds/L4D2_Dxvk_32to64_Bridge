@@ -16,17 +16,21 @@ struct OwnedUpdate {
   uint32_t kind=0;
   uint32_t offset=0;
   uint32_t flags=0;
-  std::vector<uint8_t> bytes;
+  uint32_t length=0;
+  uint32_t arenaOffset=0;
 };
 enum class FlushResult { Empty, Complete, Reject, Partial };
 class Pending {
   std::vector<OwnedUpdate> updates_;
+  // All small IPC payloads share ONE growable allocation rather than a heap
+  // allocation per Unlock. Cleared batches retain capacity for reuse.
+  std::vector<uint8_t> byteArena_;
   uint32_t total_=0;
 public:
   bool empty() const {return updates_.empty();}
   uint32_t count() const {return static_cast<uint32_t>(updates_.size());}
   uint32_t totalBytes() const {return total_;}
-  void clear() {updates_.clear(); total_=0;}
+  void clear() {updates_.clear(); byteArena_.clear(); total_=0;}
   bool canAppend(uint32_t length) const {
     return length && length<=ldb_c62::MaxSingleBytes &&
       updates_.size()<ldb_c62::MaxUpdates &&
@@ -43,19 +47,25 @@ public:
        !canAppend(size))return false;
     OwnedUpdate u{};
     u.uid=uid;u.id=id;u.kind=kind;u.offset=offset;u.flags=flags;
+    const auto old=byteArena_.size();
+    u.arenaOffset=static_cast<uint32_t>(old);
+    u.length=size;
     try {
       const auto* begin=static_cast<const uint8_t*>(data);
-      u.bytes.assign(begin,begin+size);
+      byteArena_.insert(byteArena_.end(),begin,begin+size);
       updates_.push_back(std::move(u));
-    }catch(...){return false;} // no incomplete record published
+    }catch(...){
+      byteArena_.resize(old);
+      return false; // no incomplete record published
+    }
     total_+=size;
     return true;
   }
   template<class Resolver,class Submit>
   FlushResult flush(Resolver&& resolve,Submit&& submit) {
     if(empty())return FlushResult::Empty;
-    // Stable byte pointers are constructed AFTER all copies and moves.
-    // Do not let the incoming producer reuse PSCS blocks after this point.
+    // Stable byte pointers are constructed AFTER all arena growth.
+    // No source PSCS or SharedHeap pointer survives into the submission.
     std::vector<ldb_c62::Update> desc;
     try {desc.reserve(updates_.size());}
     catch(...){return FlushResult::Reject;}
@@ -63,8 +73,8 @@ public:
       IUnknown* pointer=resolve(u.id,u.kind);
       if(!pointer)return FlushResult::Reject;
       desc.push_back({u.id,u.kind,u.offset,
-        static_cast<uint32_t>(u.bytes.size()),u.flags,
-        pointer,u.bytes.data()});
+        u.length,u.flags,
+        pointer,byteArena_.data()+u.arenaOffset});
     }
     uint32_t executed=0;
     const auto outcome=submit(desc.data(),static_cast<uint32_t>(desc.size()),
