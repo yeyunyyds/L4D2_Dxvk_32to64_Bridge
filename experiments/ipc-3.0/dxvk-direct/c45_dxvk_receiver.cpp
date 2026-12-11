@@ -22,7 +22,7 @@ bool preflight(const uint8_t* raw, uint32_t size, uint32_t count,
     cursor += sizeof(h);
     const uint32_t words = h.opcode == SetRenderState ? 2u :
                            h.opcode == SetSamplerState ? 3u : 0u;
-    if (!words || h.lane != NativeLane || !h.uid ||
+    if (!words || h.lane != NativeLane ||
         h.object != expectedId || h.bytes != words*4 ||
         h.bytes > size-cursor)
       return false;
