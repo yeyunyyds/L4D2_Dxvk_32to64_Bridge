@@ -16,6 +16,9 @@ SWITCH="LDB_PSCS_C46_HOST_DIRECT=1"
 def freeze(receipt:dict,files:dict)->dict:
     if receipt.get("variant")!="pscs-native" or receipt.get("gameplay_validated"):
         raise ValueError("C46 must derive only from unvalidated PSCS Native")
+    protocol=receipt.get("protocol_source_sha256","")
+    if len(protocol)!=64 or any(c not in "0123456789abcdef" for c in protocol):
+        raise ValueError("C46 invalid frozen protocol digest")
     sources=receipt.get("source_hashes",{})
     for name in (RECEIVER,SERVER,QUEUE,BRIDGE):
         content=files.get(name)
