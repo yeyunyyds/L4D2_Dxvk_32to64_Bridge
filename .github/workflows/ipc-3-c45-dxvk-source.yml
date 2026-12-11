@@ -1,0 +1,29 @@
+name: IPC 3.0 C45 custom DXVK scalar source preparation
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c45_*'
+      - 'scripts/prepare_c45_dxvk_scalar.py'
+      - 'tests/test_c45_dxvk_source.py'
+      - '.github/workflows/ipc-3-c45-dxvk-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scalar-source-preflight:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check fail-closed fixture tests
+        run: python3 -m unittest discover -s tests -p test_c45_dxvk_source.py -v
+      - name: Fetch exact official DXVK v2.6.1 source
+        run: git clone --branch v2.6.1 --depth 1 https://github.com/doitsujin/dxvk.git .deps/c45-dxvk
+      - name: Prepare modified DXVK source (not a binary)
+        run: python3 scripts/prepare_c45_dxvk_scalar.py --dxvk-dir .deps/c45-dxvk
+      - name: Check generated export, device marker and source list
+        run: |
+          grep -q 'LdbDxvkQueryScalarV2' .deps/c45-dxvk/src/d3d9/d3d9_main.cpp
+          grep -q 'DeviceMarker' .deps/c45-dxvk/src/d3d9/d3d9_device.cpp
+          grep -q 'c45_dxvk_scalar.cpp' .deps/c45-dxvk/src/d3d9/meson.build
+          grep -q 'LDB_C45_PROTOCOL_FINGERPRINT' .deps/c45-dxvk/src/d3d9/c45_dxvk_identity.h
