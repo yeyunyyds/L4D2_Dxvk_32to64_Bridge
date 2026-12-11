@@ -4,6 +4,9 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'experiments/ipc-3.0/core/draw_state_compactor.h'
+      - 'experiments/ipc-3.0/core/c39_native_observer.h'
+      - 'tests/ipc-3.0/c39_native_observer.cpp'
+      - 'scripts/prepare_pscs_native_build.py'
       - 'tests/ipc-3.0/draw_state_compactor.cpp'
       - 'scripts/check_c38_submission.py'
       - 'tests/test_c38_submission.py'
@@ -29,6 +32,18 @@ jobs:
         run: cmake --build work/c36-draw-compaction --config Release --parallel 2
       - name: Run deterministic and randomized semantic equivalence contracts
         run: ctest --test-dir work/c36-draw-compaction -C Release --output-on-failure
+      - name: Confirm C39 dry-run stays compile-time OFF without suppression
+        shell: python
+        run: |
+          from pathlib import Path
+          source=Path('scripts/prepare_pscs_native_hotpath.py').read_text()
+          assert 'defined(LDB_PSCS_C39_DRY_RUN) && LDB_PSCS_C39_DRY_RUN' in source
+          assert 'dry.note(uid,' in source
+          assert source.index('ok=q->submitNative(') < source.index('dry.note(uid,')
+          assert source.index('dry.note(uid,') < source.index('++s_cmdUID;++s_cmdCounter;')
+          assert 'LDB_PSCS_C39_DRY_RUN = 1' not in source
+          assert 'C39NativeObserver' in Path('experiments/ipc-3.0/core/c39_native_observer.h').read_text()
+          print('C39_COMPILE_DISABLED_READONLY_SEAM_PASS')
       - name: Audit original Client mutex UID and Host optional reply seams (C38)
         run: python scripts/check_c38_submission.py
       - name: Run C38 fail-closed mutation regression tests
