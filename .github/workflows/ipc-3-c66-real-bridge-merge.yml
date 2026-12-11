@@ -123,6 +123,7 @@ jobs:
           install_lavapipe: true
           install_swiftshader: false
           cache: true
+          github_token: ${{ github.token }}
       - name: C62 live dynamic VB/IB DISCARD/NOOVERWRITE upload CPU and pixel parity
         shell: pwsh
         run: |
