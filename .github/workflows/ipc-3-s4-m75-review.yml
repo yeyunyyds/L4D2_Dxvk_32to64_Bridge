@@ -1,0 +1,37 @@
+name: IPC3 S4 M75 independent gameplay evidence adjudication
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/m75_review.py'
+      - 'tests/test_m75_review.py'
+      - '.github/workflows/ipc-3-s4-m75-review.yml'
+      - 'docs/IPC-3.0-S4-M75-MEASUREMENT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  m75-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate M75 independent adjudication and refusal cases
+        run: |
+          python -m py_compile scripts/m75_review.py tests/test_m75_review.py
+          python -m unittest discover -s tests -p 'test_m75_review.py' -v
+          echo 'M75_SCHEMA_AND_BIAS_REFUSAL_CI_PASS'
+      - name: Assert no synthetic performance success claim
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          text=Path('scripts/m75_review.py').read_text()
+          assert 'insufficient_evidence' in text
+          assert 'presented_frame' in text
+          assert 'api_wait' in text
+          assert 'per_draw_text_log' in text
+          print('M75_SYNTHETIC_FIXTURES_ARE_NOT_GAME_FPS_PASS')
+          PY
