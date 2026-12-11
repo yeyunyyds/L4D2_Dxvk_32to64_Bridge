@@ -13,7 +13,7 @@ static void require(bool v,const char* why) {
 static Record mk(Op op,uint32_t uid,uint32_t dev=1,uint32_t first=0,
                  uint32_t count=0,uint32_t bytes=0,uint32_t wire=24,
                  uint32_t resource=0,uint32_t epoch=0) {
-  return {op,uid,dev,first,count,bytes,wire,resource,epoch};
+  return {op,uid,dev,first,count,bytes,wire,resource,epoch,true};
 }
 static void deterministic() {
   PublicationAudit a;
@@ -50,6 +50,8 @@ static void deterministic() {
   a.published(mk(Op::Reset,113));
   a.published(mk(Op::Texture,114,1,0,1,0,20,11,5));
   a.attemptFailed();
+  a.physicalPublish(128);
+  a.physicalPublish(256);
   a.forced(ForceReason::Draw);
   a.forced(ForceReason::SynchronousQuery);
   a.cost(Cost::ClientSubmitCPU,840);
@@ -81,8 +83,20 @@ static void deterministic() {
           n.fences[size_t(Fence::StateBlock)]==1 &&
           n.fences[size_t(Fence::Failed)]==1,
           "S2 state/readback/failed barrier accounting");
+  require(n.physicalPublishedBlocks==2&&n.physicalPublishedBytes==384&&
+          n.wireRecordsMeasured==n.actualPublished&&
+          n.wireRecordsUnknown==0,
+          "S2 physical IPC block byte measurements separate from logical sends");
   require(n.publishedPayloadBytes==64,
           "S2 only real payload bytes from shader accepted");
+  PublicationAudit absent;
+  auto unmeasured=mk(Op::Texture,7,1,1,1,0,64,21,1);
+  unmeasured.wireMeasured=false;
+  absent.published(unmeasured);
+  const auto missing=absent.snapshot();
+  require(missing.wireRecordsUnknown==1&&missing.wireRecordsMeasured==0&&
+          missing.publishedWireBytes==0&&missing.physicalPublishedBlocks==0,
+          "S2 missing actual byte measurement cannot be mistaken for zero");
   std::cout<<"S2_CLIENT_AUDIT_DETERMINISTIC_INVARIANTS_PASS\n";
 }
 static void shaderFencesAndWrap() {
