@@ -132,7 +132,16 @@ def do():
     const bool force = !ldb_c32::asynchronous(m_command)
       && !s_pWriterChannel->commands->canDeferInlineShaderConstants(m_command)
       && !c63DeferUnlock;""")
-    edit(UTIL/"util_bridgecommand.cpp",client_finish_overlay)
+    # This original Client source file was not touched by C39/C53 in the
+    # production overlay; add it to the source-frozen manifest exactly once.
+    client_finish=UTIL/"util_bridgecommand.cpp"
+    key=client_finish.relative_to(ROOT).as_posix()
+    if key in manifest:
+        raise RuntimeError("C63 expected fresh Client Command::finish source")
+    original=client_finish.read_bytes()
+    digest=hashlib.sha256(original).hexdigest()
+    manifest[key]={"before":digest,"after":digest}
+    edit(client_finish,client_finish_overlay)
 
     def host_overlay(old):
         s=once(old,'#include "ipc_full/c53_host_resource_snapshot.h"',
