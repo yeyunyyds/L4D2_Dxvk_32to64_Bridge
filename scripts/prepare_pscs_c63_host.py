@@ -114,9 +114,14 @@ def do():
       return GetEnvironmentVariableA("LDB_C63_HOST_PROOF",value,
           sizeof(value))==1 && value[0]=='1';
     }();
-    if(proof && count>1)
+    if(proof && count>1) {
       Logger::info("C63_REAL_HOST_V5_MULTI_UNLOCK_BATCH_PASS count="+
         std::to_string(count)+" bytes="+std::to_string(bytes));
+      static std::atomic<bool> afterResetLogged{false};
+      if(gC55RealHostResetSeen.load(std::memory_order_acquire) &&
+         !afterResetLogged.exchange(true,std::memory_order_relaxed))
+        Logger::info("C63_REAL_HOST_POST_RESET_V5_MULTI_UNLOCK_BATCH_PASS");
+    }
     return true;
   };
 #endif
