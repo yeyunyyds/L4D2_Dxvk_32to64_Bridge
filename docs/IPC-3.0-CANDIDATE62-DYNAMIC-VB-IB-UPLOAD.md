@@ -38,3 +38,7 @@ DXVK's public buffer Lock/Unlock wrappers both acquire a `D3D9DeviceLock` via `D
 - A high-pressure same-scene FPS/CPU benchmark separating Client/IPC, Host upload, DXVK and GPU costs. C62's single lock reduces **lock transitions** in the prototype, but it does **not yet eliminate per-update memcpy, DXVK staging transfers or x86→x64 transport**. Actual improvement magnitude cannot be inferred until those measurements exist.
 
 Avoid claiming performance gains based on successful synthetic pixels alone. Do not enable C62 in release or claim full dynamic VB/IB optimization until the actual game and host tests pass.
+
+## Actual build gates, 2026-12-11
+
+[Fast MSVC CI #48760612220](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48760612220) passed with `C62_SOURCE_LOCKED_NATIVE_VB_IB_BATCH_PROBE_PASS` and `C62_ACTUAL_MSVC_X64_BUFFER_UPLOAD_TEST_COMPILE_PASS`. This confirms the x64 standalone export/pixel probe sources actually compile. [Isolated modified-DXVK CI #48760466986](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48760466986) passed all C45/C48/C50/C51/C62 pinned source overlay steps, rebuilt actual DXVK x64 and passed the export negotiation step before entering the Lavapipe real-GPU test. **Do not mark live buffer-pixel equivalence successful until the C62 real DXVK Draw step completes.**
