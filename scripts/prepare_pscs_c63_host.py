@@ -92,6 +92,9 @@ def do():
     return c63ResolvedReceiver;
   };
   ldb_c63::Pending c63Pending;
+  uint64_t c63ExecutedBatches=0,c63ExecutedUpdates=0;
+  uint64_t c63ExecutedBytes=0,c63MultipleBatches=0,c63SingleBatches=0;
+  uint64_t c63MaxBatch=0,c63NativeQpcTicks=0;
   auto c63Flush=[&]()->bool {
     if(c63Pending.empty())return true;
     const auto* receiver=c63Receiver();
@@ -102,6 +105,8 @@ def do():
     IDirect3DDevice9* device=nullptr;
     const auto count=c63Pending.count();
     const auto bytes=c63Pending.totalBytes();
+    LARGE_INTEGER c63Start{},c63End{};
+    if(c63Requested)QueryPerformanceCounter(&c63Start);
     const auto outcome=c63Pending.flush(
       [&](uint32_t id,uint32_t kind)->IUnknown* {
         // The original x86 buffer IDs are resolved only in the x64 Host.
@@ -129,6 +134,17 @@ def do():
     if(outcome!=ldb_c63::FlushResult::Complete) {
       Logger::err("C63 Host v5 batch rejected/partially executed; stopping without scalar replay");
       return false;
+    }
+    if(c63Requested) {
+      QueryPerformanceCounter(&c63End);
+      ++c63ExecutedBatches;
+      c63ExecutedUpdates+=count;
+      c63ExecutedBytes+=bytes;
+      c63MaxBatch=std::max(c63MaxBatch,static_cast<uint64_t>(count));
+      if(count>1)++c63MultipleBatches;
+      else ++c63SingleBatches;
+      if(c63End.QuadPart>=c63Start.QuadPart)
+        c63NativeQpcTicks+=static_cast<uint64_t>(c63End.QuadPart-c63Start.QuadPart);
     }
     static const bool proof=[] {
       char value[4]{};
@@ -254,6 +270,30 @@ def do():
       done=true;
     }
 #endif""")
+        # Summarize actual Host v5 execution once. Unlike per-batch logs,
+        # this scales to high-frequency production-sized synthetic stress.
+        end_marker="  // Check if we exited the command processing loop unexpectedly while the bridge is still enabled"
+        if end_marker not in s:
+            raise RuntimeError("C63 original Host process-queue shutdown seam missing")
+        s=once(s,end_marker,
+          """#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+  if(c63Requested) {
+    LARGE_INTEGER c63Frequency{};
+    QueryPerformanceFrequency(&c63Frequency);
+    const double c63NativeMs=c63Frequency.QuadPart>0 ?
+      1000.0*static_cast<double>(c63NativeQpcTicks)/
+        static_cast<double>(c63Frequency.QuadPart):0.0;
+    Logger::info("C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches="+
+      std::to_string(c63ExecutedBatches)+
+      " updates="+std::to_string(c63ExecutedUpdates)+
+      " bytes="+std::to_string(c63ExecutedBytes)+
+      " multi="+std::to_string(c63MultipleBatches)+
+      " singleton="+std::to_string(c63SingleBatches)+
+      " max_batch="+std::to_string(c63MaxBatch)+
+      " native_submit_ms="+std::to_string(c63NativeMs));
+  }
+#endif
+"""+end_marker)
         return s
     edit(UTIL.parent/"server/main.cpp",host_overlay)
     for name in ("c62_upload_receiver.h","c63_host_upload_queue.h"):
