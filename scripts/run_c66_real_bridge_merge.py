@@ -182,10 +182,10 @@ def main():
             # measurements or imposing a synthetic FPS claim.
             if merged:
                 diagnostic = re.search(
-                    r"C66_REAL_HOST_MERGED_UPLOAD_SUMMARY original_writes=(\\d+) "
-                    r"actual_writes=(\\d+) merged_batches=(\\d+) "
-                    r"fallback_batches=(\\d+) original_bytes=(\\d+) "
-                    r"actual_bytes=(\\d+) merge_cpu_ms=([0-9.]+) "
+                    r"C66_REAL_HOST_MERGED_UPLOAD_SUMMARY original_writes=(\d+) "
+                    r"actual_writes=(\d+) merged_batches=(\d+) "
+                    r"fallback_batches=(\d+) original_bytes=(\d+) "
+                    r"actual_bytes=(\d+) merge_cpu_ms=([0-9.]+) "
                     r"dxvk_submit_ms=([0-9.]+)", host_text)
                 if not diagnostic:
                     raise RuntimeError("C67 missing Host split CPU/DXVK timing and byte counters")
@@ -240,7 +240,7 @@ def main():
         "host": performance,
         "valid_full_frame_parity": False,
         "fps_claim": False,
-    }, indent=2)+"\\n",encoding="utf-8")
+    }, indent=2)+"\n",encoding="utf-8")
     baseline=receipts[0]["frames"]
     for receipt in receipts[1:]:
         unequal=[n for n in range(8) if baseline[n]!=receipt["frames"][n]]
@@ -260,7 +260,7 @@ def main():
         "host": performance,
         "valid_full_frame_parity": True,
         "fps_claim": False,
-    }, indent=2)+"\\n", encoding="utf-8")
+    }, indent=2)+"\n", encoding="utf-8")
     print("C67_REAL_HOST_COST_ACCOUNTING_AND_PIXEL_PARITY_PASS",flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
