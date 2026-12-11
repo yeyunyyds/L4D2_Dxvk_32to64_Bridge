@@ -22,3 +22,9 @@ A separately versioned extension (candidate C61, with explicit v4 negotiation ra
 - No FPS, game-runtime stability or timing conclusion from this synthetic test.
 - Unsupported textures, device-loss/failing Reset and multi-threaded Release/Draw races remain untested.
 
+
+## Actual passing 2-process run (2026-12-11)
+
+[Real C60 Windows CI #48756253293](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48756253293) finished **SUCCESS**, including the independent earlier C58/C59 tests. The actual x64 Host receipt validator printed `C60_VERIFIED_REAL_X64_HOST mode=ordinary-host pre=False post=False` and `mode=direct-v3 pre=True post=True`; both scenarios completed the genuine D3D9 Reset and recreated all original checker textures afterward. Each of the eight real full-frame hashes matched between modes: `6b50508d8d5f004b`, each with `colored=4753`. The runner also demanded significant actual red and blue texture sample counts for both modes, not just generic colored pixels. Terminal record: `C60_REAL_BRIDGE_TEXTURE_LIFETIME_RESET_DRAW_PARITY_PASS`.
+
+This establishes original Bridge Client→Host 2D D3DPOOL_DEFAULT dynamic texture create, Lock/Unlock upload, sampler binding, Draw, unbinding, release and Reset/resurrection with a direct **v3 Draw** path, **not** direct `SetTexture`. The latter still runs via the ordinary scalar Host renderer until independent v4 tests pass and its publisher/Host routing is implemented.
