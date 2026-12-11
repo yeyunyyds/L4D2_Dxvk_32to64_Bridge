@@ -61,7 +61,7 @@ if variant == 'pscs-native-c49-audit':
             raise RuntimeError('C49 audit definition leaked into Host: '+role)
     receipt['audit_compiler_verified']=True
     receipt['audit_warning']='Read-only structural overlap; no setter elimination, no UID changes, not gameplay validated.'
-if variant == 'pscs-native-c46-dxvk-host':
+if variant in ('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host'):
     if receipt.get('host_direct_compile_definition') != 'LDB_PSCS_C46_HOST_DIRECT=1' or receipt.get('direct_backend_default_enabled') is not False:
         raise RuntimeError('C46 Host experimental receipt mismatch')
     marker='LDB_PSCS_C46_HOST_DIRECT=1'
@@ -75,6 +75,12 @@ if variant == 'pscs-native-c46-dxvk-host':
             raise RuntimeError('C46 compile definition role mismatch: '+role)
         if role!='_ipcFull_x64' and any(marker in x['command'] for x in cmds):
             raise RuntimeError('C46 opt-in unexpectedly reached '+role)
+    if variant == 'pscs-native-c50-dxvk-draw-host':
+        if (receipt.get('dxvk_receiver_abi')!='LdbDxvkQueryDrawBatchV2' or
+            receipt.get('supports_native_draw') is not True or
+            receipt.get('host_direct_runtime_toggle')!='LDB_C50_DXVK_DRAW=1'):
+            raise RuntimeError('C50 versioned Draw Host contract invalid')
+        receipt['host_draw_compiler_verified']=True
     receipt['host_direct_compiler_verified']=True
     receipt['host_direct_warning']='Experimental Host only; runtime default OFF; requires exact modified DXVK x64 DLL; not game validated.'
 out=ROOT/'dist'/variant
