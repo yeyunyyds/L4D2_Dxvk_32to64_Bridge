@@ -88,8 +88,10 @@ def main():
           ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });""",
         """        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
           ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });
+#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         if(SUCCEEDED(hresult))
-          gC55RealHostResetSeen.store(true,std::memory_order_release);""")
+          gC55RealHostResetSeen.store(true,std::memory_order_release);
+#endif""")
     changed = once(changed,
         "      if(c51<0)break;\n      if(c51>0)continue;",
         """      if(c51<0)break;
