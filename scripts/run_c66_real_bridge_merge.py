@@ -85,7 +85,8 @@ def main():
         inplace = mode == "inplace-v5"
         m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5")
         m74_v4 = mode == "texture-v4-upload-v5"
-        direct_draw = mode == "direct-draw-upload-v5" or m74_v4
+        direct_draw = mode == "direct-draw-upload-v5"
+        native_draw_route = direct_draw or m74_v4
         root = out / mode / "game"
         binpath = root / "bin"
         hostpath = binpath / ".l4d2bridge"
@@ -100,7 +101,7 @@ def main():
         ):
             shutil.copy2(source,dest)
         env = dict(os.environ,
-                   LDB_C51_DXVK_RESOURCES="1" if direct_draw else "0",
+                   LDB_C51_DXVK_RESOURCES="1" if native_draw_route else "0",
                    LDB_C54_HOST_PROOF="1" if direct_draw else "0",
                    LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
                    LDB_M71_HOST_PROOF="1" if direct_draw else "0",
@@ -186,7 +187,7 @@ def main():
             elif pre_draw or post_draw or c54_draw or c55_draw:
                 raise RuntimeError("M71 direct v3 Draw ran without opt-in")
             if args.with_m73:
-                route = audit_m73_routes(host_text,direct_expected=direct_draw)
+                route = audit_m73_routes(host_text,direct_expected=native_draw_route)
                 row["m73_route_audit"] = route
                 if direct_draw and (route["pre_reset"]["direct_v3_resource_draws"] != pre_draw or
                                     route["post_reset"]["direct_v3_resource_draws"] != post_draw):
@@ -204,7 +205,9 @@ def main():
                 "M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
             row["m74_texture_v4"]={
                 "enabled":m74_v4,"pre_reset_batches":m74_pre,
-                "post_reset_batches":m74_post}
+                "post_reset_batches":m74_post,
+                "native_route_excludes_host_scalar_draw":
+                    bool(m74_v4 and args.with_m73)}
             if m74_v4:
                 if (m74_pre,m74_post)!=(4,4):
                     raise RuntimeError("M74 v4 missing four real Host nonnull "
