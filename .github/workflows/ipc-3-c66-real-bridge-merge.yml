@@ -10,6 +10,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
       - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
       - 'scripts/run_c66_real_bridge_merge.py'
+      - 'scripts/compare_c70_real_host_cost.py'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - '.github/workflows/ipc-3-c66-real-bridge-merge.yml'
   workflow_dispatch:
@@ -232,7 +233,7 @@ jobs:
           }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual 32-bit synthetic game compile failed' }
-          python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py
+          python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py ldb/scripts/compare_c70_real_host_cost.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
           if (!(Test-Path $icd)) { throw 'C64 Lavapipe Vulkan runtime missing' }
@@ -246,6 +247,14 @@ jobs:
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
           python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68
           if ($LASTEXITCODE -ne 0) { throw 'C66 real cross-process 152-to-16 actual DXVK writes or Reset pixels failed' }
+          # C70: identical binaries and load, re-run real x86 Client/x64 Host
+          # in reverse and forward process order to expose cold-start/JIT bias.
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-reverse-evidence --diagnostic-scheduling --with-c68 --reverse-order
+          if ($LASTEXITCODE -ne 0) { throw 'C70 reversed real Host mode lifecycle/pixels failed' }
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-forward2-evidence --diagnostic-scheduling --with-c68
+          if ($LASTEXITCODE -ne 0) { throw 'C70 third real Host mode lifecycle/pixels failed' }
+          python ldb/scripts/compare_c70_real_host_cost.py --round ./c66-process-evidence/c67-performance.json --round ./c70-reverse-evidence/c67-performance.json --round ./c70-forward2-evidence/c67-performance.json --out ./c70-benchmark.json
+          if ($LASTEXITCODE -ne 0) { throw 'C70 three-round Host complete cost data invalid' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -253,6 +262,11 @@ jobs:
           path: |
             c66-process-evidence/c66-results.json
             c66-process-evidence/c67-performance.json
+            c70-reverse-evidence/c66-results.json
+            c70-reverse-evidence/c67-performance.json
+            c70-forward2-evidence/c66-results.json
+            c70-forward2-evidence/c67-performance.json
+            c70-benchmark.json
             c66-process-evidence/c66-hash-mismatch.json
             c66-process-evidence/**/L4D2BridgeLogs/
             ldb/work/pscs-c66-host/overlay-manifest.json
