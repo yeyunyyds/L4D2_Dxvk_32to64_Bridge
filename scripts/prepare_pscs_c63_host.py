@@ -140,7 +140,7 @@ def do():
       ++c63ExecutedBatches;
       c63ExecutedUpdates+=count;
       c63ExecutedBytes+=bytes;
-      c63MaxBatch=std::max(c63MaxBatch,static_cast<uint64_t>(count));
+      if(count>c63MaxBatch)c63MaxBatch=count;
       if(count>1)++c63MultipleBatches;
       else ++c63SingleBatches;
       if(c63End.QuadPart>=c63Start.QuadPart)
