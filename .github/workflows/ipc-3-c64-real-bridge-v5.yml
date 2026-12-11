@@ -9,6 +9,8 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/c64_bridge.conf'
       - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c65_real_dxvk_merge.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h'
       - '.github/workflows/ipc-3-c64-real-bridge-v5.yml'
   workflow_dispatch:
@@ -154,6 +156,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C62 actual DXVK upload pixel probe compile failed' }
           & ./c62_buffer_upload.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C62 genuine dynamic VB/IB upload batch parity or resource preflight failed' }
+      - name: C65 actual custom DXVK 19-to-2 VB/IB DISCARD coalescer full pixel equivalence
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C65 real DXVK test MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C65 MSVC x64 environment failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C65 actual Vulkan Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C65 Vulkan x64 loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C65 actual v5 DXVK DLL missing' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c65_real_merge.exe ldb/tests/ipc-3.0/dxvk-direct/test_c65_real_dxvk_merge.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK 19-to-2 test MSVC compile failed' }
+          & ./c65_real_merge.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK merged uploads changed pixels or resource semantics' }
       - name: C64 prepare actual matched x86 Client and x64 Host with opt-in C63 upload v5
         shell: pwsh
         run: |
