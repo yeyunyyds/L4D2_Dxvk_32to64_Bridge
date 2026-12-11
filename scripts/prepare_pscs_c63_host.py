@@ -43,7 +43,7 @@ def do():
             "m_current = false;" not in read or
             "m_offset = m_recordsRead = 0;" not in read):
             raise RuntimeError("C63 published-block cursor lifecycle changed")
-        return once(old,
+        queue=once(old,
           "  bool nativeReady() const { return m_current && m_native && !m_readCursor; }",
           """  bool nativeReady() const { return m_current && m_native && !m_readCursor; }
   // C63: true only when a later record already belongs to this published
@@ -56,6 +56,37 @@ def do():
     return m_recordsRead != 0 &&
       m_recordsRead < m_channel.block(m_sequence).records;
   }""")
+        # The pinned real Client originally uses commit(true) for ALL
+        # external/leased payload records, forcibly publishing every tiny
+        # Unlock in an independent block regardless of ipcBatchSize=32.
+        # In the SAME C63 experimental opt-in, only VB/IB Unlock is an
+        # asynchronous update: defer publish using the existing 1ms
+        # deadline/batch-size rules. Other external commands still force
+        # immediate publish. Never change the existing x86 wire format.
+        queue=once(queue,"  bool pushExternal(const Header& h) {",
+          """  // C63 opt-in Client-only scheduling. Existing general-purpose
+  // external data records still publish immediately; only dynamic buffer
+  // Unlock commands are eligible to share already-allocated IPC blocks.
+  bool c63CanBatchExternalUnlock(Commands::D3D9Command command) const {
+#if defined(REMIX_BRIDGE_CLIENT)
+    static const bool enabled=[] {
+      char value[4]{};
+      return GetEnvironmentVariableA("LDB_C63_BUFFER_UPLOAD_V5",value,
+        sizeof(value))==1 && value[0]=='1';
+    }();
+    return enabled && m_batch>1 &&
+      (command==Commands::IDirect3DVertexBuffer9_Unlock ||
+       command==Commands::IDirect3DIndexBuffer9_Unlock);
+#else
+    return false;
+#endif
+  }
+  bool pushExternal(const Header& h) {""")
+        queue=once(queue,"      && commit(true);",
+          """      // C63 may publish consecutive Unlock payloads together in
+      // the original ordered PSCS block. No replay or reordered messages.
+      && commit(!c63CanBatchExternalUnlock(h.command));""")
+        return queue
     edit(UTIL/"ipc_full/message_queue.h",queue_overlay)
 
     def host_overlay(old):
