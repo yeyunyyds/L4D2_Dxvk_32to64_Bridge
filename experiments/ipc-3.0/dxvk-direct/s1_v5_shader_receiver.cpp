@@ -146,7 +146,7 @@ extern "C" __declspec(dllexport)
 const ldb_s1v5::ReceiverV5* __cdecl LdbDxvkQueryShaderTextureDrawBatchV5(
     uint32_t abi,uint32_t fingerprint) {
   static const ReceiverV5 receiver{
-    sizeof(ReceiverV4),Abi,Fingerprint,0,
+    sizeof(ReceiverV5),Abi,Fingerprint,0,
     ldb_c50::RenderState,ldb_c50::SamplerState,
     ldb_c50::DrawPrimitive,ldb_c50::DrawIndexedPrimitive,
     ldb_c51::StreamSource,ldb_c51::Indices,
