@@ -24,6 +24,7 @@ on:
       - 'scripts/prepare_pscs_c53_host.py'
       - 'scripts/prepare_pscs_c53_receipt.py'
       - 'experiments/ipc-3.0/dxvk-direct/c54_bridge.conf'
+      - 'experiments/ipc-3.0/dxvk-direct/c55_bridge.conf'
       - '.github/workflows/ipc-3-c51-dxvk-resource.yml'
   workflow_dispatch:
 permissions:
@@ -315,7 +316,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C55 same-job custom DXVK binary missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c55_real_bridge.py --client ./c55_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c54_bridge.conf --out ./c55-process-evidence
+          python ldb/scripts/run_c55_real_bridge.py --client ./c55_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c55_bridge.conf --out ./c55-process-evidence
           if ($LASTEXITCODE -ne 0) { throw 'C55 actual Client Host Reset and resource-Draw full-frame equivalence failed' }
       - uses: actions/upload-artifact@v4
         if: always()
