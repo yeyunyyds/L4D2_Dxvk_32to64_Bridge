@@ -92,6 +92,14 @@ public:
     strict_.observe(device,kind,first,count,stride);
     drawOnly_.observe(device,kind,first,count,stride);
   }
+  // Call before observing this command's payload while already holding
+  // Bridge's original writer mutex. UID wrap is valid modulo 2^32.
+  void begin(uint32_t uid) {
+    if(haveUid_ && uid!=lastUid_+uint32_t(1)) {
+      ++strict_.totals.uidGaps;++drawOnly_.totals.uidGaps;
+      fenceBoth();haveUid_=false;
+    }
+  }
   // Called under the SAME existing Bridge writer mutex as all submissions.
   // A UID discontinuity (except legitimate modulo-2^32 wrap) invalidates both
   // windows; it may represent an unobserved command or failed delivery.
