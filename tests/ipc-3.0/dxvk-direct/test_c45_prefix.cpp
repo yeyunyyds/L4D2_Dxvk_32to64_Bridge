@@ -35,6 +35,11 @@ int main(){
     check(scanSetters(v.data()+validBytes,static_cast<uint32_t>(v.size()-validBytes),2,128,p)
              ==Scan::NoCandidate && !p.address,
           "other native opcode retained by original reader");
+    std::vector<uint8_t> zeroUid;
+    append(zeroUid,105,4,0,42,2);
+    check(scanSetters(zeroUid.data(),static_cast<uint32_t>(zeroUid.size()),1,128,p)
+             ==Scan::Ready && p.firstUid==0 && p.lastUid==0,
+          "zero is a valid Bridge UID");
     std::vector<uint8_t> cross;
     append(cross,105,4,10,42,2);
     append(cross,105,4,11,43,2);
