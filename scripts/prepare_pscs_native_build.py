@@ -25,6 +25,9 @@ SOURCE_FILES=(
 )
 # Separate optional C46 Host overlay; never change the baseline identity.
 C46_FILES=("src/util/ipc_full/c45_bridge_receiver.h",)
+# C49 read-only Client telemetry files exist only in its isolated overlay.
+C49_FILES=("src/util/ipc_full/c49_shader_overlap.h",
+           "src/util/util_bridgecommand.cpp")
 FROZEN="70bb218ddc62d4ec70d26ee6470884627195e7a5"
 def main():
     subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
@@ -32,6 +35,8 @@ def main():
     overlay=json.loads(MANIFEST.read_text(encoding="utf-8"))
     source_hashes={}
     extra=tuple(x for x in C46_FILES if (BRIDGE/x).is_file())
+    if (BRIDGE/C49_FILES[0]).is_file():
+        extra+=C49_FILES
     for rel in SOURCE_FILES+extra:
         p=BRIDGE/rel
         key=p.relative_to(ROOT).as_posix()
