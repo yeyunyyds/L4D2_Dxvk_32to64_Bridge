@@ -40,6 +40,35 @@ static LONG WINAPI c47ExceptionObserver(PEXCEPTION_POINTERS p) {
     static_cast<unsigned long long>(module?address-base:address),
     static_cast<unsigned long long>(operation),
     static_cast<unsigned long long>(target));
+  // RIP=0 (execute-through-null) has no owner module; the first saved
+  // return address on the faulting thread's stack identifies its caller.
+#if defined(_M_X64) || defined(__x86_64__)
+  if (p->ContextRecord) {
+    const uintptr_t sp=static_cast<uintptr_t>(p->ContextRecord->Rsp);
+    MEMORY_BASIC_INFORMATION memory{};
+    if (sp && VirtualQuery(reinterpret_cast<LPCVOID>(sp),&memory,sizeof(memory))==sizeof(memory)
+        && memory.State==MEM_COMMIT
+        && !(memory.Protect & (PAGE_NOACCESS|PAGE_GUARD))) {
+      for (unsigned index=0;index<4;++index) {
+        const uintptr_t where=sp+index*sizeof(uintptr_t);
+        const uintptr_t regionEnd=reinterpret_cast<uintptr_t>(memory.BaseAddress)+memory.RegionSize;
+        if (where>regionEnd || regionEnd-where<sizeof(uintptr_t))break;
+        uintptr_t addr=0;
+        std::memcpy(&addr,reinterpret_cast<const void*>(where),sizeof(addr));
+        HMODULE caller=nullptr;
+        char owner[1024]{"<unknown>"};
+        if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              reinterpret_cast<LPCSTR>(addr),&caller))
+          GetModuleFileNameA(caller,owner,sizeof(owner));
+        std::printf("C47_AV_CALLER_STACK_SLOT=%u module=%s offset=0x%llX return=0x%llX\n",
+          index,owner,static_cast<unsigned long long>(
+            caller?addr-reinterpret_cast<uintptr_t>(caller):addr),
+          static_cast<unsigned long long>(addr));
+      }
+    }
+  }
+#endif
   std::fflush(stdout);
   return EXCEPTION_CONTINUE_SEARCH; // diagnostic only: do not mask any fault
 }
