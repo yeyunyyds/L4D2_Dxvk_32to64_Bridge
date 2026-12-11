@@ -72,6 +72,15 @@ def pressure(client, host):
         entry["approximate_snapshots"] |= bool(rec.get("approximate_snapshot", False))
         for key in UPLOAD_BINS:
             entry["bins"][key] += rec[key]
+    histogram_available = bool(uploads) or bool(host.get("host_buffer_histogram_capable", False))
+    if histogram_available:
+        # Schema=3 explicitly records successful uploads. A missing per-kind row
+        # in a complete snapshot interval means that kind had no successful
+        # upload, unlike older logs where histogram instrumentation was absent.
+        for kind in ("vertex", "index"):
+            uploads.setdefault(kind, dict(successful_upload_calls=0, declared_bytes=0,
+                                          bins={key: 0 for key in UPLOAD_BINS},
+                                          approximate_snapshots=False))
     for row in uploads.values():
         row["successful_calls_per_present"] = norm(row["successful_upload_calls"])
         row["declared_bytes_per_present"] = norm(row["declared_bytes"])
@@ -84,7 +93,7 @@ def pressure(client, host):
         "Handler phase wall durations are accumulated across calls/threads; dividing by Present count does NOT reveal frame critical path.",
         "Host buffer histograms count only successful, declared-size Unlock uploads; no proof of actual GPU transfer bytes, native DXVK copy counts or sampled payload sizes.",
         "Native x86 DXVK and Bridge screenshots across unmatched tests do not establish a causal bridge overhead.",
-        "If no Host upload histograms are observed, bytes-per-Present is UNKNOWN, not zero.",
+        "Without schema=3 Host probe marker or histogram rows, missing byte counts are UNKNOWN, not zero; schema=3 with no rows is a measured zero successful uploads.",
     ]
     if any(x["approximate_snapshots"] for x in uploads.values()):
         warnings.append("Histogram cumulative snapshot counters were not exactly atomic; totals are approximate.")
@@ -96,7 +105,12 @@ def pressure(client, host):
         "host_presents_per_second": round(present / seconds, 3),
         "host_categories": workloads,
         "host_successful_buffer_upload_histograms": uploads,
-        "host_buffer_histogram_available": bool(uploads),
+        "host_buffer_histogram_available": histogram_available,
+        "host_buffer_histogram_status": (
+            "unavailable" if not histogram_available else
+            "measured_nonzero" if any(x["successful_upload_calls"] for x in uploads.values())
+            else "measured_zero"
+        ),
         "limitations": warnings,
     }
 
