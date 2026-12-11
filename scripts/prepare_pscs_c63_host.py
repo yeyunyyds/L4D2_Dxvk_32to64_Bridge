@@ -118,6 +118,21 @@ def do():
         return s
     edit(UTIL/"ipc_full/pscs_stream.h",pscs_writer_overlay)
 
+    def client_finish_overlay(old):
+        # Normal Client Command::finish forces publication for every
+        # opcode not in ldb_c32::asynchronous(). VB/IB Unlock is absent.
+        # So BOTH previously fixed queue layers still receive force=true
+        # unless we explicitly opt in here; never change default behavior.
+        return once(old,
+          """    const bool force = !ldb_c32::asynchronous(m_command)
+      && !s_pWriterChannel->commands->canDeferInlineShaderConstants(m_command);""",
+          """    const bool c63DeferUnlock =
+      !GlobalOptions::getSendAllServerResponses() &&
+      s_pWriterChannel->commands->c63CanBatchExternalUnlock(m_command);
+    const bool force = !ldb_c32::asynchronous(m_command)
+      && !s_pWriterChannel->commands->canDeferInlineShaderConstants(m_command)
+      && !c63DeferUnlock;""")
+    edit(UTIL/"util_bridgecommand.cpp",client_finish_overlay)
 
     def host_overlay(old):
         s=once(old,'#include "ipc_full/c53_host_resource_snapshot.h"',
