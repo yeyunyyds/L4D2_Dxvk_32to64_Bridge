@@ -22,6 +22,9 @@ enum class Fence : uint8_t {
   Draw, Present, Query, StateBlock, Reset, Unknown, Failed, UidGap,
   Capacity, Invalid, Count
 };
+enum class ForceReason : uint8_t {
+  Draw, SynchronousQuery, Reset, Present, Capacity, Unknown, Explicit, Count
+};
 // These identities are x86-local opaque values; never serialize this struct
 // or a pointer from here into the x64 Host.
 struct Record {
@@ -52,6 +55,7 @@ struct Snapshot {
   uint64_t verifiedSafeToSuppress=0; // explicitly always 0: no proof
   uint64_t textureWindowOverflows=0,invalidObservations=0,uidGaps=0;
   std::array<uint64_t,static_cast<size_t>(Fence::Count)> fences{};
+  std::array<uint64_t,static_cast<size_t>(ForceReason::Count)> forced{};
   std::array<Metric,static_cast<size_t>(Cost::Count)> costs{};
   pscs_experiment::C49ShaderOverlap::Counts strictShader{};
   pscs_experiment::C49ShaderOverlap::Counts optimisticShader{};
@@ -89,7 +93,9 @@ class PublicationAudit {
   void texture(const Record& r) noexcept {
     // Only a structural candidate. GetTexture, state blocks, call HRESULT,
     // resource generations and other observable side effects are NOT proven.
-    if(r.start>=32||r.count!=1||r.resourceId==0) {
+    // D3D9 vertex texture sampler stages can be 256..259. A null
+    // texture binding (resourceId=0) is valid; track its identity too.
+    if(r.start==UINT32_MAX||r.count!=1) {
       ++snap_.invalidObservations;fence(Fence::Invalid);return;
     }
     for(auto& x:textures_) {
@@ -123,6 +129,10 @@ public:
   void attemptFailed() noexcept {
     ++snap_.publicationAttempts;++snap_.failedAttempts;
     fence(Fence::Failed);haveUid_=false;
+  }
+  // Record observed forced flush causes without implying a redundant command.
+  void forced(ForceReason reason) noexcept {
+    ++snap_.forced[static_cast<size_t>(reason)];
   }
   void cost(Cost kind,uint64_t nanoseconds) noexcept {
     snap_.costs[static_cast<size_t>(kind)].add(nanoseconds);
