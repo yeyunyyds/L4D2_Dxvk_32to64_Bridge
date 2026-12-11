@@ -34,6 +34,7 @@ C53_FILES=("src/util/ipc_full/c53_host_resource_snapshot.h",)
 C63_FILES=("src/util/ipc_full/c62_upload_receiver.h",
            "src/util/ipc_full/c63_host_upload_queue.h",)
 C66_FILES=("src/util/ipc_full/c65_discard_patch_coalescer.h",)
+C68_FILES=("src/util/ipc_full/c68_host_owned_inplace.h",)
 # C49 read-only Client telemetry files exist only in its isolated overlay.
 C49_FILES=("src/util/ipc_full/c49_shader_overlap.h",
            "src/util/util_bridgecommand.cpp")
@@ -49,6 +50,7 @@ def main():
     extra+=tuple(x for x in C53_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C66_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in C68_FILES if (BRIDGE/x).is_file())
     if (BRIDGE/C49_FILES[0]).is_file():
         extra+=C49_FILES
     for rel in SOURCE_FILES+extra:
