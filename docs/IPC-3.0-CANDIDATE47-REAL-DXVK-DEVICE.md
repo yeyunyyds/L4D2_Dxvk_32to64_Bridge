@@ -53,3 +53,7 @@ In this narrow CPU-only repeated-state microbenchmark, the C45 batch receiver to
 ## Install safety
 
 The CI artifact and C47 test executable are not production binaries. Do not copy any of them into a stable LDB install; do not mix DXVK 2.6.1 ABI v2 with C45 2026 source ABI v1. Main and the previous backup branches remain unchanged.
+
+## Full Vulkan SDK control falsified the simple provisioning hypothesis
+
+The [identical-DLL full-SDK control run 48718647412](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48718647412) **also failed** on Windows at exactly the same early stage, with `C47_VEH_FIRST_CHANCE_AV code=0xC0000005 access=8 target=0`, caller `d3d9.dll+0x1E3FAE`, after window creation and before returning from `Direct3DCreate9`. This reused the SAME previously passing DXVK DLL, installed full Vulkan SDK with cache and Lavapipe, and emitted the same native fault signature. Therefore **runtime-only versus full SDK installation is not sufficient to explain the crash**. A loader/driver function pointer or test-process ABI issue remains a hypothesis, NOT a confirmed root cause. No Native batch or UID reached execution in failing runs. The pinned-release MSVC linker map is being generated separately to identify the exact caller symbol/indirect call.
