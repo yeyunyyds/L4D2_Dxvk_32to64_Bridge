@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""M74: real x64 Host optional v4 native SetTexture + resource Draw handoff.
+
+Source-locked overlay AFTER M73 and BEFORE C63. Existing C51/v3 path is
+unchanged when LDB_M74_TEXTURE_V4 != 1. No x86 wire format changes or second
+consumer. The x64 Host performs bounded typed resource-ID preflight and
+synchronous submission to a separately negotiated v4 DXVK capability.
+"""
+import hashlib
+import json
+import shutil
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+
+MANIFEST = ROOT / "work/pscs-native-hotpath/overlay-manifest.json"
+SRC = ROOT / "experiments/ipc-3.0/dxvk-direct"
+OUT = ROOT / "work/pscs-m74-host"
+
+
+def main():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    changed = {}
+
+    def amend(path, before, after):
+        old = path.read_text(encoding="utf-8")
+        rel = path.relative_to(ROOT).as_posix()
+        if manifest.get(rel, {}).get("after") != hashlib.sha256(old.encode()).hexdigest():
+            raise RuntimeError("M74 refuses non-M73 Host source " + rel)
+        new = once(old, before, after)
+        path.write_text(new, encoding="utf-8", newline="\n")
+        manifest[rel]["after"] = hashlib.sha256(new.encode()).hexdigest()
+        changed[rel] = manifest[rel]
+
+    q = UTIL / "ipc_full/message_queue.h"
+    amend(q, "uint32_t cursor=start,n=0,owner=0;\n      bool c50HasDraw=false;",
+          """uint32_t cursor=start,n=0,owner=0;
+      static const bool m74AllowTexture=[] {
+        char flag[4]{};
+        return GetEnvironmentVariableA("LDB_M74_TEXTURE_V4",flag,sizeof(flag))==1
+          && flag[0]=='1';
+      }();
+      bool c50HasDraw=false;""")
+    amend(q,
+          "h.opcode!=Commands::IDirect3DDevice9Ex_SetPixelShader) ||",
+          """h.opcode!=Commands::IDirect3DDevice9Ex_SetPixelShader &&
+            (!m74AllowTexture ||
+             h.opcode!=Commands::IDirect3DDevice9Ex_SetTexture)) ||""")
+
+    server = UTIL.parent / "server/main.cpp"
+    amend(server, '#include "ipc_full/c53_host_resource_snapshot.h"',
+          '#include "ipc_full/c53_host_resource_snapshot.h"\n'
+          '#include "ipc_full/c61_bridge_receiver_contract.h"\n'
+          '#include "ipc_full/c74_host_texture_snapshot.h"')
+    amend(server, "      bool c54BoundResources=false;",
+          "      bool m74BoundTexture=false;\n      bool c54BoundResources=false;")
+    amend(server, "        if(!ldb_c51::compatible(receiver))return 0;",
+          """        // Query the independent v4 export only under a separate experimental
+        // flag. Never reinterpret a v4 struct as a v3 receiver.
+        static const bool m74Requested=[] {
+          char flag[4]{};
+          return GetEnvironmentVariableA("LDB_M74_TEXTURE_V4",flag,sizeof(flag))==1
+            && flag[0]=='1';
+        }();
+        static const auto m74Query=ghModule?
+          reinterpret_cast<ldb_c61::QueryV4>(
+            GetProcAddress(ghModule,"LdbDxvkQueryTextureDrawBatchV4")):nullptr;
+        const auto* m74Receiver=m74Query?
+          m74Query(ldb_c61::Abi,ldb_c61::Fingerprint):nullptr;
+        const bool m74Active=m74Requested && ldb_c61::compatible(m74Receiver);
+        // Missing optional v4 DLL/export returns to the untouched scalar
+        // Host handler BEFORE any record is executed. Never replay partial.
+        if(m74Requested && !m74Active)return 0;
+        if(!m74Active && !ldb_c51::compatible(receiver))return 0;""")
+    amend(server,
+          """        ldb_c53::Snapshot snapshot{};
+        if(!ldb_c53::build(blockBytes,byteCount,count,gpD3DResources,
+                           gpD3DVertexShaders,gpD3DPixelShaders,snapshot))
+          return 0; // Complete preflight rejection: scalar fallback.""",
+          """        ldb_c53::Snapshot snapshot{};
+        const bool m74Built=m74Active?
+          ldb_m74::build(blockBytes,byteCount,count,gpD3DResources,
+                         gpD3DVertexShaders,gpD3DPixelShaders,snapshot):
+          ldb_c53::build(blockBytes,byteCount,count,gpD3DResources,
+                         gpD3DVertexShaders,gpD3DPixelShaders,snapshot);
+        if(!m74Built)return 0; // Pure preflight rejection; no native effects.
+        if(m74Active)
+          for(uint32_t i=0;i<snapshot.count;++i)
+            if(snapshot.refs[i].kind==ldb_c61::TextureKind)
+              m74BoundTexture=true;""")
+    amend(server,
+          """        const auto status=receiver->submit(found->second,first.object,
+          blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
+          results.data(),results.size(),&executed);""",
+          """        const auto status=m74Active?
+          m74Receiver->submit(found->second,first.object,
+            blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
+            results.data(),results.size(),&executed):
+          receiver->submit(found->second,first.object,
+            blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
+            results.data(),results.size(),&executed);""")
+    amend(server,
+          """      if(c51>0) {
+        if(gM73RouteProof""",
+          """      if(c51>0) {
+        if(m74BoundTexture)
+          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+            ? "M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED"
+            : "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED");
+        if(gM73RouteProof""")
+
+    h=UTIL / "ipc_full/c74_host_texture_snapshot.h"
+    contract=UTIL / "ipc_full/c61_bridge_receiver_contract.h"
+    for target,source in ((h,SRC/"c74_host_texture_snapshot.h"),
+                          (contract,SRC/"c61_bridge_receiver_contract.h")):
+        if target.exists():
+            raise RuntimeError("M74 refuses duplicate Host header " + str(target))
+        shutil.copyfile(source,target)
+        rel=target.relative_to(ROOT).as_posix()
+        manifest[rel]={"before":hashlib.sha256(b"").hexdigest(),
+                       "after":hashlib.sha256(target.read_bytes()).hexdigest()}
+        changed[rel]=manifest[rel]
+    MANIFEST.write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
+    OUT.mkdir(parents=True,exist_ok=True)
+    (OUT/"overlay-manifest.json").write_text(
+        json.dumps(changed,indent=2)+"\n",encoding="utf-8")
+    print("M74_REAL_HOST_OPTIONAL_V4_TEXTURE_RESOURCE_DRAW_OVERLAY_PASS",len(changed))
+
+
+if __name__=="__main__":
+    main()
