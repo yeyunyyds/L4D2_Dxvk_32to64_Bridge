@@ -1,0 +1,67 @@
+name: IPC 3.0 Host replay-cost scoped probe compile
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - scripts/prepare_pscs_host_replay_probe.py
+      - tests/test_pscs_host_replay_probe.py
+      - scripts/analyze_bridge_replay_costs.py
+      - tests/test_bridge_replay_costs.py
+      - .github/workflows/ipc-3-host-replay-probe.yml
+permissions:
+  contents: read
+jobs:
+  windows-release:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run independent source-seam and parser unit tests
+        run: |
+          python -m unittest discover -s tests -p test_pscs_host_replay_probe.py -v
+          python -m unittest discover -s tests -p test_bridge_replay_costs.py -v
+      - name: Prepare original experimental Native program
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge preparation failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Test support preparation failed' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'Native overlay failed' }
+          python scripts/prepare_pscs_host_replay_probe.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'Host replay probe source seam changed' }
+          python scripts/prepare_pscs_host_replay_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Host replay probe failed' }
+      - name: Compile x86 Client and x64 Host experimental Bridge
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.3.2 ninja==1.11.1.1
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies failed' }
+          $env:L4D2_BRIDGE_BUILD_ID = 'ldb-pscs-host-replay-probe-ci'
+          Push-Location .deps/dxvk-remix/bridge
+          try {
+            foreach ($arch in @('x86','x64')) {
+              $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _pscsReplay_$arch --buildtype release --backend ninja; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _pscsReplay_$arch; & meson compile -C _pscsReplay_$arch; exit `$LASTEXITCODE"
+              & powershell.exe -NoProfile -Command $cmd
+              if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed: $arch" }
+            }
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-host-replay-probe-build-evidence
+          path: |
+            work/pscs-host-replay-probe/
+            .deps/dxvk-remix/bridge/_pscsReplay_*/meson-logs/
+          if-no-files-found: warn
