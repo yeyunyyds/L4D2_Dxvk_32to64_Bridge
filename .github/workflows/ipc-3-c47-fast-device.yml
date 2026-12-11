@@ -48,3 +48,11 @@ jobs:
         run: |
           & ./scripts/run_c47_real_device.ps1 -DxvkDir ./c47-dxvk
           if ($LASTEXITCODE -ne 0) { throw "C47 reused DLL real-device test failed" }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: c47-software-vulkan-dxvk-init-failure-${{ github.run_id }}
+          path: |
+            c47-dxvk/*.log
+            c47-dxvk/*.dmp
+          if-no-files-found: warn
