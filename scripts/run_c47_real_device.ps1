@@ -9,6 +9,27 @@ if (!(Test-Path $icd)) { throw "C47 software Vulkan ICD missing: $icd" }
 Write-Host "C47_REQUESTED_VULKAN_ICD=$icd"
 $env:VK_DRIVER_FILES = $icd
 $env:VK_ICD_FILENAMES = $icd
+# The Vulkan installer action extracts a loader into runtime\\x64 and does
+# not register it in System32 or prepend that directory to the process PATH.
+# DXVK invokes LoadLibraryA("vulkan-1.dll") and otherwise calls a null
+# vkGetInstanceProcAddr pointer during Direct3DCreate9. Fail before DXVK.
+$candidates = @()
+if ($env:VULKAN_SDK) {
+  $candidates += (Join-Path $env:VULKAN_SDK 'runtime\x64')
+  $candidates += (Join-Path $env:VULKAN_SDK 'Bin')
+}
+$candidates += 'C:\VulkanSDK\1.4.328.1\runtime\x64'
+$candidates += (Join-Path $env:SystemRoot 'System32')
+$loaderDir = $null
+foreach ($item in $candidates) {
+  if ($item -and (Test-Path (Join-Path $item 'vulkan-1.dll') -PathType Leaf)) {
+    $loaderDir = $item
+    break
+  }
+}
+if (!$loaderDir) { throw "C47 no installed x64 vulkan-1.dll found: $($candidates -join '; ')" }
+$env:PATH = $loaderDir + [IO.Path]::PathSeparator + $env:PATH
+Write-Host "C47_X64_VULKAN_LOADER_PATH=$loaderDir"
 $env:DXVK_LOG_LEVEL = 'debug'
 $env:VK_LOADER_DEBUG = 'error,warn,info'
 $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
