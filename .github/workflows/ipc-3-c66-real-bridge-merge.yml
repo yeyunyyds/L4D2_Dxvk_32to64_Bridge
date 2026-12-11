@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/prepare_pscs_c66_host.py'
       - 'scripts/prepare_pscs_c68_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
       - 'experiments/ipc-3.0/dxvk-direct/c68_host_owned_inplace.h'
       - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
       - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
