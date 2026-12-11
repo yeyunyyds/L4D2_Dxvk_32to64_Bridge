@@ -1,0 +1,44 @@
+name: IPC 3.0 S2 plan 2.0 Client read-only publication observer
+on:
+  push:
+    branches: [research/ipc3-s2-transport-fastpath]
+    paths:
+      - 'experiments/ipc-3.0/core/s2_client_publication_audit.h'
+      - 'tests/ipc-3.0/test_s2_client_publication_audit.cpp'
+      - '.github/workflows/ipc3-s2-client-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-source-independent-audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: S2 Linux C++17 strict bounded read-only observer
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_client_publication_audit.cpp -o s2_audit
+          ./s2_audit
+      - name: S2 Windows MSVC actual code portability
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC absent' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s2_audit.exe tests/ipc-3.0/test_s2_client_publication_audit.cpp /I experiments/ipc-3.0/core
+          if ($LASTEXITCODE -ne 0) { throw 'S2 real MSVC audit compilation failed' }
+          & .\s2_audit.exe
+          if ($LASTEXITCODE -ne 0) { throw 'S2 real MSVC read-only observer failed' }
