@@ -53,8 +53,9 @@ def apply(dxvk:Path):
     # Transform ONLY the one original concrete implementation of each
     # resource binder. The untouched outer methods still acquire their locks.
     for name,paramText,fields,callArgs in OPERATIONS:
-        signature="  HRESULT STDMETHODCALLTYPE D3D9DeviceEx::"+name+"("+fields+") {\n    D3D9DeviceLock lock = LockDevice();\n\n"
-        newSignature="  HRESULT STDMETHODCALLTYPE D3D9DeviceEx::"+name+"("+fields+") {\n    D3D9DeviceLock lock = LockDevice();\n    return C51"+name+"Unlocked("+callArgs+");\n  }\n\n  HRESULT D3D9DeviceEx::C51"+name+"Unlocked("+fields+") {\n"
+        sourceArgs="\n          "+fields if name=="SetStreamSource" else fields
+        signature="  HRESULT STDMETHODCALLTYPE D3D9DeviceEx::"+name+"("+sourceArgs+") {\n    D3D9DeviceLock lock = LockDevice();\n\n"
+        newSignature="  HRESULT STDMETHODCALLTYPE D3D9DeviceEx::"+name+"("+sourceArgs+") {\n    D3D9DeviceLock lock = LockDevice();\n    return C51"+name+"Unlocked("+callArgs+");\n  }\n\n  HRESULT D3D9DeviceEx::C51"+name+"Unlocked("+sourceArgs+") {\n"
         cpp=once(cpp,signature,newSignature)
     body=r"""
   void D3D9DeviceEx::C51ApplyNativeResourceDrawBatch(
