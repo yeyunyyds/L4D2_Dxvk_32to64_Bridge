@@ -45,6 +45,22 @@ if variant == 'pscs-native-c41-diagnostic':
             raise RuntimeError('C41 diagnostic definition accidentally reached Host '+host)
     receipt['diagnostic_compiler_verified']=True
     receipt['diagnostic_warning']='Diagnostic-only. Never install with binaries from other builds. Not game validated.'
+if variant == 'pscs-native-c46-dxvk-host':
+    if receipt.get('host_direct_compile_definition') != 'LDB_PSCS_C46_HOST_DIRECT=1' or receipt.get('direct_backend_default_enabled') is not False:
+        raise RuntimeError('C46 Host experimental receipt mismatch')
+    marker='LDB_PSCS_C46_HOST_DIRECT=1'
+    for role in ('_ipcFull_x64','_ipcFull_x86','_ipcFull_x86_server'):
+        path=source/role/'compile_commands.json'
+        cmds=json.loads(path.read_text(encoding='utf-8'))
+        main=[x['command'] for x in cmds if x['file'].replace(chr(92),'/').lower().endswith('/src/server/main.cpp')]
+        actual=any(marker in cmd for cmd in main)
+        expected=(role=='_ipcFull_x64')
+        if actual!=expected:
+            raise RuntimeError('C46 compile definition role mismatch: '+role)
+        if role!='_ipcFull_x64' and any(marker in x['command'] for x in cmds):
+            raise RuntimeError('C46 opt-in unexpectedly reached '+role)
+    receipt['host_direct_compiler_verified']=True
+    receipt['host_direct_warning']='Experimental Host only; runtime default OFF; requires exact modified DXVK x64 DLL; not game validated.'
 out=ROOT/'dist'/variant
 out.mkdir(parents=True,exist_ok=False)
 hashes={}
