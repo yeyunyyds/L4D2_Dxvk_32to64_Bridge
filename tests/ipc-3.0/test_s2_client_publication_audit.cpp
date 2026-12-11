@@ -131,6 +131,24 @@ static void shaderFencesAndWrap() {
   a.published(mk(Op::Draw,9));
   require(a.snapshot().verifiedSafeToSuppress==0,
           "S2 only structural estimates, never allow suppression");
+  // Published unknown/Reset are already fenced by C49::complete. The S2
+  // wrapper must not inflate the existing observer's barrier statistics.
+  PublicationAudit barriers;
+  barriers.published(mk(Op::Unknown,0));
+  require(barriers.snapshot().strictShader.barriers==1 &&
+          barriers.snapshot().optimisticShader.barriers==1,
+          "S2 unknown must not double-count C49 fences");
+  barriers.published(mk(Op::Reset,1));
+  require(barriers.snapshot().strictShader.barriers==2 &&
+          barriers.snapshot().optimisticShader.barriers==2,
+          "S2 Reset must fence once in each C49 window");
+  barriers.localBarrier(Fence::Query);
+  require(barriers.snapshot().strictShader.barriers==3,
+          "S2 local getter must supply a real C49 barrier");
+  barriers.published(mk(Op::Texture,2,1,UINT32_MAX,1,0,8));
+  require(barriers.snapshot().strictShader.barriers==4 &&
+          barriers.snapshot().optimisticShader.barriers==4,
+          "S2 invalid texture must fence both windows exactly once");
   std::cout<<"S2_CLIENT_AUDIT_UID_WRAP_GETTER_STATEBLOCK_FAIL_CLOSED_PASS\n";
 }
 static uint32_t rand32(uint32_t& x) {
