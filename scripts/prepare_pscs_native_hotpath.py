@@ -229,7 +229,7 @@ def overlay():
     auto& dry=c39DryRunObserver();
     dry.note(uid,static_cast<uint32_t>(object),kind,stateKey,stateValue,ok);
     const auto& counts=dry.counters();
-    if((counts.attempted & ((1ull<<20)-1))==0) {
+    if(counts.attempted == (1ull<<16) || (counts.attempted & ((1ull<<18)-1))==0) {
       try {
         Logger::info(format_string("LDB C39 native dry-run attempts=%llu successful=%llu failed=%llu render_state=%llu same=%llu changed=%llu uid_gaps=%llu draw=%llu other=%llu capacity=%llu device_changes=%llu all_responses=%u redundant_switch=%u",
           static_cast<unsigned long long>(counts.attempted),
