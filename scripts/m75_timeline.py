@@ -138,10 +138,16 @@ def audit(payload):
         check(key not in seen,"duplicate frame within Reset epoch")
         seen.add(key)
         output.append(row)
-    check(all(output[i]["frame"]>=output[i-1]["frame"] or
-              output[i]["reset_epoch"]>output[i-1]["reset_epoch"]
-              for i in range(1,len(output))),
-          "frame sequence nonmonotonic across Reset epochs")
+    last_by_device={}
+    for frame in output:
+        key=(frame["session"],frame["device"])
+        old=last_by_device.get(key)
+        if old is not None:
+            check(frame["reset_epoch"]>=old["reset_epoch"] and
+                  (frame["reset_epoch"]!=old["reset_epoch"] or
+                   frame["frame"]>old["frame"]),
+                  "frame sequence nonmonotonic across Reset epochs")
+        last_by_device[key]=frame
     return {"schema":"ldb.m75.timeline.review.v1",
             "scope":"mechanism only; no displayed FPS inferred from API timestamps",
             "frame_count":len(output),
