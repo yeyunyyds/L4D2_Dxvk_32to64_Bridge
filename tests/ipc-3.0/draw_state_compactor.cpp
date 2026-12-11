@@ -213,6 +213,61 @@ static void orderedPublicationContract() {
     check(rejected, "accepted after finish");
   }
 }
+static void mixedSubmissionAndReplies() {
+  // Logical native state, generic command, upload resource, query/reply,
+  // StateBlock, Present and Reset share an ordered publisher in this
+  // synthetic fixture; the real Bridge writer is NOT wired to this model.
+  std::vector<Event> input{
+    state(1,7,10,1),state(1,7,11,2),
+    preUidBarrier(Action::Generic,1,3),
+    state(1,8,12,4),state(1,9,13,5),
+    preUidBarrier(Action::Resource,1,6),
+    state(1,9,14,7),preUidBarrier(Action::Query,1,8),
+    state(1,10,15,9),state(1,10,16,10),
+    preUidBarrier(Action::StateBlockBegin,1,11),
+    state(1,10,17,12),preUidBarrier(Action::StateBlockEnd,1,13),
+    preUidBarrier(Action::Present,1,14),
+    state(2,10,18,15),preUidBarrier(Action::Reset,2,16),
+    preUidBarrier(Action::Generic,2,17)
+  };
+  input[11].response_required = true;
+  for (bool allResponses : {false,true}) {
+    auto trace = input;
+    if (allResponses)
+      for (auto& e : trace)
+        if (e.action == Action::RenderState) e.response_required = true;
+    PreUidOrderedPublisher publisher(true, 64, 200);
+    std::vector<NumberedEvent> output;
+    auto sink = [&](const NumberedEvent& e) { output.push_back(e); };
+    for (const auto& e : trace) publisher.submit(e, sink);
+    publisher.finish(sink);
+    const std::size_t removed = trace.size() - output.size();
+    check(removed == (allResponses ? 0u : 2u), "mixed transport suppression contract");
+    std::vector<Event> surviving;
+    std::size_t required = 0, replied = 0;
+    std::map<uint64_t,uint64_t> hostReplyToTrace;
+    for (std::size_t i = 0; i < output.size(); ++i) {
+      const auto& item = output[i];
+      check(item.transport_uid == 200 + i, "mixed transport UID gap/reorder");
+      surviving.push_back(item.event);
+      if (item.event.response_required) {
+        ++replied;
+        hostReplyToTrace[item.transport_uid] = item.event.uid;
+      }
+    }
+    onlyBarriersAndSurvivors(trace, surviving);
+    check(observe(trace) == observe(surviving), "mixed transport final state drift");
+    for (const auto& e : trace) if (e.response_required) {
+      ++required;
+      const auto it = std::find_if(output.begin(), output.end(),
+        [&](const NumberedEvent& x) { return x.event.uid == e.uid; });
+      check(it != output.end() && hostReplyToTrace[it->transport_uid] == e.uid,
+            "reply-required command omitted or misrouted");
+    }
+    check(required == replied, "mixed reply cardinality mismatch");
+  }
+  std::puts("C38_MIXED_SUBMISSION_REPLY_PASS");
+}
 static void publicationFailureContract() {
   PreUidOrderedPublisher publisher(true, 64, 1);
   unsigned attempts = 0;
@@ -264,6 +319,7 @@ int main() {
     randomizedStateEquivalence();
     orderedPublicationContract();
     publicationFailureContract();
+    mixedSubmissionAndReplies();
     return 0;
   } catch (const std::exception& err) {
     std::fprintf(stderr, "C36_DRAW_STATE_COMPACTOR_FAIL %s\n", err.what());
