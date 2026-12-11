@@ -1,0 +1,131 @@
+name: IPC 3.0 C61 actual DXVK ABI v4 texture receiver experimental build
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c61_bridge_receiver_contract.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c61_dxvk_texture_receiver.cpp'
+      - 'scripts/prepare_c61_dxvk_texture_unlocked.py'
+      - 'scripts/prepare_c61_dxvk_v4_receiver.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_c61_v4_exports.cpp'
+      - '.github/workflows/ipc-3-c61-dxvk-v4-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-real-dxvk-v4-compile:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 167f9de161a4f1b71a5e53f6202ac3d241952ae1
+          path: dxvk-c45
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: ldb/.deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Retrieve frozen public Bridge enum
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Apply independent C45 upstream DXVK receiver overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c45_dxvk.py --dxvk dxvk-c45 --bridge-commands bridge_commands_c45.h --manifest c45-overlay.json
+          if ($LASTEXITCODE -ne 0) {throw "C45 DXVK overlay or opcode contract failed"}
+      - name: Apply C48 extracted lock-safe setter bodies and batch executor
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c48_dxvk_single_lock.py --dxvk dxvk-c45 --manifest c48-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C48 exact DXVK source refactor failed' }
+      - name: Apply C50 internal DXVK DrawPrimitive and DrawIndexed execution overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c50_dxvk_draw.py --dxvk dxvk-c45 --manifest c50-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C50 public DXVK Draw extraction failed' }
+      - name: Apply C51 authentic DXVK Resource-to-Draw internal bind overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c51_dxvk_resource.py --dxvk dxvk-c45 --manifest c51-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C51 pinned DXVK resource-bind extraction failed' }
+      - name: C61 extract original DXVK SetTexture body without nested device locks
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c61_dxvk_texture_unlocked.py --dxvk dxvk-c45 --manifest c61-lock-extraction.json
+          if ($LASTEXITCODE -ne 0) { throw 'C61 original texture lock source seam drift' }
+      - name: C61 inject separate versioned DXVK v4 native texture resource receiver
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c61_dxvk_v4_receiver.py --dxvk dxvk-c45 --manifest c61-v4-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C61 separate v4 DXVK texture receiver overlay failed' }
+      - name: Prepare legacy D3D8 headers required by upstream DXVK build
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build modified real DXVK d3d9.dll (x64 MSVC)
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw "MSVC not found"}
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c "`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && set"
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          meson setup build-c45 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) {throw "C45 DXVK Meson configure failed"}
+          meson compile -C build-c45 d3d9
+          if ($LASTEXITCODE -ne 0) {throw "C45 actual DXVK d3d9.dll build failed"}
+      - name: Validate real DXVK x64 v3 plus v4 independent capabilities
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C61 MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ("`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && set")
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $dll = Get-ChildItem build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C61 real DXVK x64 binary missing' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c61_exports.exe ..\ldb\tests\ipc-3.0\dxvk-direct\test_c61_v4_exports.cpp /I ..\ldb\experiments\ipc-3.0\dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C61 x64 export test program failed to compile' }
+          & ./c61_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C61 real DXVK v3/v4 exported ABI capabilities incompatible' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c61-V4-DXVK-TEXTURE-BUILD-EXPERIMENTAL-NOT-FOR-GAME-${{ github.run_id }}
+          path: |
+            c61-lock-extraction.json
+            c61-v4-overlay.json
+            dxvk-c45/build-c45/meson-logs/
+          if-no-files-found: warn
