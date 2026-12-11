@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""M73: opt-in ACTUAL x64 Host D3D9 Draw route audit for C53/C63.
+
+Applied after C53, before C63, in a disposable pinned Bridge checkout.
+It does not change IPC, the DXVK ABI, Draw semantics or production defaults.
+Only entering a scalar Draw switch and a successful resource-bound v3 receiver
+submission can produce audit receipts. No receipt is emitted for a rejected
+or partially executed native submission.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+
+MANIFEST = ROOT / "work/pscs-native-hotpath/overlay-manifest.json"
+OUT = ROOT / "work/pscs-m73-host"
+FLAG = "LDB_M73_ROUTE_PROOF"
+
+
+def main():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    target = UTIL.parent / "server/main.cpp"
+    key = target.relative_to(ROOT).as_posix()
+    old = target.read_text(encoding="utf-8")
+    if manifest.get(key, {}).get("after") != hashlib.sha256(old.encode()).hexdigest():
+        raise RuntimeError("M73 refuses non-C53 x64 Host source")
+
+    # C53 already inserts gC55RealHostResetSeen into this same source. Using
+    # that bit keeps the route classes tied to successful Reset, not timing.
+    updated = once(
+        old,
+        "static std::atomic<bool> gC55RealHostResetSeen{false};",
+        """static std::atomic<bool> gC55RealHostResetSeen{false};
+// M73: off in all ordinary runtimes; initialize once from Host environment.
+static const bool gM73RouteProof=[] {
+  char flag[4]{};
+  return GetEnvironmentVariableA("LDB_M73_ROUTE_PROOF",flag,sizeof(flag))==1
+    && flag[0]=='1';
+}();""",
+    )
+
+    # Real scalar handler entry: not merely a Client-side Draw request, not
+    # a pixel/readback guess, and not a v3 receiver failure. DrawUP is counted
+    # separately because the current v3 path does not support user pointers.
+    scalar_cases = [
+        ("IDirect3DDevice9Ex_DrawPrimitive", "DRAW"),
+        ("IDirect3DDevice9Ex_DrawIndexedPrimitive", "INDEXED_DRAW"),
+        ("IDirect3DDevice9Ex_DrawPrimitiveUP", "DRAW_UP"),
+        ("IDirect3DDevice9Ex_DrawIndexedPrimitiveUP", "INDEXED_DRAW_UP"),
+    ]
+    for opcode, label in scalar_cases:
+        seam = f"      case {opcode}:\n      {{"
+        replacement = f"""      case {opcode}:
+      {{
+        if(gM73RouteProof)
+          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+            ? "M73_SCALAR_ROUTE_POST_RESET_{label}"
+            : "M73_SCALAR_ROUTE_PRE_RESET_{label}");"""
+        updated = once(updated, seam, replacement)
+
+    # C53/M71 emits success-only C54 markers after the typed receiver has
+    # accepted and executed the complete prefix. Count exclusively there.
+    updated = once(
+        updated,
+        """      if(c51>0) {
+        // M71:""",
+        """      if(c51>0) {
+        if(gM73RouteProof && c54BoundResources)
+          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+            ? "M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED"
+            : "M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED");
+        // M71:""",
+    )
+
+    target.write_text(updated, encoding="utf-8", newline="\n")
+    manifest[key]["after"] = hashlib.sha256(updated.encode()).hexdigest()
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "overlay-manifest.json").write_text(
+        json.dumps({key: manifest[key]}, indent=2) + "\n", encoding="utf-8")
+    print("M73_REAL_HOST_OPT_IN_DRAW_ROUTE_AUDIT_OVERLAY_PASS", 5)
+
+
+if __name__ == "__main__":
+    main()
