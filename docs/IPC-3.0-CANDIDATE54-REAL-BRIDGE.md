@@ -19,3 +19,9 @@ The test is appended to the same pinned DXVK Windows CI job **after** C52 cross-
 ## Next technical decisions
 
 If C54 passes, extend the real-Host test to cover Reset and resource ID recycling, unknown/foreign device rejection and non-null shader binding. If the Host only falls back, inspect the Native record boundary and actual intercepted commands rather than claiming direct execution. Only when actual coverage is confirmed should shader constants and texture binding join the same DXVK State→resource→Draw boundary; leave IPC2 production and the current stable bridge untouched.
+
+## Actual CI result (2026-12-11 UTC)
+
+[Real paired-Bridge C54 run #48741666240](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48741666240) completed **successfully**. Both `C54_MODE=ordinary-host exit=0` and `C54_MODE=direct-v3 exit=0` were observed. The run checked that the normal Host did **not** emit the opt-in resource+Draw bypass receipt, while the real x64 Host running the v3 receiver **did**. Each mode rendered 4 real frames, alternating DrawPrimitive and DrawIndexedPrimitive; all 8 printed `colored=4753` and the full test emitted `C54_ACTUAL_BRIDGE_X86_X64_DXVK_DIRECT_AND_FALLBACK_PASS`. This is the **first verified actual paired Client/Host execution** of the direct DXVK resource-Draw path. It uses synthetic D3D9 input, not the L4D2 runtime; no FPS inference follows.
+
+C55 adds a genuinely new mandatory boundary: the same actual paired Bridge processes must release/recreate default-pool VB/IB repeatedly, complete a **real synchronous D3D9 Reset**, then create and render more objects. The Host's post-Reset bypass receipt can only be emitted after its own Reset returned success and **then** a new resource-binding+Draw batch reached DXVK v3. Sixteen full 128×128-frame hashes are compared across default replay vs direct v3. C55 proof is distinct from the already passing C54 result and must have its own green CI.
