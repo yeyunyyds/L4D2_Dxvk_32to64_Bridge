@@ -1,0 +1,104 @@
+name: IPC 3.0 Candidate32 Host generic state backend attribution
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_host_state_backend_probe.py'
+      - 'tests/test_pscs_host_state_backend_probe.py'
+      - '.github/workflows/ipc-3-host-state-backend-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-matched-build:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source-only Host-state probe unit checks
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/prepare_pscs_host_state_backend_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Probe syntax' }
+          python -m unittest discover -s tests -p test_pscs_host_state_backend_probe.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Probe source contracts' }
+      - name: Prepare experimental Native and Candidate30+32 default-off Host diagnostics
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture baseline prepare' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'Native overlay' }
+          python scripts/prepare_pscs_host_buffer_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate30 buffer probe' }
+          python scripts/prepare_pscs_host_state_backend_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate32 state backend probe' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate32 matched build identity' }
+      - name: Validate diagnostic-disabled and real VB IB semantics
+        shell: powershell
+        run: |
+          ./scripts/test_candidate30_host_buffer_probe.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate30 probe C++ regression' }
+          ./scripts/test_api_wait_diagnostics.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Original API-wait diagnostic regression' }
+          ./scripts/test_buffer_contract.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'VB/IB Buffer contract regression' }
+      - name: Validate same real IPC protocol and native ordered dispatch
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_native_hotpath.py interleave
+          if ($LASTEXITCODE -ne 0) { throw 'Native fixture generation' }
+          foreach ($role in @('client32','host32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "IPC compiler failed: $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'IPC PE architecture' }
+          python scripts/run_pscs_native_startup.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native startup' }
+          python scripts/run_ipc_full_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'IPC full regression' }
+      - name: Compile matched real Release Client x86 and Host x86/x64
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.3.2 ninja==1.11.1.1
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies' }
+          & powershell.exe -NoProfile -File ./scripts/build_ipc_full.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Matched bridge build failed' }
+      - name: Confirm test-only instrumented artifact identity
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; m=json.loads(pathlib.Path('work/pscs-host-state-backend-probe/manifest.json').read_text()); b=json.loads(pathlib.Path('work/ipc-full-build.json').read_text()); s=pathlib.Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_bytes(); assert m['default_off'] and m['method_count']==9 and hashlib.sha256(s).hexdigest()==m['host_sha256']; assert b['build_id'].startswith('ldb-pscs-native-dev+') and not b['gameplay_validated']; print('C32_HOST_STATE_BACKEND_MATCHED_PASS', b['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'C32 source identity' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-c32-host-state-backend-evidence
+          path: |
+            work/pscs-host-buffer-probe/
+            work/pscs-host-state-backend-probe/
+            work/pscs-native-hotpath/overlay-manifest.json
+            work/ipc-full-build.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: pscs-c32-instrumented-experimental-package
+          path: |
+            dist/l4d2-bridge-pscs-native-dev-*.zip
+            dist/SHA256SUMS.txt
+            dist/pscs-native/BUILD-INFO.json
+          if-no-files-found: error
