@@ -1,0 +1,67 @@
+# Research-only: builds an isolated matched Client/Host trio with the UID-3
+# observer compiled into the actual pinned D3D9 Client. No release/publish.
+name: LDGF UID3 isolated Bridge package
+on:
+  push:
+    branches: [research/ldgf-d3d9-command-trace]
+    paths:
+      - '.github/workflows/ldgf-uid3-package.yml'
+      - 'scripts/build_ldgf_uid3_research.ps1'
+      - 'scripts/package_ldgf_uid3_research.py'
+      - 'scripts/apply_ldgf_d3d9_command_trace.py'
+      - 'plugins/host/ldgf_*command_trace*.h'
+      - 'patches/l4d2-bridge.patch'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched-research-bridge:
+    if: github.ref == 'refs/heads/research/ldgf-d3d9-command-trace'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned Meson and Ninja
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.3.2 ninja==1.11.1.1
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned build dependencies failed' }
+      - name: Download and checksum pinned DXVK 2.6.1
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .deps | Out-Null
+          curl.exe --fail --location --retry 3 --retry-delay 5 --max-time 120 https://github.com/doitsujin/dxvk/releases/download/v2.6.1/dxvk-2.6.1.tar.gz --output .deps/dxvk.tar.gz
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned DXVK download failed' }
+          $expected='7ee0bef415910c943d3bda47d9d6821b9c8ca7a74f1e9f6151707d268cf3ce7f'
+          if ((Get-FileHash .deps/dxvk.tar.gz -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw 'Pinned DXVK checksum mismatch' }
+          tar -xzf .deps/dxvk.tar.gz -C .deps
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned DXVK extraction failed' }
+      - name: Build pinned research-only x86 Client and matched x64/x86 Hosts
+        shell: powershell
+        run: |
+          & .\scripts\build_ldgf_uid3_research.ps1 -Dxvk64 .deps/dxvk-2.6.1/x64/d3d9.dll -Dxvk32 .deps/dxvk-2.6.1/x32/d3d9.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Research-only Bridge native build/packaging failed' }
+      - name: Upload isolated non-release complete Bridge research package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ldb-ldgf-uid3-bridge-research-only-${{ github.run_id }}
+          path: dist/ldgf-uid3-research/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload optional compile evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ldb-ldgf-uid3-build-evidence-${{ github.run_id }}
+          path: |
+            .deps/dxvk-remix/bridge/_compRelease_*/meson-logs/
+            work/ldgf-uid3-build.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
