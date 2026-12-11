@@ -45,16 +45,16 @@ const Vertex Triangle[3]={
   {64.5f,111.5f,0.5f,1.f,D3DCOLOR_ARGB(255,40,180,70)}
 };
 const uint16_t TriangleIndices[3]={0,1,2};
-void fill(IDirect3DVertexBuffer9* vb){
+void fill(IDirect3DVertexBuffer9* vb,const Vertex (&initial)[3]){
   void* dst=nullptr;
-  checked(vb->Lock(0,sizeof(Triangle),&dst,D3DLOCK_DISCARD),"VB Lock");
-  std::memcpy(dst,Triangle,sizeof(Triangle));
+  checked(vb->Lock(0,sizeof(initial),&dst,D3DLOCK_DISCARD),"VB Lock");
+  std::memcpy(dst,initial,sizeof(initial));
   checked(vb->Unlock(),"VB Unlock");
 }
-void fill(IDirect3DIndexBuffer9* ib){
+void fill(IDirect3DIndexBuffer9* ib,const uint16_t (&initial)[3]){
   void* dst=nullptr;
-  checked(ib->Lock(0,sizeof(TriangleIndices),&dst,D3DLOCK_DISCARD),"IB Lock");
-  std::memcpy(dst,TriangleIndices,sizeof(TriangleIndices));
+  checked(ib->Lock(0,sizeof(initial),&dst,D3DLOCK_DISCARD),"IB Lock");
+  std::memcpy(dst,initial,sizeof(initial));
   checked(ib->Unlock(),"IB Unlock");
 }
 struct PixelResult {unsigned colored=0;std::uint64_t hash=14695981039346656037ull;};
@@ -84,7 +84,23 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
                                 vb.out(),nullptr),"CreateVertexBuffer");
   checked(d->CreateIndexBuffer(sizeof(TriangleIndices),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,
                                D3DPOOL_DEFAULT,ib.out(),nullptr),"CreateIndexBuffer");
-  fill(vb.p);fill(ib.p);
+  // M72: Make the DISCARD contents intentionally WRONG and cycle-dependent
+  // final colors intentionally DIFFERENT. A Draw that sees stale staging,
+  // misses the post-DISCARD patches, or reuses pre-Reset data must not match
+  // the ordinary Host's correct per-cycle rendered hash.
+  Vertex finalVertices[3]{};
+  Vertex initialVertices[3]{};
+  std::memcpy(finalVertices,Triangle,sizeof(finalVertices));
+  std::memcpy(initialVertices,Triangle,sizeof(initialVertices));
+  const DWORD currentColor=D3DCOLOR_ARGB(255,
+      30u+iteration*19u,170u-iteration*13u,50u+iteration*21u);
+  for(unsigned i=0;i<3;++i) {
+    finalVertices[i].color=currentColor;
+    initialVertices[i].color=D3DCOLOR_ARGB(255,214,17,197);
+  }
+  // A zeroed index list is degenerate until the three IB patches arrive.
+  const uint16_t invalidIndices[3]={0,0,0};
+  fill(vb.p,initialVertices);fill(ib.p,invalidIndices);
   // 17 additional tiny updates, interleaved Lock/Unlock messages.
   // D3DLOCK_NOOVERWRITE is valid because these are fresh unused dynamic
   // buffers and no Draw has yet consumed the current allocation.
@@ -92,7 +108,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
     for(unsigned half=0;half<2;++half) {
       const uint32_t offset=static_cast<uint32_t>(
           i*sizeof(Vertex)+offsetof(Vertex,color)+2*half);
-      const auto* bytes=reinterpret_cast<const uint8_t*>(&Triangle[i].color);
+      const auto* bytes=reinterpret_cast<const uint8_t*>(&finalVertices[i].color);
       void* dst=nullptr;
       checked(vb->Lock(offset,2,&dst,D3DLOCK_NOOVERWRITE),"tiny VB Lock");
       std::memcpy(dst,bytes+2*half,2);
@@ -110,7 +126,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
        vertex*sizeof(Vertex)+offsetof(Vertex,color)+byteIndex);
     void* dst=nullptr;
     checked(vb->Lock(offset,1,&dst,D3DLOCK_NOOVERWRITE),"single-byte VB Lock");
-    const auto* src=reinterpret_cast<const uint8_t*>(&Triangle[vertex].color);
+    const auto* src=reinterpret_cast<const uint8_t*>(&finalVertices[vertex].color);
     std::memcpy(dst,src+byteIndex,1);
     checked(vb->Unlock(),"single-byte VB Unlock");
   }
