@@ -182,6 +182,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK 19-to-2 test MSVC compile failed' }
           & ./c65_real_merge.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK merged uploads changed pixels or resource semantics' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c68_owned_arena.exe ldb/tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena CPU contract compile failed' }
+          & ./c68_owned_arena.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena preflight and byte parity failed' }
       - name: C64 prepare actual matched x86 Client and x64 Host with opt-in C63 upload v5
         shell: pwsh
         run: |
@@ -227,10 +231,6 @@ jobs:
           }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual 32-bit synthetic game compile failed' }
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:c68_owned_arena.exe ldb/tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
-          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena CPU contract compile failed' }
-          & ./c68_owned_arena.exe
-          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena preflight and byte parity failed' }
           python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
