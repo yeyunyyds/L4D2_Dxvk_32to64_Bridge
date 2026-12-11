@@ -139,39 +139,15 @@ jobs:
       - name: Real DXVK raster pixels -- public D3D9 vs internal native state-to-Draw
         shell: pwsh
         run: |
-          # A fresh pwsh step does not inherit VsDevCmd from earlier steps.
+          # A separate pwsh workflow step needs its own MSVC environment.
           $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
           $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
-          if (!$vsroot) { throw 'C50 MSVC environment missing' }
+          if (!$vsroot) { throw 'C50 MSVC not found' }
           $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
           $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
-          if ($LASTEXITCODE -ne 0) { throw 'C50 VsDevCmd failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'C50 MSVC bootstrap failed' }
           foreach ($line in $vars) {
-            if ($line -match '^([^=]+)=(.*) ldb/tests/ipc-3.0/dxvk-direct/test_c50_real_draw.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
-          if ($LASTEXITCODE -ne 0) { throw 'C50 Draw pixel parity test compile failed' }
-          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
-          if (!$dll) { throw 'C50 patched DXVK DLL missing' }
-          & ./c50_draw.exe $dll.FullName
-          if ($LASTEXITCODE -ne 0) { throw 'C50 actual GPU Draw output differs or DXVK direct Draw failed' }
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: c50-dxvk-draw-EXPERIMENTAL-NOT-FOR-GAME-${{ github.run_id }}
-          path: |
-            dxvk-c45/build-c45/src/d3d9/d3d9.dll
-            c45-overlay.json
-            c48-overlay.json
-            c50-overlay.json
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: c50-failed-build-logs-${{ github.run_id }}
-          path: |
-            c45-overlay.json
-            dxvk-c45/build-c45/meson-logs/
-          if-no-files-found: warn
-) {
+            if ($line -match '^([^=]+)=(.*)$') {
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
