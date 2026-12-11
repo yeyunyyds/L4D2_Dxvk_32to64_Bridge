@@ -52,7 +52,14 @@ def split(client, host, only=None):
             "host_backend_scoped_wall_us": round(backend.get("exclusive_us", 0.0), 3),
             "host_backend_scope_calls": backend.get("calls", 0),
             "host_unattributed_wall_us": round(unattr, 3),
+            "host_buffer_prepare_wall_us":
+                round(hs.get("host_buffer_prepare", {}).get("exclusive_us", 0.0), 3),
+            "host_buffer_copy_wall_us":
+                round(hs.get("host_buffer_copy", {}).get("exclusive_us", 0.0), 3),
             "host_backend_instrumentation": "observed" if backend.get("calls") else "unknown",
+            "host_buffer_probe_instrumentation":
+                "observed" if (hs.get("host_buffer_prepare", {}).get("calls") or
+                               hs.get("host_buffer_copy", {}).get("calls")) else "unknown",
             "host_unattributed_fraction": round(unattr / total, 5) if total > 0 else None,
             "host_unattributed_mean_us_per_call":
                 round(unattr / host_calls, 5) if host_calls else None,
@@ -63,6 +70,7 @@ def split(client, host, only=None):
         "backend_call is measured D3D9/DXVK CPU-side call wall time, NOT GPU execution.",
         "Unattributed Host wall time includes lookups, validation, copying, scheduling and unmeasured D3D9 calls; it is NOT measured memcpy or pure dispatch CPU.",
         "Missing backend_call instrumentation is UNKNOWN backend cost, not zero backend work.",
+        "Missing Host buffer probe spans are UNKNOWN prepare/copy costs, not zero copy or zero bytes.",
         "Client and Host API category call counts need not correspond 1:1.",
         "Only completed calls appear; boundary-inflight and dropped thread slots can bias short windows.",
         "Diagnostics are ON: do not compare these raw durations directly with FPS from OFF runs.",
@@ -80,6 +88,7 @@ def split(client, host, only=None):
                    "queued_commands": client["queued_commands_delta"]},
         "host": {"pid": host["pid"],
                  "tick_ms": [host["begin_tick_ms"], host["end_tick_ms"]]},
+        "host_buffer_uploads": host.get("host_buffer_uploads", []),
         "rows": rows, "limits": warnings,
     }
 
