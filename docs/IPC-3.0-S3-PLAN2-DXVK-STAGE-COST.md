@@ -91,3 +91,36 @@ first compare the stage time to uninstrumented caller QPC and repeat
 the same input with existing S2 C73 opt-in cache before selecting the
 single downstream implementation. M alone integrates shared Host/Client
 and creates real-game experimental packages; S4 independently validates.
+
+## Minimal M handoff — not implemented by S3
+
+S3 does not modify M's shared Host entry or Client dispatcher. To complete
+the full Host + DXVK attribution in M's paired-process integration, M can
+optionally query the read-only `LdbDxvkS3ReadStageStats` export before and
+after a synchronous v5 call (checking version and struct byte size) and
+capture the *same Host thread* QPC and GetThreadTimes at four boundaries:
+1. resource-ID lookup/type/GetDevice in the Host map;
+2. validated shared input -> Host-owned C63 staging memcpy/arena;
+3. receiver v5 call entry -> return, including all DXVK work and waiting;
+4. Host end-of-published-read credit/queue completion.
+
+Record **disjoint** Host-exclusive boundaries, plus DXVK nested counters as
+children of receiver submission; a pending batch can span multiple Host
+packets, so never assign a full flush time to each original packet. Persist
+session, Host pid, device/reset generation, published sequence/UID interval,
+physical buffer write count/byte count, original IPC bytes and each config
+flag. If v5 submissions can occur concurrently on other threads, cumulative
+snapshot *deltas are not per-call proof*; use a per-call scoped receipt under
+the existing Host serialization instead of forcing a new global device lock.
+
+S4's actual presented-frame P99, 50-ms long-frame count and GPU/device
+completion have independent time sources; do not infer them from QPC draw,
+Present-return or the DXVK v5 receive timestamp. Any stage without measured
+data must remain `null` in merged evidence.
+
+The S3 probe instrumentation adds QPC and thread CPU calls. A probe-ON
+wall-time increase by itself is not an algorithm regression; the probe-OFF
+caller QPC plus independent overhead/noise bounds is the control. If a
+specific stage truly dominates, S3 will select **one** isolated optimization
+and rerun the same measurement. Until then no speculative lock removal,
+larger queue or extra batched-write scheme is nominated.
