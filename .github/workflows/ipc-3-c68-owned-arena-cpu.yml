@@ -1,0 +1,39 @@
+name: IPC 3.0 C68 Host owned arena in-place merge CPU safety
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c68_host_owned_inplace.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
+      - 'scripts/prepare_pscs_c68_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - '.github/workflows/ipc-3-c68-owned-arena-cpu.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-host-owned-memory-contract:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile x64 C68 and enforce owned arena memory safety
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C68 x64 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C68 x64 MSVC environment missing' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c68_owned_arena.exe tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C68 x64 owned arena compile failed' }
+          & ./c68_owned_arena.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C68 preflight/byte parity/provenance/partial-failure contract failed' }
+          Write-Host 'C68_OWNED_HOST_ARENA_CPU_SAFETY_PASS'
