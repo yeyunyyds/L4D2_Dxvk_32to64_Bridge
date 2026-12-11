@@ -13,6 +13,7 @@ BRIDGE=ROOT/".deps/dxvk-remix/bridge"
 MANIFEST=ROOT/"work/pscs-native-hotpath/overlay-manifest.json"
 SOURCE_FILES=(
     "src/util/ipc_full/message_queue.h",
+    "src/util/ipc_full/c39_native_observer.h",
     "src/util/ipc_full/pscs_stream.h",
     "src/util/ipc_full/upload_pool.h",
     "src/util/ipc_v2/transport.h",
