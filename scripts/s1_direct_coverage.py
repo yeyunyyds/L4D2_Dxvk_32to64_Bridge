@@ -192,7 +192,10 @@ def payload_status(event):
     if start>cap or count>cap-start:
         return False,"v5_constant_register_out_of_range",True
     byte_count=event.get("payload_bytes")
-    if byte_count is not None and byte_count!=8+16*count:
+    if byte_count is None:
+        # Registry range alone never proves native packed payload length.
+        return explicit,None,False
+    if byte_count!=8+16*count:
         return False,"v5_constant_record_bytes_mismatch",True
     return explicit,None,True
 
