@@ -1,143 +1,144 @@
-# IPC 3.0 — parallel main/subnode execution plan (2026-12-11)
+# LDB 激进分支执行方案 2.0 · Remote-DXVK
 
-**This document coordinates independent experimental work; it does not
-authorize changing production `main`, republishing binaries or making an FPS
-claim.** Working integration branch: `experimental/ipc-3.0-pscs`.
+**已定案 · 2026-12-11 · 适用范围 `experimental/ipc-3.0-pscs` 及其研究分支**  
+[中枢结果与决策记录](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/29) · [上一版存档](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/fe039f6de7911cc2af8532d5a8f34dc072214f4d/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md) · [架构约束](IPC-3.0-PSCS-CHARTER.md)
 
-## Strategic correction
+**统一目标**　在同画质、同负载和保留 x64 渲染端地址空间优势的前提下，显著降低高模群怪开手电筒时的长帧，确认普通场景、输入响应和稳定性没有实质回退。
 
-The 32-bit Client → 64-bit Host → customized DXVK architecture is the real
-target. C63-C68 have now proven genuine VB/IB updates across two processes
-and exact post-Reset pixel parity; C66/C68 merge 152 original logical
-VB/IB Unlocks into 16 physical DXVK updates, 736 to 528 bytes in the synthetic
-fixture. C68's real full-frame, Reset and CPU-ownership proofs succeeded in
-Actions #48889245842. There is **no evidence that this removes the
-high-pressure game frame deficit**. C69 reported anomalous complete Host-flush
-durations many orders above narrow submit durations; C70's synthetic
-measurement investigation cannot hold the critical path hostage.
+**同步规则**　所有节点从[集成分支上的本文](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/experimental/ipc-3.0-pscs/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md)读取最新版本，记录方案版本、实际测试的代码 SHA 和自己的交付范围。研究分支里的旧副本可能滞后。旧 Issue、PR 和里程碑保留为历史证据，任务优先级与职责以本文为准。沿用已有成果，已通过且适用的独立验证无需重做。集成后仍须验证组合效果。
 
-**Main-node mission:** complete the **joined** real x86 Client → x64 Host →
-DXVK direct resource-bound Draw **plus** dynamic VB/IB v5 upload path in
-one session, preserving UID/Reset/order and proving actual bypass on both
-sides of Reset. C54 already proved the standalone interprocess v3
-resource-Draw route; C64/C66/C68 proved the separate v5 upload route.
-Do not redo those standalone gates or confuse them with joined coverage.
-The current M71 test is documented in
-[IPC-3.0-M71-COMBINED-DRAW-UPLOAD.md](IPC-3.0-M71-COMBINED-DRAW-UPLOAD.md).
+## 1. 中枢与工程节点分工
 
-## Ready-to-run tracker and branches
+**统筹中枢只负责把控方向和确认结果。** 中枢依据各节点提交的结果决定继续、收窄、转向或停止，分别确认独立验证、集成验证及实机收益。中枢不承担编码、复现、日志排查、修复、重跑或打包。
 
-| Chat node | GitHub task | Working branch |
+**M 是工程主节点，负责实际集成。** 模块失败由所属节点自行定位、修复、复验；只有组合后出现的问题由 M 牵头，相关节点配合。跨节点存在取舍时只向中枢提交可选方案、证据和影响。全体节点可以并行推进独立工作，依赖项只限制对应功能的合入。
+
+| 工程节点 | 工作范围与原有入口 | 本轮必须回答的问题 |
 |---|---|---|
-| Main M71 | [Issue #20](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/20) | `experimental/ipc-3.0-pscs` |
-| S1 renderer | [Issue #21](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/21) | `research/ipc3-s1-render-coverage` |
-| S2 transport | [Issue #22](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/22) | `research/ipc3-s2-transport-fastpath` |
-| S3 DXVK staging | [Issue #23](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/23) | `research/ipc3-s3-dxvk-staging` |
-| S4 performance fixture | [Issue #24](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/24) | `research/ipc3-s4-evidence-harness` |
+| [M · 集成](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/20) | `experimental/ipc-3.0-pscs`，M74 隔离线 `research/ipc3-m74-paired-texture-v4` | 真正的 x86 Client → x64 Host → 定制 DXVK 是否在同一会话中正确执行，并可做同包开关对照？ |
+| [S1 · 渲染执行](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/21) | `research/ipc3-s1-render-coverage` | 高压场景中哪些纹理、常量与绑定会打断连续执行？补齐后能省多少下游工作？ |
+| [S2 · Client 提交](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/22) | `research/ipc3-s2-transport-fastpath` | 从 x86 源头能安全少发多少命令、少搬多少数据、少占多少游戏线程时间？ |
+| [S3 · Host 与 DXVK](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/23) | `research/ipc3-s3-dxvk-staging` | 解析、资源验证、上传、锁、提交或同步中哪一项真正限制消费速度？ |
+| [S4 · 独立验证](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/24) | `research/ipc3-s4-evidence-harness` | 相同输入下哪些成本消失了？实机长帧改善是否可复现？测量本身是否改变了路径？ |
 
-**To start a side node:** open an independent chat and ask it to work on the
-specified issue, on that exact branch, with real commits and scoped CI. These
-branches/issues are coordination scaffolding; **no work is running in
-parallel automatically**. Main merges validated deliveries and keeps the
-critical-path integration branch stable.
+初期建议投入为 M 25%、S1 25%、S2 25%、S3 15%、S4 10%。比例用于安排研究优先级，随实机结果调整。S4 对证据有效性的独立判定不受比例限制。
 
-## Ownership and gates
+## 2. 技术路线与边界
 
-| Node | Owns / may change (on own branch) | Independent first gate | Integration gate |
-|---|---|---|---|
-| M (this main conversation) | Actual paired Client/Host/DXVK vertical slice, versioned direct receiver, final CI, branch integration and gameplay test | same-process Draw and one genuine cross-process Draw in identical scene; all required UID/HRESULT/Reset receipts | full Client/Host/DXVK state+resource+Draw pixel parity vs ordinary path, default off, no replay on partial failure |
-| S1 Render coverage | **new** test cases and experimental DXVK-only source for non-null VS/PS, shader constants, texture bind, StateBlock (independently, no need to await M's Host plumbing) | pinned real modified DXVK, resource lifetime, expected pixels and malformed-input zero-execution | M individually selects approved cases; don't redefine C51 ABI or modify its shared header without an explicit reviewed integration request |
-| S2 Transport ingress | **new** PSCS producer / packet / owned-memory model and independent x86/Host test fixtures; study batching without using raw pointers across processes | randomized record ordering and UID/reply/credits, Reset/Draw barriers, bounded leases, malformed input | single explicit opt-in fast path; demonstrably fewer Client→Host copies/parses than baseline, identical original wire/legacy fallback until integration |
-| S3 DXVK execution | **new** isolated x64 DXVK staging/lock/submit cost probes and optional narrow allocation-reduction prototype; no Client/Host changes | real Vulkan driver fixture (software GPU first), distinguish lock, CPU copy, staging, queue, synchronization, GPU latency; pixels and resource lifetimes | lower end-to-end full Host+DXVK time, not only fewer Unlock operations; no private game source |
-| S4 Performance/evidence | Independent test harness and regression stress fixture, C70 bias quantification, optional high-pressure proxy; **no runtime hooks** | repeated forward/reverse/forward mode ordering, per-mode comparable batch count, upload+Draw+Reset lifetime, explicit inconclusive outcomes | one unified evidence schema consumed by M, no claimed game FPS from synthetic traces |
+**主线采用 Remote-DXVK，沿用 PSCS 有界共享命令流。** Remote 指同机跨进程。游戏进程保留轻量 D3D9 代理。DXVK 前端、着色器编译、实际资源、命令流及 Vulkan 驱动留在 x64 端。定制接收器只在实验开关与能力协商均满足时启用，保留普通 DXVK 兼容路径。
 
-## Main path — do not serially block on a subnode
+```text
+x86 游戏 → Client 校验、本地状态与经验证的源端减量 → PSCS 有序发布
+      ↓
+x64 Host 按序选择执行路径
+      ├─ DXVK Direct       合格的连续命令批量执行
+      ├─ Native Scalar     原生记录逐条执行
+      └─ Generic Scalar    通用兼容执行
+      ↓
+x64 DXVK → Vulkan → GPU
+```
 
-**M71: joined direct Draw and dynamic VB/IB upload.** Extend the existing
-C66/C68 real Bridge eight-cycle Reset/pixel harness by enabling C51 v3 resource
-Draw and C63 v5 upload **simultaneously** in its fifth Host mode. Require
-real x64 Host per-batch direct Draw consumption receipts before/after Reset,
-plus actual v5 multi-Unlock receipts in that same process. Compare full
-indexed/nonindexed frame hashes to the four ordinary/upload comparison modes.
-The opt-in runner and CI changes are committed; until that fifth-mode
-Windows CI actually passes, the **combined** milestone is unproven.
-Standalone C54 v3 interprocess Draw proof was already green.
+1. **先降低逐条重放成本。** M 与 S1 保持输入工作量一致，验证资源绑定、Draw、动态 VB/IB 上传和真实纹理。遇到不支持的命令，按序处理边界，再从后续区间恢复直通。分别统计批次和实际 Draw 数。
+2. **并行减少源头工作量。** S2 先在不改变发送结果的条件下观察纹理绑定及 Shader 常量，再验证有界、保序的紧凑提交。只有确有可安全省略的中间写入，才试验在 UID 分配前形成 Draw 所需的状态增量。一个 Draw 前的多次写入也可能被观察，禁止按频次推定可删。
+3. **按实测处理下游瓶颈。** S3 优先消除真实 CPU、同步或排队成本。批次放大、自旋、队列扩容、包头微调和重写 IPC 协议不列为默认主攻方向。只有证明它们处于长帧关键路径才重新立项。
 
-**M72: compatibility and branch assembly.** Close only the *minimum*
-per-record UID/reply/ordering/resource-ownership and error semantics needed
-for the M71 fixture. Reserve additional non-null shader/texture/StateBlock
-coverage for S1; reserve IPC transport and DXVK staging design for S2/S3.
-Do not wait for C70's anomalous QPC duration to be explained before
-proving M71.
+### 决策依据
 
-**M73: performance decision, not a graphics-quality claim.** In one synthetic
-cross-process run, record Client serialization+publication, Host decode+lookup,
-Host D3D9 replay or direct submission, internal DXVK preparation and actual
-Vulkan submission in separate nonoverlapping or clearly nested scopes.
-Keep direct and ordinary paths with matching exact input. Only then decide
-whether IPC ingress or Host-to-DXVK replay is the main next architectural
-change; avoid claiming GPU double-rendering without evidence.
+- [C19 实机截图归档](field-tests/2026-12-10-pscs-c8-c32-v137/README.md)中，群怪开灯平均 FPS 为正式版 31、C19 C8 为 35、C32 为 36，空场景则由 208 降至 170 / 167。扩大批量的边际收益有限，必须同时守住普通场景。
+- [C42 诊断](IPC-3.0-CANDIDATE42-C41-FLASHLIGHT-EVIDENCE.md)中，按测试顺序推断的关灯和开灯窗口分别约有 3.12 万、5.01 万条命令/Present。[C43 分析](IPC-3.0-CANDIDATE43-STRUCTURAL-GAP-REVIEW.md)中，开灯窗口的 Shader 常量与纹理绑定约占 Client 提交累计计时的 46%。这些数据用于选择研究对象，不能换算为可回收帧时间。
+- [C48 小型实验与 C49 观察设计](IPC-3.0-CANDIDATE49-CLIENT-SHADER-AUDIT.md)没有证明单锁批处理更快。只把解析移入 DXVK、提高直通率或减少物理写入次数，均不足以确认性能收益。
 
-**M74: first combined actual game test** only after functional CI gates.
-One user run with consecutive empty / infected-light-off / infected-light-on
-sections and existing unified logs; no extra switches or repeated separate
-manual test packages. Real relative FPS/frametime/1% lows are *not*
-derived from standalone synthetic CI.
+## 3. 节点交付与验收条件
 
-## Rules of parallel work
+### M · 负责公共接口、集成、构建和实机候选包
 
-1. Every subnode uses a **separate research branch and conversation**;
-   the existing experimental integration branch belongs to M. Creating
-   branches does not start background agents automatically.
-2. Each subnode may read the integration branch, but commits only to its own
-   branch, preferring additive `experiments/`, `tests/`, or isolated
-   `scripts/` files. No edits to shared `server/main.cpp` overlays,
-   common ABI header, `patches/l4d2-bridge.patch`, or release configuration
-   without sending a proposed patch first. M alone merges shared seams.
-3. First produce a passing independent CI proof and a short machine-readable
-   receipt: base SHA, patch SHA, touched files, exact feature toggle,
-   correctness gates, measured original/new counts and bytes, failure cases,
-   and reproducible runner instructions.
-4. Subnode deliverables have **three acceptable outcomes**:
-   proof succeeds, approach is disproven, or concrete remaining blocker.
-   No repeated cosmetic checks, unquantified optimization claims or attempts
-   to hide failure by relaxing acceptance thresholds.
-5. M integrates in ascending risk: new tests and observations → restricted
-   optional DXVK prototype → Host handshake → Client runtime hook.
-   No simultaneous branch edits to the same shared production seam.
-   Every runtime experiment remains default-off and fatal on partial submit:
-   never scalar-replay already executed operations.
-6. Avoid any leaked/proprietary game source in repository code, comments,
-   tests or CI artifacts; independently derived contracts and publicly
-   available upstream DXVK/Bridge interfaces only.
+- 复用 [M71](IPC-3.0-M71-COMBINED-DRAW-UPLOAD.md) 同会话 Direct Draw v3 + Upload v5 及 [M72](IPC-3.0-M72-ADVERSARIAL-DATA-VISIBILITY.md) 的逐轮像素、数据可见性与 Reset 基线。以 [M73](IPC-3.0-M73-EXCLUSIVE-DRAW-ROUTING.md) 验证执行路径互斥。固定八次 Draw 用例在 Reset 前后各四次，对照组两种标量路径合计各四次、直通为零，直通组相反。每条 Draw 按设备、Reset 代次和命令序列核对一次且仅一次，不能用批次数代替。
+- [M74](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/tree/research/ipc3-m74-paired-texture-v4) 在隔离线完成五个原模式及两个同纹理模式的完整双进程验证。真实非空纹理的标量组与 v4 直通组须逐帧像素一致，染色结果与无纹理对照可区分。独立核验 v3、v4 及上传 v5 的执行凭据、解绑、资源重建和 Reset。局部构建或资源测试不能替代七模式结果。
+- M 独占共享 Host 入口、Client 接入、协议与 ABI、集成工作流及实验包。先合验证工具，再逐项合入已证实的可关闭能力。保留默认兼容路径、精确构建标识和逐项回退方式。首个合格组合即可做实机对照，无需等待所有副线。
 
-## Lightweight CI policy
+### S1 · 负责 DXVK 内部状态与绘制语义
 
-A push to M should execute exactly **one** full four-mode real matched
-client/host DXVK pixel/Reset suite, plus targeted fast source/CPU checks.
-The long C70 three-round forward/reverse/forward bias study is optional,
-dispatched separately; it must not add 3× DXVK CI time to every mainline
-commit. S1-S4 run their own source-scope CI workflows, not the entire
-integrated game/Host toolchain on each local change.
+- 交付纹理 v4、非空 VS/PS、浮点 Shader 常量、顶点输入、StateBlock 前后及资源复用的独立证据。按打断频率和实际损耗选择下一类命令，记录直通 Draw 占比、连续区间长度、回退原因与代价。
+- 对照普通 D3D9 执行。改变测试输入必须能改变预期像素；错误资源、设备、长度或常量范围须在产生副作用前拒绝。证明状态可观察结果、资源寿命和旧能力兼容。Shader 常量实验与 VB/IB Upload 即使同称 v5，也须独立标注接口和结果。
 
-## Subnode handoff prompt template
+### S2 · 负责游戏线程的命令生成与发布
 
-> Continue the LDB aggressive branch only on YOUR assigned `research/ipc3-s*`
-> branch. Work past the current M71 direct Draw integration blocker:
-> independently break through the assigned S1/S2/S3/S4 downstream bottleneck.
-> Do not wait for the main conversation or modify `main` or
-> `experimental/ipc-3.0-pscs`. Deliver concrete commits, scoped CI,
-> an exact proof or falsification, and a short handoff with SHA, test
-> results and merge conflicts. Runtime changes default off. Do not
-> incorporate proprietary game source. Do not call synthetic FPS game FPS.
+- 首交付为 Shader 常量寄存器区间、纹理槽及资源身份的只读统计。区分原始 API 调用次数、已在 Client 消除的调用、实际发布记录、理论候选和经验证可省的记录。统计每帧提交 CPU、互斥锁等待、强制发布原因、信用及回复等待、队列年龄与真实传输字节。
+- 先验证完全保序、保 UID 和回复的路径。增量实验另设开关，覆盖局部重叠写、读取、StateBlock、资源替换、Draw、同步查询、Reset、多线程顺序和未知命令。无法证明等价时保持原路径。交付逐项对照及安全可省比例；结果接近零同样有效。
+- 既有 [S2 C72](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/27) 与 [S2 C73](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/28) 保留原提交和测试。原节点负责原交付的完整性，后续下游选型统一由 S3 负责，避免重复开发。
 
-## Progress accounting
+### S3 · 负责资源更新与下游执行成本
 
-M status: `C54 STANDALONE DIRECT DRAW PROVEN; M71 JOINED V3+V5 CI RUNNING`
-(as of the first M71 integration commits). **Do not declare M71 green until
-the joint Host receipts and full pixels pass.** S1 and S3 have independent
-research commits; S3's isolated C71 staging CPU CI passed, but neither
-subnode has been merged or accepted as a full real Host performance result.
-S2 and S4 remain at their created branch baseline at this review.
-This accounting distinguishes source changes, scoped CI and actual
-integration, without assuming any automatic background work.
+- 对照 [S3 原型](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/26) 与 S2 已有下游原型。对语义重叠的缓存先独立开关比较，再决定保留、合并或淘汰。统一用节点名、实验名和 SHA 标识，避免 C72/C73 同号混淆。
+- 拆分 Host 查找、校验、复制与 staging、设备锁、命令录制、提交、同步和 Present。报告同一工作负载下的完整 Host + DXVK 成本及嵌套子项，分开列线程 CPU 和墙钟时间。区分原始命令、物理写入、上传字节和 IPC 字节。
+- 一次只验证一个主要变量，交付同输入的开关对照、像素与资源寿命验证。若仅减少操作计数却没有稳定净收益，保留证据并停止扩展该变体。
+
+### S4 · 负责测量与独立判定
+
+- 复用 [S4 压力测试](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/25)，覆盖状态、纹理、常量、动态资源、Draw、突发负载及 Reset。交付可复现的用例、原始数据、统计脚本和一页结论。S4 定义观测与校验方法，M 接入运行时，S4 独立核验。
+- 关联会话、进程、设备、帧序号、Reset 代次和 UID 区间。区分发布、Host 消费、GPU 完成和实际呈现。并行区间不能直接相加。未测数据记为 `null`。记录采样丢失率和采样自身开销。
+- 当前 Host 的 API Wait 诊断可能关闭直通或批量上传。正式计时关闭这类改路诊断；单独核验低开销观察开关前后的模式和路由，禁止用逐 Draw 文本日志测性能。路径不一致时判定对照无效。
+
+## 4. 里程碑与推进条件
+
+| 阶段 | 主责 | 可确认的结果 |
+|---|---|---|
+| M73 / M74 | M，S1 提供能力 | 三路径互斥和纹理组合分别验收。保留当前编号含义 |
+| M75 | S4 定义，M 接入 | 路径可核实、采样误差可估计、配置和证据可复现。可与 M73 / M74 并行 |
+| M76 | M 交付，S4 比较 | 首份合格实机对照，圈定主要长帧来源及不确定项 |
+| M77 / M78 | 对应节点，M 集成 | 每轮处理一个有证据的主要损耗。每轮复测后重新排序，必要时停止该方向 |
+| M79 | M + S4 | 各单项与联合开关对照，确认增益、重叠和回退 |
+| M80 / M81 | M 提交，S4 独立复核，中枢确认 | 长时运行、切图、退出、兼容性和 VA 验收，形成是否继续或进入候选评审的决定 |
+
+各阶段按能力放行。缺失某能力时使用最近已通过验证的组合继续独立工作，报告中列明实际覆盖范围。上述编号不改变已有提交，也不代表已经验收。
+
+## 5. 性能验收与取舍
+
+### 对照设计
+
+| 组别 | 配置 | 需回答的问题 |
+|---|---|---|
+| 稳定基线 | v1.3.7，保留匹配的原始组件 | 玩家相对现用版本获得多少收益？ |
+| 实验对照 | 同一实验包、同一 DXVK 构建，关闭目标功能 | 新功能本身改变了什么？ |
+| 实验处理 | 仅开启一个目标功能，最后再测组合 | 直通、源端减量和上传优化各贡献多少？ |
+| 参考 | 条件允许时匹配原生 x86 DXVK，必要时加入冻结的 PSCS 兼容检查点 | 游戏自身压力和 Bridge 额外成本各有多大？ |
+
+直通 Draw 对照固定同一上传策略和纹理输入；测试源端减量时固定渲染后端及原始调用序列，允许预期的发布数量差异。原生模式无法承载相同资源时另设共同负载，禁止用不同画质或不同模型数量计算收益。
+
+- **初筛**　M 优先提供一套匹配的实验包和统一记录方式。一次连续记录覆盖空场景 → 同视角群怪关灯 → 群怪开灯，标记切换时间和有效区间。先确认路径和现象，单次记录只用于定位。
+- **确认**　固定地图或可复现录像、相机、模型与 Mod、分辨率、画质、限帧、垂直同步、驱动与前后台状态。冷启动和预热分开。高压开灯为主场景，关灯、空场景、转视角和持续混合压力为回归场景。建议每段 60–120 秒、至少 5 组配对，交替 A/B 与 B/A；用同版本重复运行估计噪声。优先使用自动采集，不要求用户逐项安装内部原型。
+- **指标**　以实际呈现帧时间 P99 和每分钟超过 50 ms 的长帧数为主，同时报告 P50/P95、平均 FPS、1% Low、输入响应或可获得的延迟代理、CPU/GPU 时间和队列年龄。保留逐次结果、样本数和配对差异。Present 调用率仅作代理。按相同时间单位比较开灯和关灯的差值，再比较不同版本的差值。
+- **定案标准**　先证明净改善超过同版本噪声且配对方向稳定。首阶段攻坚目标为高压开灯 P99 相对稳定版下降至少 20%，长帧频率下降至少 30%。基线长帧太少时报告绝对次数并扩大样本。普通场景出现超过 3% 的可复现性能损失、尾延迟或输入延迟实质恶化，须退回评审。以上是工程目标，尚非实测成绩。
+- **判定边界**　路径、画质或工作量不可比，采样损失、热身偏差或运行漂移足以解释差异时，记录“证据不足”。合成测试只证明对应机制。若降耗没有改善实机长帧，先检查瓶颈是否转移，暂停继续扩大这项改动。
+
+### 下一轮投入由结果决定
+
+| 可复现现象 | 方向 |
+|---|---|
+| Client 提交耗时高、可安全省略的状态写入多 | S2 推进 Draw 边界增量，S1 验证接收语义 |
+| 直通经常被少数高成本命令打断 | S1 补齐对应区间，M 复测 |
+| Host 消费积压、Client 等信用 | S2 与 S3 区分信用归还、下游执行及 GPU 等待，处理真正限制速度的一端 |
+| 直通覆盖提高，整段 Host + DXVK 成本未下降 | 暂停扩大相同接收方式，比较预检、重复状态处理及源头减量 |
+| 原生同样受游戏线程或 GPU 限制，Bridge 可消除开销很小 | 如实记录性能边界，收窄目标，不以扩大队列或牺牲画质换取数字 |
+
+## 6. 集成红线与结果回报
+
+- 只使用公开接口、公开源码和独立测试资产。副节点在各自研究分支交付独立补丁和范围明确的 CI。跨分支只提交最小接入建议，由 M 修改共享入口。先做快速检查，再由 M 运行匹配的全链路验证，长压测按需执行。
+- 保持命令顺序、UID/HRESULT、COM 引用、资源代次、数据可见性与设备生命周期。跨位数只传明确布局的值及受控标识。队列、租用内存和在途工作均有界。未知能力在执行前走兼容路径。只有确定无副作用的完整预检拒绝才允许执行原路径；部分执行或状态不明时停止，禁止重放。
+- 保持实验默认关闭，支持撤销单项改动。对比 x86 最低可用 VA、最大连续空闲区、映射与提交峰值，核查长时稳定、切图、Reset、设备丢失、退出以及普通 DXVK 回退。新增画面错误、崩溃、死锁或资源寿命错误阻止晋级。不得靠降画质、插帧或增加持久排队掩盖开销。
+- 不改正式 `main`、兼容备份、发布默认值、版本与标签。中枢确认某项结果不自动授权发布。
+
+### 节点交付格式
+
+完整排障和复验留在各自 Issue / PR。提交给中枢的摘要只包含可核验结果，失败时节点自行继续处理。若方向被证伪，负结果可以结项。需中枢取舍时给出选项及影响。
+
+```text
+节点、方案版本、里程碑、结论（通过 / 已证伪 / 证据不足 / 受阻）
+范围（独立机制 / 双进程集成 / 真实游戏 / 长时回归）
+基线与候选 SHA、匹配组件与配置、启用能力、实测路径
+同负载前后值、样本量、波动、正确性与回归结果
+可复查的 CI / 原始数据 / 报告链接、复验入口
+剩余边界、建议方向、回退方式、需要中枢裁定的事项（如有）
+```
+
+**中枢记录格式**　日期 · 节点 · 对应 SHA 与证据 · 已确认的范围 · 尚未证明的范围 · 继续 / 收窄 / 转向 / 停止。提交、编译、局部测试、真实双进程、实机收益和发布许可分别记录。
