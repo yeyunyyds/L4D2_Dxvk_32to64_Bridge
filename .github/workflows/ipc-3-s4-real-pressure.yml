@@ -1,4 +1,4 @@
-name: IPC3 S4 one-shot real mixed Draw and VBIB proxy
+name: IPC3 S4 one-shot real mixed Draw and VBIB proxy M73 fixed
 on:
   push:
     branches: [research/ipc3-s4-evidence-harness]
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 31ebe6a59c8d5a13da81130cecb96660f57328da
+          ref: 53317c41248d9a318ab1c8bf94661a13152e5d5b
           path: ldb
           fetch-depth: 0
       - uses: actions/checkout@v4
