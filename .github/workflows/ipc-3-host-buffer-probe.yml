@@ -1,0 +1,110 @@
+name: IPC 3.0 Candidate30 Host VB IB buffer-copy attribution
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_host_buffer_probe.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/test_candidate30_host_buffer_probe.ps1'
+      - 'scripts/analyze_api_wait.py'
+      - 'scripts/analyze_bridge_replay_costs.py'
+      - 'tests/candidate30_host_buffer_probe.cpp'
+      - 'tests/test_candidate30_buffer_analysis.py'
+      - '.github/workflows/ipc-3-host-buffer-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x86-x64:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Check offline analysis and histogram deltas
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/prepare_pscs_host_buffer_probe.py scripts/analyze_api_wait.py scripts/analyze_bridge_replay_costs.py
+          if ($LASTEXITCODE -ne 0) { throw 'Parser syntax failed' }
+          python -m unittest discover -s tests -p 'test_candidate30_buffer_analysis.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Host histogram parser failed' }
+          python -m unittest discover -s tests -p 'test_bridge_replay_costs.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Replay analyzer failed' }
+          python -m unittest discover -s tests -p 'test_api_wait_analysis.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Existing API wait parser regression' }
+      - name: Prepare baseline and matched native Client Host, inject C30 default-off diagnostic only
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge prepare failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture support failed' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'Native overlay failed' }
+          python scripts/prepare_pscs_host_buffer_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Host buffer probe injection failed' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'Matched build identity failed' }
+      - name: Verify the two default-off timer phases and histogram in x86 x64
+        shell: powershell
+        run: |
+          ./scripts/test_candidate30_host_buffer_probe.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'C30 probe unit failed' }
+          ./scripts/test_api_wait_diagnostics.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Existing API wait semantics changed' }
+          ./scripts/test_buffer_contract.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Buffer semantics changed' }
+      - name: Compile exact native transport Client32 Host32 Host64 and run contract suites
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_native_hotpath.py interleave
+          if ($LASTEXITCODE -ne 0) { throw 'Interleave fixture failed' }
+          foreach ($role in @('client32','host32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "Compile failure: $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'Role architecture mismatch' }
+          python scripts/run_pscs_native_startup.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native startup regression' }
+          python scripts/run_ipc_full_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'Full IPC regression' }
+      - name: Compile all three matched experimental game binaries
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Verify matching experimental build identity and opt-in diagnostic marker
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('dist/pscs-native'); r=json.loads((p/'BUILD-INFO.json').read_text()); assert r['build_id'].startswith('ldb-pscs-native-dev+') and r['source_commit']=='${{ github.sha }}' and r['distribution']=='experimental' and not r['gameplay_validated']; assert len(r['files'])==3; assert all(hashlib.sha256((p/k).read_bytes()).hexdigest()==v for k,v in r['files'].items()); print('C30_MATCHED_BUILD_PASS',r['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'C30 package identity' }
+          python -c "import pathlib; p=pathlib.Path('.deps/dxvk-remix/bridge/src/util/api_wait_diagnostics.h').read_text(); assert 'schema=3 render_classification=1 host_buffer_probe=1' in p; print('C30_SCHEMA_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'C30 schema' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pscs-host-buffer-c30-evidence
+          path: |
+            work/pscs-host-buffer-probe/
+            work/pscs-native-hotpath/overlay-manifest.json
+            work/ipc-full-build.json
+            work/ipc-full-native/*results.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ldb-pscs-native-host-buffer-probe-c30
+          path: |
+            dist/l4d2-bridge-pscs-native-dev-*.zip
+            dist/SHA256SUMS.txt
+            dist/pscs-native/BUILD-INFO.json
+          if-no-files-found: error
