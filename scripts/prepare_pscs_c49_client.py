@@ -64,27 +64,24 @@ def overlay():
     put(p,s)
 
     p=UTIL/"util_bridgecommand.cpp";s=p.read_text(encoding="utf-8")
-    s=once(s,"#ifdef REMIX_BRIDGE_CLIENT\n  s_pWriterChannel->m_mutex.lock();\n#endif",
-      r'''#ifdef REMIX_BRIDGE_CLIENT
-  s_pWriterChannel->m_mutex.lock();
+    s=once(s,"    m_exceptionContext.setUid(s_cmdUID);",
+      r'''    m_exceptionContext.setUid(s_cmdUID);
 #if defined(LDB_PSCS_C49_AUDIT) && LDB_PSCS_C49_AUDIT
-  if constexpr(std::is_same<BridgeId,::BridgeId::Device>::value)
-    c49Overlap().begin(static_cast<uint32_t>(s_cmdUID));
-#endif
+    if constexpr(std::is_same<BridgeId,::BridgeId::Device>::value)
+      c49Overlap().begin(static_cast<uint32_t>(s_cmdUID));
 #endif''')
-    s=once(s,"DECL_COMMAND_FUNC(,~Command) {",
+    s=once(s,"DECL_COMMAND_FUNC(, ~Command) {",
       r'''DECL_COMMAND_FUNC(,~Command) {
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_C49_AUDIT) && LDB_PSCS_C49_AUDIT
-  bool c49Delivered=false;
+  bool c49Finished=false;
 #endif''')
-    s=once(s,"    );\n#ifdef REMIX_BRIDGE_CLIENT\n    if (BridgeState::getServerState_NoLock()",
-      r'''    );
+    s=once(s,"    finish();\n    if (m_status != Result::Success) {",
+      r'''    finish();
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_C49_AUDIT) && LDB_PSCS_C49_AUDIT
-    c49Delivered=RESULT_SUCCESS(result);
+    c49Finished=true;
 #endif
-#ifdef REMIX_BRIDGE_CLIENT
-    if (BridgeState::getServerState_NoLock()''')
-    s=once(s,"#ifdef REMIX_BRIDGE_CLIENT\n  ++s_cmdUID;\n  s_pWriterChannel->m_mutex.unlock();\n#endif",
+    if (m_status != Result::Success) {''')
+    s=once(s,"#ifdef REMIX_BRIDGE_CLIENT\n  ++s_cmdUID;\n  s_commandOwned = false;\n  if (m_locked) {",
       r'''#ifdef REMIX_BRIDGE_CLIENT
 #if defined(LDB_PSCS_C49_AUDIT) && LDB_PSCS_C49_AUDIT
   if constexpr(std::is_same<BridgeId,::BridgeId::Device>::value) {
@@ -109,7 +106,7 @@ def overlay():
       m_command==Commands::IDirect3DDevice9Ex_SetVertexShader ||
       m_command==Commands::IDirect3DDevice9Ex_SetPixelShader;
     auto& audit=c49Overlap();
-    audit.complete(static_cast<uint32_t>(s_cmdUID),c49Delivered,
+    audit.complete(static_cast<uint32_t>(s_cmdUID),(c49Finished && m_status == Result::Success),
                    shader,draw,neutral);
     const auto& strict=audit.strict();
     const auto& upper=audit.drawOnly();
@@ -136,8 +133,8 @@ def overlay():
   }
 #endif
   ++s_cmdUID;
-  s_pWriterChannel->m_mutex.unlock();
-#endif''')
+  s_commandOwned = false;
+  if (m_locked) {''')
     put(p,s)
 
     p=BRIDGE/"src/client/d3d9_device.cpp";s=p.read_text(encoding="utf-8")
