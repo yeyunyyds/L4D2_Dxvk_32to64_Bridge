@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# C47 lab only. Invoke after pinned C45 real-DXVK x64 build + Lavapipe ICD.
+param([Parameter(Mandatory=$true)][string]$DxvkDir)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+if (!(Test-Path $icd)) { throw "C47 software Vulkan ICD missing: $icd" }
+$env:VK_DRIVER_FILES = $icd
+$env:VK_ICD_FILENAMES = $icd
+$env:DXVK_LOG_LEVEL = 'info'
+$vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+$vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+if (!$vsroot) { throw 'C47 MSVC missing' }
+$devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+$vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+if ($LASTEXITCODE -ne 0) { throw 'C47 MSVC environment failed' }
+foreach ($line in $vars) {
+  if ($line -match '^([^=]+)=(.*)$') {
+    [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+  }
+}
+Push-Location $DxvkDir
+try {
+  $dll = Get-ChildItem build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+  if (!$dll) { throw 'C47 real DXVK DLL missing' }
+  & cl.exe /nologo /EHsc /O2 /std:c++17 '/Fe:c47_device.exe' "$root\tests\ipc-3.0\dxvk-direct\test_c47_real_device.cpp" "/I$root\experiments\ipc-3.0\dxvk-direct" /link user32.lib
+  if ($LASTEXITCODE -ne 0) { throw 'C47 D3D9 test compilation failed' }
+  & .\c47_device.exe $dll.FullName
+  if ($LASTEXITCODE -ne 0) { throw 'C47 live modified DXVK device parity test failed' }
+} finally {
+  Pop-Location
+}
