@@ -92,6 +92,22 @@ def main():
   WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()", D3DERR_INVALIDCALL, currentUID);""")
 
     server = UTIL.parent / "server/main.cpp"
+    # A Native SetTexture with no subsequent Draw (e.g. unbind after the
+    # frame) cannot enter v4's Draw-bearing prefix. It MUST still execute once
+    # through the existing native scalar fallback, not poison the reader.
+    amend(server,
+          "} else if(command==Commands::IDirect3DDevice9Ex_DrawPrimitive) {",
+          """} else if(command==Commands::IDirect3DDevice9Ex_SetTexture) {
+        IDirect3DBaseTexture9* texture=nullptr;
+        if(a[1]) {
+          const auto it=gpD3DResources.find(a[1]);
+          if(it==gpD3DResources.end()||!it->second)return false;
+          texture=(IDirect3DBaseTexture9*)it->second;
+        }
+        hr=l4d2_api_wait::backend([&]() {
+          return device->SetTexture(a[0],texture);
+        });
+      } else if(command==Commands::IDirect3DDevice9Ex_DrawPrimitive) {""")
     amend(server, '#include "ipc_full/c53_host_resource_snapshot.h"',
           '#include "ipc_full/c53_host_resource_snapshot.h"\n'
           '#include "ipc_full/c61_bridge_receiver_contract.h"\n'
