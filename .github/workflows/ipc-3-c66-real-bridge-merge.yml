@@ -233,7 +233,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling
           if ($LASTEXITCODE -ne 0) { throw 'C66 real cross-process 152-to-16 actual DXVK writes or Reset pixels failed' }
       - uses: actions/upload-artifact@v4
         if: always()
