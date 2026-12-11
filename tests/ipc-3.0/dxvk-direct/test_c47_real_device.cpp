@@ -72,7 +72,7 @@ static void execute(const ReceiverV1* r,IDirect3DDevice9* d,
                  static_cast<uint32_t>(status),complete,count);
     throw std::runtime_error("real DXVK batch not accepted");
   }
-  const std::array<uint32_t,4> uids{0u,UINT32_MAX,1u,2u};
+  const std::array<uint32_t,4> uids{UINT32_MAX-1u,UINT32_MAX,0u,1u};
   for(uint32_t i=0;i<count;++i) {
     check(result[i].uid==uids[i],"UID zero/wrap and submission order");
     expect(static_cast<HRESULT>(result[i].hresult),"batch per-record HRESULT");
@@ -129,13 +129,13 @@ static void exercise(HMODULE dll) {
 
   constexpr uint32_t DeviceId=42;
   std::vector<uint8_t> bytes;
-  add(bytes,SetRenderState,0u,DeviceId,
+  add(bytes,SetRenderState,UINT32_MAX-1u,DeviceId,
       {static_cast<uint32_t>(D3DRS_ZWRITEENABLE),expected.zwrite});
   add(bytes,SetRenderState,UINT32_MAX,DeviceId,
       {static_cast<uint32_t>(D3DRS_ALPHABLENDENABLE),expected.blend});
-  add(bytes,SetSamplerState,1u,DeviceId,
+  add(bytes,SetSamplerState,0u,DeviceId,
       {0u,static_cast<uint32_t>(D3DSAMP_ADDRESSU),expected.addressU});
-  add(bytes,SetSamplerState,2u,DeviceId,
+  add(bytes,SetSamplerState,1u,DeviceId,
       {0u,static_cast<uint32_t>(D3DSAMP_ADDRESSV),expected.addressV});
 
   // Zero-side-effect preflight: a malformed suffix must not modify prefix.
@@ -175,7 +175,7 @@ static void exercise(HMODULE dll) {
 
   execute(r,d,bytes,DeviceId,4);
   check(read(d)==control,"real DXVK COM vs raw batch state equivalence");
-  std::puts("C47_REAL_DEVICE_STATE_PARITY_PASS uids=0,UINT32_MAX,1,2 records=4");
+  std::puts("C47_REAL_DEVICE_STATE_PARITY_PASS uids=MAX-1,MAX,0,1 records=4");
   set(d,initial);
 
   // A CPU-only microbenchmark, NOT frame time or a prediction for LDB:
