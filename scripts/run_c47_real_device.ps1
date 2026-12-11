@@ -27,6 +27,11 @@ try {
   $env:DXVK_LOG_PATH = (Get-Location).Path
   $dll = Get-ChildItem build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
   if (!$dll) { throw 'C47 real DXVK DLL missing' }
+  & cl.exe /nologo /EHsc /O2 /std:c++17 '/Fe:c47_vk_loader.exe' "$root\tests\ipc-3.0\dxvk-direct\test_c47_vk_loader.cpp"
+  if ($LASTEXITCODE -ne 0) { throw 'C47 Vulkan global API probe compile failed' }
+  & .\c47_vk_loader.exe
+  $vkExit = [int]$LASTEXITCODE
+  if ($vkExit -ne 0) { throw "C47 Vulkan global API preflight failed exit=$vkExit" }
   & cl.exe /nologo /EHsc /O2 /std:c++17 '/Fe:c47_device.exe' "$root\tests\ipc-3.0\dxvk-direct\test_c47_real_device.cpp" "/I$root\experiments\ipc-3.0\dxvk-direct" /link user32.lib
   if ($LASTEXITCODE -ne 0) { throw 'C47 D3D9 test compilation failed' }
   Write-Host "C47_LAUNCH_REAL_DEVICE_BINARY DLL=$($dll.FullName)"
