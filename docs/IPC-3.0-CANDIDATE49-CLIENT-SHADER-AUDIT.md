@@ -28,3 +28,13 @@ The frozen build receipt is unique (`pscs-native-c49-audit`), marks `audit_read_
 ## Explicit limitations
 
 C49 is telemetry only and adds CPU/logging overhead. Strict and draw-only rates are bounds of a deliberately incomplete trace, not actual eliminability; reporting them as predicted FPS gains would be misleading. The exact compatibility with local StateBlock recording, Get*ShaderConstant and HRESULT must be separately established before proposing any on-by-default suppression. Stable main, backup and C46/C48 experiments remain unchanged.
+
+## Actual matched C49 compile milestone
+
+[C49 Windows/Linux + Release build CI #48727610740](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48727610740) **passed all three jobs**: both portable CPU observer tests, plus the real prepared three-role Windows/MSVC Release build. Source instrumentation overlay passed (four exact-source files), the frozen x86 Client-only audit binary identity was `ldb-pscs-c49-audit+d821bd8641a57c33`, and the package verified exact build ID and SHA-256 of all three binaries and that `LDB_PSCS_C49_AUDIT=1` was passed **only to the x86 Client**.
+
+After that passing build, a further fail-closed safety refinement was committed: skip observer bookkeeping when generic Command construction failed before acquiring the original writer mutex. Its newer build is separately validated; do not use the earlier CI result as proof that the newest amended binary also compiled.
+
+**No actual scene has been run with C49 yet.** The observed strict/optimistic supersession fractions, CPU overhead and value of Client-side command elimination in L4D2 therefore remain unknown. A *successful synthetic model plus successful compiler* is not performance evidence.
+
+Source review of the existing LDB Client wrapper also found a prior, guarded local ShaderConstant dedup path (`m_stateDedup.constantsEnabled` plus register comparison). C49 notes are attached to the actual `SetShaderConst` message macro **after** that existing skip decision, so it counts residual real message attempts, not raw game Setter calls or work already eliminated by prior optimizations. Native Draw records are observed under the shared original writer lock. Any queued/deferred payload serialization remains unchanged, so this measures logical submitted API order, not independently proved physical Host decode order.
