@@ -131,8 +131,28 @@ def overlay():
     # spin behavior or the old compatibility/lease path. One receiver, one owner.
     s=once(s,"timeout ? timeout : 2000, 128, shared.cold.producerPid.load(), metrics","timeout ? timeout : 2000,\n#if defined(REMIX_BRIDGE_CLIENT)\n              128,\n#else\n              (m_batch >= 32 ? 512u : 128u),\n#endif\n              shared.cold.producerPid.load(), metrics")
     put(p,old,s)
+    # Copy the isolated diagnostic helper into the prepared experimental tree.
+    # The normal game build never includes/executes it (compile-time default off).
+    p=UTIL/"ipc_full/c39_native_observer.h"
+    if p.exists():
+        raise RuntimeError("C39 diagnostic helper unexpectedly exists before overlay")
+    put(p,"",(ROOT/"experiments/ipc-3.0/core/c39_native_observer.h").read_text(encoding="utf-8"))
     p=UTIL/"util_bridgecommand.h";old=p.read_text(encoding="utf-8")
+    diagnostic_include='''#if defined(LDB_PSCS_C39_DRY_RUN) && LDB_PSCS_C39_DRY_RUN
+#include "ipc_full/c39_native_observer.h"
+#endif
+'''
+    old_for_patch=old
+    old=diagnostic_include+old
     s=once(old,"  static void apiEntry();","""  static void apiEntry();
+#if defined(LDB_PSCS_C39_DRY_RUN) && LDB_PSCS_C39_DRY_RUN
+  // One observer per Bridge specialization, called under the existing writer lock.
+  // No UID allocation, no per-call response suppression.
+  static pscs_experiment::C39NativeObserver& c39DryRunObserver() noexcept {
+    static pscs_experiment::C39NativeObserver observer;
+    return observer;
+  }
+#endif
 #ifndef REMIX_BRIDGE_CLIENT
   // waitForCommand installs Bridge read ownership even for the first native
   // record. Tear it down before returning any block credit; sole Host reader.
@@ -195,12 +215,42 @@ def overlay():
       l4d2_data::sent(static_cast<uint16_t>(c),false,wire,ok,ok?sizeof(pscs_core::Header):0);
     } catch (...) {ok=false;}
     if(!ok)reportFault("native-submit",static_cast<uint32_t>(c),uid);
+#if defined(LDB_PSCS_C39_DRY_RUN) && LDB_PSCS_C39_DRY_RUN
+    // Audit only: run after submit result, still under original writer mutex.
+    // UID gaps conservatively fence generic, upload and reply interleaving.
+    pscs_experiment::C39NativeAction kind=pscs_experiment::C39NativeAction::Other;
+    uint32_t stateKey=0, stateValue=0;
+    if(c==Commands::IDirect3DDevice9Ex_SetRenderState) {
+      kind=pscs_experiment::C39NativeAction::RenderState;
+      if constexpr(N==2) {stateKey=fields[0];stateValue=fields[1];}
+    } else if(c==Commands::IDirect3DDevice9Ex_DrawPrimitive ||
+              c==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive)
+      kind=pscs_experiment::C39NativeAction::Draw;
+    auto& dry=c39DryRunObserver();
+    dry.note(uid,static_cast<uint32_t>(object),kind,stateKey,stateValue,ok);
+    const auto& counts=dry.counters();
+    if((counts.attempted & ((1ull<<20)-1))==0) {
+      try {
+        Logger::info(format_string("LDB C39 native dry-run attempts=%llu successful=%llu failed=%llu render_state=%llu same=%llu changed=%llu uid_gaps=%llu draw=%llu other=%llu capacity=%llu",
+          static_cast<unsigned long long>(counts.attempted),
+          static_cast<unsigned long long>(counts.successful),
+          static_cast<unsigned long long>(counts.failed),
+          static_cast<unsigned long long>(counts.render_state_calls),
+          static_cast<unsigned long long>(counts.adjacent_same_value),
+          static_cast<unsigned long long>(counts.adjacent_changed_value),
+          static_cast<unsigned long long>(counts.uid_gaps),
+          static_cast<unsigned long long>(counts.draw_boundaries),
+          static_cast<unsigned long long>(counts.other_boundaries),
+          static_cast<unsigned long long>(counts.capacity_flushes)));
+      } catch (...) { /* Diagnostic logging cannot affect submission. */ }
+    }
+#endif
     s_pWriterChannel->pbCmdInProgress->store(false,std::memory_order_relaxed);
     ++s_cmdUID;++s_cmdCounter;s_commandOwned=false;
     return ok?Result::Success:Result::Failure;
   }
 #endif""")
-    put(p,old,s)
+    put(p,old_for_patch,s)
     # Change only the two selected production call sites. All state-cache,
     # state-block and optional response logic remains outside these seams.
     p=UTIL.parent/"client/d3d9_device.cpp";old=p.read_text(encoding="utf-8")
