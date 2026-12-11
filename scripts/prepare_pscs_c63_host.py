@@ -65,9 +65,7 @@ def do():
   HMODULE c63ResolvedModule=nullptr;
   const ldb_c62::Receiver* c63ResolvedReceiver=nullptr;
   auto c63Receiver=[&]()->const ldb_c62::Receiver* {
-    if(!c63Requested || !ghModule ||
-       l4d2_api_wait::enabled.load(std::memory_order_relaxed))
-      return nullptr;
+    if(!c63Requested || !ghModule)return nullptr;
     if(c63ResolvedModule!=ghModule) {
       c63ResolvedModule=ghModule;
       const auto query=reinterpret_cast<ldb_c62::Query>(
@@ -190,7 +188,9 @@ def do():
             # validation, but BEFORE the two original public D3D9 calls.
             addition=r"""#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         bool c63Queued=false;
-        if(c63Receiver() && @VAR@ && data && SizeToLock) {
+        if(c63Receiver() &&
+           !l4d2_api_wait::enabled.load(std::memory_order_relaxed) &&
+           @VAR@ && data && SizeToLock) {
           @DESC@ desc{};
           if(SUCCEEDED(@VAR@->GetDesc(&desc)) &&
              desc.Pool==D3DPOOL_DEFAULT &&
