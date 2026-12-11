@@ -18,6 +18,7 @@ SOURCE_FILES=(
     "src/util/ipc_v2/transport.h",
     "src/util/ipc_v2/platform.h",
     "src/util/util_bridgecommand.h",
+    "src/util/api_wait_diagnostics.h",
     "src/client/d3d9_device.cpp",
     "src/server/main.cpp",
 )
