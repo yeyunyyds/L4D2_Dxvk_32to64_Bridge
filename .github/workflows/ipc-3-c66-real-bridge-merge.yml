@@ -22,6 +22,11 @@ on:
         default: false
 permissions:
   contents: read
+# Keep only the latest full modified-DXVK build for this experiment ref.
+# Short source/CPU-scoped CI remains independent.
+concurrency:
+  group: ipc3-main-real-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   actual-paired-x86-x64-host-buffer-upload:
     runs-on: windows-2022
