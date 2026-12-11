@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: ldb
+          fetch-depth: 0
       - uses: actions/checkout@v4
         with:
           repository: doitsujin/dxvk
