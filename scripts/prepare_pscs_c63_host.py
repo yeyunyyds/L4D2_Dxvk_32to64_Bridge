@@ -93,7 +93,16 @@ def do():
         return static_cast<IUnknown*>(it->second);
       },
       [&](const ldb_c62::Update* updates,uint32_t n,uint32_t* executed){
-        return receiver->submit(device,1u,updates,n,nullptr,0,executed);
+        std::array<ldb_c62::Result,ldb_c62::MaxUpdates> results{};
+        const auto status=receiver->submit(device,1u,updates,n,
+          results.data(),static_cast<uint32_t>(results.size()),executed);
+        if(status==ldb_c62::Status::Ok) {
+          for(uint32_t i=0;i<n;++i)
+            if(results[i].id!=updates[i].id ||
+               FAILED(static_cast<HRESULT>(results[i].hresult)))
+              return ldb_c62::Status::PartialFailure;
+        }
+        return status;
       });
     if(device)device->Release();
     if(outcome!=ldb_c63::FlushResult::Complete) {
