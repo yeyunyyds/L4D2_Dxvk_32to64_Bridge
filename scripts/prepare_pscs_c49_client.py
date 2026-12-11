@@ -11,7 +11,7 @@ import json
 import shutil
 from prepare_pscs_bridge_adapter import ROOT, UTIL, once
 
-BRIDGE=UTIL.parent
+BRIDGE=UTIL.parent.parent
 SOURCE=ROOT/"experiments/ipc-3.0/core/c49_shader_overlap.h"
 MANIFEST=ROOT/"work/pscs-native-hotpath/overlay-manifest.json"
 OUT=ROOT/"work/pscs-c49-observer"
