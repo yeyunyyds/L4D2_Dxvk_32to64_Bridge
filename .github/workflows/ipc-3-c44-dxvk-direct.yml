@@ -1,0 +1,32 @@
+name: IPC 3.0 C44 direct DXVK ABI feasibility (CPU only)
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/**'
+      - 'tests/ipc-3.0/dxvk-direct/**'
+      - 'scripts/check_c44_dxvk_seam.py'
+      - '.github/workflows/ipc-3-c44-dxvk-direct.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seam-and-abi:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify Native stream source seams
+        run: python scripts/check_c44_dxvk_seam.py
+      - name: Configure standalone C++17 ABI proof
+        run: cmake -S tests/ipc-3.0/dxvk-direct -B build-c44 -DCMAKE_BUILD_TYPE=Release
+      - name: Compile proof
+        run: cmake --build build-c44 --config Release
+      - name: Execute protocol and rollback contracts
+        run: ctest --test-dir build-c44 --build-config Release --output-on-failure
