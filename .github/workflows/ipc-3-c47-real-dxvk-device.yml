@@ -8,6 +8,7 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c45_export.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c47_real_device.cpp'
       - 'scripts/run_c47_real_device.ps1'
+      - 'scripts/analyze_c47_dxvk_map.py'
       - '.github/workflows/ipc-3-c47-real-dxvk-device.yml'
   workflow_dispatch:
 permissions:
@@ -66,10 +67,20 @@ jobs:
               [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
             }
           }
-          meson setup build-c45 --backend=ninja --buildtype=release
+          meson setup build-c45 --backend=ninja --buildtype=release -Dcpp_link_args=/MAP
           if ($LASTEXITCODE -ne 0) {throw "C45 DXVK Meson configure failed"}
           meson compile -C build-c45 d3d9
           if ($LASTEXITCODE -ne 0) {throw "C45 actual DXVK d3d9.dll build failed"}
+      - name: Map known failing DXVK initialisation call site (linker symbols)
+        shell: pwsh
+        run: |
+          $maps = @(Get-ChildItem dxvk-c45/build-c45 -Filter '*.map' -Recurse | Where-Object { $_.FullName -match 'd3d9' })
+          if ($maps.Count -eq 0) { throw 'C47 no DXVK d3d9 MSVC linker map; cannot locate null-call caller' }
+          foreach ($map in $maps) {
+            Write-Host "C47_DXVK_MAP_FILE=$($map.FullName)"
+            python ldb/scripts/analyze_c47_dxvk_map.py $map.FullName --rva 0x1E3FAE
+            if ($LASTEXITCODE -ne 0) { throw 'C47 symbol map parsing failed' }
+          }
       - name: Load newly built DXVK x64 and verify export negotiation
         shell: pwsh
         working-directory: dxvk-c45
@@ -110,6 +121,7 @@ jobs:
           name: c47-real-device-NOT-FOR-GAME-${{ github.run_id }}
           path: |
             dxvk-c45/build-c45/src/d3d9/d3d9.dll
+            dxvk-c45/build-c45/**/*.map
             c45-overlay.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
@@ -119,4 +131,5 @@ jobs:
           path: |
             c45-overlay.json
             dxvk-c45/build-c45/meson-logs/
+            dxvk-c45/build-c45/**/*.map
           if-no-files-found: warn
