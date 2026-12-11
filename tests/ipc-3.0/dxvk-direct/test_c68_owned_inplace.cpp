@@ -100,6 +100,7 @@ void run() {
               "C68 rejection modified data before scalar/C66 fallback");
       // Refuse provenance spoofing of any member of this owned allocation.
       auto fake=std::array<ldb_c62::Update,2>{updates[0],updates[1]};
+      fake[1].offset=0; // valid range, invalid *owned span provenance*
       fake[1].data=arena;
       require(!ldb_c68::coalesceOwned(fake.data(),n,arena,bytes,compact,out),
               "C68 accepted non-packed/aliased arena input");
