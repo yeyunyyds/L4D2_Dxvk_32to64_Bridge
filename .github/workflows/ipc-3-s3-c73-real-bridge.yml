@@ -9,8 +9,6 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_single_upload.cpp'
       - 'scripts/run_c73_real_bridge_single_upload.py'
       - 'scripts/prepare_pscs_native_build.py'
-      - 'scripts/run_c73_real_bridge_single_upload.py'
-      - 'tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_single_upload.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/c73_bridge.conf'
       - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
@@ -52,7 +50,7 @@ jobs:
       - name: Retrieve frozen public Bridge enum
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c73d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
       - name: Apply independent C45 upstream DXVK receiver overlay
         shell: pwsh
         run: |
