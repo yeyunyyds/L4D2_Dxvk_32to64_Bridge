@@ -231,7 +231,7 @@ def overlay():
     const auto& counts=dry.counters();
     if((counts.attempted & ((1ull<<20)-1))==0) {
       try {
-        Logger::info(format_string("LDB C39 native dry-run attempts=%llu successful=%llu failed=%llu render_state=%llu same=%llu changed=%llu uid_gaps=%llu draw=%llu other=%llu capacity=%llu",
+        Logger::info(format_string("LDB C39 native dry-run attempts=%llu successful=%llu failed=%llu render_state=%llu same=%llu changed=%llu uid_gaps=%llu draw=%llu other=%llu capacity=%llu device_changes=%llu all_responses=%u redundant_switch=%u",
           static_cast<unsigned long long>(counts.attempted),
           static_cast<unsigned long long>(counts.successful),
           static_cast<unsigned long long>(counts.failed),
@@ -241,7 +241,10 @@ def overlay():
           static_cast<unsigned long long>(counts.uid_gaps),
           static_cast<unsigned long long>(counts.draw_boundaries),
           static_cast<unsigned long long>(counts.other_boundaries),
-          static_cast<unsigned long long>(counts.capacity_flushes)));
+          static_cast<unsigned long long>(counts.capacity_flushes),
+          static_cast<unsigned long long>(counts.device_changes),
+          static_cast<unsigned>(GlobalOptions::getSendAllServerResponses()),
+          static_cast<unsigned>(GlobalOptions::getEliminateRedundantSetterCalls())));
       } catch (...) { /* Diagnostic logging cannot affect submission. */ }
     }
 #endif
