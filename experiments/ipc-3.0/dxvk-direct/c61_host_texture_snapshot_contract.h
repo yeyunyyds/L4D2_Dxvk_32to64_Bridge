@@ -18,9 +18,9 @@ struct Snapshot {
 // to the Host-owned typed COM interface pointer. The real Host supplies
 // gpD3DResources, gpD3DVertexShaders, gpD3DPixelShaders unchanged.
 // A FUTURE v4 receiver MUST QI the texture for IDirect3DBaseTexture9,
- // call GetDevice to validate same-device ownership, and retain COM refs
- // synchronously. Source snapshots alone do not prove COM lifetime safety.
- // This C61 header is contract-only and is not used by production Host.
+// call GetDevice to validate same-device ownership, and retain COM refs
+// synchronously. Source snapshots alone do not prove COM lifetime safety.
+// This C61 header is contract-only and is not used by production Host.
 template<class Resources,class VertexShaders,class PixelShaders>
 bool build(const uint8_t* raw,uint32_t bytes,uint32_t records,
     const Resources& resources,const VertexShaders& vertexShaders,
@@ -62,13 +62,13 @@ bool build(const uint8_t* raw,uint32_t bytes,uint32_t records,
               pointer=static_cast<IUnknown*>(it->second);
               break;
             }
-            case ldb_c61::VertexProgram: {
+            case ldb_c51::VertexProgram: {
               const auto it=vertexShaders.find(id);
               if(it==vertexShaders.end()||!it->second)return false;
               pointer=static_cast<IUnknown*>(it->second);
               break;
             }
-            case ldb_c61::PixelProgram: {
+            case ldb_c51::PixelProgram: {
               const auto it=pixelShaders.find(id);
               if(it==pixelShaders.end()||!it->second)return false;
               pointer=static_cast<IUnknown*>(it->second);
