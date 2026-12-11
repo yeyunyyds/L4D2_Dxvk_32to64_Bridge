@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 # C47 lab only. Invoke after pinned C45 real-DXVK x64 build + Lavapipe ICD.
-param([Parameter(Mandatory=$true)][string]$DxvkDir)
+param([Parameter(Mandatory=$true)][string]$DxvkDir,
+      [string]$SoftwareIcd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+$icd = $SoftwareIcd
 if (!(Test-Path $icd)) { throw "C47 software Vulkan ICD missing: $icd" }
+Write-Host "C47_REQUESTED_VULKAN_ICD=$icd"
 $env:VK_DRIVER_FILES = $icd
 $env:VK_ICD_FILENAMES = $icd
 $env:DXVK_LOG_LEVEL = 'debug'
