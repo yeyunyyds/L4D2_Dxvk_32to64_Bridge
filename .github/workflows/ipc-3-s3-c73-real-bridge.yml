@@ -6,18 +6,17 @@ on:
       - 'scripts/prepare_pscs_c63_host.py'
       - 'scripts/prepare_pscs_c73_borrowed_host.py'
       - 'experiments/ipc-3.0/dxvk-direct/c73_borrowed_single_upload.h'
-      - 'experiments/ipc-3.0/dxvk-direct/c73_bridge.conf'
       - 'tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_single_upload.cpp'
       - 'scripts/run_c73_real_bridge_single_upload.py'
       - 'scripts/prepare_pscs_native_build.py'
-      - 'scripts/run_c73_real_bridge_dynamic_upload.py'
-      - 'tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_dynamic_upload.cpp'
+      - 'scripts/run_c73_real_bridge_single_upload.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_single_upload.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/c73_bridge.conf'
       - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - 'tests/ipc-3.0/dxvk-direct/test_c65_real_dxvk_merge.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h'
-      - '.github/workflows/ipc-3-c73-real-bridge-v5.yml'
+      - '.github/workflows/ipc-3-s3-c73-real-bridge.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -229,9 +228,9 @@ jobs:
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:c73_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_dynamic_upload.cpp /link user32.lib
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c73_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c73_real_bridge_single_upload.cpp /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C73 actual 32-bit synthetic game compile failed' }
-          python -m py_compile ldb/scripts/run_c73_real_bridge_dynamic_upload.py
+          python -m py_compile ldb/scripts/run_c73_real_bridge_single_upload.py
           if ($LASTEXITCODE -ne 0) { throw 'C73 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
           if (!(Test-Path $icd)) { throw 'C73 Lavapipe Vulkan runtime missing' }
@@ -243,7 +242,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C73 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c73_real_bridge_dynamic_upload.py --client ./c73_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c73_bridge.conf --out ./c73-process-evidence
+          python ldb/scripts/run_c73_real_bridge_single_upload.py --client ./c73_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c73_bridge.conf --out ./c73-process-evidence
           if ($LASTEXITCODE -ne 0) { throw 'C73 actual x86-to-x64 Native v5 dynamic Unlock parity/Host receipts or Reset failed' }
       - uses: actions/upload-artifact@v4
         if: always()
