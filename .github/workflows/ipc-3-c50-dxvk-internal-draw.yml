@@ -151,6 +151,15 @@ jobs:
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
+          # Environment changes in the preceding C47 pwsh step do not persist.
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C50 Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C50 x64 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          Write-Host "C50_VULKAN_LOADER_AND_ICD_READY=$loader,$icd"
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c50_draw.exe ldb/tests/ipc-3.0/dxvk-direct/test_c50_real_draw.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C50 Draw pixel parity test compile failed' }
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
