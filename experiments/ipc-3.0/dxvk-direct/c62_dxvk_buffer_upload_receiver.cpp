@@ -4,13 +4,17 @@
 // No D3D9 resource pointer or data pointer ever crosses x86 IPC.
 #include "d3d9_device.h"
 #include "c62_upload_receiver.h"
+#include "c72_receiver_validation_cache.h"
 #include <array>
 
 namespace {
 using namespace ldb_c62;
 struct Owner {
-  IUnknown* typed=nullptr; // QI holds a strong ref until synchronous return
+  IUnknown* typed=nullptr; // QI retains one reference until synchronous return
   IDirect3DDevice9* device=nullptr;
+  UINT bufferSize=0;
+  DWORD usage=0;
+  D3DPOOL pool=D3DPOOL_DEFAULT;
   ~Owner(){ if(typed)typed->Release(); if(device)device->Release(); }
   Owner()=default;
   Owner(const Owner&)=delete;
@@ -33,10 +37,14 @@ bool preflight(IDirect3DDevice9* dev,const Update* updates,
                uint32_t count,ScopedOwners& kept,
                std::array<Update,MaxUpdates>& typed) {
   uint64_t total=0;
+  // C72/S3: repeated interleaved writes to the SAME x64 Host object reuse
+  // its validated COM type/device/size, with an existing strong reference.
+  // A different object pointer, source ID, or kind always misses the cache.
+  // The fixed four-entry window costs no allocations and bounds lookup time.
+  ldb_c72::RecentValidated<4> recent{};
   for(uint32_t i=0;i<count;++i) {
     const auto& u=updates[i];
-    // Restrict to exactly the dynamic DEFAULT-pool buffers observed in
-    // the hot upload path. No READONLY, DONOTWAIT or dirty-state overrides.
+    // Preserve C62's complete per-update size/flags checks, even on hits.
     if(!u.id||!u.hostLocal||!u.data||!u.length||
        u.length>MaxSingleBytes||u.kind<1||u.kind>2||
        (u.flags&~(D3DLOCK_DISCARD|D3DLOCK_NOOVERWRITE))||
@@ -45,33 +53,43 @@ bool preflight(IDirect3DDevice9* dev,const Update* updates,
       return false;
     total+=u.length;
     if(total>MaxTotalBytes)return false;
-    auto& owner=kept.entries[i];
-    UINT bufferSize=0;
-    DWORD usage=0;
-    D3DPOOL pool=D3DPOOL_DEFAULT;
-    if(u.kind==VertexBuffer) {
-      IDirect3DVertexBuffer9* vb=nullptr;
-      if(FAILED(u.hostLocal->QueryInterface(__uuidof(IDirect3DVertexBuffer9),
-                 reinterpret_cast<void**>(&vb)))||!vb)return false;
-      owner.typed=vb;
-      D3DVERTEXBUFFER_DESC d{};
-      if(FAILED(vb->GetDevice(&owner.device))||FAILED(vb->GetDesc(&d)))return false;
-      bufferSize=d.Size;usage=d.Usage;pool=d.Pool;
-    } else {
-      IDirect3DIndexBuffer9* ib=nullptr;
-      if(FAILED(u.hostLocal->QueryInterface(__uuidof(IDirect3DIndexBuffer9),
-                 reinterpret_cast<void**>(&ib)))||!ib)return false;
-      owner.typed=ib;
-      D3DINDEXBUFFER_DESC d{};
-      if(FAILED(ib->GetDevice(&owner.device))||FAILED(ib->GetDesc(&d)))return false;
-      bufferSize=d.Size;usage=d.Usage;pool=d.Pool;
+    uint32_t ownerIndex=0;
+    if(!recent.find(u.hostLocal,u.id,u.kind,ownerIndex)) {
+      // The i-th slot is unused on a miss even after cache eviction.
+      // Retain both COM references until all execution/return is finished.
+      ownerIndex=i;
+      auto& owner=kept.entries[ownerIndex];
+      if(u.kind==VertexBuffer) {
+        IDirect3DVertexBuffer9* vb=nullptr;
+        if(FAILED(u.hostLocal->QueryInterface(__uuidof(IDirect3DVertexBuffer9),
+                   reinterpret_cast<void**>(&vb)))||!vb)return false;
+        owner.typed=vb;
+        D3DVERTEXBUFFER_DESC d{};
+        if(FAILED(vb->GetDevice(&owner.device))||FAILED(vb->GetDesc(&d)))
+          return false;
+        owner.bufferSize=d.Size;owner.usage=d.Usage;owner.pool=d.Pool;
+      } else {
+        IDirect3DIndexBuffer9* ib=nullptr;
+        if(FAILED(u.hostLocal->QueryInterface(__uuidof(IDirect3DIndexBuffer9),
+                   reinterpret_cast<void**>(&ib)))||!ib)return false;
+        owner.typed=ib;
+        D3DINDEXBUFFER_DESC d{};
+        if(FAILED(ib->GetDevice(&owner.device))||FAILED(ib->GetDesc(&d)))
+          return false;
+        owner.bufferSize=d.Size;owner.usage=d.Usage;owner.pool=d.Pool;
+      }
+      if(owner.pool!=D3DPOOL_DEFAULT ||
+         !(owner.usage&D3DUSAGE_DYNAMIC) ||
+         !sameIdentity(dev,owner.device))
+        return false;
+      recent.add(u.hostLocal,u.id,u.kind,ownerIndex);
     }
-    if(pool!=D3DPOOL_DEFAULT || !(usage&D3DUSAGE_DYNAMIC) ||
-       u.offset>bufferSize || u.length>bufferSize-u.offset ||
-       !sameIdentity(dev,owner.device))
+    const auto& owner=kept.entries[ownerIndex];
+    if(u.offset>owner.bufferSize ||
+       u.length>owner.bufferSize-u.offset)
       return false;
     typed[i]=u;
-    typed[i].hostLocal=owner.typed; // authoritative QI typed COM object
+    typed[i].hostLocal=owner.typed; // pinned, authenticated typed COM object
   }
   return true;
 }

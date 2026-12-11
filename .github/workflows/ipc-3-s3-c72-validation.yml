@@ -1,0 +1,41 @@
+name: IPC 3.0 S3 C72 DXVK v5 resource preflight cache
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk-staging]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c72_receiver_validation_cache.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c62_dxvk_buffer_upload_receiver.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c72_receiver_validation_cache.cpp'
+      - 'scripts/prepare_c62_dxvk_buffer_uploads.py'
+      - '.github/workflows/ipc-3-s3-c72-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-exact-host-identity-cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run C72 cache with GCC and Clang
+        run: |
+          set -euo pipefail
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror \
+              -I experiments/ipc-3.0/dxvk-direct \
+              tests/ipc-3.0/dxvk-direct/test_c72_receiver_validation_cache.cpp \
+              -o "/tmp/c72-${cc//+/p}"
+            "/tmp/c72-${cc//+/p}"
+          done
+          python3 -m py_compile scripts/prepare_c62_dxvk_buffer_uploads.py
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('experiments/ipc-3.0/dxvk-direct/c62_dxvk_buffer_upload_receiver.cpp').read_text()
+          overlay=Path('scripts/prepare_c62_dxvk_buffer_uploads.py').read_text()
+          checks=['RecentValidated<4>','recent.find(u.hostLocal,u.id,u.kind,ownerIndex)',
+                  'recent.add(u.hostLocal,u.id,u.kind,ownerIndex)',
+                  'typed[i].hostLocal=owner.typed']
+          assert all(item in source for item in checks)
+          assert '"c72_receiver_validation_cache.h"' in overlay
+          print('C72_DXVK_V5_SOURCE_OVERLAY_WIRED_PASS')
+          PY
