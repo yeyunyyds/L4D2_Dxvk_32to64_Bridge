@@ -21,6 +21,7 @@ struct Event {
   uint32_t device = 0;
   uint32_t state = 0;
   uint32_t value = 0;
+  // Synthetic test trace ID only when transport_uid_reserved == false.
   uint64_t uid = 0;
   // No admission until the caller can prove all conditions. Default is
   // deliberately conservative; an admitted call may NOT require a Host reply.
@@ -28,6 +29,9 @@ struct Event {
   bool response_required = true;
   bool recording_stateblock = false;
   bool externally_observable = true;
+  // Never drop an already-numbered Host command. Production UID/command
+  // counters and reply-router state require separate integration design.
+  bool transport_uid_reserved = true;
 };
 struct CoalesceStats {
   uint64_t accepted = 0;
@@ -46,7 +50,7 @@ class DrawStateCompactor {
     // pointers, resources, shaders, control calls or unknown opcodes.
     return e.action == Action::RenderState && e.locally_validated
         && !e.response_required && !e.recording_stateblock
-        && !e.externally_observable;
+        && !e.externally_observable && !e.transport_uid_reserved;
   }
   template<class Emit>
   void drain(Emit&& emit) {
