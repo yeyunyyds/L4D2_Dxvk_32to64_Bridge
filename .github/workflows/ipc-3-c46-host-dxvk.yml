@@ -1,0 +1,77 @@
+name: IPC 3.0 C46 matched Host-to-DXVK x64 compile gate
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_c46_host.py'
+      - 'scripts/prepare_pscs_c46_receipt.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/build_ipc_full.ps1'
+      - 'scripts/package_ipc_full.py'
+      - 'tests/test_c46_receipt.py'
+      - '.github/workflows/ipc-3-c46-host-dxvk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_c46_receipt.py -v
+
+  matched-host-compile:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Freeze 3-role native Bridge sources and C46 Host-only ABI
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'bridge prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'fixture support' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C46 Host overlay' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'source identity' }
+          python scripts/prepare_pscs_c46_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C46 receipt' }
+      - name: Compile three matched Bridge roles with C46 only in x64 Host
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Verify fixed build hash, actual compiler flags and no game validation
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('dist/pscs-native-c46-dxvk-host'); r=json.loads((p/'BUILD-INFO.json').read_text()); assert r['build_id'].startswith('ldb-pscs-c46-host+') and r['source_commit']=='${{ github.sha }}' and r['distribution']=='experimental' and r['host_direct_compiler_verified'] and not r['gameplay_validated'] and r['direct_backend_default_enabled'] is False; assert len(r['files'])==3 and all(hashlib.sha256((p/k).read_bytes()).hexdigest()==v for k,v in r['files'].items()); print('C46_MATCHED_HOST_COMPILE_PASS',r['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'C46 matched PE role and compiler verification' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c46-HOST-SOURCE-NOT-INSTALLABLE-${{ github.run_id }}
+          path: |
+            work/pscs-c46-host/
+            work/ipc-full-build.json
+            dist/pscs-native-c46-dxvk-host/BUILD-INFO.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
