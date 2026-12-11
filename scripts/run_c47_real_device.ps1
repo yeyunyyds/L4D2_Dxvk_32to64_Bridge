@@ -25,8 +25,12 @@ try {
   if (!$dll) { throw 'C47 real DXVK DLL missing' }
   & cl.exe /nologo /EHsc /O2 /std:c++17 '/Fe:c47_device.exe' "$root\tests\ipc-3.0\dxvk-direct\test_c47_real_device.cpp" "/I$root\experiments\ipc-3.0\dxvk-direct" /link user32.lib
   if ($LASTEXITCODE -ne 0) { throw 'C47 D3D9 test compilation failed' }
+  Write-Host "C47_LAUNCH_REAL_DEVICE_BINARY DLL=$($dll.FullName)"
   & .\c47_device.exe $dll.FullName
-  if ($LASTEXITCODE -ne 0) { throw 'C47 live modified DXVK device parity test failed' }
+  $nativeExit = [int]$LASTEXITCODE
+  $hex = [BitConverter]::ToUInt32([BitConverter]::GetBytes($nativeExit),0)
+  Write-Host ("C47_NATIVE_PROCESS_EXIT decimal={0} hex=0x{1:X8}" -f $nativeExit,$hex)
+  if ($nativeExit -ne 0) { throw 'C47 live modified DXVK device parity test failed' }
 } finally {
   Pop-Location
 }
