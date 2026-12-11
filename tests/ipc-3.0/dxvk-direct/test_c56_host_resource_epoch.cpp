@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
-#include "../../experiments/ipc-3.0/dxvk-direct/c53_host_resource_snapshot.h"
+#include "c53_host_resource_snapshot.h"
 
 namespace {
 void ok(bool condition,const char* reason) {
