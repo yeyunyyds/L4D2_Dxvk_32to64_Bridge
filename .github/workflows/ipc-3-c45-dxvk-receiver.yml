@@ -58,7 +58,15 @@ jobs:
           $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
           if (!$vsroot) {throw "MSVC not found"}
           $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
-          cmd.exe /d /s /c "`"`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && meson setup build-c45 --backend=ninja --buildtype=release && meson compile -C build-c45 d3d9`""
+          $vars = & $env:COMSPEC /s /c "`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && set"
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          meson setup build-c45 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) {throw "C45 DXVK Meson configure failed"}
+          meson compile -C build-c45 d3d9
           if ($LASTEXITCODE -ne 0) {throw "C45 actual DXVK d3d9.dll build failed"}
       - name: Load newly built DXVK x64 and verify export negotiation
         shell: pwsh
@@ -70,7 +78,15 @@ jobs:
           $dll = Get-ChildItem build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) {throw "Built DXVK d3d9.dll not found"}
           $dllpath = $dll.FullName
-          cmd.exe /d /s /c "`"`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && cl /nologo /EHsc /std:c++17 /Fe:c45_export_probe.exe ..\ldb\tests\ipc-3.0\dxvk-direct\test_c45_export.cpp /I ..\ldb\experiments\ipc-3.0\dxvk-direct /link user32.lib && c45_export_probe.exe `"$dllpath`"`""
+          $vars = & $env:COMSPEC /s /c "`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && set"
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          cl /nologo /EHsc /std:c++17 /Fe:c45_export_probe.exe ..\ldb\tests\ipc-3.0\dxvk-direct\test_c45_export.cpp /I ..\ldb\experiments\ipc-3.0\dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw "C45 probe compile failed"}
+          & .\c45_export_probe.exe $dllpath
           if ($LASTEXITCODE -ne 0) {throw "C45 DXVK LoadLibrary/ABI failed"}
       - uses: actions/upload-artifact@v4
         if: success()
