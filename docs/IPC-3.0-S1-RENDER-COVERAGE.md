@@ -38,6 +38,35 @@ additional, opt-in, x64-local-only export.
   public x64 DXVK/MSVC DLL, checks v3+v4 exports separately and runs
   the above against Lavapipe, with dedicated workflow scope.
 
+## Verified first independent real DXVK gate
+
+GitHub Actions [S1 CI #48893483187](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48893483187) is **SUCCESS** at source SHA `e226a7c5e0b415bef6756d909cacbc652a5757cf`. This is a real x64 custom DXVK / Lavapipe / MSVC execution, not a source-only check. It recorded:
+- `C61_REAL_DXVK_V3_AND_V4_SEPARATE_EXPORT_ABI_PASS`.
+- Four `C61_REAL_DXVK_TEXTURE_V4_DRAW_PIXEL_PARITY_PASS` events, each 128×128 full-frame match with 4,753 colored pixels and hash `6b50508d8d5f004b`.
+- Four `S1_REAL_DXVK_TEXTURE_V4_STATEBLOCK_PIXEL_PARITY_PASS`, null/rebind, malformed preflight and `executed=0`.
+- Four `S1_REAL_DXVK_SHADER_CONSTANT_DEPENDENT_PIXEL_PARITY_PASS` events, plus negative control.
+
+**Important boundary:** those initial shader constant pixels use ordinary D3D9 setters before the v3 direct Draw. This gate proved constant-sensitive rendering, NOT direct constant submission.
+
+## Next S1 v5 shader-constant direct proof (experimental, distinct from green v4)
+
+An independent `LdbDxvkQueryShaderTextureDrawBatchV5` capability is being
+developed, with ABI 5 / fingerprint `0x51515635` and the pinned original
+Bridge VS/PS float constant opcodes 142/157. A bounded record holds the
+original `(StartRegister, Count, Count*float4)` values; values are parsed
+and preflight-checked before any native setter/Draw. The DXVK internal
+execution under the batch device lock uses the existing true
+`SetShaderConstants<...>` method, not another public D3D9 call. No
+production source or v3/v4 receiver was modified.
+
+The new `s1_v5_shader_direct_pixels.cpp` fixture writes deliberately wrong
+public VS/PS constants, submits correct values in one native Draw batch,
+then checks full pixels and `Get*ShaderConstantF` state. A variant with
+mutated *native constant payloads* must paint different pixels. Invalid
+constant count must reject with `executed=0`; v3/v4/v5 exports must all
+remain independently negotiable. **Not validated until a green exact-head
+real MSVC+DXVK+Lavapipe job including the v5 executable**.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
