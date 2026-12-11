@@ -11,7 +11,7 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c72_receiver_validation_cache.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c62_real_buffer_upload.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c62_v5_exports.cpp'
-      - '.github/workflows/ipc-3-c62-buffer-upload.yml'
+      - '.github/workflows/ipc-3-s3-c72-real-dxvk.yml'
   workflow_dispatch:
 permissions:
   contents: read
