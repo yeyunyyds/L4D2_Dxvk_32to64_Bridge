@@ -43,7 +43,8 @@ void run() {
     const uint8_t value=uint8_t(0xa0+i);
     add(i+3,vertex?41:42,vertex?VB:IB,offset,D3DLOCK_NOOVERWRITE,
         &value,1);
-    (vertex?expectedVB:expectedIB)[offset]=value;
+    if(vertex)expectedVB[offset]=value;
+    else expectedIB[offset]=value;
   }
   require(pending.count()==19,"C68 requires 19 source records");
   // Prove original ephemeral upload payload may be destroyed/reused.
