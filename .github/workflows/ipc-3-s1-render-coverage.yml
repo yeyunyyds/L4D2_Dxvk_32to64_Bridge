@@ -80,7 +80,7 @@ jobs:
           # Meson on Windows records the relative ".\\glslangValidator.EXE".
           # Ninja executes from build-s1, not the original checkout root.
           Copy-Item ./glslangValidator.exe ./dxvk-s1/build-s1/glslangValidator.exe -Force
-          meson compile -C dxvk-s1/build-s1 d3d9 -- -j2
+          meson compile -C dxvk-s1/build-s1 -j 2 d3d9
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_exports.exe ldb/tests/ipc-3.0/dxvk-direct/test_c61_v4_exports.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 export probe compile failed' }
