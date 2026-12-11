@@ -1,18 +1,8 @@
 name: IPC 3.0 C64 actual x86 Bridge to x64 Host DXVK v5 dynamic VB IB A-B
+# M72: the main C66 real-Bridge gate already subsumes C64's two-mode
+# backend/Reset/pixel proof on every integration push. Preserve this original
+# standalone integration suite as an explicit on-demand diagnostic only.
 on:
-  push:
-    branches: [experimental/ipc-3.0-pscs]
-    paths:
-      - 'scripts/prepare_pscs_c63_host.py'
-      - 'scripts/prepare_pscs_native_build.py'
-      - 'scripts/run_c64_real_bridge_dynamic_upload.py'
-      - 'tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp'
-      - 'experiments/ipc-3.0/dxvk-direct/c64_bridge.conf'
-      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
-      - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
-      - 'tests/ipc-3.0/dxvk-direct/test_c65_real_dxvk_merge.cpp'
-      - 'experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h'
-      - '.github/workflows/ipc-3-c64-real-bridge-v5.yml'
   workflow_dispatch:
 permissions:
   contents: read
