@@ -80,10 +80,12 @@ class PublicationAudit {
   void forgetTextures() noexcept {
     for(auto& x:textures_) x.valid=false;
   }
-  void fence(Fence kind) noexcept {
+  // C49's complete() already supplies the barrier for a published
+  // non-shader/non-neutral command. Local-only fences must do it here.
+  void fence(Fence kind,bool shaderBarrier=true) noexcept {
     ++snap_.fences[static_cast<size_t>(kind)];
     forgetTextures();
-    shader_.barrier();
+    if(shaderBarrier)shader_.barrier();
   }
   static bool shaderOp(Op op) noexcept {
     return op>=Op::VSFloat&&op<=Op::PSBool;
@@ -95,13 +97,13 @@ class PublicationAudit {
       "SetPixelShaderConstantI","SetPixelShaderConstantB"};
     return shaderOp(op)?names[static_cast<uint32_t>(op)]:nullptr;
   }
-  void texture(const Record& r) noexcept {
+  bool texture(const Record& r) noexcept {
     // Only a structural candidate. GetTexture, state blocks, call HRESULT,
     // resource generations and other observable side effects are NOT proven.
     // D3D9 vertex texture sampler stages can be 256..259. A null
     // texture binding (resourceId=0) is valid; track its identity too.
     if(r.start==UINT32_MAX||r.count!=1) {
-      ++snap_.invalidObservations;fence(Fence::Invalid);return;
+      ++snap_.invalidObservations;fence(Fence::Invalid,false);return false;
     }
     for(auto& x:textures_) {
       if(x.valid&&x.device==r.device&&x.slot==r.start) {
@@ -109,17 +111,18 @@ class PublicationAudit {
         if(x.resourceId==r.resourceId&&x.epoch==r.resourceEpoch)
           ++snap_.identicalTextureRebinds;
         x.resourceId=r.resourceId;x.epoch=r.resourceEpoch;
-        return;
+        return true;
       }
     }
     for(auto& x:textures_) {
       if(!x.valid){
         x={r.device,r.start,r.resourceId,r.resourceEpoch,true};
-        return;
+        return true;
       }
     }
     ++snap_.textureWindowOverflows;
-    fence(Fence::Capacity);
+    fence(Fence::Capacity,false);
+    return false;
   }
 public:
   // Source API invocation is recorded BEFORE any pre-existing Client dedup.
@@ -159,13 +162,14 @@ public:
       ++snap_.wireRecordsMeasured;
     }else ++snap_.wireRecordsUnknown;
     if(haveUid_&&r.uid!=lastUid_+uint32_t(1)) {
-      ++snap_.uidGaps;fence(Fence::UidGap);
+      // C49::begin() sees the same discontinuity, so only account once.
+      ++snap_.uidGaps;fence(Fence::UidGap,false);
     }
     lastUid_=r.uid;haveUid_=true;
     shader_.begin(r.uid);
     const bool isShader=shaderOp(r.op);
     const bool draw=r.op==Op::Draw;
-    const bool neutral=r.op==Op::Neutral||r.op==Op::Texture;
+    bool neutral=r.op==Op::Neutral||r.op==Op::Texture;
     if(isShader) {
       ++snap_.shaderPublished;
       const uint32_t stride=(r.op==Op::VSBool||r.op==Op::PSBool)?4:16;
@@ -180,16 +184,16 @@ public:
       forgetTextures();
     }else if(r.op==Op::Texture) {
       ++snap_.texturePublished;
-      texture(r);
+      if(!texture(r))neutral=false; // invalid texture fences BOTH C49 windows
     }else {
       switch(r.op) {
       case Op::Draw: ++snap_.draws;forgetTextures();break;
-      case Op::Present: ++snap_.presents;fence(Fence::Present);break;
-      case Op::Readback: fence(Fence::Query);break;
-      case Op::StateBlock: fence(Fence::StateBlock);break;
-      case Op::Reset: fence(Fence::Reset);break;
+      case Op::Present: ++snap_.presents;fence(Fence::Present,false);break;
+      case Op::Readback: fence(Fence::Query,false);break;
+      case Op::StateBlock: fence(Fence::StateBlock,false);break;
+      case Op::Reset: fence(Fence::Reset,false);break;
       case Op::Neutral: forgetTextures();break;
-      default: fence(Fence::Unknown);break;
+      default: fence(Fence::Unknown,false);break;
       }
     }
     // Reuse C49 only as bounded shader *candidate* model. Its strict window
