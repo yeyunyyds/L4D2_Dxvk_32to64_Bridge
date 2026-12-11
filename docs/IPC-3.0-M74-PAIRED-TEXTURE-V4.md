@@ -1,0 +1,27 @@
+# M74 — real x86→x64 paired native texture v4 + Draw + v5 VB/IB uploads
+
+**Development branch:** `research/ipc3-m74-paired-texture-v4` (isolated from the M73 integration branch until exact green x64 Host/DXVK proof).
+
+## Prerequisites and already-proven boundaries
+
+- M71: authentic x86 Client→x64 Host→custom DXVK v3 Draw and v5 dynamic buffer upload in the *same* Host process, including Reset. Main CI #48892994517 GREEN.
+- M72: adversarial wrong initial DISCARD bytes, eight distinct target vertex colors/hashes, all five execution modes and real Reset. Main CI #48893961861 GREEN.
+- S1 v4: **independently** passed actual x64 custom DXVK + Lavapipe texture v4 pixels, null→non-null binding, receiver ABI and malformed rejection in S1 CI #48893483187. This was NOT yet cross-process.
+- M73: real Host scalar versus native Draw route audit. Its first main paired build failed only on shared x86 source access to x64-only instrumentation; guarded in main SHA `a54f95bf9f2a8a083d40de0f8ade82bb596b4fcf`, revalidation pending.
+
+## Actual M74 executable path (opt-in only)
+
+1. The real x86 Client source is source-locked patched at the existing `SetTexture(Stage,ResourceId)` client call site. Under **`LDB_M74_TEXTURE_V4=1` only**, it submits the same two 32-bit fields via `DeviceBridge::submitNativeScalar`; the existing D3D9 state cache and optional reply semantics are not changed.
+2. The existing shared PSCS codec's `nativeWords` additionally accepts `SetTexture=2` **only** when the same flag is enabled. Both x86 sender and x64 receiver retain the ordinary generic path without it. The M74 Host Native prefix eligibility also admits this one opcode only when enabled; no additional consumer or process queue is introduced.
+3. Host selects the separately negotiated `LdbDxvkQueryTextureDrawBatchV4` only under the M74 flag. V3's separate export, ABI 3, fingerprint, and ordinary behavior remain unchanged. On missing v4 or complete preflight rejection, the original scalar Host handler owns all commands.
+4. `c74_host_texture_snapshot.h` performs bounded *Host-local* typed lookup of the existing resource/shader IDs for v4, including texture kind 5; only x64 COM pointers are passed to the synchronous v4 receiver. The v4 receiver rechecks COM type/owner/preflight and fails closed on partial execution. No COM pointer crosses process IPC.
+5. Host M74 success receipt is issued ONLY after a non-null TextureKind snapshot plus completed v4 batch, with separate pre-/post-Reset markers. Existing M71 and M73 receipts also run in the same session.
+6. Real synthetic x86 client creates a fresh 2×2 **tinted** texture per cycle, fills it via real LockRect/UnlockRect, then emits `SetTexture(0,null)`, `SetTexture(0,texture)`, VB+IB/shaders and indexed/nonindexed Draw. Each frame still uses M72's fresh cycle-dependent vertex colors; texture tint must visibly change full-frame hashes.
+7. CI runs seven true paired-process modes: existing ordinary, v5, merged-v5, inplace-v5, combined-v3, plus **textured scalar-v5** (control) and **textured direct-v4+v5** (treatment). Textured-v4 must match textured-scalar full-frame readbacks on all eight cycles and differ from each untextured control. Every run must actually complete Reset and use x64 Host, custom DXVK; 19 dynamic VB/IB Unlocks/cycle remain mandatory.
+8. Main M73 exclusive route check for treatment requires 4 direct Draw, 0 old Host scalar Draw pre-Reset, same post-Reset. Control requires 4 old scalar Draw each half; M74's independent non-null v4 receiver marker requires 4+4. Extra source and resource provenance are fail-closed checks, not timing benchmarks.
+
+## Strict status
+
+The M74 paired Host source overlay, x86 Native SetTexture producer, v4 DXVK overlay, tinted real Client fixture, seven-mode runner and isolated Windows CI exist in this research branch. **M74 is not marked passing until its own complete CI produces all receipt and hash gates.** Main `experimental/ipc-3.0-pscs`, production `main`, v3 binary ABI and public game engine sources are not changed.
+
+One potential gap pending CI is exact Windows Client/Host replay and native prefix behavior for `SetTexture`; the source-level allowlist alone is not evidence. In-game FPS/flashlight performance and general StateBlock/shader-constant coverage are NOT inferred from this experiment.
