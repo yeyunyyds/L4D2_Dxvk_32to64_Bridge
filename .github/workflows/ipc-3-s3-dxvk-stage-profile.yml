@@ -166,7 +166,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C62 actual DXVK upload pixel probe compile failed' }
           & ./c62_buffer_upload.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C62 genuine dynamic VB/IB upload batch parity or resource preflight failed' }
-      - name: S3 actual DXVK v5 24-frame ABBA ON OFF Reset-safe stage and CPU accounting
+      - name: S3 actual DXVK v5 24-frame ABBA OFF ON ON OFF stage and CPU accounting
         shell: pwsh
         run: |
           $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -176,17 +176,7 @@ jobs:
           $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
           if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC bootstrap failed'}
           foreach ($line in $vars) {
-            if ($line -match '^([^=]+)=(.*)
-        if: always()
-        with:
-          name: s3-ACTUAL-DXVK-V5-STAGE-PROFILE-NOT-GAME-${{ github.run_id }}
-          path: |
-            c62-overlay.json
-            s3-probe-overlay.json
-            s3-stage-results.json
-            dxvk-c45/build-c45/meson-logs/
-          if-no-files-found: warn
-) {
+            if ($line -match '^([^=]+)=(.*)$') {
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
@@ -205,8 +195,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: c62-DXVK-UPLOAD-BATCH-EXPERIMENTAL-NOT-GAME-${{ github.run_id }}
+          name: s3-ACTUAL-DXVK-V5-STAGE-PROFILE-NOT-GAME-${{ github.run_id }}
           path: |
             c62-overlay.json
+            s3-probe-overlay.json
+            s3-stage-results.json
             dxvk-c45/build-c45/meson-logs/
           if-no-files-found: warn
