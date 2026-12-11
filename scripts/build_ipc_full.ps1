@@ -8,7 +8,7 @@ $env:L4D2_BRIDGE_BUILD_ID = $receipt.build_id
 # Diagnostic mode is opt-in by receipt and applies to the x86 Client only.
 $diagnostic = $receipt.variant -eq 'pscs-native-c41-diagnostic'
 # C46 is a separate, never-default, x64 Host experiment.
-$c46 = $receipt.variant -eq 'pscs-native-c46-dxvk-host'
+$c46 = $receipt.variant -in @('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host')
 # C49: read-only shader overwrite audit in x86 Client only.
 $c49 = $receipt.variant -eq 'pscs-native-c49-audit'
 if ($c49 -and ($receipt.audit_compile_definition -ne 'LDB_PSCS_C49_AUDIT=1' -or !$receipt.audit_read_only -or $receipt.audit_default_enabled)) {
