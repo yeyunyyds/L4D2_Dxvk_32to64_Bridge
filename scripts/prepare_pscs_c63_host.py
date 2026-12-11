@@ -56,38 +56,68 @@ def do():
     return m_recordsRead != 0 &&
       m_recordsRead < m_channel.block(m_sequence).records;
   }""")
-        # The pinned real Client originally uses commit(true) for ALL
-        # external/leased payload records, forcibly publishing every tiny
-        # Unlock in an independent block regardless of ipcBatchSize=32.
-        # In the SAME C63 experimental opt-in, only VB/IB Unlock is an
-        # asynchronous update: defer publish using the existing 1ms
-        # deadline/batch-size rules. Other external commands still force
-        # immediate publish. Never change the existing x86 wire format.
-        queue=once(queue,"  bool pushExternal(const Header& h) {",
-          """  // C63 opt-in Client-only scheduling. Existing general-purpose
-  // external data records still publish immediately; only dynamic buffer
-  // Unlock commands are eligible to share already-allocated IPC blocks.
-  bool c63CanBatchExternalUnlock(Commands::D3D9Command command) const {
+        # The REAL pinned PSCS adapter no longer contains the old
+        # pushExternal/commit API. Its external upload producer is:
+        # MessageQueue::finish(bool force) -> Lane::Upload,
+        # and StreamWriter::append proactively flushes every non-Scalar/
+        # non-Native record. Both auto-publication sites must opt in
+        # together or each Unlock still becomes a singleton.
+        queue=once(queue,"  bool finish(bool force) {",
+          """  // C63 only in real 32-bit Client and only when explicitly opted in.
+  // A synchronous caller's force=true is NEVER cleared.
+  static bool c63ExternalUploadOptIn() {
 #if defined(REMIX_BRIDGE_CLIENT)
     static const bool enabled=[] {
       char value[4]{};
       return GetEnvironmentVariableA("LDB_C63_BUFFER_UPLOAD_V5",value,
         sizeof(value))==1 && value[0]=='1';
     }();
-    return enabled && m_batch>1 &&
-      (command==Commands::IDirect3DVertexBuffer9_Unlock ||
-       command==Commands::IDirect3DIndexBuffer9_Unlock);
+    return enabled;
 #else
     return false;
 #endif
   }
-  bool pushExternal(const Header& h) {""")
-        queue=once(queue,"      && commit(true);",
-          """      // C63 may publish consecutive Unlock payloads together in
-      // the original ordered PSCS block. No replay or reordered messages.
-      && commit(!c63CanBatchExternalUnlock(h.command));""")
+  bool c63CanBatchExternalUnlock(Commands::D3D9Command command) const {
+    return c63ExternalUploadOptIn() && m_batch>1 &&
+      (command==Commands::IDirect3DVertexBuffer9_Unlock ||
+       command==Commands::IDirect3DIndexBuffer9_Unlock);
+  }
+  bool finish(bool force) {""")
+        queue=once(queue,"        force = true;\n      } else {",
+          """        // Only asynchronous VB/IB Unlock in the exact C63 opt-in
+        // may defer publication. All other Upload packets and explicit
+        // synchronous callers retain their original force=true behavior.
+        force = force || !c63CanBatchExternalUnlock(m_writeHeader.command);
+      } else {""")
+        queue=once(queue,
+          "std::make_unique<pscs_core::StreamWriter>(m_channel, 128, 128, false, m_name.c_str())",
+          """std::make_unique<pscs_core::StreamWriter>(
+        m_channel, 128, 128, false, m_name.c_str(),
+        c63ExternalUploadOptIn())""")
         return queue
     edit(UTIL/"ipc_full/message_queue.h",queue_overlay)
+
+    def pscs_writer_overlay(old):
+        # Source locked to the actual Native PSCS StreamWriter, not the
+        # removed old IPC v2 pushExternal method.
+        s=once(old,"  const bool ownDeadline;",
+          "  const bool ownDeadline,allowUploadGroup;")
+        s=once(s,
+          "bool clock=true,const char* channelName=nullptr)\n    :c(channel),batch(gear),spins(spin),ownDeadline(clock)",
+          """bool clock=true,const char* channelName=nullptr,bool groupUpload=false)
+    :c(channel),batch(gear),spins(spin),ownDeadline(clock),
+     allowUploadGroup(groupUpload)""")
+        s=once(s,
+          "if(records>=batch||(h.lane!=Lane::Scalar&&h.lane!=Lane::Native))flush();",
+          """// Only the C63 opted-in Client may place Upload descriptors
+    // together. Other Upload, Generic and Control messages still force
+    // original immediate publication; MessageQueue::finish keeps that.
+    if(records>=batch ||
+       (h.lane!=Lane::Scalar && h.lane!=Lane::Native &&
+        !(allowUploadGroup && h.lane==Lane::Upload)))flush();""")
+        return s
+    edit(UTIL/"ipc_full/pscs_stream.h",pscs_writer_overlay)
+
 
     def host_overlay(old):
         s=once(old,'#include "ipc_full/c53_host_resource_snapshot.h"',
