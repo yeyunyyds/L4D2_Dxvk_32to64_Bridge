@@ -15,6 +15,8 @@ on:
       - 'scripts/prepare_c51_dxvk_resource.py'
       - 'experiments/ipc-3.0/dxvk-direct/c51_*'
       - 'tests/ipc-3.0/dxvk-direct/test_c51_real_resource.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
+      - 'scripts/run_c52_interprocess.py'
       - '.github/workflows/ipc-3-c51-dxvk-resource.yml'
   workflow_dispatch:
 permissions:
@@ -179,6 +181,67 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C51 resource pixel probe compile failed' }
           & ./c51_resource.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C51 real resource-ID->DXVK binder pixel equivalence failed' }
+      - name: C52 joined x86 PSCS Client to x64 Host to real DXVK v3 pixel and UID proof
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_pscs_dispatch.py
+          if ($LASTEXITCODE -ne 0) { throw 'C52 production PSCS transport extraction failed' }
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C52 MSVC not found' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          function Set-C52Compiler([string]$arch) {
+            $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=' + $arch + ' -host_arch=x64 -no_logo && set')
+            if ($LASTEXITCODE -ne 0) { throw ('C52 MSVC bootstrap failed for ' + $arch) }
+            foreach ($line in $vars) {
+              if ($line -match '^([^=]+)=(.*)${{ github.run_id }}
+          path: |
+            dxvk-c45/build-c45/src/d3d9/d3d9.dll
+            c45-overlay.json
+            c48-overlay.json
+            c50-overlay.json
+            c51-overlay.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: c51-failed-build-logs-${{ github.run_id }}
+          path: |
+            c45-overlay.json
+            dxvk-c45/build-c45/meson-logs/
+          if-no-files-found: warn
+) {
+                [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+              }
+            }
+          }
+          $source = 'ldb/tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
+          $include = 'ldb/work/pscs-upload/include'
+          $abi = 'ldb/experiments/ipc-3.0/dxvk-direct'
+          Set-C52Compiler 'x86'
+          cl /nologo /EHsc /O2 /std:c++17 /DNOMINMAX /I $include /I $abi /Fe:c52_client32.exe $source /link user32.lib /LARGEADDRESSAWARE
+          if ($LASTEXITCODE -ne 0) { throw 'C52 real x86 Client probe compile failed' }
+          Set-C52Compiler 'x64'
+          cl /nologo /EHsc /O2 /std:c++17 /DNOMINMAX /I $include /I $abi /Fe:c52_host64.exe $source /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C52 real x64 Host probe compile failed' }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C52 Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C52 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C52 exact built modified DXVK absent' }
+          python ldb/scripts/run_c52_interprocess.py --client ./c52_client32.exe --host ./c52_host64.exe --dxvk $dll.FullName --out ./c52-process-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'C52 joint x86-to-x64-to-DXVK real-device failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c52-cross-process-evidence-${{ github.run_id }}
+          path: |
+            c52-process-evidence/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
         with:
