@@ -37,7 +37,11 @@ def do():
   // C63: true only when a later record already belongs to this published
   // block. No speculative peek, no additional IPC reader or deadline.
   bool c63HasPublishedTail() const {
-    return m_current &&
+    // finishRead() *always* resets m_current after EACH record, including
+    // intermediate records of the SAME already-published block. Therefore
+    // m_current must NOT gate an end-of-command tail check. The reader
+    // resets m_recordsRead to zero exactly when the block is exhausted.
+    return m_recordsRead != 0 &&
       m_recordsRead < m_channel.block(m_sequence).records;
   }""")
     edit(UTIL/"ipc_full/message_queue.h",queue_overlay)
