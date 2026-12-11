@@ -36,7 +36,7 @@ if variant == 'pscs-native-c41-diagnostic':
     # rely on the requested command line or on a success-only unit test.
     marker='LDB_PSCS_C39_DRY_RUN=1'
     client_commands=json.loads((source/'_ipcFull_x86/compile_commands.json').read_text())
-    target=[x['command'] for x in client_commands if x['file'].replace('\\\\','/').endswith('/src/client/d3d9_device.cpp')]
+    target=[x['command'] for x in client_commands if x['file'].replace(chr(92),'/').lower().endswith('/src/client/d3d9_device.cpp')]
     if not target or any(marker not in command for command in target):
         raise RuntimeError('C41 actual x86 Client compile lacks observer definition')
     for host in ('_ipcFull_x64','_ipcFull_x86_server'):
