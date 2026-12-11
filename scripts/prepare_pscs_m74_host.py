@@ -159,6 +159,18 @@ def main():
           receiver->submit(found->second,first.object,
             blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
             results.data(),results.size(),&executed);""")
+    # M71's v3-only and C54/C55 v3-only proof markers must NEVER be
+    # credited to a v4 texture receiver, even though both bypass Host COM.
+    # Keep M73's *generic native-vs-scalar* routing marker for v4 as well.
+    amend(server,
+          "if(m71Receipt && c54BoundResources)",
+          "if(m71Receipt && c54BoundResources && !m74BoundTexture)")
+    amend(server,
+          "if(c54Receipt && c54BoundResources &&",
+          "if(c54Receipt && c54BoundResources && !m74BoundTexture &&")
+    amend(server,
+          "if(c55Receipt && c54BoundResources &&",
+          "if(c55Receipt && c54BoundResources && !m74BoundTexture &&")
     amend(server,
           """      if(c51>0) {
         if(gM73RouteProof""",
