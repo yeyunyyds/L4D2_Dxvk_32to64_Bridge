@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""C53: replace the C51 hand-coded Host snapshot with the exact same bounded
+typed lookup implementation used by the x86-to-x64 process test.
+
+This changes no native IPC opcode, UID, publisher, reader, credits or DXVK v3
+ABI. It only extracts the Host map resolution at the existing direct ingress.
+"""
+import hashlib
+import json
+import shutil
+from pathlib import Path
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+
+SHARED = ROOT / "experiments/ipc-3.0/dxvk-direct/c53_host_resource_snapshot.h"
+MANIFEST = ROOT / "work/pscs-native-hotpath/overlay-manifest.json"
+OUT = ROOT / "work/pscs-c53-host"
+
+
+def main():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    edits = {}
+
+    def change(path, before, after):
+        old = path.read_text(encoding="utf-8")
+        key = path.relative_to(ROOT).as_posix()
+        if manifest.get(key, {}).get("after") != hashlib.sha256(old.encode()).hexdigest():
+            raise RuntimeError("C53 refuses non-C51 source " + key)
+        updated = once(old, before, after)
+        path.write_text(updated, encoding="utf-8", newline="\n")
+        manifest[key]["after"] = hashlib.sha256(updated.encode()).hexdigest()
+        edits[key] = manifest[key]
+
+    server = UTIL.parent / "server/main.cpp"
+    change(server,
+           '#include "ipc_full/c51_bridge_receiver.h"',
+           '#include "ipc_full/c51_bridge_receiver.h"\n#include "ipc_full/c53_host_resource_snapshot.h"')
+
+    old = server.read_text(encoding="utf-8")
+    key = server.relative_to(ROOT).as_posix()
+    if manifest.get(key, {}).get("after") != hashlib.sha256(old.encode()).hexdigest():
+        raise RuntimeError("C53 Host source changed between edits")
+    begin = "        // Build the SIDE-CAR table from Host-local x64 maps ONCE PER"
+    end = "        const auto status=receiver->submit("
+    if old.count(begin) != 1 or old.count(end) != 1:
+        raise RuntimeError("C53 exact C51 resource-loop seam drift")
+    start = old.index(begin)
+    stop = old.index(end, start)
+    if not (0 < stop-start < 4000):
+        raise RuntimeError("C53 unexpected C51 snapshot body")
+    old_body = old[start:stop]
+    for expected in ("gpD3DResources.find", "gpD3DVertexShaders.find",
+                     "gpD3DPixelShaders.find", "uint32_t executed=0;"):
+        if expected not in old_body:
+            raise RuntimeError("C53 C51 snapshot contract missing " + expected)
+
+    replacement = """        // Exactly the same source-level Host-local resource-ID snapshot
+        // algorithm is exercised in the C53 x86->x64 process test. No x86
+        // pointer escapes IPC and no per-record Host D3D9 setter is issued.
+        ldb_c53::Snapshot snapshot{};
+        if(!ldb_c53::build(blockBytes,byteCount,count,gpD3DResources,
+                           gpD3DVertexShaders,gpD3DPixelShaders,snapshot))
+          return 0; // Complete preflight rejection: scalar fallback.
+        uint32_t executed=0;
+"""
+    changed = old[:start] + replacement + old[stop:]
+    old_args = """blockBytes,byteCount,count,refs.data(),refCount,
+          results.data(),results.size(),&executed);"""
+    new_args = """blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
+          results.data(),results.size(),&executed);"""
+    changed = once(changed, old_args, new_args)
+    server.write_text(changed, encoding="utf-8", newline="\n")
+    manifest[key]["after"] = hashlib.sha256(changed.encode()).hexdigest()
+    edits[key] = manifest[key]
+
+    target = UTIL / "ipc_full/c53_host_resource_snapshot.h"
+    if target.exists():
+        raise RuntimeError("C53 source already overlaid")
+    shutil.copyfile(SHARED, target)
+    rel = target.relative_to(ROOT).as_posix()
+    manifest[rel] = {
+        "before": hashlib.sha256(b"").hexdigest(),
+        "after": hashlib.sha256(target.read_bytes()).hexdigest(),
+    }
+    edits[rel] = manifest[rel]
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "overlay-manifest.json").write_text(
+        json.dumps(edits, indent=2) + "\n", encoding="utf-8")
+    print("C53_REAL_HOST_SHARED_SNAPSHOT_OVERLAY_PASS", len(edits))
+
+
+if __name__ == "__main__":
+    main()
