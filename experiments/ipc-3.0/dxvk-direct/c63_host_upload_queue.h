@@ -4,6 +4,7 @@
 // Flush BEFORE the next non-upload command, Native Draw, Destroy or Reset.
 #pragma once
 #include "c62_upload_receiver.h"
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -68,20 +69,24 @@ public:
     if(empty())return FlushResult::Empty;
     // Stable byte pointers are constructed AFTER all arena growth.
     // No source PSCS or SharedHeap pointer survives into the submission.
-    std::vector<ldb_c62::Update> desc;
-    try {desc.reserve(updates_.size());}
-    catch(...){return FlushResult::Reject;}
+    // C71/S3: fixed-size, stack-owned descriptors. The original bounded
+    // queue cannot exceed MaxUpdates, so flushing never allocates an extra
+    // heap vector on the Host's synchronous submission hot path.
+    // Do not zero all 128 slots: only [0, descCount) is published,
+    // and every published descriptor is fully initialized below.
+    std::array<ldb_c62::Update,ldb_c62::MaxUpdates> desc;
+    uint32_t descCount=0;
     for(const auto& u:updates_) {
       IUnknown* pointer=resolve(u.id,u.kind);
       if(!pointer)return FlushResult::Reject;
-      desc.push_back({u.id,u.kind,u.offset,
+      desc[descCount++]={u.id,u.kind,u.offset,
         u.length,u.flags,
-        pointer,byteArena_.data()+u.arenaOffset});
+        pointer,byteArena_.data()+u.arenaOffset};
     }
     uint32_t executed=0;
-    const auto outcome=submit(desc.data(),static_cast<uint32_t>(desc.size()),
+    const auto outcome=submit(desc.data(),descCount,
                               &executed,byteArena_.data(),byteArena_.size());
-    if(outcome==ldb_c62::Status::Ok && executed==desc.size()) {
+    if(outcome==ldb_c62::Status::Ok && executed==descCount) {
       clear();return FlushResult::Complete;
     }
     // This is a fatal Host error; do not scalar-replay any consumed packet.
