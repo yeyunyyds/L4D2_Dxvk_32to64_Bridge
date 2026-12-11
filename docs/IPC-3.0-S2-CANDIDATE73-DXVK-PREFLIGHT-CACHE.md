@@ -71,5 +71,20 @@ mix, GPU time or Host CPU-time claim is warranted until separate A/B
 measurement. Do not enable this for gameplay by default merely because
 CI succeeds.
 
-**Status on initial submission:** candidate and strict CI queued;
-real custom-DXVK pixel/counter proof not yet confirmed.
+**Actual result (2026-12-11):** Windows x64 modified DXVK and Lavapipe
+[CI #48896937812](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48896937812)
+**SUCCESS** on source commit `6ded6450d5fe7219923831b2ce04103ccc873403`.
+Both C73 OFF and C73 ON genuinely drew four independent 128×128
+colored triangles: all eight actual render readbacks reported
+`colored=4753 hash=68af1b8b6b256d8f`. The enabled receiver returned
+`C73_S2_REAL_DXVK_CACHE_COUNTS_PASS batches=4 unique_checks=8 cache_hits=68`.
+Negative preflight probes and v5 export compatibility passed under the
+same test. This establishes a reduction from 76 to 8 *full COM validation*
+operations in that synthetic source mix, **not** fewer update bytes,
+fewer IPC records, real CPU savings, or L4D2 FPS improvement.
+
+**Plan 2.0 ownership:** Candidate 73 is finished as an independently
+verified downstream mechanism. Further resource-validation selection,
+S3 prototype overlap comparison, timing and any integration decisions
+belong to **S3**. Keep PR #28 draft, default OFF; do not assume combined
+C72/C73 gains, and do not fold this change into S2 Client work.
