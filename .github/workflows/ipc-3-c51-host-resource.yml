@@ -12,7 +12,7 @@ on:
       - 'scripts/build_ipc_full.ps1'
       - 'scripts/package_ipc_full.py'
       - 'tests/test_c51_receipt.py'
-      - '.github/workflows/ipc-3-c51-host-draw.yml'
+      - '.github/workflows/ipc-3-c51-host-resource.yml'
   workflow_dispatch:
 permissions:
   contents: read
