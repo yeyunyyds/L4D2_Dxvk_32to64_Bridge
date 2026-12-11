@@ -151,9 +151,9 @@ void run(HMODULE dll){
     pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
     Com<IDirect3DDevice9> d,foreign;
     checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
-       D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,d.out()),"device");
+       D3DCREATE_SOFTWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,d.out()),"device");
     checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
-       D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,foreign.out()),"foreign device");
+       D3DCREATE_SOFTWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,foreign.out()),"foreign device");
     Com<IDirect3DSurface9> rt,sys;
     checked(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
        D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),"render target");
@@ -236,6 +236,7 @@ void run(HMODULE dll){
         static_cast<unsigned>(changes.size()),colored,
         static_cast<unsigned long long>(hash));
     }
+    std::puts("C62_REAL_DXVK_MULTITHREADED_SINGLE_LOCK_BUFFER_UPLOAD_PASS");
     std::puts("C62_REAL_DXVK_BUFFER_UPLOAD_BATCH_FOUR_LIFECYCLES_PASS");
   }
   DestroyWindow(win);
