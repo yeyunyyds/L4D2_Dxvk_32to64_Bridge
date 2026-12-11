@@ -37,6 +37,15 @@ def main():
              ("client", "bridge", "host", "dxvk", "config")}
     if not all(p.is_file() for p in files.values()):
         raise RuntimeError("C55 requires exact built paired Bridge and customized DXVK")
+    # Fail before process launch if the Bridge would silently ignore this
+    # executable and allow Windows' ordinary system d3d9.dll instead.
+    configured = re.findall(
+        r"(?m)^\s*client\.targetProcess\s*=\s*(\S+)\s*$",
+        files["config"].read_text(encoding="utf-8"))
+    if configured != ["c55_game_client32.exe"]:
+        raise RuntimeError(
+            "C55 targetProcess mismatch: expected c55_game_client32.exe, "
+            f"actual={configured}; refusing an unbridged false-positive")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     receipts = []
@@ -86,14 +95,32 @@ def main():
             if "C55_REAL_BRIDGE_DEVICE_RESOURCE_RESET_DRAW_READBACK_PASS" not in proc.stdout:
                 raise RuntimeError("C55 real Bridge lifecycle did not finish")
             logs=logs_under(root)
-            row["host_logs"]=list(logs)
-            if not logs:
-                raise RuntimeError("C55 no actual Host log found")
-            joined="\n".join(logs.values())
-            row["direct_pre_reset"]=DIRECT in joined
-            row["direct_post_reset"]=POST_RESET in joined
+            row["observed_logs"]=list(logs)
+            host_logs={name:content for name,content in logs.items()
+                       if name.lower().replace("\\","/").endswith("/bridge-host-x64.log")}
+            session_logs={name:content for name,content in logs.items()
+                          if name.lower().replace("\\","/").endswith("/session-info.txt")}
+            row["host_log_paths"]=list(host_logs)
+            row["host_session_paths"]=list(session_logs)
+            if len(host_logs)!=1:
+                raise RuntimeError(f"C55 expected exactly ONE actual x64 Host log; got {list(host_logs)}")
+            if len(session_logs)!=1 or not any(
+                "role=host-x64 " in value and "bits=64" in value
+                for value in session_logs.values()):
+                raise RuntimeError("C55 no actual x64 Host startup/PID entry in session-info.txt")
+            host_text=next(iter(host_logs.values()))
+            if ("Non-RTX standard d3d9vk_x64.dll loaded" not in host_text or
+                "L4D2 backend:" not in host_text):
+                raise RuntimeError("C55 actual x64 Host did not load custom DXVK backend")
+            row["direct_pre_reset"]=DIRECT in host_text
+            row["direct_post_reset"]=POST_RESET in host_text
+            print("C55_VERIFIED_REAL_X64_HOST mode="+mode+
+                  " pre="+str(row["direct_pre_reset"])+
+                  " post="+str(row["direct_post_reset"]),flush=True)
             if row["direct_pre_reset"]!=enabled or row["direct_post_reset"]!=enabled:
-                raise RuntimeError("C55 real Host v3 bypass before/after Reset receipt mismatch")
+                raise RuntimeError(
+                    f"C55 real Host v3 receipt mismatch mode={mode} "
+                    f"pre={row['direct_pre_reset']} post={row['direct_post_reset']}")
             row["frames"]=frames
             row["success"]=True
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
