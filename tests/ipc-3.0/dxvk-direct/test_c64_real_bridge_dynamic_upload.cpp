@@ -77,9 +77,25 @@ PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   return result;
 }
 void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
-           IDirect3DSurface9* sys,bool indexed,unsigned iteration) {
+           IDirect3DSurface9* sys,bool indexed,unsigned iteration,
+           bool m74Texture) {
   Com<IDirect3DVertexBuffer9> vb;
   Com<IDirect3DIndexBuffer9> ib;
+  Com<IDirect3DTexture9> texture;
+  if(m74Texture) {
+    // M74: default-pool texture exercises the actual Host resource map.
+    checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
+                            D3DPOOL_DEFAULT,texture.out(),nullptr),
+            "M74 CreateTexture");
+    D3DLOCKED_RECT lr{};
+    checked(texture->LockRect(0,&lr,nullptr,D3DLOCK_DISCARD),"M74 Texture Lock");
+    for(unsigned y=0;y<2;++y) {
+      uint32_t* px=reinterpret_cast<uint32_t*>(
+          reinterpret_cast<uint8_t*>(lr.pBits)+y*lr.Pitch);
+      for(unsigned x=0;x<2;++x)px[x]=D3DCOLOR_ARGB(255,176,216,244);
+    }
+    checked(texture->UnlockRect(0),"M74 Texture Unlock");
+  }
   checked(d->CreateVertexBuffer(sizeof(Triangle),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,Fvf,D3DPOOL_DEFAULT,
                                 vb.out(),nullptr),"CreateVertexBuffer");
   checked(d->CreateIndexBuffer(sizeof(TriangleIndices),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,
@@ -138,6 +154,10 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"CullMode");
   checked(d->SetRenderState(D3DRS_LIGHTING,FALSE),"Lighting");
   checked(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),"Sampler");
+  if(m74Texture) {
+    checked(d->SetTexture(0,nullptr),"M74 native null texture rebind");
+    checked(d->SetTexture(0,texture.p),"M74 native nonnull texture rebind");
+  }
   checked(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),"SetStreamSource");
   checked(d->SetIndices(ib.p),"SetIndices");
   checked(d->SetVertexShader(nullptr),"SetVertexShader");
@@ -154,6 +174,8 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   std::printf("C64_REAL_BRIDGE_DYNAMIC_UPLOAD_PIXEL_PASS cycle=%u indexed=%u uploads=19 colored=%u hash=%016" PRIx64 "\n",
               iteration,indexed?1u:0u,pix.colored,pix.hash);
   // Explicitly break buffer bindings before the COM objects are released.
+  if(m74Texture)
+    checked(d->SetTexture(0,nullptr),"M74 unbind texture before Release");
   checked(d->SetStreamSource(0,nullptr,0,0),"unbind VB");
   checked(d->SetIndices(nullptr),"unbind IB");
 }
@@ -204,10 +226,29 @@ int main(int argc,char** argv) {
                 "SystemMemSurface");
       };
       createTargets();
+      const bool m74Texture=[]{
+        char flag[4]{};
+        return GetEnvironmentVariableA("LDB_M74_TEXTURE_TEST",flag,sizeof(flag))==1
+          && flag[0]=='1';
+      }();
+      if(m74Texture) {
+        // Keep diffuse vertex colors cycle-dependent while actual texture
+        // contents tint every rendered pixel (modulate, not opaque white).
+        checked(d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_MODULATE),
+                "M74 Texture ColorOp");
+        checked(d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_TEXTURE),
+                "M74 Texture ColorArg1");
+        checked(d->SetTextureStageState(0,D3DTSS_COLORARG2,D3DTA_DIFFUSE),
+                "M74 Texture ColorArg2");
+        checked(d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1),
+                "M74 Texture AlphaOp");
+        checked(d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_DIFFUSE),
+                "M74 Texture AlphaArg1");
+      }
       // Each cycle creates, sends, binds, draws, unbinds, and RELEASES
       // both D3DPOOL_DEFAULT resources through the real Bridge Host maps.
       for(unsigned i=0;i<4;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
       checked(d->SetRenderTarget(0,backbuffer.p),"restore backbuffer before Reset");
       // Reset must not see default-pool user resources (nor held backbuffer
       // references). Recreate all raster targets after the synchronous barrier.
@@ -218,7 +259,7 @@ int main(int argc,char** argv) {
       std::puts("C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_BARRIER_PASS");
       createTargets();
       for(unsigned i=4;i<8;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
       // RenderTarget release happens after the device exits this scope;
       // no further Reset follows, so D3D9 default-pool lifetime is valid.
       checked(d->Present(nullptr,nullptr,nullptr,nullptr),"Present");
