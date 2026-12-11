@@ -29,3 +29,11 @@ Pointers in this test are **identity tokens** rather than live COM objects; no Q
 4. Check cube/volume texture compatibility, multiple stages, null bind, failed Reset, malformed records, texture ID reuse and concurrency; do not enable by default or report FPS improvements prematurely.
 
 C60 establishes ordinary two-process 2D texture create/upload/bind/Draw/release/Reset equivalence and the distinct C61 contract is strictly non-runtime. The actual v4 implementation should proceed only from a verified C60 baseline.
+
+## Real source-locked DXVK single-lock extraction: validated (NOT runtime)
+
+The genuine pinned public DXVK `D3D9DeviceEx::SetTexture` **does not directly hold the lock**. It calls `SetStateTexture`, which acquires a `D3D9DeviceLock` itself. Calling it from inside C51's existing one-lock state→Draw executor would therefore nest a device lock and is not an acceptable v4 implementation.
+
+New `scripts/prepare_c61_dxvk_texture_unlocked.py` source-locks to the same pinned DXVK Git revision as C45/C51 and extracts the ORIGINAL `SetStateTexture` body into `C61SetStateTextureUnlocked(StateSampler, pTexture)`. The public `SetStateTexture` still takes the original device lock and delegates to the extracted body; a future v4 receiver can invoke that body under the already-held batch lock. This retains the original texture state tracking, FFPixelShader dirtiness and cube/mip state handling, rather than reimplementing partial state logic.
+
+[Actual pinned-source extraction CI #48756854628](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48756854628) passed **both** jobs. Logs contain `C61_PINNED_DXVK_SET_TEXTURE_SINGLE_LOCK_EXTRACTION_PASS` and `C61_PINNED_DXVK_TEXTURE_SETTER_SOURCE_EXTRACTION_CONTRACT_PASS`. It also reran the full x64 Host resource v4 contract suite successfully. This is proven exact **source transformation**, not a compiled DXVK v4 receiver and not actual SetTexture direct execution. The transform is intentionally not added to C51/C59 or any production build chain yet.
