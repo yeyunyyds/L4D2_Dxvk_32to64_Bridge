@@ -165,7 +165,8 @@ jobs:
           $baseline = @(Select-String -Path ./c73-disabled-pixels.log -Pattern '^C62_REAL_DXVK_DYNAMIC_VB_IB_SINGLE_LOCK_PIXEL_PARITY_PASS ' | ForEach-Object { $_.Line })
           $cached = @(Select-String -Path ./c73-enabled-pixels.log -Pattern '^C62_REAL_DXVK_DYNAMIC_VB_IB_SINGLE_LOCK_PIXEL_PARITY_PASS ' | ForEach-Object { $_.Line })
           if ($baseline.Count -ne 4 -or $cached.Count -ne 4 -or (Compare-Object $baseline $cached)) { throw 'C73 real DXVK full-frame hashes differ across modes' }
-          if (-not (Select-String -Path ./c73-enabled-pixels.log -Pattern '^C73_S2_REAL_DXVK_CACHE_COUNTS_PASS batches=4 unique_checks=8 cache_hits=68
+          if (-not (Select-String -Path ./c73-enabled-pixels.log -Pattern '^C73_S2_REAL_DXVK_CACHE_COUNTS_PASS batches=4 unique_checks=8 cache_hits=68$')) { throw 'C73 no genuine cache-hit proof' }
+          Write-Host 'C73_S2_REAL_DXVK_CACHE_ON_OFF_FULL_PIXELS_AND_QI_REDUCTION_PASS'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -175,15 +176,5 @@ jobs:
             c73-overlay.json
             c73-disabled-pixels.log
             c73-enabled-pixels.log
-            dxvk-c45/build-c45/meson-logs/
-          if-no-files-found: warn
-)) { throw 'C73 no genuine cache-hit proof' }
-          Write-Host 'C73_S2_REAL_DXVK_CACHE_ON_OFF_FULL_PIXELS_AND_QI_REDUCTION_PASS'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: c73-S2-DXVK-PREFLIGHT-COM-CACHE-NOT-GAME-${{ github.run_id }}
-          path: |
-            c62-overlay.json
             dxvk-c45/build-c45/meson-logs/
           if-no-files-found: warn
