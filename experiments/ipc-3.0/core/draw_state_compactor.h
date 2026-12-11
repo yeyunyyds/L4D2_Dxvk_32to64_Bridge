@@ -107,4 +107,79 @@ public:
   }
   template<class Emit> void finish(Emit&& emit) { drain(emit); }
 };
+
+// Candidate 37: isolated pre-UID publication contract. The caller must own
+// the ordered writer exclusively and provide a complete, ordered input stream.
+// No runtime integration, real transport UID allocator or HRESULT emulation.
+// A failed sink may already have published: permanently poison the session,
+// never retry or fall back on the same stream.
+struct NumberedEvent {
+  uint64_t transport_uid;
+  Event event;
+};
+class PreUidOrderedPublisher {
+  DrawStateCompactor compactor_;
+  uint64_t next_uid_;
+  bool compact_;
+  bool poisoned_ = false;
+  bool finished_ = false;
+  bool active_ = false;
+
+  void checkOpen() const {
+    if (poisoned_ || finished_ || active_)
+      throw std::logic_error("ordered publisher is not open");
+  }
+  template<class Sink>
+  void publish(const Event& e, Sink& sink) {
+    if (next_uid_ == UINT64_MAX)
+      throw std::overflow_error("transport UID exhausted");
+    // Only survivors consume a UID. A throwing sink makes the stream
+    // unusable, even if its external publication status is unknown.
+    sink(NumberedEvent{next_uid_++, e});
+  }
+  template<class Work>
+  void run(Work&& work) {
+    active_ = true;
+    try {
+      work();
+      active_ = false;
+    } catch (...) {
+      active_ = false;
+      poisoned_ = true;
+      throw;
+    }
+  }
+public:
+  explicit PreUidOrderedPublisher(bool enable_compaction = false,
+                                  std::size_t capacity = 64,
+                                  uint64_t first_uid = 1)
+      : compactor_(capacity), next_uid_(first_uid),
+        compact_(enable_compaction) {}
+  bool poisoned() const noexcept { return poisoned_; }
+  uint64_t nextUid() const noexcept { return next_uid_; }
+  template<class Sink>
+  void submit(const Event& e, Sink&& sink) {
+    checkOpen();
+    // This model owns numbering for the entire input stream. Mixing
+    // already-numbered messages would risk collisions with external state.
+    if (e.transport_uid_reserved) {
+      poisoned_ = true;
+      throw std::invalid_argument("input already has a transport UID");
+    }
+    run([&] {
+      if (compact_)
+        compactor_.submit(e, [&](const Event& item) { publish(item, sink); });
+      else
+        publish(e, sink);
+    });
+  }
+  template<class Sink>
+  void finish(Sink&& sink) {
+    checkOpen();
+    run([&] {
+      compactor_.finish([&](const Event& item) { publish(item, sink); });
+      finished_ = true;
+    });
+  }
+};
 } // namespace pscs_experiment
