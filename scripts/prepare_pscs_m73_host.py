@@ -54,10 +54,14 @@ static const bool gM73RouteProof=[] {
         seam = f"      case {opcode}:\n      {{"
         replacement = f"""      case {opcode}:
       {{
+#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+        // Scalar handlers compile in the x86 Client too: audit globals
+        // only exist in the x64 Host experimental direct-path build.
         if(gM73RouteProof)
           Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
             ? "M73_SCALAR_ROUTE_POST_RESET_{label}"
-            : "M73_SCALAR_ROUTE_PRE_RESET_{label}");"""
+            : "M73_SCALAR_ROUTE_PRE_RESET_{label}");
+#endif"""
         updated = once(updated, seam, replacement)
 
     # C53/M71 emits success-only C54 markers after the typed receiver has
