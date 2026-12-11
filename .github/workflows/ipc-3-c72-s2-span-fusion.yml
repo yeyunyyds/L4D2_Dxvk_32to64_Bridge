@@ -1,0 +1,39 @@
+name: IPC 3.0 S2 C72 adjacent NOOVERWRITE Host arena safety
+on:
+  push:
+    branches:
+      - experimental/ipc-3.0-s2-c72-span-fusion
+      - experimental/ipc-3.0-pscs
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c72_adjacent_nooverwrite_fusion.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c72_adjacent_nooverwrite_fusion.cpp'
+      - '.github/workflows/ipc-3-c72-s2-span-fusion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  x64-host-owned-zero-copy-merge:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run actual x64 Host-owned C72 contract
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C72 x64 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C72 x64 environment missing' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /W4 /Fe:c72_span_fusion.exe tests/ipc-3.0/dxvk-direct/test_c72_adjacent_nooverwrite_fusion.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C72 actual Windows x64 compile failed' }
+          & ./c72_span_fusion.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C72 Host owned/random/negative/partial test failed' }
+          Write-Host 'C72_S2_ACTUAL_X64_CPU_SAFETY_PASS'
