@@ -16,11 +16,14 @@ high-pressure game frame deficit**. C69 reported anomalous complete Host-flush
 durations many orders above narrow submit durations; C70's synthetic
 measurement investigation cannot hold the critical path hostage.
 
-**Main-node mission:** a real contiguous x86 Client → x64 Host → DXVK
-Draw + resource-binding + state execution path, with end-to-end proof
-and evidence of avoided Host replay (not just a DLL export or isolated
-DXVK-side triangle test). Existing C50/C51 default-off direct Draw/resource
-receiver is the starting point; existing VB/IB v5 is not the entire renderer.
+**Main-node mission:** complete the **joined** real x86 Client → x64 Host →
+DXVK direct resource-bound Draw **plus** dynamic VB/IB v5 upload path in
+one session, preserving UID/Reset/order and proving actual bypass on both
+sides of Reset. C54 already proved the standalone interprocess v3
+resource-Draw route; C64/C66/C68 proved the separate v5 upload route.
+Do not redo those standalone gates or confuse them with joined coverage.
+The current M71 test is documented in
+[IPC-3.0-M71-COMBINED-DRAW-UPLOAD.md](IPC-3.0-M71-COMBINED-DRAW-UPLOAD.md).
 
 ## Ready-to-run tracker and branches
 
@@ -50,14 +53,15 @@ critical-path integration branch stable.
 
 ## Main path — do not serially block on a subnode
 
-**M71: real direct Draw vertical slice.** Start from C50/C51 opt-in
-Host→DXVK receiver and current C63/C68 live process fixture. Wire the existing
-real resource-and-Draw path into a true 32→64→DXVK test, maintaining original
-PSCS protocol and fallback. Confirm a Draw actually executes inside the
-versioned DXVK receiver instead of Host public D3D9 replay; track exact
-operation counts. Validate an ordinary path versus direct path rendering the
-same indexed and non-indexed triangles, including Reset/recreated resources,
-before trying to claim anything about FPS.
+**M71: joined direct Draw and dynamic VB/IB upload.** Extend the existing
+C66/C68 real Bridge eight-cycle Reset/pixel harness by enabling C51 v3 resource
+Draw and C63 v5 upload **simultaneously** in its fifth Host mode. Require
+real x64 Host per-batch direct Draw consumption receipts before/after Reset,
+plus actual v5 multi-Unlock receipts in that same process. Compare full
+indexed/nonindexed frame hashes to the four ordinary/upload comparison modes.
+The opt-in runner and CI changes are committed; until that fifth-mode
+Windows CI actually passes, the **combined** milestone is unproven.
+Standalone C54 v3 interprocess Draw proof was already green.
 
 **M72: compatibility and branch assembly.** Close only the *minimum*
 per-record UID/reply/ordering/resource-ownership and error semantics needed
@@ -129,8 +133,11 @@ integrated game/Host toolchain on each local change.
 
 ## Progress accounting
 
-M status: `NOT YET PROVEN` until true cross-process direct Draw and its
-per-UID/render resource checks succeed. S1-S4 status: `UNSTARTED` until
-individual conversations actually begin, even when branches/issues exist.
-This avoids counting a plan, an isolated renderer export, or an unrun CI
-as completed functionality.
+M status: `C54 STANDALONE DIRECT DRAW PROVEN; M71 JOINED V3+V5 CI RUNNING`
+(as of the first M71 integration commits). **Do not declare M71 green until
+the joint Host receipts and full pixels pass.** S1 and S3 have independent
+research commits; S3's isolated C71 staging CPU CI passed, but neither
+subnode has been merged or accepted as a full real Host performance result.
+S2 and S4 remain at their created branch baseline at this review.
+This accounting distinguishes source changes, scoped CI and actual
+integration, without assuming any automatic background work.
