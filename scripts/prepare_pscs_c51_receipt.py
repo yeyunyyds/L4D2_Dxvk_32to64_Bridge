@@ -28,7 +28,7 @@ def freeze(receipt,files):
     host=files[BASE+"src/server/main.cpp"]
     queue=files[BASE+"src/util/ipc_full/message_queue.h"]
     if (b"LdbDxvkQueryResourceDrawBatchV3" not in host or
-        b'LDB_C51_DXVK_DRAW' not in host or
+        b'LDB_C51_DXVK_RESOURCES' not in host or
         b"c50HasDraw" not in queue or
         b"drainNativeDxvkBatch" not in queue or
         b"gpD3DResources.find" not in host or b"gpD3DVertexShaders.find" not in host):
@@ -39,7 +39,7 @@ def freeze(receipt,files):
     result.update(variant="pscs-native-c51-dxvk-resource-host",
         build_id="ldb-pscs-c51-resource+"+identity[:16],
         host_direct_compile_definition=HOST_DIRECT,
-        host_direct_runtime_toggle="LDB_C51_DXVK_DRAW=1",
+        host_direct_runtime_toggle="LDB_C51_DXVK_RESOURCES=1",
         dxvk_receiver_abi="LdbDxvkQueryResourceDrawBatchV3",
         dxvk_receiver_protocol_fingerprint="0xC5106963",
         direct_backend_default_enabled=False,
@@ -47,7 +47,7 @@ def freeze(receipt,files):
         supports_resource_snapshot=True,
         dxvk_custom_build_required=True,
         game_tested=False,gameplay_validated=False,release_version=None,
-        install_document="docs/IPC-3.0-CANDIDATE50-INTERNAL-DRAW.md")
+        install_document="docs/IPC-3.0-CANDIDATE51-RESOURCE-DRAW.md")
     return result
 
 def main():
@@ -55,6 +55,6 @@ def main():
     files={key:(ROOT/key).read_bytes() for key in SOURCE}
     frozen=freeze(receipt,files)
     RECEIPT.write_text(json.dumps(frozen,indent=2)+"\n",encoding="utf-8")
-    print("C51_MATCHED_HOST_DRAW_RECEIPT_PASS",frozen["build_id"])
+    print("C51_MATCHED_HOST_RESOURCE_RECEIPT_PASS",frozen["build_id"])
 if __name__=="__main__":
     main()
