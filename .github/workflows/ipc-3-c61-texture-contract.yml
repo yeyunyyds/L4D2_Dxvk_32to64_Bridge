@@ -1,0 +1,36 @@
+name: IPC 3.0 C61 typed texture ABI v4 contract only
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c61_bridge_receiver_contract.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c61_host_texture_snapshot_contract.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c61_texture_abi_contract.cpp'
+      - '.github/workflows/ipc-3-c61-texture-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  v4-contract-does-not-change-v3:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: C61 compile and execute x64 Host typed texture snapshot against v3 layout
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C61 real x64 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C61 MSVC x64 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c61_texture_contract.exe tests/ipc-3.0/dxvk-direct/test_c61_texture_abi_contract.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C61 C++ contract compile failed' }
+          & ./c61_texture_contract.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C61 v4 texture IDs, lifetime, malformed packet or v3 ABI test failed' }
