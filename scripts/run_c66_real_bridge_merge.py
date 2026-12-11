@@ -38,6 +38,8 @@ def main():
                          "requiring exactly eight 19-record IPC batches")
     ap.add_argument("--with-c68",action="store_true",
                     help="Compare fourth real x86/x64 Host mode using C68 in-place arena")
+    ap.add_argument("--reverse-order",action="store_true",
+                    help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
     files = {key: getattr(args,key).resolve() for key in
              ("client", "bridge", "host", "dxvk", "config")}
@@ -58,7 +60,9 @@ def main():
     modes=("ordinary-host", "upload-v5", "merged-v5")
     if args.with_c68:
         modes+=("inplace-v5",)
-    for mode in modes:
+    execution_order=tuple(reversed(modes)) if args.reverse_order else modes
+    print("C70_REAL_HOST_LAUNCH_ORDER " + ",".join(execution_order),flush=True)
+    for mode in execution_order:
         enabled = mode != "ordinary-host"
         merged = mode in ("merged-v5", "inplace-v5")
         inplace = mode == "inplace-v5"
@@ -263,6 +267,11 @@ def main():
             (out/"c66-results.json").write_text(json.dumps(receipts,indent=2)+"\n",encoding="utf-8")
         if not row["success"]:
             raise RuntimeError("C64 real Bridge lifecycle failed "+mode)
+    # Keep receipt slots stable even when C70 deliberately reverses execution
+    # order: existing pixel and C67/C69 comparisons use canonical mode indices.
+    receipts.sort(key=lambda entry:modes.index(entry["mode"]))
+    (out/"c66-results.json").write_text(
+        json.dumps(receipts,indent=2)+"\n",encoding="utf-8")
     # Treat C67 as an accounting gate, not an FPS gate. Distinguish
     # physical DXVK writes and bytes from CPU preparation time.
     performance = receipts[2].get("c67_host_performance")
@@ -300,6 +309,7 @@ def main():
         "host_c68": inplace_performance,
         "complete_host_flush_comparison": host_timing,
         "scheduling_diagnostic": args.diagnostic_scheduling,
+        "execution_order": list(execution_order),
         "valid_full_frame_parity": False,
         "fps_claim": False,
     }, indent=2)+"\n",encoding="utf-8")
@@ -323,6 +333,7 @@ def main():
         "host_c68": inplace_performance,
         "complete_host_flush_comparison": host_timing,
         "scheduling_diagnostic": args.diagnostic_scheduling,
+        "execution_order": list(execution_order),
         "valid_full_frame_parity": True,
         "fps_claim": False,
     }, indent=2)+"\n", encoding="utf-8")
