@@ -21,7 +21,7 @@ DXVK's public buffer Lock/Unlock wrappers both acquire a `D3D9DeviceLock` via `D
 `test_c62_real_buffer_upload.cpp` creates a real customized x64 DXVK D3D9 **multithreaded** device and tests four cycles of fresh VB/IB objects. Each cycle:
 
 1. Produces two equivalent sets of dynamic DEFAULT buffers, baseline and experimental.
-2. Sends 21 ordered updates including DISCARD initial allocation and 1–4 byte NOOVERWRITE edits, interleaved across VB/IB.
+2. Sends 19 ordered updates (2 initial DISCARD, 9 two/four-byte NOOVERWRITE edits, and 8 single-byte NOOVERWRITE edits) including DISCARD initial allocation and 1–4 byte NOOVERWRITE edits, interleaved across VB/IB.
 3. Baseline uses normal public D3D9 Lock→memcpy→Unlock per update; experimental uses **one C62 v5 batch** with the same ordered data.
 4. Draws a genuine indexed triangle using each resource set and compares entire 128×128 readback buffers and colored pixel counts, not just return codes.
 5. Rejects wrong resource kind, foreign device and late out-of-bounds record with `executed=0`, and releases both resource sets.
