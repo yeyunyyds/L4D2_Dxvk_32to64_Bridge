@@ -1,0 +1,31 @@
+name: IPC3 S4 independent evidence schema and stress tests
+on:
+  push:
+    branches:
+      - research/ipc3-s4-evidence-harness
+    paths:
+      - 'scripts/s4_evidence_harness.py'
+      - 'tests/test_s4_evidence_harness.py'
+      - 'tests/test_s4_evidence_stress.py'
+      - '.github/workflows/ipc-3-s4-evidence.yml'
+      - 'docs/IPC-3.0-S4-EVIDENCE-HANDOFF.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline evidence schema, ordering bias and failure-injection tests
+        run: |
+          python -m py_compile scripts/s4_evidence_harness.py tests/test_s4_evidence_harness.py tests/test_s4_evidence_stress.py
+          python -m unittest discover -s tests -p 'test_s4_evidence*.py' -v
+      - name: Declare no runtime/performance proof from synthetic fixtures
+        run: |
+          echo 'S4_SOURCE_REGRESSION_PASS'
+          echo 'This workflow validates evidence contract only; no actual DXVK, game FPS or GPU timings.'
