@@ -60,7 +60,7 @@ class ProxyRunnerTests(unittest.TestCase):
             s4.parse_client(fake_client().replace("0000000000000002","0000000000000001"),2,3,217)
 
     def test_missing_or_invalid_frame_counters_fails(self):
-        with self.assertRaisesRegex(s4.EvidenceError,"Unlocks"):
+        with self.assertRaisesRegex(s4.EvidenceError,"logical VB/IB"):
             s4.parse_client(fake_client().replace("unlocks=57","unlocks=56"),2,3,217)
         with self.assertRaisesRegex(s4.EvidenceError,"frame"):
             s4.parse_client(fake_client().replace("S4_REAL_FRAME cycle=1","S4_REAL_FRAME cycle=0"),2,3,217)
