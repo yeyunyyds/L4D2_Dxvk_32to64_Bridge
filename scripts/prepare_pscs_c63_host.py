@@ -31,6 +31,18 @@ def do():
     def queue_overlay(old):
         # End-of-published-block detection is REQUIRED: an idle Client may
         # never submit another command, so Host cannot hold updates forever.
+        # The actual original reader clears m_current on EVERY finishRead,
+        # including intermediate records in a published block. Guard this
+        # semantics contract before injecting the tail helper: the first
+        # real C64 A/B failed because it wrongly used m_current as a tail
+        # predicate and immediately committed every singleton Unlock.
+        if "void finishRead() {" not in old:
+            raise RuntimeError("C63 original queue finishRead not found")
+        read = old[old.index("void finishRead() {"):]
+        if ("++m_recordsRead;" not in read or
+            "m_current = false;" not in read or
+            "m_offset = m_recordsRead = 0;" not in read):
+            raise RuntimeError("C63 published-block cursor lifecycle changed")
         return once(old,
           "  bool nativeReady() const { return m_current && m_native && !m_readCursor; }",
           """  bool nativeReady() const { return m_current && m_native && !m_readCursor; }
