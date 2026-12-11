@@ -61,8 +61,10 @@ public:
     total_+=size;
     return true;
   }
+  // C68 extension: gives an opt-in synchronous submit callback mutable access
+  // ONLY to this queue's already-owned arena. Default flush remains compatible.
   template<class Resolver,class Submit>
-  FlushResult flush(Resolver&& resolve,Submit&& submit) {
+  FlushResult flushWithArena(Resolver&& resolve,Submit&& submit) {
     if(empty())return FlushResult::Empty;
     // Stable byte pointers are constructed AFTER all arena growth.
     // No source PSCS or SharedHeap pointer survives into the submission.
@@ -78,12 +80,20 @@ public:
     }
     uint32_t executed=0;
     const auto outcome=submit(desc.data(),static_cast<uint32_t>(desc.size()),
-                              &executed);
+                              &executed,byteArena_.data(),byteArena_.size());
     if(outcome==ldb_c62::Status::Ok && executed==desc.size()) {
       clear();return FlushResult::Complete;
     }
     // This is a fatal Host error; do not scalar-replay any consumed packet.
     return executed ? FlushResult::Partial : FlushResult::Reject;
+  }
+  template<class Resolver,class Submit>
+  FlushResult flush(Resolver&& resolve,Submit&& submit) {
+    return flushWithArena(std::forward<Resolver>(resolve),
+      [&](const ldb_c62::Update* list,uint32_t n,uint32_t* executed,
+          uint8_t*,size_t) {
+        return submit(list,n,executed);
+      });
   }
 };
 } // namespace ldb_c63
