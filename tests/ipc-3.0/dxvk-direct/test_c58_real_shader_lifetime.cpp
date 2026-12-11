@@ -254,6 +254,10 @@ void run(HMODULE module) {
     std::puts("C58_REAL_DXVK_FOUR_SHADER_CREATE_BIND_DRAW_RELEASE_CYCLES_PASS");
   }
   DestroyWindow(win);
+  // ID3DBlob owns D3DCompiler's vtable code. Release the COM objects
+  // BEFORE unloading their implementation DLL.
+  vsCode.p->Release();vsCode.p=nullptr;
+  psCode.p->Release();psCode.p=nullptr;
   FreeLibrary(compiler);
 }
 }
@@ -269,6 +273,8 @@ int wmain(int argc,wchar_t** argv) {
       Com<ID3DBlob> vsCode,psCode;
       compile(fn,VertexHlsl,"vs_3_0",vsCode);
       compile(fn,PixelHlsl,"ps_3_0",psCode);
+      vsCode.p->Release();vsCode.p=nullptr;
+      psCode.p->Release();psCode.p=nullptr;
       FreeLibrary(compiler);
       std::puts("C58_HLSL_VS3_PS3_REAL_COMPILER_PASS");
       return 0;
