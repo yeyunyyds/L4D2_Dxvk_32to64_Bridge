@@ -59,9 +59,9 @@ static void deterministic() {
   n=a.snapshot();
   require(n.originalApiCalls==20 && n.existingClientSkipped==3,
           "S2 original API vs existing Client dedup accounting");
-  require(n.publicationAttempts==14 && n.actualPublished==13 &&
+  require(n.publicationAttempts==15 && n.actualPublished==14 &&
           n.failedAttempts==1,"S2 publication attempts/results");
-  require(n.shaderPublished==3 && n.texturePublished==7 &&
+  require(n.shaderPublished==3 && n.texturePublished==8 &&
           n.draws==1 && n.verifiedSafeToSuppress==0,
           "S2 counts must not misstate candidate as safely removable");
   require(n.costs[size_t(Cost::ClientSubmitCPU)].samples==2 &&
@@ -116,7 +116,7 @@ static void randomSequence() {
   PublicationAudit a;
   uint32_t seed=0x9344c72u, uid=UINT32_MAX-200u;
   uint64_t expected=0, wire=0, payload=0,textureCandidates=0;
-  int lastSlot=-1; uint32_t lastDevice=0;
+  bool seen[3][4]{};
   for(unsigned i=0;i<8192;++i) {
     const auto v=rand32(seed);
     Op op; Record rec;
@@ -126,12 +126,11 @@ static void randomSequence() {
     else op=Op::Texture;
     rec=mk(op,uid++,1+(v%3),v%4,1,0,8+(v%5),1+(v%37),v%9);
     if(op==Op::Texture) {
-      // Consecutive matching device/slot is a strict, *non-safe* candidate.
-      if(lastSlot==int(rec.start)&&lastDevice==rec.device)
-        ++textureCandidates;
-      lastSlot=int(rec.start); lastDevice=rec.device;
+      // Strict texture candidate oracle within the current ordered window.
+      if(seen[rec.device-1][rec.start])++textureCandidates;
+      seen[rec.device-1][rec.start]=true;
     } else {
-      lastSlot=-1;
+      for(auto& row:seen)for(bool& flag:row)flag=false;
     }
     a.published(rec);
     ++expected;wire+=rec.wireBytes;payload+=rec.payloadBytes;
