@@ -21,7 +21,7 @@ With the compile-time flag on, one summary log line is attempted per 1,048,576 n
 
 ## How to enable for a deliberate diagnostic build
 
-Enable **only in the Client x86 compile** with a compiler definition equivalent to `LDB_PSCS_C39_DRY_RUN=1` while preparing the experimental native overlay. That produces diagnostic logging but does not suppress any D3D9 call. This is **not** a `bridge.conf` option. Do not distribute that build as the normal version. No opt-in game build is produced by this commit.
+Enable **only in the Client x86 compile** with a compiler definition equivalent to `LDB_PSCS_C39_DRY_RUN=1` while preparing the experimental native overlay. That produces diagnostic logging but does not suppress any D3D9 call. This is **not** a `bridge.conf` option. Do not distribute that build as the normal version. The non-publishing Candidate 14 Windows CI compiles the prepared x86 Client with `CL=/DLDB_PSCS_C39_DRY_RUN=1` to check the opt-in integration, while the matched package workflow continues to build with diagnostics disabled. Neither workflow publishes an opt-in diagnostic build as a release. This compile check does not establish runtime/game equivalence.
 
 ## C40 gate
 
