@@ -5,6 +5,9 @@ on:
     paths:
       - 'experiments/ipc-3.0/core/draw_state_compactor.h'
       - 'tests/ipc-3.0/draw_state_compactor.cpp'
+      - 'scripts/check_c38_submission.py'
+      - 'tests/test_c38_submission.py'
+      - 'scripts/prepare_pscs_native_hotpath.py'
       - 'tests/ipc-3.0/draw_compaction/CMakeLists.txt'
       - '.github/workflows/ipc-3-draw-state-compaction.yml'
   workflow_dispatch:
@@ -26,6 +29,10 @@ jobs:
         run: cmake --build work/c36-draw-compaction --config Release --parallel 2
       - name: Run deterministic and randomized semantic equivalence contracts
         run: ctest --test-dir work/c36-draw-compaction -C Release --output-on-failure
+      - name: Audit original Client mutex UID and Host optional reply seams (C38)
+        run: python scripts/check_c38_submission.py
+      - name: Run C38 fail-closed mutation regression tests
+        run: python -m unittest discover -s tests -p test_c38_submission.py -v
       - name: Confirm production code and IPC definitions remain untouched
         shell: python
         run: |
