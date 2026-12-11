@@ -8,7 +8,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/s1_*'
       - 'experiments/ipc-3.0/dxvk-direct/c61_*'
       - 'tests/ipc-3.0/dxvk-direct/test_c61_*'
-      - 'tests/ipc-3.0/dxvk-direct/s1_*'
+      - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
       - '.github/workflows/ipc-3-s1-render-coverage.yml'
   workflow_dispatch:
 permissions:
