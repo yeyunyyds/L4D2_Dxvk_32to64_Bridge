@@ -26,7 +26,7 @@ QUEUE_METHOD = r"""
     try {
       auto& shared=m_channel.shared();
       const auto& block=m_channel.block(m_sequence);
-      const auto* base=m_channel.data(block);
+      const auto* base=m_channel.data(m_channel.block(m_sequence));
       const uint32_t start=m_offset;
       uint32_t cursor=start,n=0,owner=0;
       while(n<limit && m_recordsRead+n<block.records) {
