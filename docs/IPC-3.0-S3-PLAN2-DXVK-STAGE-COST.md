@@ -1,0 +1,93 @@
+# IPC3 S3 · Plan 2.0 · Actual DXVK stage decomposition
+
+**Source of truth:** `experimental/ipc-3.0-pscs/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md`,
+plan SHA `fa736a3f0573ddff3859efc27d78abd5c29d1c2e` (2026-12-11).
+
+**Node:** S3. **Scope:** public, pinned x64 DXVK + original C62 v5 uploads;
+Host and Client unchanged, GPU completion and gameplay not measured.
+**Build:** S3 research branch, opt-in `LDB_S3_DXVK_STAGE_PROBE=1`;
+default off. **Do not merge or claim game FPS from synthetic tests.**
+
+## Why this replaces broad speculative optimizations
+
+- C71/S3: stack descriptors eliminate a transient Host allocation in C63,
+  and its own MSVC tests pass. No measured end-to-end gain.
+- C72/S3: exact per-batch typed COM cache passes genuine x64 DXVK tests.
+- C73/S2: semantically overlapping per-batch COM cache, independently
+  switchable and with different cache capacity. **Do not combine with C72/S3**
+  until ABBA with identical DXVK version, input and routes establishes a
+  reproducible net gain beyond probe noise. Prefer one gated implementation.
+- C73/S3: borrowed published-last Unlock; genuine Host and x86 Client build
+  passed; full 8-frame ON/OFF pixels match; **the borrowed path had zero
+  pre-/post-Reset actual Host receipts** in
+  [#48896342266](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48896342266).
+  The paired-process test failed its crucial execution gate. Do not present
+  this as a working zero-copy implementation or scale it until real workload
+  hit frequency is established.
+- The older C69/C70 report showed Host flush QPC totals orders of magnitude
+  larger than nested merge + submit; process startup/scheduling exposure can
+  dominate. This is insufficient basis for a new queue or IPC rewrite.
+
+## S3 probe: a genuine public DXVK v5 receiver
+
+`scripts/prepare_s3_dxvk_stage_probe.py` source-locks the actual pinned
+public DXVK receiver after the C45/C48/C50/C51/C62 overlays, instruments
+C62's receiver and *real* `D3D9DeviceEx::C62ApplyNativeBufferUploads`,
+and exports an independent read-only
+`LdbDxvkS3ReadStageStats`. The public DXVK v5 submit ABI is unmodified.
+
+- `receiver_qpc` is inclusive, includes marker/ownership/preflight,
+  execution and receiver release, plus probe overhead.
+- `marker_qpc`: DXVK device marker QueryInterface.
+- `preflight_qpc`: all resources/type/device/size checks, including
+  the selected existing S3 C72 cache.
+- `apply_qpc`: full call into original DXVK C62 apply body.
+- `device_wait_qpc`: obtaining the ordinary DXVK device lock.
+- `device_held_qpc`: body within that device lock, before destructor.
+- `lock_buffer_qpc`, `memcpy_qpc`, `unlock_buffer_qpc`: nested
+  original D3D9 LockBuffer/copy/UnlockBuffer calls. All byte counters are
+  per *physical DXVK v5 write*, not original x86 IPC transport bytes.
+- `thread_cpu_100ns`: per-receiver-call `GetThreadTimes` CPU consumption,
+  separate from wall QPC. Thread CPU timer resolution may be coarse.
+- No per-write text logs; a bounded stack-local timer scope rolls up into
+  atomic counters at the end of each v5 submit. Probe OFF skips QPC/CPU
+  acquisition and leaves all counters zero.
+
+**Do not sum nested phases:** `device_held` includes Lock/copy/Unlock;
+`apply` includes wait+held; `receiver` includes preflight+apply.
+Subtracting these for missing components is also imperfect due to probe
+overhead, RAII and scheduling. Percentages are diagnostic, not root-cause
+proof until independently replicated.
+
+## Test design
+
+`tests/ipc-3.0/dxvk-direct/s3_real_dxvk_stage_profile.cpp` calls the
+*actual* modified DXVK v5 export, creates/replaces real DEFAULT+DYNAMIC
+VB/IB resources, performs 19 ordered DISCARD/NOOVERWRITE writes per
+successful batch, verifies full 128x128 pixels against D3D9 scalar and
+rejects three invalid batches per cycle. 24 independent cycles per process.
+
+`scripts/run_s3_dxvk_stage_profile.py` executes four independent processes
+OFF/ON/ON/OFF with the same DLL and exact test. Every run must produce
+24 identical full-frame hashes; each instrumented run must show 24 accepted
+and 72 preflight rejected submissions, 456 actual Lock/copy/Unlock
+operations and exact copied-byte conservation. It records raw round-wise
+counts and frequencies in `s3-stage-results.json`, not only a success word.
+
+There is no Reset in this **24-resource-cycle DXVK-only** test: each cycle
+replaces VB/IB and validates resource lifetime. Real paired-process
+Reset already has independent C62/C63/M71 tests. This must never be
+misrepresented as a Reset benchmark.
+
+## Current result and next decision
+
+Until real CI completes, status is **implemented / CI not yet established**.
+No in-game P99, no >50ms long-frame count, no Vulkan GPU completion,
+no Host CPU timing. All these unknowns must remain `null`.
+
+If preflight and device-lock consumption is only a small share, stop
+developing more caching/locking micro-variants. If any stage dominates,
+first compare the stage time to uninstrumented caller QPC and repeat
+the same input with existing S2 C73 opt-in cache before selecting the
+single downstream implementation. M alone integrates shared Host/Client
+and creates real-game experimental packages; S4 independently validates.
