@@ -18,3 +18,13 @@ set_tests_properties(malformed_opt_in_creates_no_client_log PROPERTIES
   DEPENDS default_off_creates_no_client_log)
 set_tests_properties(real_win32_command_trace_logging PROPERTIES
   DEPENDS malformed_opt_in_creates_no_client_log)
+
+# Independent x86 fixture: inject a stub for the Bridge config interface.
+add_executable(ldgf_bridge_conf_win_test ldgf_bridge_conf_win_test.cpp)
+target_include_directories(ldgf_bridge_conf_win_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/mock-config"
+  "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_compile_features(ldgf_bridge_conf_win_test PRIVATE cxx_std_17)
+target_compile_definitions(ldgf_bridge_conf_win_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_test(NAME bridge_conf_uid3_default_off COMMAND ldgf_bridge_conf_win_test 0)
+add_test(NAME bridge_conf_uid3_enabled COMMAND ldgf_bridge_conf_win_test 1)

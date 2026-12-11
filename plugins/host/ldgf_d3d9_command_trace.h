@@ -4,6 +4,12 @@
 #include <windows.h>
 #include <cstdio>
 #include <cwchar>
+// The production Bridge provides its own bridge.conf parser. Standalone
+// observer unit tests build without that dependency.
+#if __has_include("config/config.h")
+#include "config/config.h"
+#define LDGF_D3D9_HAS_BRIDGE_CONFIG 1
+#endif
 
 // Opt-in, x86 Bridge Client D3D9 API *attempt* trace. All hot calls perform
 // only bounded integer accounting; up to 64 Present attempts can append
@@ -16,7 +22,14 @@ inline bool enabled() noexcept {
    wchar_t v[3]{};
    const DWORD n=GetEnvironmentVariableW(
        L"LDGF_BRIDGE_D3D9_COMMAND_TRACE",v,3);
-   return n==1&&v[0]==L'1'&&v[1]==L'\0';
+   if(n)return n==1&&v[0]==L'1'&&v[1]==L'\0';
+#if defined(LDGF_D3D9_HAS_BRIDGE_CONFIG)
+   // Cached once per process, never parsed inside D3D9 hot paths.
+   return bridge_util::Config::getOption<bool>(
+       "client.ldgfD3d9CommandTrace",false);
+#else
+   return false;
+#endif
  }();
  return active;
 }

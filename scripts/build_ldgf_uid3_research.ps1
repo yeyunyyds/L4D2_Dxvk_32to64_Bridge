@@ -15,7 +15,7 @@ $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
 $hash = (Get-FileHash (Join-Path $root 'patches/l4d2-bridge.patch') -Algorithm SHA256).Hash.ToLower().Substring(0,16)
 # Distinct from official release identity even when the underlying base patch
 # is unchanged. Both Hosts and the Client must carry this exact build ID.
-$env:L4D2_BRIDGE_BUILD_ID = "l4d2-$version+$hash-ldgf-uid3"
+$env:L4D2_BRIDGE_BUILD_ID = "l4d2-$version+$hash-ldgf-uid3-cfg1"
 function RunNative {
   param([string]$exe,[string[]]$arguments)
   & $exe @arguments
