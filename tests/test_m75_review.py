@@ -71,7 +71,7 @@ class ReviewCases(unittest.TestCase):
         self.assertEqual(3,len(r["same_version_noise"]))
         self.assertTrue(any("60 seconds" in why for why in r["reasons"]))
         self.assertTrue(r["run_receipts"][0]["sha256"])
-        self.assertIn("Independent measurement",m75.one_page(r))
+        self.assertIn("independent measurement adjudication",m75.one_page(r))
 
     def test_reject_api_wait_and_per_draw_logging(self):
         for flag in ("api_wait","per_draw_text_log"):
