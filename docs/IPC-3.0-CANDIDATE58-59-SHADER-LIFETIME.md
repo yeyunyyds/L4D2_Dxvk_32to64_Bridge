@@ -14,3 +14,13 @@ This isolates the real DXVK COM-side shader resource validator and internal repl
 
 ### Prove vs not prove
 Mark C58 passed only on `C58_REAL_DXVK_FOUR_SHADER_CREATE_BIND_DRAW_RELEASE_CYCLES_PASS` in a green CI; mark C59 passed only on `C59_ACTUAL_BRIDGE_VS_PS_CREATE_RELEASE_RESET_DIRECT_V3_PARITY_PASS` in a green CI. Both require real DXVK shader creation. The tests don't cover shader constants, textures, multithreaded Release/Draw races, DeviceLost/failing Reset, complex engine shaders or in-game FPS. C59 **does** cover the real Client x86 API and Host x64 ID→COM mapping; C58 independently tests the DXVK v3 typed Shader resource preflight. All data originate from original HLSL created for this experimental test. No L4D2 game-source code is copied or referenced.
+
+### C59 strict same-batch shader receipts
+
+The original C54/C55 generic direct receipts alone cannot distinguish a VB/IB Draw batch from the **non-null shader** batch. C59's real production Host source overlay now emits two **separate experimental opt-in** logs only after the matching DXVK v3 receiver reports the full native Draw prefix was consumed and its resource sidecar contains **both** typed `VertexProgram` and `PixelProgram` with nonzero IDs:
+
+- `C59_REAL_HOST_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS` — the first successful non-null-shader Draw **before** an actual successful Host Reset.
+- `C59_REAL_HOST_POST_RESET_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS` — a new successful non-null-shader Draw **after** the Host Reset.
+
+The test runner requires both receipts in the real x64 Host log **only** for the opt-in v3 mode; both must be absent in the ordinary Host replay. The receipts are disabled unless `LDB_C59_NONNULL_SHADER_PROOF=1` and the direct v3 path itself is enabled; no main/release implementation changes. No combination of fixed-function Draw pixels and C54 generic receipts is now sufficient for C59.
+
