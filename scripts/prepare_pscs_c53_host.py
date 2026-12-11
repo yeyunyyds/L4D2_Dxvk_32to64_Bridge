@@ -69,6 +69,24 @@ def main():
     new_args = """blockBytes,byteCount,count,snapshot.refs.data(),snapshot.count,
           results.data(),results.size(),&executed);"""
     changed = once(changed, old_args, new_args)
+    # A single experimental-only acknowledgment proves that the REAL
+    # production Host reader reached DXVK v3 on a Draw-containing Native
+    # prefix rather than silently falling back to per-command COM replay.
+    # Disabled normally, only C54 synthetic game CI opts in.
+    changed = once(changed,
+        "      if(c51<0)break;\n      if(c51>0)continue;",
+        """      if(c51<0)break;
+      if(c51>0) {
+        static const bool c54Receipt=[] {
+          char flag[4]{};
+          return GetEnvironmentVariableA("LDB_C54_HOST_PROOF",flag,sizeof(flag))==1
+            && flag[0]=='1';
+        }();
+        static std::atomic<bool> logged{false};
+        if(c54Receipt && c51>=9 && !logged.exchange(true,std::memory_order_relaxed))
+          Logger::info("C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS");
+        continue;
+      }""")
     server.write_text(changed, encoding="utf-8", newline="\n")
     manifest[key]["after"] = hashlib.sha256(changed.encode()).hexdigest()
     edits[key] = manifest[key]
