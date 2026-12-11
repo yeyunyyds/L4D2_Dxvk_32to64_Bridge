@@ -3,6 +3,7 @@ on:
   push:
     branches: [research/ipc3-m74-paired-texture-v4]
     paths:
+      - 'scripts/prepare_pscs_m73_host.py'
       - 'scripts/prepare_pscs_m74_host.py'
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'scripts/run_c66_real_bridge_merge.py'
