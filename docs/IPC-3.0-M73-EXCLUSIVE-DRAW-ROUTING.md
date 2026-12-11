@@ -14,7 +14,7 @@ An identical image does not show whether the original per-command Host COM Draw 
 A source-locked, opt-in `prepare_pscs_m73_host.py` applies **after C53 and before C63** in the disposable pinned x64 Host. It observes:
 
 - Successful **complete** DXVK v3 receiver batch with a resource-bound Draw, never preflight rejected or partial: `M73_DIRECT_ROUTE_{PRE|POST}_RESET_RESOURCE_DRAW_ACCEPTED`.
-- Entry into original scalar `DrawPrimitive`, `DrawIndexedPrimitive`, `DrawPrimitiveUP`, or `DrawIndexedPrimitiveUP` Host handlers: `M73_SCALAR_ROUTE_{PRE|POST}_RESET_*`.
+- Entry into **either** actual Host COM execution route: the Native **scalar** callback (`DeviceBridge::drainNativeScalar`, for Draw/DrawIndexed) **or** the generic Host command switch (Draw/DrawIndexed/DrawUP). Both emit `M73_SCALAR_ROUTE_{PRE|POST}_RESET_*`, under an x64-only guard. The log records entry/attempted execution, not presumed success.
 - The Reset half is derived from the existing **successful real Host Reset** bit (same as the C55 check).
 - The audit is disabled by default; only `LDB_M73_ROUTE_PROOF=1` emits these events. The original Native packet format, Host COM execution, DXVK ABI and fallback semantics remain unchanged.
 
@@ -30,8 +30,12 @@ A source-locked, opt-in `prepare_pscs_m73_host.py` applies **after C53 and befor
 
 The baseline's scalar opcode split must be exactly two nonindexed + two indexed each side of Reset; neither user-pointer DrawUP variant is allowed. M73 additionally cross-checks v3 receiver counts against **independent M71 markers**, and keeps the M72 per-cycle distinct pixels and Reset comparison.
 
+## Failure investigation
+
+The first real M73 run (#48895541396) surfaced a shared x86/x64 compile error because Host-only audit globals had been referenced in the common source. Commit `a54f95b` guarded Host-only instrumentation. The next real run (#48897108044) compiled and launched the authentic x86 Client/x64 Host but correctly failed the original *incomplete* audit: the ordinary mode's Draws executed via the bridge's existing Native scalar callback rather than the generic switch. The four scalar Draws were not missing; the scanner had missed one of two real execution paths. Commit `53317c4` instrumented both, without changing Draw execution or weakened expectations. The corrected actual multi-mode validation run is #48899688558; **do not call M73 green until that exact gate succeeds**.
+
 ## Interpretation
 
-A green test demonstrates that **the synthetic eight-Draw route bypasses the scalar Host Draw switch fully in the combined mode**, rather than silently replaying both paths. It does *not* estimate general L4D2 game Draw coverage, prove zero-copy Client→Host transport, remove all Host scalar state replay, or predict FPS. Those remain explicit downstream measurements/engineering goals. This trace deliberately uses eight bounded events, not unbounded per-frame gameplay logging.
+A green test demonstrates that **the synthetic eight-Draw route bypasses BOTH the Native scalar callback and generic Host command Draw switch in the combined mode**, rather than silently replaying both paths. It does *not* estimate general L4D2 game Draw coverage, prove zero-copy Client→Host transport, remove all Host scalar state replay, or predict FPS. Those remain explicit downstream measurements/engineering goals. This trace deliberately uses eight bounded events, not unbounded per-frame gameplay logging.
 
 No private/decompiled L4D2 engine source is copied into this repository.
