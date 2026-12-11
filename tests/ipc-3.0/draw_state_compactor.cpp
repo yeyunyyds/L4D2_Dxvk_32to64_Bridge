@@ -117,7 +117,7 @@ static void deniedAdmission() {
   check(out.size() == 4, "suppressed StateBlock recorded write");
   unsafe = state(1, 2, 3, 2); unsafe.externally_observable = true;
   out = compact({state(1, 2, 1, 1), unsafe});
-  check(out.size() == 3, "suppressed observable write");
+  check(out.size() == 2 && out[0].uid == 1 && out[1].uid == 2, "suppressed observable write");
   unsafe = state(1, 2, 3, 2, false);
   out = compact({state(1, 2, 1, 1), unsafe});
   check(out.size() == 2, "suppressed unvalidated state");
