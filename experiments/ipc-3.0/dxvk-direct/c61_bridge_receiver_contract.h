@@ -14,6 +14,10 @@ using ldb_c51::VertexBuffer;
 using ldb_c51::IndexBuffer;
 using ldb_c51::VertexProgram;
 using ldb_c51::PixelProgram;
+using ldb_c51::StreamSource;
+using ldb_c51::Indices;
+using ldb_c51::VertexShader;
+using ldb_c51::PixelShader;
 constexpr uint32_t Abi=4;
 constexpr uint32_t Fingerprint=0xC6106963u;
 constexpr uint16_t Texture=113; // Public pinned Bridge SetTexture opcode.
