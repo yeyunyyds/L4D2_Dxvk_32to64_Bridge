@@ -29,6 +29,20 @@ C45 compiled a real patched DXVK DLL and confirmed `LdbDxvkQueryBatchV1` through
 
 **Important:** This tests actual modified DXVK with a *test D3D9 device*, not the LDB Host process or the Client→IPC→Host pipeline. GPU pixel output, StateBlock, Reset, resources, Draw and optional Host replies still require separate integration tests before any game install.
 
+## First real-device outcome and negative CPU evidence (2026-12-10)
+
+[CI run 48710887606](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48710887606) **passed**, with actual output:
+- `C47_REAL_DXVK_DEVICE_CREATED`
+- `C47_REAL_DEVICE_STATE_PARITY_PASS uids=0,UINT32_MAX,1,2 records=4`
+- `C47_SAME_DLL_MICROBENCH_ONLY groups=1600 calls=6400 baseline_us=36 batch_us=101`
+- `C47_REAL_DXVK_STATE_TEST_PASS`
+
+This is **real software-Vulkan-backed D3D9 state execution**, not merely the presence of an exported function. However, the historical first run used the set `0, MAX, 1, 2`, which contains the UID extremes but is **not a real modulo-32-bit wrap sequence**. A later test was corrected to `MAX-1, MAX, 0, 1`.
+
+In this narrow CPU-only repeated-state microbenchmark, the C45 batch receiver took **101 μs** vs **36 μs** for four direct COM setters per group (~2.8× the elapsed time). This is neither a gameplay FPS result nor a rigorous confidence interval. It is a **negative signal** against the assumption that merely moving Host dispatch into a custom DXVK export is faster. The C45 receiver still validates every record, queries device identity and calls four original setters. A real Host reader may have different costs. Do not promote C45/C46 as a performance optimization based on this measurement.
+
+[CI run 48711010432](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48711010432), with the corrected UID sequence, compiled the modified DXVK and the test harness but **failed inside the live-device step without emitting an application-level C47 success/failure marker**. The log is insufficient to attribute this failure to UID wrap, shader/Vulkan behavior or the test runner; do not silently label it a protocol regression or a passing run. A third run with runtime-only Vulkan provisioning was independently started to verify.
+
 ## Go/no-go
 
 - **If the test cannot create a device**: distinguish Lavapipe setup/ICD capability from patch-level DXVK failures. Do not promote a test merely because `LoadLibrary` passed.
