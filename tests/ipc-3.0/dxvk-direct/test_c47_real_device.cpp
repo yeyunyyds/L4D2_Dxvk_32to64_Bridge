@@ -33,7 +33,7 @@ static LONG WINAPI c47ExceptionObserver(PEXCEPTION_POINTERS p) {
                          reinterpret_cast<LPCSTR>(ex->ExceptionAddress),&module))
     GetModuleFileNameA(module,path,sizeof(path));
   const auto base=reinterpret_cast<uintptr_t>(module);
-  const auto operation=ex->NumberParameters>=1?ex->ExceptionInformation[0]:UINTPTR_MAX;
+  const auto operation=ex->NumberParameters>=1?ex->ExceptionInformation[0]:static_cast<ULONG_PTR>(-1);
   const auto target=ex->NumberParameters>=2?ex->ExceptionInformation[1]:0;
   std::printf("C47_VEH_FIRST_CHANCE_AV module=%s code=0x%08lX offset=0x%llX access=%llu target=0x%llX\n",
     path,static_cast<unsigned long>(ex->ExceptionCode),
