@@ -146,6 +146,15 @@ def main():
             if enabled:
                 if not summary:
                     raise RuntimeError("C66 no actual x64 Host v5 batch summary")
+                host_total_match=re.search(
+                    r"C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches=\\d+ "
+                    r"updates=\\d+ bytes=\\d+ multi=\\d+ singleton=\\d+ "
+                    r"max_batch=\\d+ native_submit_ms=([0-9.]+)",host_text)
+                if not host_total_match:
+                    raise RuntimeError("C69 Host total batch CPU timing absent")
+                row["host_batch_total_ms"]=float(host_total_match.group(1))
+                if row["host_batch_total_ms"]<0:
+                    raise RuntimeError("C69 Host total batch CPU timing negative")
                 batch_stats=tuple(map(int,summary.groups()))
                 if args.diagnostic_scheduling:
                     if (batch_stats[1:3] != (152,736) or
@@ -261,10 +270,36 @@ def main():
                         if args.with_c68 else None)
     if not performance:
         raise RuntimeError("C67 real merged Host performance receipt missing")
+    # C69: the C63 Host's QPC surrounds the entire flush, including
+    # resource resolution, coalescer, v5 submit, acknowledgement and release.
+    # Unlike C67's narrow CPU + DXVK measurements this is a comparable
+    # end-to-end Host-side batch cost across all enabled modes.
+    host_timing={}
+    for receipt in receipts:
+        if receipt["mode"]=="ordinary-host":
+            continue
+        mode=receipt["mode"]
+        total=receipt.get("host_batch_total_ms")
+        if total is None:
+            raise RuntimeError("C69 missing full Host batch time: "+mode)
+        host_timing[mode]={
+            "host_flush_total_ms":total,
+            "original_unlocks":receipt["c63_summary"][1],
+            "host_batches":receipt["c63_summary"][0],
+            "per_original_unlock_us":round(total*1000.0/152,6)
+        }
+    baseline_ms=host_timing["upload-v5"]["host_flush_total_ms"]
+    if baseline_ms>0:
+        for x in host_timing.values():
+            x["relative_to_c63"]=round(x["host_flush_total_ms"]/baseline_ms,6)
+    print("C69_REAL_HOST_COMPLETE_FLUSH_THREE_MODE_COST " +
+          json.dumps(host_timing,sort_keys=True),flush=True)
     (out/"c67-performance.json").write_text(json.dumps({
         "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
         "host": performance,
         "host_c68": inplace_performance,
+        "complete_host_flush_comparison": host_timing,
+        "scheduling_diagnostic": args.diagnostic_scheduling,
         "valid_full_frame_parity": False,
         "fps_claim": False,
     }, indent=2)+"\n",encoding="utf-8")
@@ -286,6 +321,8 @@ def main():
         "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
         "host": performance,
         "host_c68": inplace_performance,
+        "complete_host_flush_comparison": host_timing,
+        "scheduling_diagnostic": args.diagnostic_scheduling,
         "valid_full_frame_parity": True,
         "fps_claim": False,
     }, indent=2)+"\n", encoding="utf-8")
