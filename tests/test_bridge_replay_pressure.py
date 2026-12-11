@@ -69,6 +69,19 @@ class PressureTests(unittest.TestCase):
         self.assertFalse(out["host_buffer_histogram_available"])
         self.assertIsNone(out["host_categories"]["VertexUnlock"]["host_buffer_copy_wall_us_per_present"])
 
+    def test_schema3_known_zero_is_not_missing_legacy_probe(self):
+        c, h = base()
+        h["host_buffer_histogram_capable"] = True
+        out = pressure(c, h)
+        self.assertEqual(out["host_buffer_histogram_status"], "measured_zero")
+        self.assertTrue(out["host_buffer_histogram_available"])
+        self.assertEqual(out["host_successful_buffer_upload_histograms"]["vertex"]["declared_bytes_per_present"], 0)
+        self.assertEqual(out["host_successful_buffer_upload_histograms"]["index"]["successful_calls_per_present"], 0)
+        h["host_buffer_histogram_capable"] = False
+        legacy = pressure(c, h)
+        self.assertEqual(legacy["host_buffer_histogram_status"], "unavailable")
+        self.assertFalse(legacy["host_buffer_histogram_available"])
+
     def test_needs_host_presents_and_valid_roles(self):
         c, h = base()
         h["rows"] = [r for r in h["rows"] if r["api"] != "SwapChainPresent"]
