@@ -38,7 +38,7 @@ inline Scan scanSetters(const uint8_t* data, uint32_t availableBytes,
        (count && h.object != output.object))
       break;
     const uint32_t expected = h.opcode == 105 ? 8u : 12u;
-    if (!h.uid || h.bytes != expected ||
+    if (h.bytes != expected ||
         h.bytes > availableBytes-offset-sizeof(h))
       return Scan::Malformed;
     if (!count) {
