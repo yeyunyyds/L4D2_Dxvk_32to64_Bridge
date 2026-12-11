@@ -22,6 +22,22 @@ and evidence of avoided Host replay (not just a DLL export or isolated
 DXVK-side triangle test). Existing C50/C51 default-off direct Draw/resource
 receiver is the starting point; existing VB/IB v5 is not the entire renderer.
 
+## Ready-to-run tracker and branches
+
+| Chat node | GitHub task | Working branch |
+|---|---|---|
+| Main M71 | [Issue #20](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/20) | `experimental/ipc-3.0-pscs` |
+| S1 renderer | [Issue #21](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/21) | `research/ipc3-s1-render-coverage` |
+| S2 transport | [Issue #22](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/22) | `research/ipc3-s2-transport-fastpath` |
+| S3 DXVK staging | [Issue #23](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/23) | `research/ipc3-s3-dxvk-staging` |
+| S4 performance fixture | [Issue #24](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/24) | `research/ipc3-s4-evidence-harness` |
+
+**To start a side node:** open an independent chat and ask it to work on the
+specified issue, on that exact branch, with real commits and scoped CI. These
+branches/issues are coordination scaffolding; **no work is running in
+parallel automatically**. Main merges validated deliveries and keeps the
+critical-path integration branch stable.
+
 ## Ownership and gates
 
 | Node | Owns / may change (on own branch) | Independent first gate | Integration gate |
