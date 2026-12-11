@@ -23,6 +23,8 @@ static Event state(uint32_t device, uint32_t key, uint32_t value, uint64_t uid,
   e.locally_validated = admissible;
   e.response_required = !admissible;
   e.externally_observable = !admissible;
+  // These are synthetic trace IDs, not preallocated transport UIDs.
+  e.transport_uid_reserved = !admissible;
   return e;
 }
 static Event barrier(Action a, uint32_t device, uint64_t uid) {
@@ -55,7 +57,7 @@ static void onlyBarriersAndSurvivors(const std::vector<Event>& in,
   for (const auto& item : in) {
     if (item.action != Action::RenderState || !item.locally_validated ||
         item.response_required || item.recording_stateblock ||
-        item.externally_observable) {
+        item.externally_observable || item.transport_uid_reserved) {
       check(std::any_of(out.begin(), out.end(),
         [&](const Event& x) { return same(item, x); }), "dropped a barrier or observable write");
     }
@@ -121,6 +123,11 @@ static void deniedAdmission() {
   unsafe = state(1, 2, 3, 2, false);
   out = compact({state(1, 2, 1, 1), unsafe});
   check(out.size() == 2, "suppressed unvalidated state");
+  unsafe = state(1, 2, 3, 2);
+  unsafe.transport_uid_reserved = true;
+  out = compact({state(1, 2, 1, 1), unsafe, state(1, 2, 5, 3)});
+  check(out.size() == 3 && out[1].uid == 2,
+        "dropped a transport-UID-reserved state call");
 }
 static void separateDevicesAndCapacity() {
   auto out = compact({state(1, 1, 1, 1), state(2, 1, 2, 2),
