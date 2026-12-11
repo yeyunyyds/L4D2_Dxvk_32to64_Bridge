@@ -131,12 +131,27 @@ def parse_host(text, session, mode, cycles, draws):
     post = text.count(M71_POST)
     c54 = "C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS" in text
     c55 = "C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS" in text
+    # M73 observes the true Host routing branch, not a guessed pixel/UID
+    # proxy: a successful DXVK v3 accept vs public D3D9 scalar Draw.
+    route_direct_pre = text.count("M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED")
+    route_direct_post = text.count("M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED")
+    route_scalar_pre = sum(text.count("M73_SCALAR_ROUTE_PRE_RESET_" + n)
+        for n in ("DRAW", "INDEXED_DRAW", "DRAW_UP", "INDEXED_DRAW_UP"))
+    route_scalar_post = sum(text.count("M73_SCALAR_ROUTE_POST_RESET_" + n)
+        for n in ("DRAW", "INDEXED_DRAW", "DRAW_UP", "INDEXED_DRAW_UP"))
+    route_scalar = route_scalar_pre + route_scalar_post
     if direct:
         require(pre >= cycles // 2 and post >= cycles // 2 and c54 and c55,
                 "M71 real v3 resource-bound Draw was not consumed on both sides of Reset")
+        require(route_direct_pre >= cycles // 2 and route_direct_post >= cycles // 2
+                and route_scalar == 0,
+                "M73 direct v3 route fell back into public D3D9 Draw or lacks Reset proof")
     else:
         require(pre == 0 and post == 0 and not c54 and not c55,
                 "M71 direct Draw executed without opt-in")
+        require(route_direct_pre == 0 and route_direct_post == 0 and
+                route_scalar == cycles * draws,
+                "M73 ordinary/v5 public D3D9 Draw route count is inconsistent")
     match = HOST_AGG.search(text)
     counters = None
     if enabled:
@@ -173,6 +188,11 @@ def parse_host(text, session, mode, cycles, draws):
         require(merge is None, "unexpected merged DXVK writes without opt-in")
     return {"direct_draw_batches_before_reset": pre,
             "direct_draw_batches_after_reset": post,
+            "route_audit": {
+                "direct_accepted_pre_reset": route_direct_pre,
+                "direct_accepted_post_reset": route_direct_post,
+                "scalar_draws_pre_reset": route_scalar_pre,
+                "scalar_draws_post_reset": route_scalar_post},
             "host_counters": counters}
 
 
@@ -188,6 +208,7 @@ def mode_environment(mode):
             "LDB_C54_HOST_PROOF": "1" if mode == "direct-draw-upload-v5" else "0",
             "LDB_C55_HOST_RESET_PROOF": "1" if mode == "direct-draw-upload-v5" else "0",
             "LDB_M71_HOST_PROOF": "1" if mode == "direct-draw-upload-v5" else "0",
+            "LDB_M73_ROUTE_PROOF": "1",
             "LDB_C63_BUFFER_UPLOAD_V5": "0" if mode == "ordinary-host" else "1",
             "LDB_C63_HOST_PROOF": "1",
             "LDB_C66_MERGE_UPLOAD_V5": "1" if mode in EXTRA else "0",
