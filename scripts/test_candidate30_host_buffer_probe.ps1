@@ -9,7 +9,7 @@ $server = Get-Content (Join-Path $src 'server/main.cpp') -Raw
 foreach ($key in @('HostBufferPrepare', 'HostBufferCopy', 'hostBufferUploaded')) {
   if (!$diag.Contains($key) -or !$server.Contains($key)) { throw "Candidate30 source probe missing: $key" }
 }
-if (($server.Split('l4d2_upload::copyBuffer(pbData, data, SizeToLock)').Length - 1) -ne 2) {
+if (([regex]::Matches($server, [regex]::Escape('l4d2_upload::copyBuffer(pbData, data, SizeToLock)')).Count) -ne 2) {
   throw 'Host buffer copy call count changed'
 }
 if (!$diag.Contains('schema=3 render_classification=1 host_buffer_probe=1')) {
