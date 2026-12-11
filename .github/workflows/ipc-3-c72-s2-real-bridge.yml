@@ -6,6 +6,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/c72_adjacent_nooverwrite_fusion.h'
       - 'tests/ipc-3.0/dxvk-direct/test_c72_adjacent_nooverwrite_fusion.cpp'
       - 'scripts/prepare_pscs_c72_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
       - 'scripts/run_c72_s2_real_bridge_adjacent.py'
       - '.github/workflows/ipc-3-c72-s2-real-bridge.yml'
   workflow_dispatch:
