@@ -215,6 +215,16 @@ void host(Channel& fwd,Channel& reverse,const char* dllPath){
 }
 #endif
 void client(Channel& fwd,Channel& reverse){
+  // The real DXVK device may need several seconds to initialize a Vulkan
+  // driver. Do not start the per-message 5-second PSCS wait until the
+  // actual x64 DXVK Host has constructed its reply publisher.
+  const auto start=ldb_ipc_v2::milliseconds();
+  while(!reverse.shared().cold.producerPid.load(std::memory_order_acquire)){
+    need(ldb_ipc_v2::milliseconds()-start<45000,
+         "x64 DXVK Host initialization timeout");
+    need(fwd.healthy()&&reverse.healthy(),"x64 Host failed before ready");
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   StreamWriter tx(fwd,1);StreamReader rx(reverse);
   for(uint32_t index=0;index<2;++index){
     auto bytes=makeBatch(index!=0);
