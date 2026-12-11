@@ -26,4 +26,5 @@ jobs:
           grep -q 'LdbDxvkQueryScalarV2' .deps/c45-dxvk/src/d3d9/d3d9_main.cpp
           grep -q 'DeviceMarker' .deps/c45-dxvk/src/d3d9/d3d9_device.cpp
           grep -q 'c45_dxvk_scalar.cpp' .deps/c45-dxvk/src/d3d9/meson.build
+          grep -q 'LdbDxvkQueryScalarV2' .deps/c45-dxvk/src/d3d9/d3d9.def
           grep -q 'LDB_C45_PROTOCOL_FINGERPRINT' .deps/c45-dxvk/src/d3d9/c45_dxvk_identity.h

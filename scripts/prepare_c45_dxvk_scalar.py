@@ -28,9 +28,9 @@ def fingerprint() -> int:
 
 def prepare(dxvk: Path):
     src = dxvk / "src/d3d9"
-    main, device, meson = [src / name for name in
-        ("d3d9_main.cpp", "d3d9_device.cpp", "meson.build")]
-    originals = {p: p.read_text(encoding="utf-8") for p in (main, device, meson)}
+    main, device, meson, exports = [src / name for name in
+        ("d3d9_main.cpp", "d3d9_device.cpp", "meson.build", "d3d9.def")]
+    originals = {p: p.read_text(encoding="utf-8") for p in (main, device, meson, exports)}
     if "DLLEXPORT IDirect3D9* __stdcall Direct3DCreate9(" not in originals[main]:
         raise ValueError("not the expected D3D9 DXVK frontend")
     edits = {
@@ -40,6 +40,8 @@ def prepare(dxvk: Path):
                    '#include "d3d9_device.h"\n#include "c45_dxvk_scalar.h"'),
       meson: once(originals[meson], "  'd3d9_main.cpp',",
                   "  'd3d9_main.cpp',\n  'c45_dxvk_scalar.cpp',"),
+      exports: once(originals[exports], "  Direct3DCreate9On12Ex @21",
+                    "  Direct3DCreate9On12Ex @21\n  LdbDxvkQueryScalarV2"),
     }
     edits[main] = once(edits[main], 'extern "C" {', '''extern "C" {
   // C45 experimental-only export, absent in stock DXVK.

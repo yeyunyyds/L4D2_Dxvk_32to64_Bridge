@@ -18,3 +18,7 @@ Status: **experimental source implementation; not yet built, loaded or wired to 
 4. Compare matched synthetic command sequences end-to-end (Host + DXVK). If this merely moves identical state method calls to another location without lowering CPU cost, stop rather than broadening the fork.
 
 The current fingerprint covers two checked PSCS source-seam files, **not** an independently verified compiled Host binary identity. Production package integration is therefore explicitly blocked.
+
+## C45B export diagnosis
+
+The initial full x64 DXVK compilation succeeded, but the export inspection gate failed. The upstream D3D9 frontend uses an explicit Windows `d3d9.def` export list; only inserting `DLLEXPORT` into `d3d9_main.cpp` was insufficient for the verified exported ABI. The follow-up source preparation adds the opt-in symbol to the copied experimental `d3d9.def` and verifies it in source CI. Rebuilt PE export checks must pass before the DLL is considered load-testable.
