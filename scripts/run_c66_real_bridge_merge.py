@@ -36,6 +36,8 @@ def main():
                     help="Preserve the strict three-mode pixel/Reset/v5 proofs but "
                          "record bounded 1ms publish-block splits instead of "
                          "requiring exactly eight 19-record IPC batches")
+    ap.add_argument("--with-c68",action="store_true",
+                    help="Compare fourth real x86/x64 Host mode using C68 in-place arena")
     args = ap.parse_args()
     files = {key: getattr(args,key).resolve() for key in
              ("client", "bridge", "host", "dxvk", "config")}
@@ -53,9 +55,13 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     receipts = []
-    for mode in ("ordinary-host", "upload-v5", "merged-v5"):
+    modes=("ordinary-host", "upload-v5", "merged-v5")
+    if args.with_c68:
+        modes+=("inplace-v5",)
+    for mode in modes:
         enabled = mode != "ordinary-host"
-        merged = mode == "merged-v5"
+        merged = mode in ("merged-v5", "inplace-v5")
+        inplace = mode == "inplace-v5"
         root = out / mode / "game"
         binpath = root / "bin"
         hostpath = binpath / ".l4d2bridge"
@@ -74,6 +80,7 @@ def main():
                    LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
+                   LDB_C68_INPLACE_UPLOAD_V5="1" if inplace else "0",
                    LDB_C66_HOST_PROOF="1")
         row = {"mode":mode,"success":False}
         try:
@@ -220,6 +227,23 @@ def main():
                 row["c67_host_performance"] = metrics
                 print("C67_REAL_HOST_COST_SPLIT " +
                       json.dumps(metrics, sort_keys=True), flush=True)
+            c68_pre="C68_REAL_HOST_PRE_RESET_INPLACE_V5_PASS" in host_text
+            c68_post="C68_REAL_HOST_POST_RESET_INPLACE_V5_PASS" in host_text
+            c68_summary=re.search(
+                r"C68_REAL_HOST_INPLACE_UPLOAD_SUMMARY accepted_batches=(\d+) "
+                r"rejected_batches=(\d+)",host_text)
+            if inplace:
+                if not (c68_pre and c68_post and c68_summary):
+                    raise RuntimeError("C68 no real Host in-place pre/post Reset receipts")
+                accepted,rejected=map(int,c68_summary.groups())
+                if args.diagnostic_scheduling:
+                    if accepted<4 or rejected>12:
+                        raise RuntimeError("C68 scheduler-sensitive in-place merge underused")
+                elif (accepted,rejected)!=(8,0):
+                    raise RuntimeError("C68 strict 8 full 19-to-2 in-place batches missing")
+                row["c68_summary"]=[accepted,rejected]
+            elif c68_pre or c68_post or c68_summary:
+                raise RuntimeError("C68 in-place coalescer ran in an unrequested Host mode")
             row["frames"]=frames
             row["success"]=True
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
@@ -233,11 +257,14 @@ def main():
     # Treat C67 as an accounting gate, not an FPS gate. Distinguish
     # physical DXVK writes and bytes from CPU preparation time.
     performance = receipts[2].get("c67_host_performance")
+    inplace_performance=(receipts[3].get("c67_host_performance")
+                        if args.with_c68 else None)
     if not performance:
         raise RuntimeError("C67 real merged Host performance receipt missing")
     (out/"c67-performance.json").write_text(json.dumps({
         "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
         "host": performance,
+        "host_c68": inplace_performance,
         "valid_full_frame_parity": False,
         "fps_claim": False,
     }, indent=2)+"\n",encoding="utf-8")
@@ -258,10 +285,13 @@ def main():
     (out/"c67-performance.json").write_text(json.dumps({
         "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
         "host": performance,
+        "host_c68": inplace_performance,
         "valid_full_frame_parity": True,
         "fps_claim": False,
     }, indent=2)+"\n", encoding="utf-8")
     print("C67_REAL_HOST_COST_ACCOUNTING_AND_PIXEL_PARITY_PASS",flush=True)
+    if args.with_c68:
+        print("C68_REAL_BRIDGE_INPLACE_19_TO_2_RESET_PIXEL_PARITY_PASS",flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
               "original="+str(receipts[2]["c66_summary"][0])+
