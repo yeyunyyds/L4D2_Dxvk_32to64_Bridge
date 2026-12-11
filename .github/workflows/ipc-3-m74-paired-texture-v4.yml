@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/prepare_pscs_m73_host.py'
       - 'scripts/prepare_pscs_m74_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'scripts/run_c66_real_bridge_merge.py'
       - 'experiments/ipc-3.0/dxvk-direct/c74_host_texture_snapshot.h'
