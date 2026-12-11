@@ -38,6 +38,9 @@ def main():
                          "requiring exactly eight 19-record IPC batches")
     ap.add_argument("--with-c68",action="store_true",
                     help="Compare fourth real x86/x64 Host mode using C68 in-place arena")
+    ap.add_argument("--with-m71",action="store_true",
+                    help="Add one real x86/x64 v3 resource Draw plus v5 buffer upload "
+                         "mode in the SAME Host session, with strict pre/post Reset proof")
     ap.add_argument("--reverse-order",action="store_true",
                     help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
@@ -60,12 +63,15 @@ def main():
     modes=("ordinary-host", "upload-v5", "merged-v5")
     if args.with_c68:
         modes+=("inplace-v5",)
+    if args.with_m71:
+        modes+=("direct-draw-upload-v5",)
     execution_order=tuple(reversed(modes)) if args.reverse_order else modes
     print("C70_REAL_HOST_LAUNCH_ORDER " + ",".join(execution_order),flush=True)
     for mode in execution_order:
         enabled = mode != "ordinary-host"
         merged = mode in ("merged-v5", "inplace-v5")
         inplace = mode == "inplace-v5"
+        direct_draw = mode == "direct-draw-upload-v5"
         root = out / mode / "game"
         binpath = root / "bin"
         hostpath = binpath / ".l4d2bridge"
@@ -80,7 +86,10 @@ def main():
         ):
             shutil.copy2(source,dest)
         env = dict(os.environ,
-                   LDB_C51_DXVK_RESOURCES="0",
+                   LDB_C51_DXVK_RESOURCES="1" if direct_draw else "0",
+                   LDB_C54_HOST_PROOF="1" if direct_draw else "0",
+                   LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
+                   LDB_M71_HOST_PROOF="1" if direct_draw else "0",
                    LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
@@ -131,6 +140,28 @@ def main():
             if ("Non-RTX standard d3d9vk_x64.dll loaded" not in host_text or
                 "L4D2 backend:" not in host_text):
                 raise RuntimeError("C64 actual x64 Host did not load custom DXVK backend")
+            # M71: a v5 upload proof alone cannot certify that DXVK v3
+            # consumed ANY Draw, and C54's one-shot proof alone cannot
+            # certify pre-AND-post Reset execution. This per-batch Host
+            # marker originates only after the real v3 receiver has
+            # consumed an actual resource-bound Draw Native prefix.
+            pre_draw = host_text.count(
+                "M71_REAL_HOST_PRE_RESET_V3_RESOURCE_DRAW_CONSUMED")
+            post_draw = host_text.count(
+                "M71_REAL_HOST_POST_RESET_V3_RESOURCE_DRAW_CONSUMED")
+            c54_draw = "C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS" in host_text
+            c55_draw = "C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS" in host_text
+            row["m71_direct_draw"] = {
+                "enabled": direct_draw, "pre_reset_batches": pre_draw,
+                "post_reset_batches": post_draw,
+                "c54_receiver": c54_draw, "c55_post_reset_receiver": c55_draw}
+            if direct_draw:
+                if pre_draw < 4 or post_draw < 4 or not (c54_draw and c55_draw):
+                    raise RuntimeError(
+                        "M71 combined Host lacks 4 real v3 resource+Draw "
+                        "batches on EACH side of Reset (or C54/C55 bypass proof)")
+            elif pre_draw or post_draw or c54_draw or c55_draw:
+                raise RuntimeError("M71 direct v3 Draw ran without opt-in")
             row["direct_pre_reset"]=DIRECT in host_text
             row["direct_post_reset"]=POST_RESET in host_text
             print("C64_VERIFIED_REAL_X64_HOST mode="+mode+
@@ -340,6 +371,9 @@ def main():
     print("C67_REAL_HOST_COST_ACCOUNTING_AND_PIXEL_PARITY_PASS",flush=True)
     if args.with_c68:
         print("C68_REAL_BRIDGE_INPLACE_19_TO_2_RESET_PIXEL_PARITY_PASS",flush=True)
+    if args.with_m71:
+        print("M71_ACTUAL_X86_X64_HOST_DXVK_V3_DRAW_AND_V5_UPLOAD_RESET_PIXEL_PARITY_PASS",
+              flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
               "original="+str(receipts[2]["c66_summary"][0])+
