@@ -32,6 +32,20 @@ def main():
         changed[rel] = manifest[rel]
 
     q = UTIL / "ipc_full/message_queue.h"
+    // Native framing is shared by the x86 Client and x64 Host. Adding a
+    // Host reader opcode whitelist ALONE would never make SetTexture Native;
+    // both endpoints must negotiate the exact same opt-in word width.
+    amend(q,
+          "case Commands::IDirect3DDevice9Ex_SetPixelShader: return 1;",
+          """case Commands::IDirect3DDevice9Ex_SetPixelShader: return 1;
+    case Commands::IDirect3DDevice9Ex_SetTexture: {
+      static const bool m74NativeTexture=[] {
+        char flag[4]{};
+        return GetEnvironmentVariableA("LDB_M74_TEXTURE_V4",flag,sizeof(flag))==1
+          && flag[0]=='1';
+      }();
+      return m74NativeTexture?2u:0u;
+    }""")
     amend(q, "uint32_t cursor=start,n=0,owner=0;\n      bool c50HasDraw=false;",
           """uint32_t cursor=start,n=0,owner=0;
       static const bool m74AllowTexture=[] {
@@ -45,6 +59,37 @@ def main():
           """h.opcode!=Commands::IDirect3DDevice9Ex_SetPixelShader &&
             (!m74AllowTexture ||
              h.opcode!=Commands::IDirect3DDevice9Ex_SetTexture)) ||""")
+
+    client = UTIL.parent / "client/d3d9_device.cpp"
+    amend(client,
+          """  UID currentUID = 0;
+  {
+    ClientMessage c(Commands::IDirect3DDevice9Ex_SetTexture, getId());
+    currentUID = c.get_uid();
+    c.send_many(Stage, (uint32_t) pD3DObject);
+  }
+  WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()", D3DERR_INVALIDCALL, currentUID);""",
+          """  UID currentUID = 0;
+  {
+    static const bool m74ClientNativeTexture=[] {
+      char flag[4]{};
+      return GetEnvironmentVariableA("LDB_M74_TEXTURE_V4",flag,sizeof(flag))==1
+        && flag[0]=='1';
+    }();
+    if(m74ClientNativeTexture) {
+      // Original two DWORD payload, same UID and response semantics.
+      // Nothing about the game-visible COM state cache is modified.
+      if(DeviceBridge::submitNativeScalar(Commands::IDirect3DDevice9Ex_SetTexture,
+          getId(),std::array<uint32_t,2>{Stage,(uint32_t)pD3DObject},
+          currentUID)!=Result::Success)
+        return D3DERR_DEVICELOST;
+    } else {
+      ClientMessage c(Commands::IDirect3DDevice9Ex_SetTexture, getId());
+      currentUID = c.get_uid();
+      c.send_many(Stage, (uint32_t) pD3DObject);
+    }
+  }
+  WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()", D3DERR_INVALIDCALL, currentUID);""")
 
     server = UTIL.parent / "server/main.cpp"
     amend(server, '#include "ipc_full/c53_host_resource_snapshot.h"',
