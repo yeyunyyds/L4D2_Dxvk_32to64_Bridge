@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 #include <chrono>
+#include <cwchar>
 #include <utility>
 #include <stdexcept>
 
@@ -133,7 +134,8 @@ static void execute(const ReceiverV1* r,IDirect3DDevice9* d,
     expect(static_cast<HRESULT>(result[i].hresult),"batch per-record HRESULT");
   }
 }
-static void exercise(HMODULE dll) {
+static void exercise(HMODULE dll,bool multithreaded) {
+  std::printf("C47_DEVICE_MODE multithreaded=%u\n",multithreaded?1u:0u);
   std::puts("C47_STAGE_ABI_BEGIN");
   auto query=reinterpret_cast<QueryV1>(GetProcAddress(dll,"LdbDxvkQueryBatchV1"));
   check(query!=nullptr,"DXVK C45 v1 export");
@@ -165,7 +167,8 @@ static void exercise(HMODULE dll) {
   pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
   IDirect3DDevice9* d=nullptr;
   HRESULT createHr=d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,
-        window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&d);
+        window,D3DCREATE_SOFTWARE_VERTEXPROCESSING |
+          (multithreaded?D3DCREATE_MULTITHREADED:0),&pp,&d);
   if(FAILED(createHr)) {
     std::fprintf(stderr,"C47 CreateDevice failure hr=0x%08lx\n",
              static_cast<unsigned long>(createHr));
@@ -250,7 +253,8 @@ static void exercise(HMODULE dll) {
   const auto end=Clock::now();
   auto baseline=std::chrono::duration_cast<std::chrono::microseconds>(mid-start).count();
   auto batch=std::chrono::duration_cast<std::chrono::microseconds>(end-mid).count();
-  std::printf("C47_SAME_DLL_MICROBENCH_ONLY groups=%d calls=%d baseline_us=%lld batch_us=%lld\n",
+  std::printf("C47_SAME_DLL_MICROBENCH_ONLY multithreaded=%u groups=%d calls=%d baseline_us=%lld batch_us=%lld\n",
+              multithreaded?1u:0u,
               Groups,Groups*4,static_cast<long long>(baseline),static_cast<long long>(batch));
   d->Release();
   d3d->Release();
@@ -263,7 +267,8 @@ int wmain(int argc,wchar_t** argv) {
   AddVectoredExceptionHandler(1,&c47ExceptionObserver);
   std::puts("C47_PROCESS_ENTRY");
   try {
-    check(argc==2,"usage: c47_device <full path of modified d3d9.dll>");
+    check(argc==2 || (argc==3 && std::wcscmp(argv[2],L"--mt")==0),
+          "usage: c47_device <full path of modified d3d9.dll> [--mt]");
     HMODULE dll=LoadLibraryExW(argv[1],nullptr,
          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if(!dll) {
@@ -271,7 +276,7 @@ int wmain(int argc,wchar_t** argv) {
       return 2;
     }
     std::puts("C47_DLL_LOADED");
-    exercise(dll);
+    exercise(dll,argc==3);
     FreeLibrary(dll);
     std::puts("C47_REAL_DXVK_STATE_TEST_PASS");
     return 0;
