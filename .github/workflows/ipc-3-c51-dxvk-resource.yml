@@ -15,6 +15,7 @@ on:
       - 'scripts/prepare_c51_dxvk_resource.py'
       - 'experiments/ipc-3.0/dxvk-direct/c51_*'
       - 'tests/ipc-3.0/dxvk-direct/test_c51_real_resource.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
       - 'scripts/run_c52_interprocess.py'
       - 'tests/ipc-3.0/dxvk-direct/test_c54_real_bridge_client.cpp'
@@ -194,6 +195,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C51 resource pixel probe compile failed' }
           & ./c51_resource.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C51 real resource-ID->DXVK binder pixel equivalence failed' }
+          # C58 is the same exact x64 modified DXVK device+ABI, using
+          # dynamically compiled genuine nonnull VS/PS bytecode and repeated
+          # create/bind/direct Draw/unbind/release/recreate.
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c58_shader.exe ldb/tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C58 nonnull VS+PS v3 lifetime probe compile failed' }
+          & ./c58_shader.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C58 real DXVK v3 nonnull Shader lifecycle parity failed' }
       - name: C52 joined x86 PSCS Client to x64 Host to real DXVK v3 pixel and UID proof
         shell: pwsh
         run: |
