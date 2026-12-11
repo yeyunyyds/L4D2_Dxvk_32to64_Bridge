@@ -90,8 +90,8 @@ uint32_t __cdecl LdbDxvkS3ReadStageStats(
 }
 """
     d=once(original_dev,
-       '#include "c62_upload_receiver.h"',
-       '#include "c62_upload_receiver.h"\n#include "s3_dxvk_stage_probe.h"')
+       '#include "d3d9_device.h"',
+       '#include "d3d9_device.h"\n#include "s3_dxvk_stage_probe.h"')
     d=once(d,
       """      ldb_c62::Result* results,uint32_t* executed) {
     D3D9DeviceLock lock=LockDevice();
