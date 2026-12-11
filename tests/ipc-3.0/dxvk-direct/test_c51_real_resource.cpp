@@ -200,6 +200,33 @@ static void test(HMODULE module) {
       static_cast<uint32_t>(bytes.size()),9,nullptr,0,results,16,&executed);
     require(missing==Status::Unsupported&&executed==0,
       "C51 missing resource ID must fail entire preflight");
+    // C57: x64 DXVK ownership must be checked before any Native State/Draw
+    // mutation. ID agreement alone must never permit cross-device COM bind.
+    if(indexed==0) {
+      Com<IDirect3DDevice9> foreignDevice;
+      ok(d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
+          D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,foreignDevice.out()),
+          "C57 second real DXVK D3D9 device");
+      DWORD foreignBefore=0,foreignAfter=0;
+      ok(foreignDevice->GetRenderState(D3DRS_CULLMODE,&foreignBefore),
+         "C57 foreign initial state");
+      executed=99;
+      const auto foreign=receiver->submit(foreignDevice.p,deviceId,
+         bytes.data(),static_cast<uint32_t>(bytes.size()),9,
+         refs,2,results,16,&executed);
+      ok(foreignDevice->GetRenderState(D3DRS_CULLMODE,&foreignAfter),
+         "C57 foreign unchanged state");
+      require(foreign==Status::Unsupported && executed==0 &&
+              foreignBefore==foreignAfter,
+        "C57 foreign-device VB/IB must fail entire receiver preflight");
+      executed=99;
+      const auto wrongObject=receiver->submit(d.p,deviceId+1,
+         bytes.data(),static_cast<uint32_t>(bytes.size()),9,
+         refs,2,results,16,&executed);
+      require(wrongObject==Status::Unsupported && executed==0,
+        "C57 reused resource refs under wrong device object ID accepted");
+      std::puts("C57_REAL_DXVK_FOREIGN_DEVICE_AND_OBJECT_ID_REJECT_PASS");
+    }
     ResourceRef wrong[]={refs[0],refs[1]};
     wrong[0].kind=PixelProgram;
     executed=99;
