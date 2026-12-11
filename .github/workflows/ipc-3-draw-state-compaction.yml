@@ -9,6 +9,8 @@ on:
       - 'scripts/prepare_pscs_native_build.py'
       - 'tests/ipc-3.0/draw_state_compactor.cpp'
       - 'scripts/check_c38_submission.py'
+      - 'scripts/analyze_c39_dry_run.py'
+      - 'tests/test_c40_dry_run_analysis.py'
       - 'tests/test_c38_submission.py'
       - 'scripts/prepare_pscs_native_hotpath.py'
       - 'tests/ipc-3.0/draw_compaction/CMakeLists.txt'
@@ -48,6 +50,8 @@ jobs:
         run: python scripts/check_c38_submission.py
       - name: Run C38 fail-closed mutation regression tests
         run: python -m unittest discover -s tests -p test_c38_submission.py -v
+      - name: Run C40 strict dry-run log interpretation tests
+        run: python -m unittest discover -s tests -p test_c40_dry_run_analysis.py -v
       - name: Confirm production code and IPC definitions remain untouched
         shell: python
         run: |
