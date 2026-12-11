@@ -11,9 +11,9 @@ class C51Tests(unittest.TestCase):
     def setUp(self):
         self.files={key:("source "+key).encode() for key in c51.SOURCE}
         self.files[c51.BASE+"src/server/main.cpp"]+=(
-          b" LdbDxvkQueryResourceDrawBatchV3 LDB_C51_DXVK_DRAW ")
+          b" LdbDxvkQueryResourceDrawBatchV3 LDB_C51_DXVK_RESOURCES gpD3DResources.find gpD3DVertexShaders.find ")
         self.files[c51.BASE+"src/util/ipc_full/message_queue.h"]+=(
-          b" c51HasDraw drainNativeDxvkBatch ")
+          b" c50HasDraw drainNativeDxvkBatch ")
         self.receipt={"variant":"pscs-native","gameplay_validated":False,
           "protocol_source_sha256":"1"*64,
           "source_hashes":{k:hashlib.sha256(v).hexdigest() for k,v in self.files.items()}}
