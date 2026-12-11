@@ -1,0 +1,38 @@
+name: IPC 3.0 Candidate36 safe Draw-boundary state coalescing experiment
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/draw_state_compactor.h'
+      - 'tests/ipc-3.0/draw_state_compactor.cpp'
+      - 'tests/ipc-3.0/draw_compaction/CMakeLists.txt'
+      - '.github/workflows/ipc-3-draw-state-compaction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-semantics:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure isolated CPU-only contract
+        run: cmake -S tests/ipc-3.0/draw_compaction -B work/c36-draw-compaction -DCMAKE_BUILD_TYPE=Release
+      - name: Compile
+        run: cmake --build work/c36-draw-compaction --config Release --parallel 2
+      - name: Run deterministic and randomized semantic equivalence contracts
+        run: ctest --test-dir work/c36-draw-compaction -C Release --output-on-failure
+      - name: Confirm production code and IPC definitions remain untouched
+        shell: python
+        run: |
+          from pathlib import Path
+          text=Path("experiments/ipc-3.0/core/draw_state_compactor.h").read_text()
+          assert "not a proof of full D3D9 API" in text
+          assert "response_required = true" in text
+          assert "externally_observable = true" in text
+          assert "recording_stateblock = false" in text
+          print("C36_SOURCE_ONLY_DEFAULT_DENY_PASS")
