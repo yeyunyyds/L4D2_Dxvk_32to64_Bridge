@@ -17,6 +17,11 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c51_real_resource.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
       - 'scripts/run_c52_interprocess.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_c54_real_bridge_client.cpp'
+      - 'scripts/run_c54_real_bridge.py'
+      - 'scripts/prepare_pscs_c53_host.py'
+      - 'scripts/prepare_pscs_c53_receipt.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c54_bridge.conf'
       - '.github/workflows/ipc-3-c51-dxvk-resource.yml'
   workflow_dispatch:
 permissions:
@@ -37,6 +42,10 @@ jobs:
           path: dxvk-c45
           submodules: recursive
           fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: ldb/.deps/ipc-v2-pr6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -226,6 +235,67 @@ jobs:
           name: c52-cross-process-evidence-${{ github.run_id }}
           path: |
             c52-process-evidence/
+          if-no-files-found: warn
+      - name: C54 build actual paired production Client and Host with shared v3 mapping
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 upstream Bridge preparation failed' }
+          python ldb/.deps/ipc-v2-pr6/scripts/prepare_bridge.py --source ldb/.deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'C54 pinned transport fixture failed' }
+          python ldb/scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'C54 original Native Bridge overlay failed' }
+          python ldb/scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 Host direct integration failed' }
+          python ldb/scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 Host Draw integration failed' }
+          python ldb/scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 Host resource integration failed' }
+          python ldb/scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 Host source-shared resource mapping failed' }
+          python ldb/scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 source build freeze failed' }
+          python ldb/scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C54 default-off Host v3 receipt failed' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./ldb/scripts/build_ipc_full.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'C54 actual Bridge Release binaries failed' }
+      - name: C54 run actual x86 Bridge DLL with spawned x64 Host and built DXVK
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C54 MSVC not found' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C54 MSVC x86 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c54_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c54_real_bridge_client.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C54 x86 game-free D3D9 program failed compile' }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C54 Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C54 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C54 same-job patched DXVK binary missing' }
+          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          python ldb/scripts/run_c54_real_bridge.py --client ./c54_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c54_bridge.conf --out ./c54-process-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'C54 actual production Client-to-Host-to-DXVK runtime regression' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c54-REAL-BRIDGE-REPLAY-VS-DIRECT-EXPERIMENTAL-${{ github.run_id }}
+          path: |
+            c54-process-evidence/c54-results.json
+            c54-process-evidence/**/L4D2BridgeLogs/
+            ldb/work/pscs-c53-host/overlay-manifest.json
+            ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
