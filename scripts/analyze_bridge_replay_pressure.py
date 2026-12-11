@@ -88,7 +88,27 @@ def pressure(client, host):
         if sum(row["bins"].values()) != row["successful_upload_calls"]:
             row["approximate_snapshots"] = True
 
+    rx_available = bool(host.get("host_receive_wait_capable", False))
+    rx_us = host.get("metric_totals_us", {}).get("host_receive_wait", 0.0)
+    rx_calls = sum(row["calls"] for row in host.get("rows", [])
+                   if row["metric"] == "host_receive_wait")
+    client_wait_metrics = (
+        "command_queue_full_wait", "data_queue_full_wait", "server_response_wait",
+        "present_semaphore_wait", "command_mutex_wait",
+    )
+    client_waits = {}
+    for metric in client_wait_metrics:
+        elapsed = client.get("metric_totals_us", {}).get(metric, 0.0)
+        calls = sum(row["calls"] for row in client.get("rows", [])
+                    if row["metric"] == metric)
+        client_waits[metric] = {
+            "completed_scope_calls": calls,
+            "summed_thread_wall_us": round(elapsed, 3),
+            "summed_thread_wall_us_per_host_present": norm(elapsed),
+        }
     warnings = result["limits"] + [
+        "Host receive wait measures wall time inside existing waitForCommand, including producer idle, spin, scheduler descheduling and command retrieval. It is NOT pure Host CPU busy-spin or queue delay.",
+        "Client response/queue/mutex/Present waits are distinct paths; never sum them with Host receive wall time as if serial frame latency.",
         "Host SwapChainPresent count is a normalization denominator, NOT verified displayed frames, GPU submits, or true per-frame execution.",
         "Handler phase wall durations are accumulated across calls/threads; dividing by Present count does NOT reveal frame critical path.",
         "Host buffer histograms count only successful, declared-size Unlock uploads; no proof of actual GPU transfer bytes, native DXVK copy counts or sampled payload sizes.",
@@ -101,6 +121,13 @@ def pressure(client, host):
         "schema": "bridge-replay-pressure-1",
         "window_overlap_tick_ms": result["overlap_tick_ms"],
         "overlap_seconds": round(seconds, 3),
+        "host_receive_wait": {
+            "instrumentation": "observed" if rx_available else "unavailable",
+            "completed_scope_calls": rx_calls if rx_available else None,
+            "summed_thread_wall_us": round(rx_us, 3) if rx_available else None,
+            "summed_thread_wall_us_per_host_present": norm(rx_us) if rx_available else None,
+        },
+        "client_wait_paths": client_waits,
         "host_present_count": present,
         "host_presents_per_second": round(present / seconds, 3),
         "host_categories": workloads,
