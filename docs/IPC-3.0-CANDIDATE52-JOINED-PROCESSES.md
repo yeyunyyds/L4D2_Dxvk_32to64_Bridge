@@ -17,3 +17,11 @@ The test exercises both DrawPrimitive and DrawIndexedPrimitive with actual verte
 **Go to C53 only after green CI**: make the *actual Bridge x64 Host* load the matching DXVK DLL and consume a real x86 Client Native publication (no Generic harness envelope or manually populated test resource table). Then test create/destroy, same-ID recycling, foreign-device reject, StateBlock/Get/Reset boundaries, shader constants, textures and full state coverage. Partial execution remains fatal; no old-path replay is allowed after an applied batch.
 
 **Not proven by C52 alone:** actual gameplay startup, real Bridge Host map/command-router wiring, texture and non-null shader paths, fault/recovery semantics across real Reset, meaningful CPU reduction, or FPS improvement. Do not distribute experimental x86/x64/d3d9 artifacts as a game install until those gates pass.
+
+## Verified x86-to-x64 joint-process execution (2026-12-11 UTC)
+
+[C52 CI #48740619556](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48740619556) reached the actual process test and its **C52 step passed**. The log contains `C52_X86_TO_X64_TO_DXVK_PROCESS_PARITY_PASS 2`: two independent fresh-session x86 Client and x64 Host process pairs. In each pair the original nine-record Native state/resource/Draw batch crossed the real PSCS shared-memory channel, and DXVK v3 rendered both ordinary and indexed primitives at 128×128. There were **four** `C52_INTERPROCESS_DXVK_PIXEL_PARITY_PASS` lines (each `pixels=16384`) and **four** `C52_X86_CLIENT_UID_REPLY_PASS` lines (`count=9`). Both processes confirmed bitness 32/64. This proves joined process execution, actual DXVK draw pixels and per-UID response routing in the independent C52 harness.
+
+Prior C52 workflow failures at #48739394777 and #48739522551 were **test preparation** failures caused by a shallow checkout that lacked frozen source history; `fetch-depth: 0` restored the baseline patch extraction. Those failures did not execute the actual C52 rendering test and are not DXVK runtime regressions.
+
+**Remaining boundary:** C52 still does not load the actual `dxvk_d3d9.dll` and spawned production `L4D2Bridge64.exe`. C54 is a new test for this exact gap; do not conflate passing C52 with real Bridge Host/resource-map/Reset correctness or FPS improvement.
