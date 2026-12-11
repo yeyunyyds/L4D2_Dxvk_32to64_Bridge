@@ -256,13 +256,18 @@ jobs:
           # Production of C70 repeated evidence is explicit, not a mandatory
           # threefold rebuild/runtime tax on every main integration push.
           if ('${{ inputs.c70_three_rounds }}' -eq 'true') {
+            # C70 MUST retain three comparable four-mode rounds. The M71
+            # correctness gate above adds a fifth direct-Draw mode; using it as
+            # C70 round one would bias warmup and violate strict mode sets.
+            python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-forward-evidence --diagnostic-scheduling --with-c68
+            if ($LASTEXITCODE -ne 0) { throw 'C70 independent four-mode first-round lifecycle/pixels failed' }
             # C70: identical binaries and load, re-run real x86 Client/x64 Host
             # in reverse and forward process order to expose cold-start/JIT bias.
             python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-reverse-evidence --diagnostic-scheduling --with-c68 --reverse-order
             if ($LASTEXITCODE -ne 0) { throw 'C70 reversed real Host mode lifecycle/pixels failed' }
             python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-forward2-evidence --diagnostic-scheduling --with-c68
             if ($LASTEXITCODE -ne 0) { throw 'C70 third real Host mode lifecycle/pixels failed' }
-            python ldb/scripts/compare_c70_real_host_cost.py --round ./c66-process-evidence/c67-performance.json --round ./c70-reverse-evidence/c67-performance.json --round ./c70-forward2-evidence/c67-performance.json --out ./c70-benchmark.json
+            python ldb/scripts/compare_c70_real_host_cost.py --round ./c70-forward-evidence/c67-performance.json --round ./c70-reverse-evidence/c67-performance.json --round ./c70-forward2-evidence/c67-performance.json --out ./c70-benchmark.json
             if ($LASTEXITCODE -ne 0) { throw 'C70 three-round Host complete cost data invalid' }
           } else {
             Write-Host 'C70_THREE_ROUNDS_NOT_REQUESTED_FAST_MAIN_CI_PASS'
@@ -274,6 +279,8 @@ jobs:
           path: |
             c66-process-evidence/c66-results.json
             c66-process-evidence/c67-performance.json
+            c70-forward-evidence/c66-results.json
+            c70-forward-evidence/c67-performance.json
             c70-reverse-evidence/c66-results.json
             c70-reverse-evidence/c67-performance.json
             c70-forward2-evidence/c66-results.json
