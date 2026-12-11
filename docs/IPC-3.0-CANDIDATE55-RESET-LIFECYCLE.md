@@ -19,3 +19,11 @@ C55 exercises release and create of fresh IDs through the original real Host map
 ## Architecture next
 
 The structural performance objective remains to remove the repeated per-record Host D3D9 frontend replay. C51→C55's resource+Draw path does not by itself cover the dominant unsupported state families, and C55 is a correctness gate before expanding those families. Do not revert to state dedup micro-optimization or release unvalidated modified DXVK binaries.
+
+## Failed first real-gate run and false-positive prevention (2026-12-11)
+
+The first [C55 CI #48745684696](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48745684696) did **not** pass. Both test processes printed all 16 readback frames (each `colored=4753`, identical full hash `10b4dc659320d365`) and successful `Reset`, but **neither process launched the actual x64 Bridge Host**. The retained evidence archive contained `bridge-client.log` and a client-only `session-info.txt`, but NO `bridge-host-x64.log` or `role=host-x64` session entry. The isolated C55 runner had mistakenly reused C54's config with `client.targetProcess = c54_game_client32.exe`, while the process launched was `c55_game_client32.exe`. Without an exact target match, the client did not enter the paired Bridge, so its apparently valid D3D9 results were an **unbridged false positive** and do not prove Reset lifetime safety.
+
+**Fix:** C55 now uses its dedicated `c55_bridge.conf` with the correct target executable. The runner refuses a mismatching target process *before launch* and requires exactly one real `bridge-host-x64.log`, a `role=host-x64 bits=64` session startup entry and a successful customized `d3d9vk_x64.dll` Host load. Direct-path receipts must appear **inside the actual Host log**, not in arbitrary Client text. This cannot be bypassed by good pixels alone; both replay and direct modes must create distinct real x64 Host processes.
+
+Prior C54's [passing run #48741666240](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48741666240) is **independently valid**: its actual archive includes both `bridge-host-x64.log`, `role=host-x64` session entries and the DXVK v3 resource Draw bypass marker in the direct-v3 Host. Do not merge C54's proven results with C55's originally failed lifecycle gate. C55 remains *unproven* until the corrected run passes.
