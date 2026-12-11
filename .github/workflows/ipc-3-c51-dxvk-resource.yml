@@ -181,40 +181,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C51 resource pixel probe compile failed' }
           & ./c51_resource.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C51 real resource-ID->DXVK binder pixel equivalence failed' }
-      - name: C52 joined x86 PSCS Client to x64 Host to real DXVK v3 pixel and UID proof
-        shell: pwsh
-        run: |
-          python ldb/scripts/prepare_pscs_dispatch.py
-          if ($LASTEXITCODE -ne 0) { throw 'C52 production PSCS transport extraction failed' }
-          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
-          if (!$vsroot) { throw 'C52 MSVC not found' }
-          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
-          function Set-C52Compiler([string]$arch) {
-            $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=' + $arch + ' -host_arch=x64 -no_logo && set')
-            if ($LASTEXITCODE -ne 0) { throw ('C52 MSVC bootstrap failed for ' + $arch) }
-            foreach ($line in $vars) {
-              if ($line -match '^([^=]+)=(.*)${{ github.run_id }}
-          path: |
-            dxvk-c45/build-c45/src/d3d9/d3d9.dll
-            c45-overlay.json
-            c48-overlay.json
-            c50-overlay.json
-            c51-overlay.json
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: c51-failed-build-logs-${{ github.run_id }}
-          path: |
-            c45-overlay.json
-            dxvk-c45/build-c45/meson-logs/
-          if-no-files-found: warn
-) {
-                [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
-              }
-            }
-          }
+          if ($line -match '^([^=]+)=(.*)$') {
           $source = 'ldb/tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
           $include = 'ldb/work/pscs-upload/include'
           $abi = 'ldb/experiments/ipc-3.0/dxvk-direct'
