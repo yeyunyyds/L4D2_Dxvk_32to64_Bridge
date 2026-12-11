@@ -18,6 +18,32 @@
 using namespace ldb_c45;
 using Clock=std::chrono::steady_clock;
 
+static LONG WINAPI c47ExceptionObserver(PEXCEPTION_POINTERS p) {
+  if (!p || !p->ExceptionRecord || p->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+    return EXCEPTION_CONTINUE_SEARCH;
+  static volatile LONG once=0;
+  if (InterlockedExchange(&once,1))
+    return EXCEPTION_CONTINUE_SEARCH;
+  const auto* ex=p->ExceptionRecord;
+  const auto address=reinterpret_cast<uintptr_t>(ex->ExceptionAddress);
+  HMODULE module=nullptr;
+  char path[1024]{"<unknown>"};
+  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(ex->ExceptionAddress),&module))
+    GetModuleFileNameA(module,path,sizeof(path));
+  const auto base=reinterpret_cast<uintptr_t>(module);
+  const auto operation=ex->NumberParameters>=1?ex->ExceptionInformation[0]:UINTPTR_MAX;
+  const auto target=ex->NumberParameters>=2?ex->ExceptionInformation[1]:0;
+  std::printf("C47_VEH_FIRST_CHANCE_AV module=%s code=0x%08lX offset=0x%llX access=%llu target=0x%llX\n",
+    path,static_cast<unsigned long>(ex->ExceptionCode),
+    static_cast<unsigned long long>(module?address-base:address),
+    static_cast<unsigned long long>(operation),
+    static_cast<unsigned long long>(target));
+  std::fflush(stdout);
+  return EXCEPTION_CONTINUE_SEARCH; // diagnostic only: do not mask any fault
+}
+
 static void check(bool ok,const char* what) {
   if(!ok)throw std::runtime_error(what);
 }
@@ -205,6 +231,7 @@ int wmain(int argc,wchar_t** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   setvbuf(stderr,nullptr,_IONBF,0);
+  AddVectoredExceptionHandler(1,&c47ExceptionObserver);
   std::puts("C47_PROCESS_ENTRY");
   try {
     check(argc==2,"usage: c47_device <full path of modified d3d9.dll>");
