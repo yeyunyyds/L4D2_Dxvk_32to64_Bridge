@@ -67,17 +67,22 @@ Modes:
 
 Every mode/cycle must match all full-frame hashes and logical update counts.
 For v5 modes, the genuine Host C63 aggregate must account for all original
-Unlock counts and payload bytes. Where available the C66 Host aggregate
+Unlock counts and payload bytes. The opt-in M73 audit requires real public
+D3D9 scalar Draw entries in ordinary/v5 modes but **none** in direct mode;
+its direct DXVK receiver acceptances must span both sides of Reset. Correct
+pixels cannot hide scalar fallback. Where available the C66 Host aggregate
 records actual physical DXVK write count. Without a distinct wire counter,
 \`ipc_wire_bytes = null\`, never estimated from source payload.
 
 Artifacts: \`s4-pressure-evidence.json\`, Host and Client logs, binary and
-Bridge config SHA-256, execution order, original frame-level QPC/CPU timings,
+Bridge config SHA-256, canonical workload-spec SHA-256, execution order, original frame-level QPC/CPU timings,
 and p50/p95/p99 phase latencies. Results exclude the first frame on both
 sides of Reset **only in percentile statistics**; raw cycle samples remain.
 One round checks correctness; **three ordered forward/reverse/forward
-rounds** can generate merely provisional comparative signals, never a
-verified FPS improvement.
+rounds** compare direct-v3+v5 against the **same pure v5 upload workload**
+(not the ordinary Host's different upload path). Comparable Host batches,
+reverse-order bias and forward-run drift are required for a provisional
+signal, never a verified FPS improvement.
 
 ## CI
 
