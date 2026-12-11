@@ -19,7 +19,8 @@ def make_round(folder, order, costs, count=8):
     rows = []
     compare = {}
     merge = {}
-    for mode in s4.MODES:
+    all_modes = s4.MODES_M71 if s4.DIRECT in order else s4.MODES
+    for mode in all_modes:
         enabled = mode != 'ordinary-host'
         merged = mode in ('merged-v5', 'inplace-v5')
         inplace = mode == 'inplace-v5'
@@ -30,6 +31,14 @@ def make_round(folder, order, costs, count=8):
                'c66_pre': merged, 'c66_post': merged,
                'c68_pre': inplace, 'c68_post': inplace,
                'frames': copy.deepcopy(hashes)}
+        if len(all_modes) == 5:
+            direct = mode == s4.DIRECT
+            row['m71_direct_draw'] = {
+                'enabled': direct,
+                'pre_reset_batches': 4 if direct else 0,
+                'post_reset_batches': 4 if direct else 0,
+                'c54_receiver': direct,
+                'c55_post_reset_receiver': direct}
         if enabled:
             row['host_batch_total_ms'] = costs[mode]
             row['c63_summary'] = [count, 152, 736, count, 0, 19]
@@ -139,6 +148,40 @@ class S4EvidenceTest(unittest.TestCase):
         result = s4.analyze(self.paths)
         self.assertEqual('inconclusive', result['performance'])
         self.assertFalse(result['equal_batch_counts_across_rounds'])
+
+    def make_five_rounds(self):
+        for i, folder in enumerate(self.paths):
+            (folder / 'c66-results.json').unlink()
+            (folder / 'c67-performance.json').unlink()
+            folder.rmdir()
+            modes = s4.MODES_M71
+            order = list(reversed(modes)) if i == 1 else list(modes)
+            make_round(folder, order, {'upload-v5': .2, 'merged-v5': .17,
+                'inplace-v5': .12, s4.DIRECT: .21})
+
+    def test_five_mode_direct_draw_and_upload_reset_evidence(self):
+        self.make_five_rounds()
+        result = s4.analyze(self.paths)
+        self.assertEqual(5, result['mode_count'])
+        self.assertTrue(result['m71_draw_reset_proven'])
+        self.assertTrue(all(x['m71_draw']['pre_reset_batches'] >= 4 for x in result['rounds']))
+
+    def test_five_mode_draw_missing_after_reset_fails(self):
+        self.make_five_rounds()
+        self.change(2, 'c66-results.json', lambda rows:
+                    rows[4]['m71_direct_draw'].update(post_reset_batches=0))
+        with self.assertRaisesRegex(s4.InvalidEvidence, 'M71 real v3 Draw'):
+            s4.analyze(self.paths)
+
+    def test_mixed_four_and_five_mode_runs_refused(self):
+        self.make_five_rounds()
+        for name in ('c66-results.json', 'c67-performance.json'):
+            (self.paths[1] / name).unlink()
+        self.paths[1].rmdir()
+        make_round(self.paths[1], s4.ORDERS[1],
+                   {'upload-v5': .21, 'merged-v5': .18, 'inplace-v5': .125})
+        with self.assertRaisesRegex(s4.InvalidEvidence, 'incomparable'):
+            s4.analyze(self.paths)
 
     def test_no_gain_remains_inconclusive(self):
         for i in range(3):
