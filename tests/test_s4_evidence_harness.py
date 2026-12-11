@@ -130,6 +130,16 @@ class S4EvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(s4.InvalidEvidence, 'failed'):
             s4.analyze(self.paths)
 
+    def test_cross_round_fragmentation_refuses_gain(self):
+        for mode_idx, mode in ((1, 'upload-v5'), (2, 'merged-v5'), (3, 'inplace-v5')):
+            self.change(1, 'c66-results.json', lambda rows, n=mode_idx:
+                        rows[n].update(c63_summary=[9, 152, 736, 9, 0, 19]))
+            self.change(1, 'c67-performance.json', lambda perf, key=mode:
+                        perf['complete_host_flush_comparison'][key].update(host_batches=9))
+        result = s4.analyze(self.paths)
+        self.assertEqual('inconclusive', result['performance'])
+        self.assertFalse(result['equal_batch_counts_across_rounds'])
+
     def test_no_gain_remains_inconclusive(self):
         for i in range(3):
             self.change(i, 'c66-results.json',
