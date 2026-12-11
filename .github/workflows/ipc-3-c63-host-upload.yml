@@ -1,0 +1,35 @@
+name: IPC 3.0 C63 Host Unlock batch ownership and barrier
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c63_host_upload_queue.cpp'
+      - '.github/workflows/ipc-3-c63-host-upload.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  x64-host-owned-data-contract:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: MSVC x64 compile and run Host-owned Unlock IPC payload and barrier test
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C63 x64 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C63 MSVC x64 setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c63_host_queue.exe tests/ipc-3.0/dxvk-direct/test_c63_host_upload_queue.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C63 Host-owned upload batch C++ compile failed' }
+          & ./c63_host_queue.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C63 Host payload ordering/lifetime/barrier preflight failed' }
