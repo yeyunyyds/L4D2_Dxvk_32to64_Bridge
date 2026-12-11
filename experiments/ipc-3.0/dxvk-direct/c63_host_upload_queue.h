@@ -72,7 +72,9 @@ public:
     // C71/S3: fixed-size, stack-owned descriptors. The original bounded
     // queue cannot exceed MaxUpdates, so flushing never allocates an extra
     // heap vector on the Host's synchronous submission hot path.
-    std::array<ldb_c62::Update,ldb_c62::MaxUpdates> desc{};
+    // Do not zero all 128 slots: only [0, descCount) is published,
+    // and every published descriptor is fully initialized below.
+    std::array<ldb_c62::Update,ldb_c62::MaxUpdates> desc;
     uint32_t descCount=0;
     for(const auto& u:updates_) {
       IUnknown* pointer=resolve(u.id,u.kind);
