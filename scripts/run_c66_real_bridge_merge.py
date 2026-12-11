@@ -147,9 +147,9 @@ def main():
                 if not summary:
                     raise RuntimeError("C66 no actual x64 Host v5 batch summary")
                 host_total_match=re.search(
-                    r"C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches=\\d+ "
-                    r"updates=\\d+ bytes=\\d+ multi=\\d+ singleton=\\d+ "
-                    r"max_batch=\\d+ native_submit_ms=([0-9.]+)",host_text)
+                    r"C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches=\d+ "
+                    r"updates=\d+ bytes=\d+ multi=\d+ singleton=\d+ "
+                    r"max_batch=\d+ native_submit_ms=([0-9.]+)",host_text)
                 if not host_total_match:
                     raise RuntimeError("C69 Host total batch CPU timing absent")
                 row["host_batch_total_ms"]=float(host_total_match.group(1))
