@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""C66 real three-mode paired x86 Client->x64 Host->modified DXVK.
+Fails if post-Reset Draw uses only the old Host replay fallback.
+Full-frame hash parity across ordinary, C63 batch and C66 merged Host.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+PIXEL = re.compile(
+    r"C64_REAL_BRIDGE_DYNAMIC_UPLOAD_PIXEL_PASS cycle=(\d+) indexed=([01]) uploads=(\d+) "
+    r"colored=(\d+) hash=([0-9a-f]{16})")
+DIRECT = "C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS"
+POST_RESET = "C63_REAL_HOST_POST_RESET_V5_MULTI_UNLOCK_BATCH_PASS"
+
+
+def logs_under(root):
+    result = {}
+    for p in root.rglob("*"):
+        if p.is_file() and p.suffix.lower() in (".log", ".txt") and p.stat().st_size <= 10*1024*1024:
+            result[str(p.relative_to(root))] = p.read_text(
+                encoding="utf-8", errors="replace")
+    return result
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for flag in ("client", "bridge", "host", "dxvk", "config", "out"):
+        ap.add_argument("--"+flag, required=True, type=Path)
+    args = ap.parse_args()
+    files = {key: getattr(args,key).resolve() for key in
+             ("client", "bridge", "host", "dxvk", "config")}
+    if not all(p.is_file() for p in files.values()):
+        raise RuntimeError("C64 requires exact built paired Bridge and customized DXVK")
+    # Fail before process launch if the Bridge would silently ignore this
+    # executable and allow Windows' ordinary system d3d9.dll instead.
+    configured = re.findall(
+        r"(?m)^\s*client\.targetProcess\s*=\s*(\S+)\s*$",
+        files["config"].read_text(encoding="utf-8"))
+    if configured != ["c64_game_client32.exe"]:
+        raise RuntimeError(
+            "C64 targetProcess mismatch: expected c64_game_client32.exe, "
+            f"actual={configured}; refusing an unbridged false-positive")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    receipts = []
+    for mode in ("ordinary-host", "upload-v5", "merged-v5"):
+        enabled = mode != "ordinary-host"
+        merged = mode == "merged-v5"
+        root = out / mode / "game"
+        binpath = root / "bin"
+        hostpath = binpath / ".l4d2bridge"
+        hostpath.mkdir(parents=True, exist_ok=True)
+        client = binpath / "c64_game_client32.exe"
+        dll = binpath / "dxvk_d3d9.dll"
+        for source, dest in (
+            (files["client"],client), (files["bridge"],dll),
+            (files["host"],hostpath/"L4D2Bridge64.exe"),
+            (files["dxvk"],hostpath/"d3d9vk_x64.dll"),
+            (files["config"],hostpath/"bridge.conf"),
+        ):
+            shutil.copy2(source,dest)
+        env = dict(os.environ,
+                   LDB_C51_DXVK_RESOURCES="0",
+                   LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
+                   LDB_C63_HOST_PROOF="1",
+                   LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
+                   LDB_C66_HOST_PROOF="1")
+        row = {"mode":mode,"success":False}
+        try:
+            proc = subprocess.run([str(client),str(dll)],cwd=binpath,env=env,
+                                  stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                  text=True,timeout=90,check=False)
+            row.update(exit=proc.returncode,client_log=proc.stdout)
+            print("C64_MODE",mode,"exit",proc.returncode,flush=True)
+            print(proc.stdout,flush=True)
+            if proc.returncode:
+                raise RuntimeError("actual Bridge Client x86 process failed")
+            matches = PIXEL.findall(proc.stdout)
+            if len(matches)!=8:
+                raise RuntimeError("C64 requires all 8 real dynamic VB/IB Bridge readbacks")
+            frames={}
+            for idx, indexed, uploads, color, pixels_hash in matches:
+                number=int(idx)
+                if number in frames or int(indexed)!=(number&1):
+                    raise RuntimeError("C64 duplicate/misaligned cycle")
+                if int(color)!=4753 or int(uploads)!=19:
+                    raise RuntimeError("C64 raster shape mismatch")
+                frames[number]={"colored":int(color),"uploads":int(uploads),"hash":pixels_hash}
+            if set(frames)!=set(range(8)):
+                raise RuntimeError("C64 missing D3D9 Reset lifecycle frames")
+            if "C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_BARRIER_PASS" not in proc.stdout:
+                raise RuntimeError("C64 actual Client/Host Reset did not return")
+            if "C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_RECREATE_DRAW_PASS" not in proc.stdout:
+                raise RuntimeError("C64 real Bridge lifecycle did not finish")
+            logs=logs_under(root)
+            row["observed_logs"]=list(logs)
+            host_logs={name:content for name,content in logs.items()
+                       if name.lower().replace("\\","/").endswith("/bridge-host-x64.log")}
+            session_logs={name:content for name,content in logs.items()
+                          if name.lower().replace("\\","/").endswith("/session-info.txt")}
+            row["host_log_paths"]=list(host_logs)
+            row["host_session_paths"]=list(session_logs)
+            if len(host_logs)!=1:
+                raise RuntimeError(f"C64 expected exactly ONE actual x64 Host log; got {list(host_logs)}")
+            if len(session_logs)!=1 or not any(
+                "role=host-x64 " in value and "bits=64" in value
+                for value in session_logs.values()):
+                raise RuntimeError("C64 no actual x64 Host startup/PID entry in session-info.txt")
+            host_text=next(iter(host_logs.values()))
+            if ("Non-RTX standard d3d9vk_x64.dll loaded" not in host_text or
+                "L4D2 backend:" not in host_text):
+                raise RuntimeError("C64 actual x64 Host did not load custom DXVK backend")
+            row["direct_pre_reset"]=DIRECT in host_text
+            row["direct_post_reset"]=POST_RESET in host_text
+            print("C64_VERIFIED_REAL_X64_HOST mode="+mode+
+                  " pre="+str(row["direct_pre_reset"])+
+                  " post="+str(row["direct_post_reset"]),flush=True)
+            if row["direct_pre_reset"]!=enabled or row["direct_post_reset"]!=enabled:
+                raise RuntimeError(
+                    f"C64 real Host v5 multi-Unlock receipt mismatch mode={mode} "
+                    f"pre={row['direct_pre_reset']} post={row['direct_post_reset']}")
+            # Strict actual x64 Host receipts: C63 must submit all 152
+            # original Unlocks in exactly eight batches of 19; only C66
+            # may reduce actual DXVK buffer writes to 16 (2 per cycle).
+            summary = re.search(
+                r"C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches=(\d+) "
+                r"updates=(\d+) bytes=(\d+) multi=(\d+) "
+                r"singleton=(\d+) max_batch=(\d+)", host_text)
+            if enabled:
+                if not summary or tuple(map(int, summary.groups())) != (8,152,736,8,0,19):
+                    raise RuntimeError("C66 real Host 152-in-8 batches missing")
+                row["c63_summary"]=list(map(int,summary.groups()))
+            elif summary:
+                raise RuntimeError("C66 ordinary Host accidentally used C63")
+            c66_pre="C66_REAL_HOST_PRE_RESET_19_TO_2_V5_PASS" in host_text
+            c66_post="C66_REAL_HOST_POST_RESET_19_TO_2_V5_PASS" in host_text
+            row["c66_pre"]=c66_pre
+            row["c66_post"]=c66_post
+            merged_stats=re.search(
+                r"C66_REAL_HOST_MERGED_UPLOAD_SUMMARY original_writes=(\d+) "
+                r"actual_writes=(\d+) merged_batches=(\d+) fallback_batches=(\d+)",
+                host_text)
+            if merged:
+                if not(c66_pre and c66_post and merged_stats and
+                       tuple(map(int,merged_stats.groups()))==(152,16,8,0)):
+                    raise RuntimeError("C66 real Host 19-to-2 per-batch reduction "
+                        "was not proven before and after Reset")
+                row["c66_summary"]=list(map(int,merged_stats.groups()))
+            elif c66_pre or c66_post or merged_stats:
+                raise RuntimeError("C66 optimization used without explicit opt-in")
+            row["frames"]=frames
+            row["success"]=True
+        except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
+            row["error"]=str(e)
+            print("C64_REAL_BRIDGE_LIFECYCLE_FAIL",mode,str(e),flush=True)
+        finally:
+            receipts.append(row)
+            (out/"c66-results.json").write_text(json.dumps(receipts,indent=2)+"\n",encoding="utf-8")
+        if not row["success"]:
+            raise RuntimeError("C64 real Bridge lifecycle failed "+mode)
+    baseline=receipts[0]["frames"]
+    for receipt in receipts[1:]:
+        unequal=[n for n in range(8) if baseline[n]!=receipt["frames"][n]]
+        if unequal:
+            (out/"c66-hash-mismatch.json").write_text(
+                json.dumps({"mode":receipt["mode"],"frames":{str(n):[
+                    baseline[n],receipt["frames"][n]] for n in unequal}},indent=2)+"\n",
+                encoding="utf-8")
+            raise RuntimeError("C66 full-pixel mismatches: "+str(unequal))
+    for n in range(8):
+        print(f"C66_FULL_FRAME_HASH_PARITY_PASS cycle={n} "
+              f"hash={baseline[n]['hash']} colored={baseline[n]['colored']}",flush=True)
+    print("C66_REAL_BRIDGE_152_TO_16_DYNAMIC_VB_IB_UPLOAD_RESET_PARITY_PASS",
+          flush=True)
+
+
+if __name__ == "__main__":
+    main()
