@@ -6,6 +6,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/c61_bridge_receiver_contract.h'
       - 'experiments/ipc-3.0/dxvk-direct/c61_host_texture_snapshot_contract.h'
       - 'tests/ipc-3.0/dxvk-direct/test_c61_texture_abi_contract.cpp'
+      - 'scripts/prepare_c61_dxvk_texture_unlocked.py'
       - '.github/workflows/ipc-3-c61-texture-contract.yml'
   workflow_dispatch:
 permissions:
@@ -34,3 +35,40 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C61 C++ contract compile failed' }
           & ./c61_texture_contract.exe
           if ($LASTEXITCODE -ne 0) { throw 'C61 v4 texture IDs, lifetime, malformed packet or v3 ABI test failed' }
+  pinned-dxvk-texture-setter-source-extraction:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 167f9de161a4f1b71a5e53f6202ac3d241952ae1
+          path: dxvk-c61
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: C61 exact original DXVK texture setter single-lock source seam
+        shell: bash
+        run: |
+          set -euo pipefail
+          python ldb/scripts/prepare_c61_dxvk_texture_unlocked.py --dxvk ./dxvk-c61 --manifest ./c61-texture-extraction.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path('c61-texture-extraction.json').read_text())
+          assert m['abi']==4 and m['v3_export_modified'] is False and m['runtime_enabled'] is False
+          s=Path('dxvk-c61/src/d3d9/d3d9_device.cpp').read_text()
+          assert s.count('HRESULT D3D9DeviceEx::C61SetStateTextureUnlocked(')==1
+          assert s.count('return C61SetStateTextureUnlocked(StateSampler,pTexture);')==1
+          print('C61_PINNED_DXVK_TEXTURE_SETTER_SOURCE_EXTRACTION_CONTRACT_PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c61-TEXTURE-EXTRACTION-SOURCE-NOT-RUNTIME-${{ github.run_id }}
+          path: c61-texture-extraction.json
+          if-no-files-found: warn
