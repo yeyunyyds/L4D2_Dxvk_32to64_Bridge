@@ -41,9 +41,11 @@ static const bool gM73RouteProof=[] {
 }();""",
     )
 
-    # Real scalar handler entry: not merely a Client-side Draw request, not
-    # a pixel/readback guess, and not a v3 receiver failure. DrawUP is counted
-    # separately because the current v3 path does not support user pointers.
+    # Two separate *actual* Host Draw handlers exist:
+    # (1) the bridge's Native scalar fast-handler, when Native packets do not
+    #     match a complete direct-DXVK Draw prefix;
+    # (2) the original generic command switch (including DrawUP variants).
+    # Count BOTH paths; neither should run for a native-v3 consumed Draw.
     scalar_cases = [
         ("IDirect3DDevice9Ex_DrawPrimitive", "DRAW"),
         ("IDirect3DDevice9Ex_DrawIndexedPrimitive", "INDEXED_DRAW"),
@@ -57,6 +59,23 @@ static const bool gM73RouteProof=[] {
 #if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         // Scalar handlers compile in the x86 Client too: audit globals
         // only exist in the x64 Host experimental direct-path build.
+        if(gM73RouteProof)
+          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+            ? "M73_SCALAR_ROUTE_POST_RESET_{label}"
+            : "M73_SCALAR_ROUTE_PRE_RESET_{label}");
+#endif"""
+        updated = once(updated, seam, replacement)
+
+    # The existing Native scalar callback executes an ordinary Host COM
+    # Draw without entering the original generic command switch. Without
+    # these two receipts, the M73 baseline falsely reports zero Draws.
+    for opcode, label in [
+        ("IDirect3DDevice9Ex_DrawPrimitive", "DRAW"),
+        ("IDirect3DDevice9Ex_DrawIndexedPrimitive", "INDEXED_DRAW"),
+    ]:
+        seam = f"}} else if(command==Commands::{opcode}) {{"
+        replacement = f"""}} else if(command==Commands::{opcode}) {{
+#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         if(gM73RouteProof)
           Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
             ? "M73_SCALAR_ROUTE_POST_RESET_{label}"
@@ -84,7 +103,7 @@ static const bool gM73RouteProof=[] {
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "overlay-manifest.json").write_text(
         json.dumps({key: manifest[key]}, indent=2) + "\n", encoding="utf-8")
-    print("M73_REAL_HOST_OPT_IN_DRAW_ROUTE_AUDIT_OVERLAY_PASS", 5)
+    print("M73_REAL_HOST_OPT_IN_DRAW_ROUTE_AUDIT_OVERLAY_PASS", 7)
 
 
 if __name__ == "__main__":
