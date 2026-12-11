@@ -37,6 +37,11 @@ def fake_host(mode,cycles=2,draws=3):
         prefix += [s4.M71_POST]* (cycles//2)
         prefix += ["C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS",
                    "C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS"]
+        prefix += ["M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED"]*(cycles//2)
+        prefix += ["M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED"]*(cycles//2)
+    else:
+        prefix += ["M73_SCALAR_ROUTE_PRE_RESET_DRAW"]*(cycles*draws//2)
+        prefix += ["M73_SCALAR_ROUTE_POST_RESET_INDEXED_DRAW"]*(cycles*draws//2)
     if mode in s4.EXTRA:
         prefix += [f"C66_REAL_HOST_MERGED_UPLOAD_SUMMARY original_writes={cycles*draws*19} "
                    f"actual_writes={cycles*draws*2} merged_batches={cycles*draws} fallback_batches=0"]
@@ -87,6 +92,25 @@ class ProxyRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(s4.EvidenceError,"without opt-in"):
             s4.parse_host(fake_host("ordinary-host")+"\n"+s4.M71_PRE,
                           "role=host-x64 bits=64","ordinary-host",2,3)
+
+    def test_m73_direct_route_never_scalar_replays(self):
+        text=fake_host("direct-draw-upload-v5")
+        with self.assertRaisesRegex(s4.EvidenceError,"M73 direct"):
+            s4.parse_host(text+"M73_SCALAR_ROUTE_POST_RESET_DRAW\n",
+               "role=host-x64 bits=64","direct-draw-upload-v5",2,3)
+        with self.assertRaisesRegex(s4.EvidenceError,"M73 direct"):
+            s4.parse_host(text.replace(
+                 "M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED",""),
+               "role=host-x64 bits=64","direct-draw-upload-v5",2,3)
+
+    def test_m73_ordinary_and_v5_counts_are_real_handler_entries(self):
+        original=fake_host("ordinary-host")
+        proof=s4.parse_host(original,"role=host-x64 bits=64","ordinary-host",2,3)
+        self.assertEqual(6,sum(proof['route_audit'][key] for key in
+                              ('scalar_draws_pre_reset','scalar_draws_post_reset')))
+        with self.assertRaisesRegex(s4.EvidenceError,"M73 ordinary"):
+            s4.parse_host(original.replace("M73_SCALAR_ROUTE_PRE_RESET_DRAW\n","",1),
+               "role=host-x64 bits=64","ordinary-host",2,3)
 
     def test_host_unlock_loss_and_invalid_merge_rejected(self):
         with self.assertRaisesRegex(s4.EvidenceError,"account"):
@@ -170,6 +194,7 @@ class ProxyRunnerTests(unittest.TestCase):
         self.assertEqual("1",env["LDB_C51_DXVK_RESOURCES"])
         self.assertEqual("1",env["LDB_C63_BUFFER_UPLOAD_V5"])
         self.assertEqual("0",env["LDB_C66_MERGE_UPLOAD_V5"])
+        self.assertEqual("1",env["LDB_M73_ROUTE_PROOF"])
 
 if __name__=="__main__":
     unittest.main()
