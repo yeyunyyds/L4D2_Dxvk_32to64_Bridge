@@ -104,6 +104,21 @@ void addConstant(std::vector<uint8_t>& b,uint16_t op,uint32_t& uid,
   std::memcpy(b.data()+off+sizeof(rec),prefix,8);
   std::memcpy(b.data()+off+sizeof(rec)+8,data,16);
 }
+void addConstantRange(std::vector<uint8_t>& b,uint16_t op,
+                      uint32_t& uid,uint32_t start,
+                      const float* values,uint32_t count) {
+  require(ldb_s1v5::isConst(op) && values && count &&
+          count<=ldb_s1v5::MaxConstVec,
+          "S1 bounded native shader constant range required");
+  const uint32_t size=8+16*count;
+  const ldb_s1v5::Record header{op,ldb_c45::NativeLane,uid++,Object,size};
+  const size_t at=b.size();
+  b.resize(at+sizeof(header)+size);
+  const uint32_t prefix[2]{start,count};
+  std::memcpy(b.data()+at,&header,sizeof(header));
+  std::memcpy(b.data()+at+sizeof(header),prefix,8);
+  std::memcpy(b.data()+at+sizeof(header)+8,values,16*count);
+}
 std::vector<uint32_t> pixels(IDirect3DDevice9* device,
                              IDirect3DSurface9* rt,IDirect3DSurface9* sys) {
   check(device->GetRenderTargetData(rt,sys),"GetRenderTargetData");
@@ -365,6 +380,63 @@ void run(HMODULE module) {
                    "S1 rejects trailing garbage before prefix effects");
       std::printf("S1_REAL_DXVK_V5_ADVERSARIAL_ZERO_SIDE_EFFECT_PASS "
                   "cycle=%u cases=9\\n",cycle);
+      // S1 2.0: preserve overlapping shader constant write order inside
+      // one DXVK-locked batch, including a maximum-sized native record.
+      // The 14-vector c5..c18 upload deliberately puts the WRONG value at
+      // c5; a later c5 overwrite must win before Draw, while c18 survives.
+      float span[4*ldb_s1v5::MaxConstVec]{};
+      for(uint32_t r=0;r<ldb_s1v5::MaxConstVec;++r) {
+        span[r*4]=static_cast<float>(r+1)/32.f;
+        span[r*4+3]=1.f;
+      }
+      std::memcpy(span,wrongShift,16);
+      uint32_t overlapUid=700+cycle*32;
+      std::vector<uint8_t> overlap;
+      add(overlap,ldb_c50::RenderState,overlapUid,{D3DRS_ZENABLE,FALSE});
+      add(overlap,ldb_c50::RenderState,overlapUid,{D3DRS_CULLMODE,D3DCULL_NONE});
+      add(overlap,ldb_c50::RenderState,overlapUid,{D3DRS_LIGHTING,FALSE});
+      add(overlap,ldb_c50::SamplerState,overlapUid,{0,D3DSAMP_MINFILTER,D3DTEXF_POINT});
+      add(overlap,ldb_c51::StreamSource,overlapUid,{0,21,0,sizeof(Vertex)});
+      add(overlap,ldb_c51::Indices,overlapUid,{22});
+      add(overlap,ldb_c51::VertexShader,overlapUid,{31});
+      add(overlap,ldb_c51::PixelShader,overlapUid,{32});
+      addConstantRange(overlap,ldb_s1v5::VertexConstF,overlapUid,
+                       5,span,ldb_s1v5::MaxConstVec);
+      addConstant(overlap,ldb_s1v5::VertexConstF,overlapUid,5,shift);
+      addConstant(overlap,ldb_s1v5::PixelConstF,overlapUid,2,tint);
+      add(overlap,ldb_c50::DrawIndexedPrimitive,overlapUid,
+          {D3DPT_TRIANGLELIST,0,0,3,0,1});
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "S1 max-vector-overlap clear");
+      check(d->BeginScene(),"S1 max-vector-overlap begin");
+      uint32_t overlapExecuted=0;
+      const auto overlapStatus=receiver->submit(d.p,Object,overlap.data(),
+          static_cast<uint32_t>(overlap.size()),12,refs,4,results,16,
+          &overlapExecuted);
+      require(overlapStatus==ldb_s1v5::Status::Ok && overlapExecuted==12,
+              "S1 maximum-range and overlapping native VS constants failed");
+      for(uint32_t i=0;i<12;++i)
+        require(results[i].uid==700+cycle*32+i &&
+                SUCCEEDED(static_cast<HRESULT>(results[i].hresult)),
+                "S1 bounded overlap UID/HRESULT mismatch");
+      check(d->EndScene(),"S1 max-vector-overlap end");
+      require(pixels(d.p,rt.p,sys.p)==baseline,
+              "S1 overlapping native shader constants changed final pixels");
+      float finalC5[4]{},finalC18[4]{};
+      check(d->GetVertexShaderConstantF(5,finalC5,1),
+            "S1 overlap c5 readback");
+      check(d->GetVertexShaderConstantF(18,finalC18,1),
+            "S1 overlap c18 readback");
+      require(std::memcmp(finalC5,shift,16)==0 &&
+              std::memcmp(finalC18,span+13*4,16)==0,
+              "S1 ordered overlap or last vector was not preserved");
+      // Restore the deliberate wrong-value sentinel for the subsequent
+      // malformed-preflight and no-partial-state tests.
+      check(d->SetVertexShaderConstantF(5,wrongShift,1),
+            "S1 restore wrong VS sentinel after overlapping test");
+      check(d->SetPixelShaderConstantF(2,wrongTint,1),
+            "S1 restore wrong PS sentinel after overlapping test");
+      std::printf("S1_REAL_DXVK_V5_CONST_OVERLAP_MAX14_PASS cycle=%u\\n",cycle);
       // A tampered constant count must be rejected BEFORE the first opcode.
       auto malformed=native;
       cursor=0;
