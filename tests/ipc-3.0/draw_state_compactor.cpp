@@ -179,6 +179,82 @@ static void randomizedStateEquivalence() {
               static_cast<unsigned long long>(totalOutput),
               static_cast<unsigned long long>(removed));
 }
+static Event preUidBarrier(Action a, uint32_t device, uint64_t trace) {
+  auto e = barrier(a, device, trace);
+  e.transport_uid_reserved = false;
+  return e;
+}
+static void orderedPublicationContract() {
+  const std::vector<Event> input{state(7, 10, 1, 11), state(7, 11, 8, 12),
+    state(7, 10, 2, 13), preUidBarrier(Action::Draw, 7, 14),
+    preUidBarrier(Action::Query, 7, 15), state(7, 10, 3, 16)};
+  for (bool enable : {false, true}) {
+    PreUidOrderedPublisher publisher(enable, 64, 101);
+    std::vector<NumberedEvent> out;
+    auto sink = [&](const NumberedEvent& e) { out.push_back(e); };
+    for (const auto& e : input) publisher.submit(e, sink);
+    publisher.finish(sink);
+    check(out.size() == (enable ? 5u : 6u), "pre-UID output count");
+    std::vector<Event> events;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      check(out[i].transport_uid == 101 + i, "transport UID gap or reorder");
+      events.push_back(out[i].event);
+    }
+    check(observe(input) == observe(events), "numbering changed observable state");
+    onlyBarriersAndSurvivors(input, events);
+    check(publisher.nextUid() == 101 + out.size() && !publisher.poisoned(),
+          "publisher successful accounting");
+    if (!enable)
+      for (std::size_t i = 0; i < input.size(); ++i)
+        check(same(input[i], events[i]), "disabled publisher changed input");
+    bool rejected = false;
+    try { publisher.submit(input.front(), sink); }
+    catch (const std::logic_error&) { rejected = true; }
+    check(rejected, "accepted after finish");
+  }
+}
+static void publicationFailureContract() {
+  PreUidOrderedPublisher publisher(true, 64, 1);
+  unsigned attempts = 0;
+  auto sink = [&](const NumberedEvent&) {
+    if (++attempts == 2) throw std::runtime_error("ambiguous partial publication");
+  };
+  publisher.submit(state(1, 1, 1, 1), sink);
+  publisher.submit(state(1, 2, 2, 2), sink);
+  bool failed = false;
+  try { publisher.submit(preUidBarrier(Action::Draw, 1, 3), sink); }
+  catch (const std::runtime_error&) { failed = true; }
+  check(failed && publisher.poisoned() && attempts == 2, "partial publication did not poison");
+  bool rejected = false;
+  try { publisher.finish(sink); }
+  catch (const std::logic_error&) { rejected = true; }
+  check(rejected && attempts == 2, "retried ambiguous publication");
+  rejected = false;
+  try { publisher.submit(state(1, 1, 3, 4), sink); }
+  catch (const std::logic_error&) { rejected = true; }
+  check(rejected && attempts == 2, "accepted input after failure");
+
+  PreUidOrderedPublisher mixed;
+  rejected = false;
+  try { mixed.submit(barrier(Action::Query, 1, 1), sink); }
+  catch (const std::invalid_argument&) { rejected = true; }
+  check(rejected && mixed.poisoned() && attempts == 2, "accepted pre-reserved UID");
+
+  PreUidOrderedPublisher exhausted(false, 64, UINT64_MAX);
+  rejected = false;
+  try { exhausted.submit(preUidBarrier(Action::Draw, 1, 1), sink); }
+  catch (const std::overflow_error&) { rejected = true; }
+  check(rejected && exhausted.poisoned() && attempts == 2, "UID overflow reached sink");
+
+  PreUidOrderedPublisher finalFlush(true);
+  finalFlush.submit(state(1, 1, 1, 1), sink);
+  auto badSink = [](const NumberedEvent&) { throw std::runtime_error("final flush failed"); };
+  failed = false;
+  try { finalFlush.finish(badSink); }
+  catch (const std::runtime_error&) { failed = true; }
+  check(failed && finalFlush.poisoned(), "final flush did not poison");
+  std::puts("C37_PRE_UID_ORDERED_PUBLICATION_PASS");
+}
 int main() {
   try {
     simpleCases();
@@ -186,6 +262,8 @@ int main() {
     deniedAdmission();
     separateDevicesAndCapacity();
     randomizedStateEquivalence();
+    orderedPublicationContract();
+    publicationFailureContract();
     return 0;
   } catch (const std::exception& err) {
     std::fprintf(stderr, "C36_DRAW_STATE_COMPACTOR_FAIL %s\n", err.what());
