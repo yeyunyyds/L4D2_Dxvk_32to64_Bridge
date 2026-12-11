@@ -42,10 +42,6 @@ class C46ReceiptTests(unittest.TestCase):
                   {"protocol_source_sha256":"broken"})
         for patch in variants:
             bad=dict(self.receipt);bad.update(patch)
-            if patch.get("protocol_source_sha256")=="broken":
-                # A broken string does not create a valid cryptographic build
-                # identity in the eventual C46 package.
-                continue
             with self.subTest(patch=patch):
                 with self.assertRaises(ValueError):c46.freeze(bad,self.files)
         mismatched=dict(self.files);mismatched[c46.QUEUE]=b"bad"
