@@ -117,7 +117,10 @@ def do():
     if(proof && count>1) {
       Logger::info("C63_REAL_HOST_V5_MULTI_UNLOCK_BATCH_PASS count="+
         std::to_string(count)+" bytes="+std::to_string(bytes));
-      static std::atomic<bool> afterResetLogged{false};
+      static std::atomic<bool> beforeResetLogged{false},afterResetLogged{false};
+      if(!gC55RealHostResetSeen.load(std::memory_order_acquire) &&
+         !beforeResetLogged.exchange(true,std::memory_order_relaxed))
+        Logger::info("C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS");
       if(gC55RealHostResetSeen.load(std::memory_order_acquire) &&
          !afterResetLogged.exchange(true,std::memory_order_relaxed))
         Logger::info("C63_REAL_HOST_POST_RESET_V5_MULTI_UNLOCK_BATCH_PASS");
