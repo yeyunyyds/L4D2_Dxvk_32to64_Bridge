@@ -12,7 +12,7 @@ from analyze_bridge_replay_costs import split
 
 def snap(s, tick, bytes_, calls, partial=False):
     head = (f"L4D2_API_WAIT_SUMMARY snapshot={s} role=host pid=42 "
-            f"tick_ms={tick} frequency=1000000 commands=0 dropped_threads=0 schema=3\n")
+            f"tick_ms={tick} frequency=1000000 commands=0 dropped_threads=0 schema=3 host_buffer_probe=1\n")
     buffers = (f"L4D2_API_WAIT_BUFFER snapshot={s} tid=77 kind=vertex "
                f"calls={calls} declared_bytes={bytes_} b0=0 b1_64={calls} "
                f"b65_256=0 b257_1024=0 b1025_4096=0 "
@@ -40,6 +40,7 @@ class Candidate30Tests(unittest.TestCase):
     def test_uploaded_bytes_and_spans_delta(self):
         host = analyze_api_wait.report(self.p)
         self.assertEqual(host["end_snapshot"], 2)
+        self.assertTrue(host["host_buffer_histogram_capable"])
         self.assertEqual(len(host["host_buffer_uploads"]), 1)
         upload = host["host_buffer_uploads"][0]
         self.assertEqual(upload["calls"], 6)
@@ -59,11 +60,19 @@ class Candidate30Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyze_api_wait.report(self.p)
 
+    def test_probe_header_cannot_change_mid_interval(self):
+        self.p.write_text(snap(1, 1000, 0, 0) +
+                          snap(2, 2000, 0, 0).replace("host_buffer_probe=1", "host_buffer_probe=0"))
+        with self.assertRaisesRegex(ValueError, "schema/probe capability changed"):
+            analyze_api_wait.report(self.p)
+
     def test_missing_histogram_in_legacy_log_is_valid(self):
         legacy = (snap(1, 1000, 128, 2) + snap(2, 2000, 512, 8)).replace(
             "L4D2_API_WAIT_BUFFER ", "IGNORED_BUFFER ")
-        self.p.write_text(legacy)
-        self.assertEqual(analyze_api_wait.report(self.p)["host_buffer_uploads"], [])
+        self.p.write_text(legacy.replace("schema=3 host_buffer_probe=1", "schema=2"))
+        record = analyze_api_wait.report(self.p)
+        self.assertEqual(record["host_buffer_uploads"], [])
+        self.assertFalse(record["host_buffer_histogram_capable"])
 
 if __name__ == "__main__":
     unittest.main()
