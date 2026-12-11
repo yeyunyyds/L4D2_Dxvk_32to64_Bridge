@@ -15,6 +15,7 @@ on:
       - 'scripts/build_ipc_full.ps1'
       - 'scripts/package_ipc_full.py'
       - 'tests/test_c53_receipt.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_c56_host_resource_epoch.cpp'
       - 'docs/IPC-3.0-CANDIDATE53-HOST-SNAPSHOT.md'
       - '.github/workflows/ipc-3-c53-host-snapshot.yml'
   workflow_dispatch:
@@ -33,6 +34,25 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tests -p test_c53_receipt.py -v
+      - name: C56 shared Host resource map release, reuse and Reset tests (x64 MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $root = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) { throw 'C56 x64 compiler not available' }
+          $devcmd = Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          $variables = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C56 x64 MSVC environment bootstrap failed' }
+          foreach ($line in $variables) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /DNOMINMAX /I experiments/ipc-3.0/dxvk-direct /Fe:c56_host_resource_epoch.exe tests/ipc-3.0/dxvk-direct/test_c56_host_resource_epoch.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C56 actual shared C53 Host lookup source failed x64 compile' }
+          & ./c56_host_resource_epoch.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C56 Host map same-ID reuse, Release or Reset semantic test failed' }
 
   matched-host-compile:
     runs-on: windows-2022
