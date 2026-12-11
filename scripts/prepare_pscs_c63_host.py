@@ -60,15 +60,22 @@ def do():
     return GetEnvironmentVariableA("LDB_C63_BUFFER_UPLOAD_V5",value,
         sizeof(value))==1 && value[0]=='1';
   }();
+  // Resolve DXVK's v5 capability once per backend DLL load, NOT on each
+  // of potentially 100k tiny Unlock records/second.
+  HMODULE c63ResolvedModule=nullptr;
+  const ldb_c62::Receiver* c63ResolvedReceiver=nullptr;
   auto c63Receiver=[&]()->const ldb_c62::Receiver* {
     if(!c63Requested || !ghModule ||
        l4d2_api_wait::enabled.load(std::memory_order_relaxed))
       return nullptr;
-    const auto query=reinterpret_cast<ldb_c62::Query>(
-       GetProcAddress(ghModule,"LdbDxvkQueryBufferUploadsV5"));
-    if(!query)return nullptr;
-    const auto* value=query(ldb_c62::Abi,ldb_c62::Fingerprint);
-    return ldb_c62::compatible(value)?value:nullptr;
+    if(c63ResolvedModule!=ghModule) {
+      c63ResolvedModule=ghModule;
+      const auto query=reinterpret_cast<ldb_c62::Query>(
+         GetProcAddress(ghModule,"LdbDxvkQueryBufferUploadsV5"));
+      const auto* value=query?query(ldb_c62::Abi,ldb_c62::Fingerprint):nullptr;
+      c63ResolvedReceiver=ldb_c62::compatible(value)?value:nullptr;
+    }
+    return c63ResolvedReceiver;
   };
   ldb_c63::Pending c63Pending;
   auto c63Flush=[&]()->bool {
