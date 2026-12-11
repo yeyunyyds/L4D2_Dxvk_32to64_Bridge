@@ -34,6 +34,9 @@ struct Record {
   uint32_t payloadBytes=0;     // actual observed data, NOT inferred on wire
   uint32_t wireBytes=0;        // actual published wire payload/framing
   uint32_t resourceId=0, resourceEpoch=0; // resource identity for Texture
+  // Never infer physical IPC bytes from a command's logical payload.
+  // Only true when per-record wireBytes was independently measured.
+  bool wireMeasured=false;
 };
 struct Metric {
   uint64_t samples=0,totalNs=0,minNs=0,maxNs=0;
@@ -50,6 +53,8 @@ struct Snapshot {
   uint64_t originalApiCalls=0,existingClientSkipped=0;
   uint64_t publicationAttempts=0,actualPublished=0,failedAttempts=0;
   uint64_t publishedPayloadBytes=0,publishedWireBytes=0;
+  uint64_t wireRecordsMeasured=0,wireRecordsUnknown=0;
+  uint64_t physicalPublishedBlocks=0,physicalPublishedBytes=0;
   uint64_t shaderPublished=0,texturePublished=0,draws=0,presents=0;
   uint64_t candidateTextureSuperseded=0,identicalTextureRebinds=0;
   uint64_t verifiedSafeToSuppress=0; // explicitly always 0: no proof
@@ -134,6 +139,13 @@ public:
   void forced(ForceReason reason) noexcept {
     ++snap_.forced[static_cast<size_t>(reason)];
   }
+  // Report physically committed IPC block bytes (including real framing).
+  // Must be hooked at the original shared-block publish boundary; never
+  // multiply a logical record size by a presumed header/padding constant.
+  void physicalPublish(uint32_t actualBytes) noexcept {
+    ++snap_.physicalPublishedBlocks;
+    snap_.physicalPublishedBytes+=actualBytes;
+  }
   void cost(Cost kind,uint64_t nanoseconds) noexcept {
     snap_.costs[static_cast<size_t>(kind)].add(nanoseconds);
   }
@@ -142,7 +154,10 @@ public:
   void published(const Record& r) {
     ++snap_.publicationAttempts;++snap_.actualPublished;
     snap_.publishedPayloadBytes+=r.payloadBytes;
-    snap_.publishedWireBytes+=r.wireBytes;
+    if(r.wireMeasured) {
+      snap_.publishedWireBytes+=r.wireBytes;
+      ++snap_.wireRecordsMeasured;
+    }else ++snap_.wireRecordsUnknown;
     if(haveUid_&&r.uid!=lastUid_+uint32_t(1)) {
       ++snap_.uidGaps;fence(Fence::UidGap);
     }
