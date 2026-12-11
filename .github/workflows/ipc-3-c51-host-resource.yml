@@ -1,0 +1,84 @@
+name: IPC 3.0 C51 matched x64 Host direct-DXVK Resource→Draw compile
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/prepare_pscs_c46_host.py'
+      - 'scripts/prepare_pscs_c46_receipt.py'
+      - 'scripts/prepare_pscs_c50_host.py'
+      - 'scripts/prepare_pscs_c51_host.py'
+      - 'scripts/prepare_pscs_c51_receipt.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/build_ipc_full.ps1'
+      - 'scripts/package_ipc_full.py'
+      - 'tests/test_c51_receipt.py'
+      - '.github/workflows/ipc-3-c51-host-draw.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_c51_receipt.py -v
+
+  matched-host-compile:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Prepare Native+C46 borrowed reader then C51 direct Draw Host
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'bridge prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'fixture support' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'native overlay' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C46 Host overlay' }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C50 Host Draw overlay' }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C51 Host Resource overlay' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'source identity' }
+          python scripts/prepare_pscs_c51_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C51 Draw Host receipt' }
+      - name: Compile x64 Host direct Draw and unmodified x86 Client/x86 Host
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Verify actual x64 Host compile flags, exact v3 resource capability and build SHA-256
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('dist/pscs-native-c51-dxvk-resource-host'); r=json.loads((p/'BUILD-INFO.json').read_text()); assert r['build_id'].startswith('ldb-pscs-c51-resource+') and r['dxvk_receiver_abi']=='LdbDxvkQueryResourceDrawBatchV3' and r['host_resource_compiler_verified'] and r['source_commit']=='${{ github.sha }}' and r['distribution']=='experimental' and r['host_direct_compiler_verified'] and not r['gameplay_validated'] and r['direct_backend_default_enabled'] is False; assert len(r['files'])==3 and all(hashlib.sha256((p/k).read_bytes()).hexdigest()==v for k,v in r['files'].items()); print('C51_MATCHED_DRAW_HOST_COMPILE_PASS',r['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'C51 matched PE role and compiler verification' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c51-HOST-DRAW-EVIDENCE-NOT-FOR-GAME-${{ github.run_id }}
+          path: |
+            work/pscs-c51-host/
+            work/ipc-full-build.json
+            dist/pscs-native-c51-dxvk-resource-host/BUILD-INFO.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
