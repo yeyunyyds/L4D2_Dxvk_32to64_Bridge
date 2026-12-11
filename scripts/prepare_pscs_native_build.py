@@ -23,13 +23,16 @@ SOURCE_FILES=(
     "src/client/d3d9_device.cpp",
     "src/server/main.cpp",
 )
+# Separate optional C46 Host overlay; never change the baseline identity.
+C46_FILES=("src/util/ipc_full/c45_bridge_receiver.h",)
 FROZEN="70bb218ddc62d4ec70d26ee6470884627195e7a5"
 def main():
     subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
                     "patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
     overlay=json.loads(MANIFEST.read_text(encoding="utf-8"))
     source_hashes={}
-    for rel in SOURCE_FILES:
+    extra=tuple(x for x in C46_FILES if (BRIDGE/x).is_file())
+    for rel in SOURCE_FILES+extra:
         p=BRIDGE/rel
         key=p.relative_to(ROOT).as_posix()
         digest=hashlib.sha256(p.read_bytes()).hexdigest()
