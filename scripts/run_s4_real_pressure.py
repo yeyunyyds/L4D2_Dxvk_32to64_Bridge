@@ -135,10 +135,12 @@ def parse_host(text, session, mode, cycles, draws):
     # proxy: a successful DXVK v3 accept vs public D3D9 scalar Draw.
     route_direct_pre = text.count("M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED")
     route_direct_post = text.count("M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED")
-    route_scalar_pre = sum(text.count("M73_SCALAR_ROUTE_PRE_RESET_" + n)
-        for n in ("DRAW", "INDEXED_DRAW", "DRAW_UP", "INDEXED_DRAW_UP"))
-    route_scalar_post = sum(text.count("M73_SCALAR_ROUTE_POST_RESET_" + n)
-        for n in ("DRAW", "INDEXED_DRAW", "DRAW_UP", "INDEXED_DRAW_UP"))
+    route_scalar_pre = len(re.findall(
+        r"\bM73_SCALAR_ROUTE_PRE_RESET_(?:DRAW|INDEXED_DRAW|DRAW_UP|INDEXED_DRAW_UP)\b",
+        text))
+    route_scalar_post = len(re.findall(
+        r"\bM73_SCALAR_ROUTE_POST_RESET_(?:DRAW|INDEXED_DRAW|DRAW_UP|INDEXED_DRAW_UP)\b",
+        text))
     route_scalar = route_scalar_pre + route_scalar_post
     if direct:
         require(pre >= cycles // 2 and post >= cycles // 2 and c54 and c55,
