@@ -241,6 +241,7 @@ jobs:
           name: c66-ACTUAL-152-TO-16-VB-IB-DXVK-RESET-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
+            c66-process-evidence/c67-performance.json
             c66-process-evidence/c66-hash-mismatch.json
             c66-process-evidence/**/L4D2BridgeLogs/
             ldb/work/pscs-c66-host/overlay-manifest.json
