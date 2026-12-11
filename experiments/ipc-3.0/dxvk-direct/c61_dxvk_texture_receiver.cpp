@@ -146,7 +146,7 @@ extern "C" __declspec(dllexport)
 const ldb_c61::ReceiverV4* __cdecl LdbDxvkQueryTextureDrawBatchV4(
     uint32_t abi,uint32_t fingerprint) {
   static const ReceiverV4 receiver{
-    sizeof(ReceiverV3),Abi,Fingerprint,0,
+    sizeof(ReceiverV4),Abi,Fingerprint,0,
     ldb_c50::RenderState,ldb_c50::SamplerState,
     ldb_c50::DrawPrimitive,ldb_c50::DrawIndexedPrimitive,
     ldb_c51::StreamSource,ldb_c51::Indices,
