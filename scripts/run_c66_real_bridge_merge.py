@@ -176,6 +176,50 @@ def main():
                 row["c66_summary"]=list(merge_counts)
             elif c66_pre or c66_post or merged_stats:
                 raise RuntimeError("C66 optimization used without explicit opt-in")
+            # C67: separate the CPU coalescer cost from synchronous DXVK
+            # submit time. The physical write count alone is NOT a speedup.
+            # Persist exact host-side counters without inventing missing
+            # measurements or imposing a synthetic FPS claim.
+            if merged:
+                diagnostic = re.search(
+                    r"C66_REAL_HOST_MERGED_UPLOAD_SUMMARY original_writes=(\\d+) "
+                    r"actual_writes=(\\d+) merged_batches=(\\d+) "
+                    r"fallback_batches=(\\d+) original_bytes=(\\d+) "
+                    r"actual_bytes=(\\d+) merge_cpu_ms=([0-9.]+) "
+                    r"dxvk_submit_ms=([0-9.]+)", host_text)
+                if not diagnostic:
+                    raise RuntimeError("C67 missing Host split CPU/DXVK timing and byte counters")
+                values = diagnostic.groups()
+                metrics = {
+                    "original_writes": int(values[0]),
+                    "actual_writes": int(values[1]),
+                    "merged_batches": int(values[2]),
+                    "fallback_batches": int(values[3]),
+                    "original_bytes": int(values[4]),
+                    "actual_bytes": int(values[5]),
+                    "merge_cpu_ms": float(values[6]),
+                    "dxvk_submit_ms": float(values[7]),
+                }
+                if (tuple(metrics[k] for k in
+                          ("original_writes","actual_writes",
+                           "merged_batches","fallback_batches")) !=
+                        merge_counts):
+                    raise RuntimeError("C67 Host merge counters disagree")
+                if (metrics["original_bytes"] != 736 or
+                        metrics["actual_bytes"] <= 0 or
+                        metrics["merge_cpu_ms"] < 0 or
+                        metrics["dxvk_submit_ms"] < 0):
+                    raise RuntimeError("C67 invalid Host byte/time measurement")
+                metrics["total_measured_ms"] = round(
+                    metrics["merge_cpu_ms"] + metrics["dxvk_submit_ms"], 6)
+                metrics["write_reduction_pct"] = round(
+                    100.0 * (1.0 - metrics["actual_writes"] /
+                             metrics["original_writes"]), 3)
+                metrics["byte_expansion_ratio"] = round(
+                    metrics["actual_bytes"] / metrics["original_bytes"], 6)
+                row["c67_host_performance"] = metrics
+                print("C67_REAL_HOST_COST_SPLIT " +
+                      json.dumps(metrics, sort_keys=True), flush=True)
             row["frames"]=frames
             row["success"]=True
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
@@ -186,6 +230,17 @@ def main():
             (out/"c66-results.json").write_text(json.dumps(receipts,indent=2)+"\n",encoding="utf-8")
         if not row["success"]:
             raise RuntimeError("C64 real Bridge lifecycle failed "+mode)
+    # Treat C67 as an accounting gate, not an FPS gate. Distinguish
+    # physical DXVK writes and bytes from CPU preparation time.
+    performance = receipts[2].get("c67_host_performance")
+    if not performance:
+        raise RuntimeError("C67 real merged Host performance receipt missing")
+    (out/"c67-performance.json").write_text(json.dumps({
+        "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
+        "host": performance,
+        "valid_full_frame_parity": False,
+        "fps_claim": False,
+    }, indent=2)+"\\n",encoding="utf-8")
     baseline=receipts[0]["frames"]
     for receipt in receipts[1:]:
         unequal=[n for n in range(8) if baseline[n]!=receipt["frames"][n]]
@@ -198,6 +253,15 @@ def main():
     for n in range(8):
         print(f"C66_FULL_FRAME_HASH_PARITY_PASS cycle={n} "
               f"hash={baseline[n]['hash']} colored={baseline[n]['colored']}",flush=True)
+    # Only after full-frame parity succeeded may the diagnostic artifact
+    # claim semantic parity across the three real process modes.
+    (out/"c67-performance.json").write_text(json.dumps({
+        "workload": "synthetic 8x19 dynamic VB/IB Unlock + Reset",
+        "host": performance,
+        "valid_full_frame_parity": True,
+        "fps_claim": False,
+    }, indent=2)+"\\n", encoding="utf-8")
+    print("C67_REAL_HOST_COST_ACCOUNTING_AND_PIXEL_PARITY_PASS",flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
               "original="+str(receipts[2]["c66_summary"][0])+
