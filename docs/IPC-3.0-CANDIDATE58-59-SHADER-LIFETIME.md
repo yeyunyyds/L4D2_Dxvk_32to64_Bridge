@@ -24,3 +24,9 @@ The original C54/C55 generic direct receipts alone cannot distinguish a VB/IB Dr
 
 The test runner requires both receipts in the real x64 Host log **only** for the opt-in v3 mode; both must be absent in the ordinary Host replay. The receipts are disabled unless `LDB_C59_NONNULL_SHADER_PROOF=1` and the direct v3 path itself is enabled; no main/release implementation changes. No combination of fixed-function Draw pixels and C54 generic receipts is now sufficient for C59.
 
+
+### Verified x86/x64 shader compiler prerequisite and destructor ordering
+
+[Fast Windows CI #48755527135](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48755527135) completed SUCCESS with all four receipts: `C58_REAL_MSVC_X64_SHADER_TEST_COMPILE_PASS`, `C58_HLSL_VS3_PS3_REAL_COMPILER_PASS`, `C59_REAL_MSVC_X86_SHADER_CLIENT_COMPILE_PASS`, `C59_X86_HLSL_VS3_PS3_REAL_COMPILER_PASS`. Both x64 and x86 builds compiled the actual original HLSL into legacy D3D9 shader tokens using the Windows D3DCompiler DLL and exited with process code zero. The first version of this check printed the HLSL success marker but then exited with a process failure: `FreeLibrary(d3dcompiler_47.dll)` was executed before `ID3DBlob` destructors, which invoked COM implementation code in an unloaded module. C58/C59 now release BOTH shader bytecode Blobs before unloading their compiler DLL in **both the compile-only and normal runtime paths**. Full paired-Bridge Shader Draw/Reset runtime remains a separate, mandatory gate.
+
+The [C53 matched Host CI #48754902803](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48754902803) also passed 3/3 jobs after the C59 strict same-batch Host receipt injection, including actual matched x64 Host and x86 roles. This verifies the Host logging source compiles; it does **not** replace the C59 live runtime proof.
