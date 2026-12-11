@@ -4,6 +4,10 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_c66_host.py'
+      - 'scripts/prepare_pscs_c68_host.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c68_host_owned_inplace.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
       - 'scripts/run_c66_real_bridge_merge.py'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - '.github/workflows/ipc-3-c66-real-bridge-merge.yml'
@@ -199,6 +203,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C66 C63 actual Host v5 aggregation overlay failed' }
           python ldb/scripts/prepare_pscs_c66_host.py
           if ($LASTEXITCODE -ne 0) { throw 'C66 source-locked x64 Host 19-to-2 coalescer overlay failed' }
+          python ldb/scripts/prepare_pscs_c68_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C68 source-locked x64 Host mutable-owned-arena overlay failed' }
           python ldb/scripts/prepare_pscs_native_build.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual matched Bridge source identity failed' }
           python ldb/scripts/prepare_pscs_c53_receipt.py
@@ -221,6 +227,10 @@ jobs:
           }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual 32-bit synthetic game compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c68_owned_arena.exe ldb/tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena CPU contract compile failed' }
+          & ./c68_owned_arena.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena preflight and byte parity failed' }
           python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
@@ -233,7 +243,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68
           if ($LASTEXITCODE -ne 0) { throw 'C66 real cross-process 152-to-16 actual DXVK writes or Reset pixels failed' }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -245,4 +255,5 @@ jobs:
             c66-process-evidence/c66-hash-mismatch.json
             c66-process-evidence/**/L4D2BridgeLogs/
             ldb/work/pscs-c66-host/overlay-manifest.json
+            ldb/work/pscs-c68-host/overlay-manifest.json
           if-no-files-found: warn
