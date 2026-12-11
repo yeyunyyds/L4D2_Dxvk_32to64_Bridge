@@ -158,34 +158,27 @@ def do():
                 raise RuntimeError("C63 source Unlock branch drift: "+short)
             p=source.index(start);q=source.index(end,p)
             oldcase=source[p:q]
-            if "memcpy(pbData, data, SizeToLock);" not in oldcase or "GetReaderChannel()" in oldcase:
-                raise RuntimeError("C63 expected legacy Host Unlock implementation changed")
-            resource="pVertexBuffer" if short=="Vertex" else "pIndexBuffer"
-            typed="IDirect3DVertexBuffer9" if short=="Vertex" else "IDirect3DIndexBuffer9"
+            var="pVertexBuffer" if short=="Vertex" else "pIndexBuffer"
             desc="D3DVERTEXBUFFER_DESC" if short=="Vertex" else "D3DINDEXBUFFER_DESC"
-            new=r"""      case IDirect3D@SHORT@Buffer9_Unlock:
-      {
-        GET_HND(pHandle);
-        PULL_U(OffsetToLock);
-        PULL_U(SizeToLock);
-        PULL_D(Flags);
-        const auto& @VAR@ = (@TYPE@*) gpD3DResources[pHandle];
-
-        // Read the old Client payload and its lifetime/flags exactly once.
-        // Host-owned copy is made immediately BEFORE end_read_data() can
-        // return PSCS credits or the Client can reuse SharedHeap storage.
-        void* data=nullptr;
-        if(Commands::IsDataReserved(rpcHeader.flags)) {
-          PULL_D(DataOffset);
-          data=DeviceBridge::Bridge::getReaderChannel().get_data_ptr()+DataOffset;
-        } else if(Commands::IsDataInSharedHeap(rpcHeader.flags)) {
-          PULL_U(allocId);
-          data=SharedHeap::getBuf(allocId)+OffsetToLock;
-        } else {
-          const auto size=DeviceBridge::get_data(&data);
-          assert(SizeToLock==size);
-        }
-#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+            # The real LDB Host is NOT the stock upstream handler: it has
+            # handle identity checks, IPC source bounds checks, reservedRead
+            # pins and structured fault handling. Preserve ALL of them.
+            checks=("lookupHostHandle(gpD3DResources, pHandle)",
+                    "DeviceBridge::reservedData(pHandle, reference, SizeToLock)",
+                    "SharedHeap::getAllocationSize(reference)",
+                    "l4d2_upload::pointerSpan(data, SizeToLock)",
+                    "DeviceBridge::unpinRead(pHandle)",
+                    "l4d2_upload::copyBuffer(pbData, data, SizeToLock)")
+            for required in checks:
+                if required not in oldcase:
+                    raise RuntimeError("C63 must preserve patched Host safety: "+required)
+            needle="        void* pbData = nullptr;\n"
+            if oldcase.count(needle)!=1:
+                raise RuntimeError("C63 original scalar Lock staging seam drift")
+            # The insertion is intentionally AFTER original LDB packet
+            # decoding, ownership pinning, shared-heap size and typed handle
+            # validation, but BEFORE the two original public D3D9 calls.
+            addition=r"""#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         bool c63Queued=false;
         if(c63Receiver() && @VAR@ && data && SizeToLock) {
           @DESC@ desc{};
@@ -198,31 +191,30 @@ def do():
              !(Flags&~(D3DLOCK_DISCARD|D3DLOCK_NOOVERWRITE))) {
             if(!c63Pending.canAppend(SizeToLock) &&
                !c63Pending.empty() && !c63Flush()) {
-              done=true;break; // fail closed, never replay past commits
+              if(reserved)DeviceBridge::unpinRead(pHandle);
+              done=true;break; // fatal, never replay prior v5 commits
             }
             c63Queued=c63Pending.enqueue(currentUID,pHandle,
               ldb_c62::@KIND@,OffsetToLock,Flags,data,SizeToLock);
           }
         }
-        if(c63Queued)break; // delayed until next already-published barrier
+        if(c63Queued) {
+          // The source has been copied into Host-owned storage; discard
+          // the legacy reserved Read pin before returning block credit.
+          if(reserved)DeviceBridge::unpinRead(pHandle);
+          break;
+        }
         if(!c63Pending.empty() && !c63Flush()) {
+          if(reserved)DeviceBridge::unpinRead(pHandle);
           done=true;break;
         }
 #endif
-        // Original Host scalar fallback for disabled/unsupported cases.
-        void* pbData=nullptr;
-        auto hresult=@VAR@->Lock(IN OffsetToLock,IN SizeToLock,IN &pbData,IN Flags);
-        assert(S_OK==hresult);
-        memcpy(pbData,data,SizeToLock);
-        hresult=@VAR@->Unlock();
-        assert(SUCCEEDED(hresult));
-        break;
-      }
 """
-            for k,v in {"@SHORT@":short,"@VAR@":resource,"@TYPE@":typed,
-                        "@DESC@":desc,"@KIND@":kind}.items():
-                new=new.replace(k,v)
-            return source[:p]+new+source[q:]
+            addition=addition.replace("@VAR@",var).replace("@DESC@",desc).replace("@KIND@",kind)
+            newcase=oldcase.replace(needle,addition+needle,1)
+            if newcase.count("l4d2_upload::copyBuffer(pbData, data, SizeToLock)")!=1:
+                raise RuntimeError("C63 original upload validator lost")
+            return source[:p]+newcase+source[q:]
         s=replace_unlock(s,"Vertex","VertexBuffer")
         s=replace_unlock(s,"Index","IndexBuffer")
         # The current published block may have only one Unlock, followed by
