@@ -61,7 +61,7 @@ if variant == 'pscs-native-c49-audit':
             raise RuntimeError('C49 audit definition leaked into Host: '+role)
     receipt['audit_compiler_verified']=True
     receipt['audit_warning']='Read-only structural overlap; no setter elimination, no UID changes, not gameplay validated.'
-if variant in ('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host','pscs-native-c51-dxvk-resource-host'):
+if variant in ('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host','pscs-native-c51-dxvk-resource-host','pscs-native-c53-dxvk-shared-host'):
     if receipt.get('host_direct_compile_definition') != 'LDB_PSCS_C46_HOST_DIRECT=1' or receipt.get('direct_backend_default_enabled') is not False:
         raise RuntimeError('C46 Host experimental receipt mismatch')
     marker='LDB_PSCS_C46_HOST_DIRECT=1'
@@ -87,6 +87,14 @@ if variant in ('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host','psc
             receipt.get('host_direct_runtime_toggle')!='LDB_C51_DXVK_RESOURCES=1'):
             raise RuntimeError('C51 resource snapshot Host contract invalid')
         receipt['host_resource_compiler_verified']=True
+    if variant == 'pscs-native-c53-dxvk-shared-host':
+        if (receipt.get('dxvk_receiver_abi')!='LdbDxvkQueryResourceDrawBatchV3' or
+            receipt.get('supports_resource_snapshot') is not True or
+            receipt.get('host_direct_runtime_toggle')!='LDB_C51_DXVK_RESOURCES=1' or
+            len(receipt.get('shared_host_resource_snapshot_sha256',''))!=64):
+            raise RuntimeError('C53 shared Host snapshot/DXVK v3 contract invalid')
+        receipt['host_resource_compiler_verified']=True
+        receipt['host_shared_snapshot_compiler_verified']=True
     receipt['host_direct_compiler_verified']=True
     receipt['host_direct_warning']='Experimental Host only; runtime default OFF; requires exact modified DXVK x64 DLL; not game validated.'
 out=ROOT/'dist'/variant
