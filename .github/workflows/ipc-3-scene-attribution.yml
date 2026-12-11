@@ -6,10 +6,12 @@ on:
       - 'scripts/analyze_pscs_scene.py'
       - 'scripts/analyze_bridge_replay_costs.py'
       - 'scripts/analyze_bridge_replay_pressure.py'
+      - 'scripts/triage_bridge_replay.py'
       - 'scripts/analyze_api_wait.py'
       - 'tests/test_pscs_scene_analysis.py'
       - 'tests/test_bridge_replay_costs.py'
       - 'tests/test_bridge_replay_pressure.py'
+      - 'tests/test_triage_bridge_replay.py'
       - 'tests/test_api_wait_analysis.py'
       - '.github/workflows/ipc-3-scene-attribution.yml'
   workflow_dispatch:
@@ -29,7 +31,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Validate no game runtime dependency
-        run: python -m py_compile scripts/analyze_pscs_scene.py scripts/analyze_api_wait.py scripts/analyze_bridge_replay_costs.py scripts/analyze_bridge_replay_pressure.py
+        run: python -m py_compile scripts/analyze_pscs_scene.py scripts/analyze_api_wait.py scripts/analyze_bridge_replay_costs.py scripts/analyze_bridge_replay_pressure.py scripts/triage_bridge_replay.py
       - name: Test scene-window attribution and snapshot delta semantics
         run: python -m unittest discover -s tests -p 'test_*api_wait_analysis.py' -v
       - name: Test PSCS scene analyzer
@@ -38,3 +40,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_bridge_replay_costs.py' -v
       - name: Test C31 Host Present-normalized replay pressure
         run: python -m unittest discover -s tests -p 'test_bridge_replay_pressure.py' -v
+      - name: Test C34 conservative replay triage
+        run: python -m unittest discover -s tests -p 'test_triage_bridge_replay.py' -v
