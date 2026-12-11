@@ -8,7 +8,7 @@ Unlike C51's separate DXVK pixel test and separately compiled Bridge roles, C52 
 
 The Native payload is carried in a bounded Generic envelope **only for this test harness**, because the portable `pscs-core/stream.h` accepts the pre-Native lane set. The Native records **inside that envelope remain unmodified**, and the receiver reads the borrowed shared-memory byte pointer synchronously before credit release. The harness does **not** replace the real Bridge's native publisher/reader. The resource map in this isolated Host is explicitly populated by the test, not loaded from the production `gpD3DResources` table.
 
-The test exercises both DrawPrimitive and DrawIndexedPrimitive with actual vertex/index buffer rebinding from deliberately degenerate alternate objects, null shader binding, RenderState and SamplerState, hardware-backed (Lavapipe software Vulkan) RT readback, full 128x128 pixel comparison with public D3D9 calls, cross-process result delivery and UID wrap through 0. Both the session and reply-credit lifetime are observed. Two unique-session process pairs must pass.
+The test exercises both DrawPrimitive and DrawIndexedPrimitive with actual vertex/index buffer rebinding from deliberately degenerate alternate objects, null shader binding, RenderState and SamplerState, real DXVK rendering on Lavapipe software Vulkan, with RT readback, full 128x128 pixel comparison with public D3D9 calls, cross-process result delivery and UID wrap through 0. Both the session and reply-credit lifetime are observed. Two unique-session process pairs must pass.
 
 ## CI evidence and go/no-go
 
