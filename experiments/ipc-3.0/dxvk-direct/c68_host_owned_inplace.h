@@ -35,7 +35,7 @@ inline bool coalesceOwned(const ldb_c62::Update* updates,uint32_t count,
        (u.kind!=ldb_c62::VertexBuffer && u.kind!=ldb_c62::IndexBuffer) ||
        (u.flags!=D3DLOCK_DISCARD && u.flags!=D3DLOCK_NOOVERWRITE) ||
        u.length>ldb_c62::MaxSingleBytes ||
-       u.offset>std::numeric_limits<uint32_t>::max()-u.length ||
+       u.offset>UINT32_MAX-u.length ||
        cursor>ownedSize || u.length>ownedSize-cursor ||
        u.data!=ownedArena+cursor)
       return false;
