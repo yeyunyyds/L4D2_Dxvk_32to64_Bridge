@@ -110,6 +110,54 @@ class ProxyRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(s4.EvidenceError,"pixel mismatch"):
             s4.compare_results(rows,s4.BASE,2,1)
 
+    def sample_three_rounds(self):
+        records=[]
+        frames=s4.parse_client(fake_client(),2,3,217)
+        for n in range(1,4):
+            for mode in s4.BASE:
+                wall={'ordinary-host':120.,'upload-v5':100.,
+                      'direct-draw-upload-v5':75.}[mode]
+                records.append({'round':n,'mode':mode,'frames':frames,
+                    'percentiles':{'wall_us':{'p95':wall}},
+                    'host':{'host_counters':({'host_batches':6}
+                        if mode!='ordinary-host' else None)}})
+        return records
+
+    def test_three_rounds_compare_identical_upload_work_only(self):
+        rows=self.sample_three_rounds()
+        result=s4.compare_results(rows,s4.BASE,2,3)
+        self.assertEqual('candidate_signal',result['status'])
+        self.assertAlmostEqual(.75,result['ratios'][0]['wall_p95_direct_over_upload'])
+        self.assertFalse(result['no_fps_claim'] is False)
+
+    def test_three_round_reverse_order_bias_declines_false_gain(self):
+        rows=self.sample_three_rounds()
+        for row in rows:
+            if row['round']==2 and row['mode']=='direct-draw-upload-v5':
+                row['percentiles']={'wall_us':{'p95':350.}}
+        result=s4.compare_results(rows,s4.BASE,2,3)
+        self.assertEqual('inconclusive',result['status'])
+        self.assertGreater(result['reverse_order_bias']['direct-draw-upload-v5'],1.25)
+
+    def test_three_round_batch_fragmentation_declines_signal(self):
+        rows=self.sample_three_rounds()
+        for row in rows:
+            if row['round']==2 and row['mode']=='direct-draw-upload-v5':
+                row['host']={'host_counters':{'host_batches':7}}
+        result=s4.compare_results(rows,s4.BASE,2,3)
+        self.assertEqual('inconclusive',result['status'])
+        self.assertFalse(result['batch_counts_stable'])
+
+    def test_compare_ordinary_baseline_is_context_not_speedup_gate(self):
+        rows=self.sample_three_rounds()
+        for row in rows:
+            if row['mode']=='direct-draw-upload-v5':
+                row['percentiles']={'wall_us':{'p95':105.}}
+        result=s4.compare_results(rows,s4.BASE,2,3)
+        self.assertEqual('inconclusive',result['status'])
+        self.assertTrue(all(p['wall_p95_direct_over_ordinary_context_only']<.9
+                            for p in result['ratios']))
+
     def test_percentile_linear_interpolation(self):
         self.assertEqual(14.,s4.percentile([10,20],40))
         self.assertEqual(10.,s4.percentile([10],99))
