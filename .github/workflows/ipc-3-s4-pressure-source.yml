@@ -1,0 +1,52 @@
+name: IPC3 S4 mixed-command pressure client source gate
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'tests/ipc-3.0/s4-pressure/s4_proxy_client32.cpp'
+      - 'scripts/run_s4_real_pressure.py'
+      - 'tests/test_s4_real_pressure_contract.py'
+      - '.github/workflows/ipc-3-s4-pressure-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-x86-compiler:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile actual 32-bit Direct3D9 mixed Draw/upload pressure executable
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'S4 x86 toolchain missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'S4 x86 environment failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /W4 /EHsc /O2 /std:c++17 /Fe:s4_proxy_client32.exe tests/ipc-3.0/s4-pressure/s4_proxy_client32.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S4 real x86 D3D9 pressure client did not compile' }
+          $info = & dumpbin /headers s4_proxy_client32.exe
+          if ($LASTEXITCODE -ne 0 -or !($info -match 'machine \(x86\)')) {
+            throw 'S4 compiled client is not x86'
+          }
+          Write-Host 'S4_REAL_32BIT_CLIENT_SOURCE_COMPILE_PASS'
+  deterministic-evidence-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S4 actual-runner parser and fail-closed evidence tests
+        run: |
+          python -m py_compile scripts/run_s4_real_pressure.py
+          python -m unittest discover -s tests -p 'test_s4_real_pressure_contract.py' -v
+          echo 'S4_PRESSURE_EVIDENCE_OFFLINE_CONTRACT_PASS'
