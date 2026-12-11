@@ -61,6 +61,30 @@ class PressureTests(unittest.TestCase):
         self.assertFalse(out["host_successful_buffer_upload_histograms"]["vertex"]["approximate_snapshots"])
         self.assertTrue(any("NOT verified displayed frames" in s for s in out["limitations"]))
 
+    def test_host_receive_wait_and_client_waits_are_separate_wall_scopes(self):
+        c, h = base()
+        c["rows"] += [
+            metric("QueryGetData", "server_response_wait", 30, 900),
+            metric("Other", "command_queue_full_wait", 2, 600),
+        ]
+        c["metric_totals_us"] = {
+            "server_response_wait": 900.0,
+            "command_queue_full_wait": 600.0,
+        }
+        h["host_receive_wait_capable"] = True
+        h["metric_totals_us"] = {"host_receive_wait": 5000.0}
+        h["rows"].append(metric("Other", "host_receive_wait", 10, 5000))
+        result = pressure(c, h)
+        self.assertEqual(result["host_receive_wait"]["instrumentation"], "observed")
+        self.assertEqual(result["host_receive_wait"]["summed_thread_wall_us_per_host_present"], 500)
+        self.assertEqual(result["client_wait_paths"]["server_response_wait"]["summed_thread_wall_us_per_host_present"], 90)
+        self.assertEqual(result["client_wait_paths"]["command_queue_full_wait"]["completed_scope_calls"], 2)
+        self.assertTrue(any("never sum" in x for x in result["limitations"]))
+        h["host_receive_wait_capable"] = False
+        result = pressure(c, h)
+        self.assertEqual(result["host_receive_wait"]["instrumentation"], "unavailable")
+        self.assertIsNone(result["host_receive_wait"]["summed_thread_wall_us_per_host_present"])
+
     def test_legacy_histogram_absence_is_unknown(self):
         c, h = base()
         h["rows"] = [r for r in h["rows"] if r["metric"] not in ("host_buffer_prepare", "host_buffer_copy")]
