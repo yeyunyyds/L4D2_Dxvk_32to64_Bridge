@@ -1,0 +1,104 @@
+name: IPC 3.0 C49 read-only Client shader overlap audit
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/core/c49_shader_overlap.h'
+      - 'scripts/prepare_pscs_c49_client.py'
+      - 'scripts/prepare_pscs_c49_receipt.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/build_ipc_full.ps1'
+      - 'scripts/package_ipc_full.py'
+      - 'tests/ipc-3.0/test_c49_shader_overlap.cpp'
+      - 'tests/test_c49_receipt.py'
+      - '.github/workflows/ipc-3-c49-shader-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-shadow-overlap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_c49_receipt.py -v
+      - name: C49 CPU-only strict/loose state-overwrite model
+        shell: bash
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I experiments/ipc-3.0/core tests/ipc-3.0/test_c49_shader_overlap.cpp -o c49_cpu
+          ./c49_cpu
+      - name: C49 CPU-only tests under native MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC absent' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c49_cpu.exe tests/ipc-3.0/test_c49_shader_overlap.cpp /I experiments/ipc-3.0/core
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC C49 audit model compile failed' }
+          & .\c49_cpu.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C49 audit model fails' }
+
+  actual-x86-client-compile:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Apply unmodified Native then read-only C49 Client overlay
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/prepare_pscs_c49_client.py scripts/prepare_pscs_c49_receipt.py
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge prepare failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture support failed' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'Native overlay failed' }
+          python scripts/prepare_pscs_c49_client.py
+          if ($LASTEXITCODE -ne 0) { throw 'C49 Client shader audit overlay failed' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native frozen source identity failed' }
+          python scripts/prepare_pscs_c49_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C49 unique read-only build identity failed' }
+      - name: Actual matched Client x86 and two uninstrumented Host builds
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Verify C49 read-only compiler flag only in Client
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('dist/pscs-native-c49-audit'); r=json.loads((p/'BUILD-INFO.json').read_text()); assert r['variant']=='pscs-native-c49-audit' and r['source_commit']=='${{ github.sha }}' and r['audit_read_only'] and r['audit_compiler_verified'] and not r['audit_default_enabled'] and not r['gameplay_validated']; assert len(r['files'])==3 and all(hashlib.sha256((p/k).read_bytes()).hexdigest()==v for k,v in r['files'].items()); print('C49_ACTUAL_X86_CLIENT_READ_ONLY_AUDIT_BUILD_PASS',r['build_id'])"
+          if ($LASTEXITCODE -ne 0) { throw 'C49 actual compiler and receipt gate failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c49-shader-audit-EVIDENCE-NOT-GAME-${{ github.run_id }}
+          path: |
+            work/pscs-c49-observer/
+            work/ipc-full-build.json
+            dist/pscs-native-c49-audit/BUILD-INFO.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
