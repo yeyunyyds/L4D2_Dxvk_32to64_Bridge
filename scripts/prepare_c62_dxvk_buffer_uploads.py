@@ -119,7 +119,8 @@ def apply(dxvk:Path):
           "before":hashlib.sha256(old[name].encode()).hexdigest(),
           "after":hashlib.sha256(value.encode()).hexdigest()}
         (base/name).write_text(value,encoding="utf-8",newline="\n")
-    for name in ("c62_upload_receiver.h","c62_dxvk_buffer_upload_receiver.cpp"):
+    for name in ("c62_upload_receiver.h","c62_dxvk_buffer_upload_receiver.cpp",
+                 "c72_receiver_validation_cache.h"):
         dest=base/name
         if dest.exists(): raise RuntimeError("C62 duplicate overlay: "+name)
         shutil.copyfile(SOURCE/name,dest)
