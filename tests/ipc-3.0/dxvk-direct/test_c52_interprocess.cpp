@@ -16,9 +16,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <unordered_map>
 #ifdef _WIN64
 #include <d3d9.h>
 #include "c51_bridge_receiver.h"
+#include "c53_host_resource_snapshot.h"
 #endif
 
 namespace {
@@ -152,10 +154,13 @@ void host(Channel& fwd,Channel& reverse,const char* dllPath){
     loadVB(vb.p,vertices);loadVB(alternate.p,degenerate);
     loadIB(ib.p,inds);loadIB(altIndex.p,badInds);
     ok(d->SetFVF(fvf),"FVF");
-    const ldb_c51::ResourceRef refs[]{
-      {21,ldb_c51::VertexBuffer,static_cast<IUnknown*>(vb.p)},
-      {22,ldb_c51::IndexBuffer,static_cast<IUnknown*>(ib.p)}
+    // Same mapping structure and lookup code as the production Bridge Host.
+    // Original x86 IDs are never interpreted as pointers in this process.
+    std::unordered_map<uint32_t,IDirect3DResource9*> resources{
+      {21,vb.p},{22,ib.p}
     };
+    std::unordered_map<uint32_t,IDirect3DVertexShader9*> shadersVS;
+    std::unordered_map<uint32_t,IDirect3DPixelShader9*> shadersPS;
     StreamReader rx(fwd);StreamWriter tx(reverse,1);
     for(int index=0;index<2;++index){
       const bool indexed=index!=0;
@@ -186,8 +191,16 @@ void host(Channel& fwd,Channel& reverse,const char* dllPath){
         need(h.bytes>=Count*sizeof(NativeHeader),"native record bounds");
         Reply reply{};
         ldb_c51::PerRecordResult result[Count]{};
+        ldb_c53::Snapshot snapshot{};
+        need(ldb_c53::build(raw,h.bytes,Count,resources,shadersVS,
+                              shadersPS,snapshot),
+             "real Host resource-ID snapshot failed");
+        need(snapshot.count==2 &&
+             snapshot.refs[0].id==21 && snapshot.refs[1].id==22,
+             "Host resource-ID snapshot changed");
         reply.status=uint32_t(api->submit(d.p,DeviceId,raw,h.bytes,Count,
-                    refs,2,result,Count,&reply.executed));
+                    snapshot.refs.data(),snapshot.count,
+                    result,Count,&reply.executed));
         need(reply.status==uint32_t(ldb_c51::Status::Ok)&&
              reply.executed==Count,"v3 receiver execution failed");
         for(uint32_t j=0;j<Count;++j){
