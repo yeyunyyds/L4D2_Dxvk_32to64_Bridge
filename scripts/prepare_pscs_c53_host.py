@@ -34,7 +34,8 @@ def main():
     server = UTIL.parent / "server/main.cpp"
     change(server,
            '#include "ipc_full/c51_bridge_receiver.h"',
-           '#include "ipc_full/c51_bridge_receiver.h"\n#include "ipc_full/c53_host_resource_snapshot.h"')
+           '#include "ipc_full/c51_bridge_receiver.h"\n#include "ipc_full/c53_host_resource_snapshot.h"\n'
+           'static std::atomic<bool> gC55RealHostResetSeen{false};')
 
     old = server.read_text(encoding="utf-8")
     key = server.relative_to(ROOT).as_posix()
@@ -83,6 +84,13 @@ def main():
         "        if(executed!=count)return -1;\n"
         "        if(snapshot.count>0)c54BoundResources=true;")
     changed = once(changed,
+        """        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
+          ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });""",
+        """        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
+          ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });
+        if(SUCCEEDED(hresult))
+          gC55RealHostResetSeen.store(true,std::memory_order_release);""")
+    changed = once(changed,
         "      if(c51<0)break;\n      if(c51>0)continue;",
         """      if(c51<0)break;
       if(c51>0) {
@@ -95,6 +103,19 @@ def main():
         if(c54Receipt && c54BoundResources &&
            !logged.exchange(true,std::memory_order_relaxed))
           Logger::info("C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS");
+        // C55's post-Reset receipt requires the real Host to have
+        // completed Reset successfully and THEN accepted a NEW resource
+        // binding+Draw through DXVK v3. Pixels alone are insufficient.
+        static const bool c55Receipt=[] {
+          char flag[4]{};
+          return GetEnvironmentVariableA("LDB_C55_HOST_RESET_PROOF",flag,sizeof(flag))==1
+            && flag[0]=='1';
+        }();
+        static std::atomic<bool> c55Logged{false};
+        if(c55Receipt && c54BoundResources &&
+           gC55RealHostResetSeen.load(std::memory_order_acquire) &&
+           !c55Logged.exchange(true,std::memory_order_relaxed))
+          Logger::info("C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS");
         continue;
       }""")
     server.write_text(changed, encoding="utf-8", newline="\n")
