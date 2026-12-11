@@ -85,6 +85,9 @@ def overlay():
       r'''#ifdef REMIX_BRIDGE_CLIENT
 #if defined(LDB_PSCS_C49_AUDIT) && LDB_PSCS_C49_AUDIT
   if constexpr(std::is_same<BridgeId,::BridgeId::Device>::value) {
+    // Constructor failure may not own the writer mutex. C49 is only an
+    // observer, so skip instead of touching shared counters without ownership.
+    if (m_locked) {
     // The shader payload was already recorded inside SetShaderConst while
     // this same Command owned the writer mutex; no double count here.
     const bool shader=
@@ -129,6 +132,7 @@ def overlay():
           (unsigned long long)strict.failed,
           (unsigned long long)strict.invalid));
       } catch (...) { /* telemetry must never affect the game */ }
+    }
     }
   }
 #endif
