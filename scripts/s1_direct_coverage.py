@@ -69,6 +69,7 @@ class Profile:
         self.draw_count=0
         self.running_cap=0
         self.first_blocker=None
+        self.unknown_constant_payload_records=0
 
     def flush(self):
         if self.draw_count:
@@ -83,18 +84,21 @@ class Profile:
         self.running_cap=0
         self.first_blocker=None
 
-    def accept(self,opcode,valid):
+    def accept(self,opcode,valid,payload_reason=None,payload_known=True):
         self.total+=1
         if opcode in DRAW_OPS:
             self.draws+=1
         if opcode not in self.allowed or valid is False:
             self.flush()
-            reason=("preflight_refused" if valid is False else
+            reason=(payload_reason or "preflight_refused"
+                    if valid is False and opcode in self.allowed else
                     OP_NAMES.get(opcode,f"opcode_{opcode}"))
             self.barriers[reason]+=1
             self.first_blocker=reason
             return
         self.candidate+=1
+        if opcode in (VS_CONST_F,PS_CONST_F) and not payload_known:
+            self.unknown_constant_payload_records+=1
         self.length+=1
         self.running_cap+=1
         if opcode in DRAW_OPS:
@@ -125,6 +129,8 @@ class Profile:
                 "max":max(self.draws_per_run,default=None),
             },
             "eligible_records_without_draw":self.outside,
+            "unknown_constant_payload_records":
+                self.unknown_constant_payload_records,
             "draws_with_over_128_record_prefix":self.long_prefix_draws,
             "barriers_by_reason":dict(sorted(self.barriers.items())),
             # These are opcode-level opportunities ONLY: resources, device,
@@ -159,9 +165,36 @@ def read_event(line,number):
              type(obj["fallback_wall_ns"]) is not int or
              obj["fallback_wall_ns"]<0):
             raise ValueError("fallback_wall_ns must be nonnegative integer")
+        for field in ("constant_start","constant_count",
+                      "payload_bytes","texture_stage"):
+            if field in obj and (
+                type(obj[field]) is not int or obj[field]<0):
+                raise ValueError(field+" must be nonnegative integer")
         return obj
     except (ValueError,TypeError) as error:
         raise ValueError(f"line {number}: {error}") from error
+
+def payload_status(event):
+    """Independent *format* gate; COM identity remains runtime-only."""
+    explicit=event.get("preflight_ok")
+    if explicit is False:
+        return False,"preflight_refused",False
+    opcode=event["opcode"]
+    if opcode not in (VS_CONST_F,PS_CONST_F):
+        return explicit,None,True
+    count=event.get("constant_count")
+    start=event.get("constant_start")
+    if count is None or start is None:
+        return explicit,None,False
+    if not 1<=count<=14:
+        return False,"v5_constant_over_14_vectors",True
+    cap=256 if opcode==VS_CONST_F else 224
+    if start>cap or count>cap-start:
+        return False,"v5_constant_register_out_of_range",True
+    byte_count=event.get("payload_bytes")
+    if byte_count is not None and byte_count!=8+16*count:
+        return False,"v5_constant_record_bytes_mismatch",True
+    return explicit,None,True
 
 def analyze(lines,source=None):
     profiles={name:Profile(values) for name,values in PROFILES.items()}
@@ -189,8 +222,9 @@ def analyze(lines,source=None):
             last_group=group
         frames.add(group)
         opcode=item["opcode"]
+        valid,payload_reason,payload_known=payload_status(item)
         for p in profiles.values():
-            p.accept(opcode,item.get("preflight_ok"))
+            p.accept(opcode,valid,payload_reason,payload_known)
         seen+=1
         route=item.get("route")
         if opcode in DRAW_OPS:
@@ -235,6 +269,7 @@ def analyze(lines,source=None):
         "profiles":{name:p.output() for name,p in profiles.items()},
         "limitations":[
             "Profiles are opcode-level opportunities, not successful resource preflight.",
+            "S1 v5 constant count/start/bytes are checked if present; missing metadata remains unverified.",
             "No live-game path, GPU/Present timing or FPS is inferred.",
             "Missing routes/timing remain null; never turn missing timing into zero.",
             "Wall samples are not summed: Host, Client and GPU work can overlap.",
