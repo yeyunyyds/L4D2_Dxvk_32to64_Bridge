@@ -156,6 +156,18 @@ int main(int argc,char** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   try {
+    if(argc==2 && std::strcmp(argv[1],"--compile-hlsl-only")==0) {
+      HMODULE compiler=LoadLibraryW(L"d3dcompiler_47.dll");
+      require(compiler!=nullptr,"C59 x86 D3DCompiler47 missing");
+      auto fn=reinterpret_cast<CompileFn>(GetProcAddress(compiler,"D3DCompile"));
+      require(fn!=nullptr,"C59 x86 D3DCompile unavailable");
+      Com<ID3DBlob> vsCode,psCode;
+      compile(fn,VsText,"vs_3_0",vsCode);
+      compile(fn,PsText,"ps_3_0",psCode);
+      FreeLibrary(compiler);
+      std::puts("C59_X86_HLSL_VS3_PS3_REAL_COMPILER_PASS");
+      return 0;
+    }
     require(argc==2,"usage: c59 client.exe <real x86 Bridge dxvk_d3d9.dll>");
     HMODULE bridge=LoadLibraryExA(argv[1],nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
