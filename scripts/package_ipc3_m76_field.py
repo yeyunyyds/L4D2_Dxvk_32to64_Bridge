@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""M76: package *already-proven* matched real x86/x64 Bridge and custom DXVK.
+
+No release, installation, automatic Steam configuration, or FPS claim.
+Always requires the exact M73 five-mode real Bridge result (not a CPU mock).
+Only the SAME binaries and SAME game bridge.conf are used in all A/B profiles.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import zipfile
+
+BRIDGE_BINARIES = {
+    "bin/dxvk_d3d9.dll": 0x014C,
+    "bin/.l4d2bridge/L4D2Bridge64.exe": 0x8664,
+    "bin/.l4d2bridge/L4D2Bridge32.exe": 0x014C,
+}
+BACKEND = "bin/.l4d2bridge/d3d9vk_x64.dll"
+MODES = {
+    "compat": {"LDB_C51_DXVK_RESOURCES": "0",
+               "LDB_C63_BUFFER_UPLOAD_V5": "0"},
+    "scalar-v5": {"LDB_C51_DXVK_RESOURCES": "0",
+                  "LDB_C63_BUFFER_UPLOAD_V5": "1"},
+    "direct-v3-v5": {"LDB_C51_DXVK_RESOURCES": "1",
+                     "LDB_C63_BUFFER_UPLOAD_V5": "1"},
+}
+COMMON = {
+    "LDB_C46_DXVK_DIRECT": "0",
+    "LDB_C50_DXVK_DRAW": "0",
+    "LDB_C66_MERGE_UPLOAD_V5": "0",
+    "LDB_C68_INPLACE_UPLOAD_V5": "0",
+    "LDB_M74_TEXTURE_V4": "0",
+    # Per-Draw logger is prohibited in a performance run.
+    "LDB_M73_ROUTE_PROOF": "0",
+    "LDB_M71_HOST_PROOF": "0",
+    "LDB_C54_HOST_PROOF": "0",
+    "LDB_C55_HOST_RESET_PROOF": "0",
+    "LDB_C63_HOST_PROOF": "0",
+    "LDB_C66_HOST_PROOF": "0",
+}
+
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        raise ValueError(message)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def machine(data: bytes) -> int:
+    require(len(data) >= 0x40 and data[:2] == b"MZ", "M76 invalid PE DOS header")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    require(pe + 24 <= len(data) and data[pe:pe + 4] == b"PE\0\0",
+            "M76 invalid PE signature")
+    return struct.unpack_from("<H", data, pe + 4)[0]
+
+
+def validate_evidence(rows: list[dict]) -> dict:
+    expected = ("ordinary-host", "upload-v5", "merged-v5",
+                "inplace-v5", "direct-draw-upload-v5")
+    require(isinstance(rows, list) and len(rows) == len(expected),
+            "M76 requires exact M73 five-mode paired-process evidence")
+    by_mode = {row.get("mode"): row for row in rows if isinstance(row, dict)}
+    require(set(by_mode) == set(expected), "M76 mode set drift")
+    reference = None
+    for name in expected:
+        row = by_mode[name]
+        require(row.get("success") is True and row.get("exit") == 0,
+                "M76 M73 mode did not complete: " + name)
+        routes = row.get("m73_route_audit")
+        require(isinstance(routes, dict), "M76 missing real Host route audit: " + name)
+        is_direct = name == "direct-draw-upload-v5"
+        for half in ("pre_reset", "post_reset"):
+            proof = routes.get(half, {})
+            wanted = (4, 0) if is_direct else (0, 4)
+            actual = (proof.get("direct_v3_resource_draws"),
+                      proof.get("scalar_draw_handlers"))
+            require(actual == wanted, f"M76 {name} {half} routing {actual} != {wanted}")
+        frames = row.get("frames", {})
+        require(set(frames) == {str(i) for i in range(8)},
+                "M76 missing real before/after Reset readbacks: " + name)
+        hashes = tuple(frames[str(i)].get("hash") for i in range(8))
+        require(all(re.fullmatch(r"[0-9a-f]{16}", h or "") for h in hashes) and
+                len(set(hashes)) == 8,
+                "M76 adversarial per-cycle pixel evidence invalid: " + name)
+        require(all(frames[str(i)].get("colored") == 4753 and
+                    frames[str(i)].get("uploads") == 19 for i in range(8)),
+                "M76 different Draw/Unlock workload: " + name)
+        if reference is None:
+            reference = hashes
+        else:
+            require(hashes == reference, "M76 incompatible paired full pixels: " + name)
+    return {"ci_gate": "M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
+            "modes": list(expected), "cycles": 8, "pixels_identical": True,
+            "all_cycle_hashes_distinct": True}
+
+
+def validate_config(text: str) -> None:
+    def value(name: str) -> str | None:
+        m = re.findall(r"(?mi)^\s*" + re.escape(name) + r"\s*=\s*([^\s#]+)", text)
+        require(len(m) == 1, "M76 config missing/duplicate: " + name)
+        return m[0].lower()
+    require(value("client.targetProcess") == "left4dead2.exe",
+            "M76 refuses synthetic test-executable targetProcess")
+    require(value("forceX64Server") == "true" and
+            value("client.testX86Server") == "false",
+            "M76 needs real x64 Host")
+    for key in ("client.apiWaitDiagnostics", "server.apiWaitDiagnostics",
+                "logApiCalls", "logServerCommands", "logAllCalls", "logAllCommands"):
+        require(value(key) == "false", "M76 timing changes execution/logging: "+key)
+
+
+def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
+          out: Path, source_sha: str, ci_run: str) -> Path:
+    require(re.fullmatch(r"[0-9a-f]{40}", source_sha) is not None,
+            "M76 requires exact Git SHA, not branch name")
+    require(not out.exists() and not out.with_suffix(".zip").exists(),
+            "M76 refuses existing test package")
+    receipt = json.loads((bridge_dir / "BUILD-INFO.json").read_text("utf-8"))
+    require(receipt.get("variant") == "pscs-native-c53-dxvk-shared-host" and
+            receipt.get("gameplay_validated") is False and
+            receipt.get("source_commit") == source_sha,
+            "M76 Bridge receipt/source SHA does not match actual experimental build")
+    require(receipt.get("host_direct_compiler_verified") is True and
+            receipt.get("host_shared_snapshot_compiler_verified") is True,
+            "M76 Host actual release compiler evidence missing")
+    build_id = receipt.get("build_id")
+    require(isinstance(build_id, str) and
+            build_id.startswith("ldb-pscs-c53-host+"),
+            "M76 missing matched experimental Bridge build identity")
+    modes = validate_evidence(json.loads(evidence.read_text("utf-8")))
+    validate_config(config.read_text("utf-8"))
+    dxvk_bytes = dxvk.read_bytes()
+    require(machine(dxvk_bytes) == 0x8664, "M76 custom DXVK not x64")
+    for export in (b"LdbDxvkQueryResourceDrawBatchV3",
+                   b"LdbDxvkQueryBufferUploadsV5"):
+        require(export in dxvk_bytes, "M76 missing actual DXVK export: "+export.decode())
+    inputs = {}
+    for name, arch in BRIDGE_BINARIES.items():
+        data = (bridge_dir / name).read_bytes()
+        require(machine(data) == arch, "M76 Bridge PE architecture mismatch: "+name)
+        require(build_id.encode() in data, "M76 mismatched Bridge binary ID: "+name)
+        require(sha256(data) == receipt.get("files", {}).get(name),
+                "M76 source receipt SHA mismatch: "+name)
+        inputs[name] = data
+    inputs[BACKEND] = dxvk_bytes
+    inputs["bin/.l4d2bridge/bridge.conf"] = config.read_bytes()
+
+    info = {
+        "milestone": "M76", "scope": "experimental single-binary on/off game candidate",
+        "execution_plan": "Remote-DXVK 2.0", "source_sha": source_sha,
+        "ci_run": ci_run, "build_id": build_id,
+        "dxvk_sha256": sha256(dxvk_bytes), "m73_evidence": modes,
+        "gameplay_validated": False, "fps_gain_claim": False,
+        "m74_texture_v4_enabled": False,
+        "timed_runs_m73_per_draw_logging_enabled": False,
+        "files_sha256": {k: sha256(v) for k, v in sorted(inputs.items())},
+    }
+    profiles = {
+        "version": 1,
+        "common_environment": COMMON,
+        "same_binaries_and_config_all_modes": True,
+        "profiles": {
+            name: {"environment": settings,
+                   "purpose": {
+                     "compat": "reference: no v3 Draw receiver and no v5 uploads",
+                     "scalar-v5": "matched A: v5 upload, Host scalar Draw",
+                     "direct-v3-v5": "matched B: same v5 upload, native DXVK v3 Draw",
+                   }[name]}
+            for name, settings in MODES.items()
+        },
+    }
+    out.mkdir(parents=True)
+    for name, data in inputs.items():
+        dest = out / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    (out / "BUILD-INFO.json").write_text(json.dumps(info, indent=2)+"\n", encoding="utf-8")
+    (out / "M76-MODES.json").write_text(json.dumps(profiles, indent=2)+"\n", encoding="utf-8")
+    guide = """# M76 matched Remote-DXVK A/B candidate — NOT A RELEASE
+
+This package is NOT game-tested. It contains one matched x86 Client / x64 Host /
+modified x64 DXVK. Each experiment mode uses the SAME binary hashes and
+identical bridge.conf. The source received only a synthetic two-process M73 gate.
+
+Before any game test, close the game and both Bridge Hosts, back up the
+original matched Bridge binaries, your existing custom DXVK and bridge.conf.
+Do not merge this package with a different Bridge or DXVK build. It has no
+installer; extract to a separate directory and copy the entire bin/ layout
+only into a disposable test installation. Do NOT overwrite an ordinary game
+installation automatically. Restore the full backup to roll back.
+
+M76-MODES.json defines:
+  compat       -- direct v3 OFF, upload v5 OFF
+  scalar-v5    -- direct v3 OFF, upload v5 ON
+  direct-v3-v5 -- direct v3 ON,  upload v5 ON
+
+For the actual targeted comparison use scalar-v5 (A) vs direct-v3-v5 (B).
+All diagnostic/proof/per-Draw text logging and API Wait instrumentation must
+remain OFF while measuring frametimes. Run the same map, camera, models,
+resolution, drivers, flashlight, and texture settings, keeping Steam/Host
+startup order consistent. Use matched AB/BA order, separate warmup, record
+x86 VA and actually presented frame P50/P95/P99 and >50ms event rate.
+M75 lower-overhead route identity is not in this bundle: if the process
+does not inherit M76-MODES env flags from its launcher, any A/B result is
+INVALID even if FPS differs. Steam may delegate launch to an existing
+process, so environment inheritance MUST be verified separately.
+S4 decides whether evidence is comparable. M73 CI is not game FPS evidence.
+
+Do not run with VAC-protected multiplayer; anti-cheat safety is not guaranteed.
+Stop on missing pixels, crash, new timing/VA regression, hung Present, bad
+Reset, missing Host, wrong build IDs, or source/backend mismatch. Restore
+the exact matched backup rather than mixing individual DLLs.
+"""
+    (out / "M76-INSTALL-AND-TEST.md").write_text(guide, encoding="utf-8")
+    zipped = out.with_suffix(".zip")
+    with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED, compresslevel=8) as z:
+        for file in sorted(out.rglob("*")):
+            if file.is_file():
+                z.write(file, file.relative_to(out))
+    print("M76_MATCHED_SINGLE_BINARY_GAME_CANDIDATE_PACKAGING_PASS",
+          source_sha, zipped.name, sha256(zipped.read_bytes()), flush=True)
+    return zipped
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--bridge-dir", type=Path, required=True)
+    ap.add_argument("--dxvk", type=Path, required=True)
+    ap.add_argument("--config", type=Path, required=True)
+    ap.add_argument("--m73-evidence", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--source-sha", required=True)
+    ap.add_argument("--ci-run", required=True)
+    a = ap.parse_args()
+    build(a.bridge_dir, a.dxvk, a.config, a.m73_evidence,
+          a.out, a.source_sha, a.ci_run)
+
+
+if __name__ == "__main__":
+    main()
