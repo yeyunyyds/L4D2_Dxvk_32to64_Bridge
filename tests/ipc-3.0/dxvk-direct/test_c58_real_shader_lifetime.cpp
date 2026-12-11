@@ -261,6 +261,18 @@ int wmain(int argc,wchar_t** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   try {
+    if(argc==2 && lstrcmpW(argv[1],L"--compile-hlsl-only")==0) {
+      HMODULE compiler=LoadLibraryW(L"d3dcompiler_47.dll");
+      require(compiler!=nullptr,"C58 x64 D3DCompiler47 missing");
+      auto fn=reinterpret_cast<CompileProc>(GetProcAddress(compiler,"D3DCompile"));
+      require(fn!=nullptr,"C58 x64 D3DCompile unavailable");
+      Com<ID3DBlob> vsCode,psCode;
+      compile(fn,VertexHlsl,"vs_3_0",vsCode);
+      compile(fn,PixelHlsl,"ps_3_0",psCode);
+      FreeLibrary(compiler);
+      std::puts("C58_HLSL_VS3_PS3_REAL_COMPILER_PASS");
+      return 0;
+    }
     require(argc==2,"usage: c58_shader.exe <exact modified DXVK DLL>");
     HMODULE dll=LoadLibraryExW(argv[1],nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
