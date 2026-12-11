@@ -29,6 +29,22 @@ for directory in ('_ipcFull_x86','_ipcFull_x64','_ipcFull_x86_server'):
     compile_receipts[directory]=actual[0]
 receipt['compile_examples']=compile_receipts
 variant=receipt.get('variant','ipc-full')
+if variant == 'pscs-native-c41-diagnostic':
+    if not receipt.get('diagnostic_enabled') or receipt.get('diagnostic_compile_definition') != 'LDB_PSCS_C39_DRY_RUN=1':
+        raise RuntimeError('C41 diagnostic receipt/definition mismatch')
+    # Meson emits actual compiler options in compile_commands.json; never
+    # rely on the requested command line or on a success-only unit test.
+    marker='LDB_PSCS_C39_DRY_RUN=1'
+    client_commands=json.loads((source/'_ipcFull_x86/compile_commands.json').read_text())
+    target=[x['command'] for x in client_commands if x['file'].replace('\\\\','/').endswith('/src/client/d3d9_device.cpp')]
+    if not target or any(marker not in command for command in target):
+        raise RuntimeError('C41 actual x86 Client compile lacks observer definition')
+    for host in ('_ipcFull_x64','_ipcFull_x86_server'):
+        cmds=json.loads((source/host/'compile_commands.json').read_text())
+        if any(marker in x['command'] for x in cmds):
+            raise RuntimeError('C41 diagnostic definition accidentally reached Host '+host)
+    receipt['diagnostic_compiler_verified']=True
+    receipt['diagnostic_warning']='Diagnostic-only. Never install with binaries from other builds. Not game validated.'
 out=ROOT/'dist'/variant
 out.mkdir(parents=True,exist_ok=False)
 hashes={}
