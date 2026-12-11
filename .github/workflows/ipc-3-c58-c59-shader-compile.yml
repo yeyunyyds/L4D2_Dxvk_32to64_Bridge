@@ -5,6 +5,9 @@ on:
     paths:
       - 'tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c59_real_bridge_shaders.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c60_real_bridge_texture.cpp'
+      - 'scripts/run_c60_real_bridge_texture.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c60_bridge.conf'
       - 'scripts/run_c59_real_bridge.py'
       - 'experiments/ipc-3.0/dxvk-direct/c59_bridge.conf'
       - '.github/workflows/ipc-3-c58-c59-shader-compile.yml'
@@ -65,3 +68,10 @@ jobs:
           Write-Host 'C59_REAL_MSVC_X86_SHADER_CLIENT_COMPILE_PASS'
           & ./c59_game_client32.exe --compile-hlsl-only
           if ($LASTEXITCODE -ne 0) { throw 'C59 real x86 D3DCompiler vs_3_0 / ps_3_0 failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c60_game_client32.exe tests/ipc-3.0/dxvk-direct/test_c60_real_bridge_texture.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C60 real x86 Bridge texture Client MSVC compilation failed' }
+          python -m py_compile scripts/run_c60_real_bridge_texture.py
+          if ($LASTEXITCODE -ne 0) { throw 'C60 Python runner syntax failed' }
+          python -c "import pathlib; s=pathlib.Path('experiments/ipc-3.0/dxvk-direct/c60_bridge.conf').read_text(); assert 'client.targetProcess = c60_game_client32.exe' in s; print('C60_PROCESS_CONFIG_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'C60 actual x86 target process does not match Bridge configuration' }
+          Write-Host 'C60_REAL_MSVC_X86_TEXTURE_CLIENT_COMPILE_PASS'
