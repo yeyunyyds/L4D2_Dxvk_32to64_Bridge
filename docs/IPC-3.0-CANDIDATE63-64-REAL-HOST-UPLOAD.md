@@ -41,3 +41,11 @@ Evidence required for success is the terminal `C64_REAL_BRIDGE_V5_DYNAMIC_VB_IB_
 ## Next high-payoff work after correctness
 
 Instrument average updates/batch, bytes/batch, aggregate staging bytes, v5 submit CPU time and IPC block-copy cost. Run original vs v5 same-scene in-game pressure A/B and compare low FPS. Only then decide whether adding a merged dirty-range DXVK upload protocol is worthwhile. Preserve DISCARD epoch boundaries, NOOVERWRITE promises, and all resource visibility barriers—never merge across a Draw.
+
+## First C64 A/B attempt — **FAIL, correctly rejected false positive**
+
+[Actual paired-process CI #48763838987](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48763838987) completed **failure** on the strict live v5-host receipt gate. Both modes launched the verified real x64 Host and custom DXVK, completed normal Reset, emitted all eight full-frame readbacks (`4753` colored pixels and identical `10b4dc659320d365` frame hash), and exited with code zero. However, the opt-in Host did **NOT** emit either `C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS` or its post-Reset counterpart. This is not a v5 success; the test appropriately rejected it.
+
+The precise source-level cause is now identified in the original reader's already-frozen implementation: every call to `MessageQueue::finishRead()` clears `m_current=false` after consuming **one** record, even if the same published block still contains additional records. The initial C63 `c63HasPublishedTail()` incorrectly tested `m_current && m_recordsRead<block.records`. As a result, the Host treated each Unlock as end-of-block and flushed any buffered single update immediately, defeating C62 batching. This is an ownership/cursor interpretation bug, not a DXVK buffer upload or pixel parity bug. Corrected experimental commit `96581334` tests `m_recordsRead!=0 && m_recordsRead < block.records` instead; the original reader resets `m_recordsRead=0` at the exact end of the block.
+
+The corrected real A/B must still pass and log **multi-Update v5 execution before and after Reset** before declaring C64 complete. The first run also shows the importance of strict, separate Host-side proof: pixels alone would have given a false optimization claim.
