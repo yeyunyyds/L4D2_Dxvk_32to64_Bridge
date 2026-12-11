@@ -73,6 +73,15 @@ def main():
     # production Host reader reached DXVK v3 on a Draw-containing Native
     # prefix rather than silently falling back to per-command COM replay.
     # Disabled normally, only C54 synthetic game CI opts in.
+    # C54 must prove a LIVE resource binding + Draw, not just a state-only
+    # prefix or a Draw using resources bound earlier by ordinary Host replay.
+    changed = once(changed,
+        "      const int c51=DeviceBridge::drainNativeDxvkBatch(",
+        "      bool c54BoundResources=false;\n      const int c51=DeviceBridge::drainNativeDxvkBatch(")
+    changed = once(changed,
+        "        if(executed!=count)return -1;",
+        "        if(executed!=count)return -1;\n"
+        "        if(snapshot.count>0)c54BoundResources=true;")
     changed = once(changed,
         "      if(c51<0)break;\n      if(c51>0)continue;",
         """      if(c51<0)break;
@@ -83,7 +92,8 @@ def main():
             && flag[0]=='1';
         }();
         static std::atomic<bool> logged{false};
-        if(c54Receipt && c51>=9 && !logged.exchange(true,std::memory_order_relaxed))
+        if(c54Receipt && c54BoundResources &&
+           !logged.exchange(true,std::memory_order_relaxed))
           Logger::info("C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS");
         continue;
       }""")
