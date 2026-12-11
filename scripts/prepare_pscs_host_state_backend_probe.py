@@ -41,8 +41,8 @@ def instrument(source):
         old = f"pD3DDevice->{method}({args});"
         new = f"l4d2_api_wait::backend([&]() {{ return pD3DDevice->{method}({args}); }});"
         count = updated.count(old)
-        if count != 1:
-            raise RuntimeError(f"Expected exactly one unwrapped Host {method} call, found {count}")
+        if count != 1 or new in updated:
+            raise RuntimeError(f"Expected exactly one unwrapped Host {method} call, found {count}; already instrumented={new in updated}")
         updated = updated.replace(old, new, 1)
     for method in METHODS:
         marker = "return pD3DDevice->" + method + "("
