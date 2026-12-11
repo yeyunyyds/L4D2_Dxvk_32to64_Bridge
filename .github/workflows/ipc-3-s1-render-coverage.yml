@@ -6,6 +6,7 @@ on:
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'experiments/ipc-3.0/dxvk-direct/c61_*'
       - 'tests/ipc-3.0/dxvk-direct/test_c61_*'
+      - 'tests/ipc-3.0/dxvk-direct/s1_*'
       - '.github/workflows/ipc-3-s1-render-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -82,6 +83,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 export probe compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_pixels.exe ldb/tests/ipc-3.0/dxvk-direct/test_c61_real_texture_draw.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 pixel probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_stateblock.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v4_texture_stateblock.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock probe compile failed' }
       - name: Install real software Vulkan ICD for exact DXVK fixture
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
@@ -107,6 +110,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 v3/v4 ABI separation failed' }
           & ./s1_v4_pixels.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK texture-to-Draw parity failed' }
+          & ./s1_stateblock.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock barrier, null rebind or malformed preflight failed' }
           Write-Host "S1_REAL_DXVK_V4_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
