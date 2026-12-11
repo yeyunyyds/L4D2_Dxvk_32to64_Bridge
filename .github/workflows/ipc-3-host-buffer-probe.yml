@@ -9,6 +9,7 @@ on:
       - 'scripts/analyze_api_wait.py'
       - 'scripts/analyze_bridge_replay_costs.py'
       - 'tests/candidate30_host_buffer_probe.cpp'
+      - 'tests/api_wait_diagnostics.cpp'
       - 'tests/test_candidate30_buffer_analysis.py'
       - '.github/workflows/ipc-3-host-buffer-probe.yml'
   workflow_dispatch:
