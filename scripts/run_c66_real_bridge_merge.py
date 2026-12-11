@@ -32,6 +32,10 @@ def main():
     ap = argparse.ArgumentParser()
     for flag in ("client", "bridge", "host", "dxvk", "config", "out"):
         ap.add_argument("--"+flag, required=True, type=Path)
+    ap.add_argument("--diagnostic-scheduling",action="store_true",
+                    help="Preserve the strict three-mode pixel/Reset/v5 proofs but "
+                         "record bounded 1ms publish-block splits instead of "
+                         "requiring exactly eight 19-record IPC batches")
     args = ap.parse_args()
     files = {key: getattr(args,key).resolve() for key in
              ("client", "bridge", "host", "dxvk", "config")}
@@ -133,9 +137,18 @@ def main():
                 r"updates=(\d+) bytes=(\d+) multi=(\d+) "
                 r"singleton=(\d+) max_batch=(\d+)", host_text)
             if enabled:
-                if not summary or tuple(map(int, summary.groups())) != (8,152,736,8,0,19):
-                    raise RuntimeError("C66 real Host 152-in-8 batches missing")
-                row["c63_summary"]=list(map(int,summary.groups()))
+                if not summary:
+                    raise RuntimeError("C66 no actual x64 Host v5 batch summary")
+                batch_stats=tuple(map(int,summary.groups()))
+                if args.diagnostic_scheduling:
+                    if (batch_stats[1:3] != (152,736) or
+                        not (8<=batch_stats[0]<=24) or
+                        batch_stats[3]<4 or batch_stats[5]<2):
+                        raise RuntimeError("C66 unexpected Host update loss or "
+                            "insufficient actual multi-Unlock batches")
+                elif batch_stats != (8,152,736,8,0,19):
+                    raise RuntimeError("C66 strict 152-in-8 batches missing")
+                row["c63_summary"]=list(batch_stats)
             elif summary:
                 raise RuntimeError("C66 ordinary Host accidentally used C63")
             c66_pre="C66_REAL_HOST_PRE_RESET_19_TO_2_V5_PASS" in host_text
@@ -147,11 +160,20 @@ def main():
                 r"actual_writes=(\d+) merged_batches=(\d+) fallback_batches=(\d+)",
                 host_text)
             if merged:
-                if not(c66_pre and c66_post and merged_stats and
-                       tuple(map(int,merged_stats.groups()))==(152,16,8,0)):
-                    raise RuntimeError("C66 real Host 19-to-2 per-batch reduction "
-                        "was not proven before and after Reset")
-                row["c66_summary"]=list(map(int,merged_stats.groups()))
+                if not(c66_pre and c66_post and merged_stats):
+                    raise RuntimeError("C66 real Host 19-to-2 receipts are "
+                        "missing before or after Reset")
+                merge_counts=tuple(map(int,merged_stats.groups()))
+                if args.diagnostic_scheduling:
+                    if (merge_counts[0]!=152 or
+                        not(16<=merge_counts[1]<=36) or
+                        merge_counts[2]<4 or
+                        merge_counts[3]>12):
+                        raise RuntimeError("C66 scheduler-sensitive merge "
+                            "did not substantially reduce actual DXVK writes")
+                elif merge_counts!=(152,16,8,0):
+                    raise RuntimeError("C66 strict 152-to-16 DXVK writes missing")
+                row["c66_summary"]=list(merge_counts)
             elif c66_pre or c66_post or merged_stats:
                 raise RuntimeError("C66 optimization used without explicit opt-in")
             row["frames"]=frames
@@ -176,8 +198,13 @@ def main():
     for n in range(8):
         print(f"C66_FULL_FRAME_HASH_PARITY_PASS cycle={n} "
               f"hash={baseline[n]['hash']} colored={baseline[n]['colored']}",flush=True)
-    print("C66_REAL_BRIDGE_152_TO_16_DYNAMIC_VB_IB_UPLOAD_RESET_PARITY_PASS",
-          flush=True)
+    if args.diagnostic_scheduling:
+        print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
+              "original="+str(receipts[2]["c66_summary"][0])+
+              " actual="+str(receipts[2]["c66_summary"][1]),flush=True)
+    else:
+        print("C66_REAL_BRIDGE_152_TO_16_DYNAMIC_VB_IB_UPLOAD_RESET_PARITY_PASS",
+              flush=True)
 
 
 if __name__ == "__main__":
