@@ -25,3 +25,9 @@ The GPU-backed C50 test renders a 128x128 colored triangle to a real D3D9 render
 Until CI actually passes, this remains source-level work, not a proven runtime milestone. Even a passing standalone DXVK test is NOT equivalent to a complete in-game Client→Host→DXVK run. Resource-ID→DXVK object mapping for shaders, buffers and textures, ShaderConstant payload handling, StateBlock, Get/Reset barriers, replies, exception boundaries and lifetime are required for full architectural bypass. There is no game FPS gain claim and no production package.
 
 C49 is archived as a read-only observer and is not a prerequisite for C50.
+
+## First actual build milestone (2026-12-10 PT)
+
+[C50 matched Host CI #48732776519](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48732776519) completed **successfully across all three jobs**: Windows/Linux receipt tests and the actual x64 Host, x86 Client, x86 Host MSVC Release build. The bundle identity is `ldb-pscs-c50-draw+44cc7c59ef4ad692`; SHA-256/PE architecture/actual compiler role and default-off v2 capability were checked. The first Host CI failed on a script-only exact-string patch seam matching four Status enum occurrences, which was fixed; subsequent full CI passed. No in-game run has been performed.
+
+[C50 DXVK Draw CI #48732296813](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48732296813) has successfully compiled the pinned customized DXVK x64 DLL and passed C45 v1 export negotiation, prior to software-Vulkan pixel tests. The Draw-bytes/path result must be taken from that final test, not inferred from successful linkage.
