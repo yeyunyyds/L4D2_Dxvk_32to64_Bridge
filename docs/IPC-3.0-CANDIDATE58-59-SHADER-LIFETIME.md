@@ -38,3 +38,11 @@ The [C53 matched Host CI #48754902803](https://github.com/yeyunyyds/L4D2_Dxvk_32
 ### Post-fix DXVK Shader lifetime confirmed successful at job-step granularity
 
 In [CI #48755526870](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48755526870), the `C50 real-state Draw baseline and C51 resource-ID direct binding pixel parity` job step (which compiles, loads and executes C58 on the actual customized x64 DXVK) finished with **conclusion=success** after the explicit `ID3DBlob`-before-`FreeLibrary` correction. This verifies the previous shutdown failure no longer prevents the real DXVK shader parity step from returning success. Subsequent C52/C54/C55/C59 paired-process job steps have independent status and cannot be inferred from the C58 result.
+
+## Verified full real paired-Bridge result — C58 + C59 (2026-12-11)
+
+[Full Windows CI #48755526870](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48755526870) completed **SUCCESS**. The logs independently contained `C58_REAL_DXVK_FOUR_SHADER_CREATE_BIND_DRAW_RELEASE_CYCLES_PASS`, real paired-Bridge C54/C55 passes, and `C59_ACTUAL_BRIDGE_VS_PS_CREATE_RELEASE_RESET_DIRECT_V3_PARITY_PASS`.
+
+Actual C59 x64 Host receipts were `C59_VERIFIED_REAL_X64_HOST mode=ordinary-host pre=False post=False` and `C59_VERIFIED_REAL_X64_HOST mode=direct-v3 pre=True post=True`, where pre/post refer to **the same successful DXVK v3 Native Draw prefix containing both non-null typed VS and PS resource references** before and after a genuinely successful Host Reset. Every cycle 0..7 emitted a full-frame hash parity receipt (`f4dadaaf6e85daa5`) with `colored=5305`. Unlike the original C55 unbridged false positive, the runner required the real x64 Host log and custom backend startup proof.
+
+**Scope now proven:** actual 32-bit Client Shader create/bind/unbind/release, actual 64-bit Host resource ID→COM lookup, direct DXVK v3 non-null vertex/pixel Shader binding and indexed Draw, device Reset and fresh Shader lifetimes after it. **Still unproven:** shader constants, DeviceLost/failing Reset, multithreaded concurrent release, textures via direct SetTexture and game FPS.
