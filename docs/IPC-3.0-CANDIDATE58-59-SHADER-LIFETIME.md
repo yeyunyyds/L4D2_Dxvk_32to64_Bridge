@@ -1,0 +1,16 @@
+# IPC 3.0 C58–C59: actual non-null shader lifetime
+
+**Scope:** `experimental/ipc-3.0-pscs` only. C54, C55, C56 and C57 previously passed. Main/release untouched; Direct v3 default OFF.
+
+## C58 — original x64 DXVK receiver, actual VS+PS
+`tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp` loads the **exact same customized x64 DXVK d3d9.dll** as C51. It dynamically compiles small original HLSL `vs_3_0` and `ps_3_0` shaders using Windows D3DCompiler, creates real non-null `IDirect3DVertexShader9` and `IDirect3DPixelShader9`, and draws an interpolated-color triangle. Then it clears both shaders and the VB/IB stream bindings and submits an original Native PSCS state→VB/IB→nonnull VS/PS→indexed Draw batch to the real internal DXVK v3 receiver. It demands **full pixel-buffer equality** against conventional D3D9 calls and a successful per-record UID/HRESULT. Four consecutive cycles allocate fresh VB, IB, VS and PS COM objects, reuse the same four **numeric resource IDs**, then unbind and Release the old objects. It also verifies that deliberately marking a pixel shader resource as vertex-shader kind is preflight-rejected, `executed=0`.
+
+This isolates the real DXVK COM-side shader resource validator and internal replay removal. It is not a paired x86/x64 Host test.
+
+## C59 — original x86 Client + production x64 Host + customized DXVK v3
+`tests/ipc-3.0/dxvk-direct/test_c59_real_bridge_shaders.cpp` runs as a **real synthetic x86 D3D9 game program** loading the unmodified matched Bridge Client DLL, which launches the actual x64 Bridge Host process. It compiles and sends real non-null VS/PS shader resources through original Bridge commands and renders with real Native PSCS shader binding + Draw. Each of eight frames creates/uses/unbinds/releases fresh VB, IB, VS, PS and declaration objects. After four cycles the actual Bridge performs a synchronous `IDirect3DDevice9::Reset`, followed by four further fresh shader lifetimes.
+
+`scripts/run_c59_real_bridge.py` compares ordinary Host D3D9 replay against optional DXVK v3 with identical real custom-DXVK binaries. It REJECTS a wrong target process before launch, then requires a genuine `bridge-host-x64.log`, the `role=host-x64 bits=64` session entry, custom DXVK load, the C54 pre-Reset v3 resource-Draw receipt and the C55 post-Reset v3 receipt (only in direct mode). The **full 128×128 RGBA pixel hash** and colored count must match on all eight frames. Pixels alone never authorize a pass.
+
+### Prove vs not prove
+Mark C58 passed only on `C58_REAL_DXVK_FOUR_SHADER_CREATE_BIND_DRAW_RELEASE_CYCLES_PASS` in a green CI; mark C59 passed only on `C59_ACTUAL_BRIDGE_VS_PS_CREATE_RELEASE_RESET_DIRECT_V3_PARITY_PASS` in a green CI. Both require real DXVK shader creation. The tests don't cover shader constants, textures, multithreaded Release/Draw races, DeviceLost/failing Reset, complex engine shaders or in-game FPS. C59 **does** cover the real Client x86 API and Host x64 ID→COM mapping; C58 independently tests the DXVK v3 typed Shader resource preflight. All data originate from original HLSL created for this experimental test. No L4D2 game-source code is copied or referenced.
