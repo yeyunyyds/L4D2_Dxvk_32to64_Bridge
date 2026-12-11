@@ -1,0 +1,43 @@
+# IPC 3.0 C63–C64 — Real Host batching of dynamic VB/IB Unlock packets
+
+**Branch:** `experimental/ipc-3.0-pscs`. Experimental-only; `main`/release unchanged. The existing Bridge x86 IPC wire format and v3/v4 DXVK exports are preserved. **Runtime default OFF**, explicitly enabled only by `LDB_C63_BUFFER_UPLOAD_V5=1` and only if the matching DXVK x64 DLL advertises the independently negotiated `LdbDxvkQueryBufferUploadsV5` ABI.
+
+## Why C62 alone was not sufficient
+
+C62 already passed actual modified DXVK execution with 19 ordered dynamic VB/IB updates, four full pixel-equivalent cycles, `D3DCREATE_MULTITHREADED` and a single internal device lock. But C62 exercised **only** the x64 DXVK receiver and an x64 local test—not the actual x86 Client's Lock/Unlock packets. C63 adds the missing real Host ingress.
+
+## Real source-locked Host implementation (C63)
+
+`scripts/prepare_pscs_c63_host.py` is applied to a **prepared, disposable and pinned public Bridge checkout after C53**, and before the normal matched-release source freeze. It does not rewrite upstream code in this GitHub repository. It carefully inserts a new conditional branch **after the real LDB Host** has validated its original resource identity and type, reserved-data references, SharedHeap allocation bounds, and readable payload pointers. It preserves `DeviceBridge::pinRead/unpinRead`, `l4d2_upload::pointerSpan`, structured fault handling and the existing scalar `Lock→copyBuffer→Unlock` code, rather than reverting those safeguards to an older public Bridge sample.
+
+The Host processes every original x86 Unlock as follows:
+
+1. Existing Client payload decoding validates and resolves borrowed or shared data. All source pointers remain valid until the original read completes.
+2. If v5 opt-in is present, and the buffer is a real dynamic `D3DPOOL_DEFAULT` VB or IB, with supported flags/offset/length, enqueue an owned **copy** of the bytes, original resource ID, kind, offset, flags and UID. No x86 or PSCS pointer survives the reader's block-credit return.
+3. A single growable Host byte arena holds all updates; vector capacity persists between flushes. This eliminates a separate heap allocation per tiny Unlock in the batching logic.
+4. The ordinary Host-side Buffer `Lock` packet is only a no-op. It is explicitly allowed between Unlocks. Any other command—including Native Draw, Create/Destroy, GetDesc, SetStreamSource, resource readback, or Reset—is a hard barrier: all earlier pending uploads flush first.
+5. Do not hold a batch across a Client idle period: at the **end of the current already-published PSCS block**, flush before waiting for another message. Under bounded count/byte limits, flush as soon as capacity is reached.
+6. At flush, resolve fresh resource IDs from the actual x64 Host's `gpD3DResources` map. Read the first resource's D3D9 device identity and pass owned typed refs and stable payload bytes to the actual DXVK v5 receiver synchronously. v5 QI/GetDevice, bounds, flags and strong COM retention preflight all incoming updates before writing anything.
+7. Once a packet has been consumed, **no fallback replay** if the Native submit fails or partially applies data. The Host stops with an explicit fault rather than duplicating writes. Any unsupported packet can use the original safe scalar handler **after flushing prior pending work**.
+
+No speculative IPC reordering, pointer pass-through, or GPU memory direct sharing is implied. C63 **does not yet eliminate DXVK's per-update staging/copy logic**, only repeated public D3D9 Lock/Unlock dispatches and per-update device lock acquisition within the v5 batches.
+
+## Verified C63 source gates
+
+[Standalone Windows x64 queue CI #48763766795](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48763766795) passed: owned IPC byte lifetime even after source overwrite, interleaved VB/IB order, mandatory barrier flush, invalid flags/bounds, stale map, capacity limits and partial-execution no-replay.
+
+[Actual x86/x64 Bridge Release CI #48763579880](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48763579880) passed after changing the Host overlay to retain LDB's existing protected Unlock path. Matched Host x64, Client x86 and Host x86 all compiled successfully. **This confirms the Host integration compiles; it does NOT yet prove the v5 path ran in a cross-process session.**
+
+## C64: strict actual paired-Bridge A/B correctness gate
+
+`test_c64_real_bridge_dynamic_upload.cpp` runs as an authentic 32-bit synthetic D3D9 application using the matched x86 Bridge DLL, which launches the matched x64 Host. Every cycle creates fresh dynamic DEFAULT-pool VB and IB, then sends exactly 19 ordered updates: two DISCARD writes and 17 one/two-byte NOOVERWRITE updates. After the writes, it issues ordinary D3D9 indexed/non-indexed triangle Draw and reads back the full 128×128 surface; an actual Reset occurs between cycles 3 and 4.
+
+`run_c64_real_bridge_dynamic_upload.py` invokes two separate actual process roots on the same custom x64 DXVK v5 binary: ordinary Host scalar Unlock and C63 v5 opt-in. It enforces the exact target-process config; an actual x64 Host log and `session-info.txt` with `role=host-x64 bits=64`; correct modified x64 backend load; **eight** full-frame pixel count/hash matches; a genuinely successful Reset in both; and opt-in-only Host receipts **before and after Reset** from a batch of **more than one** Unlock in the same DXVK v5 submission.
+
+Evidence required for success is the terminal `C64_REAL_BRIDGE_V5_DYNAMIC_VB_IB_UNLOCK_RESET_PARITY_PASS` and both `C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS` and `C63_REAL_HOST_POST_RESET_V5_MULTI_UNLOCK_BATCH_PASS` in the x64 Host log. If the Client/Host replays every upload individually or the experiment silently runs system D3D9, it must fail.
+
+[Actual C64 end-to-end CI](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48763838987) is the decisive gate. Until it finishes green with the receipts, **real cross-process v5 aggregation and performance improvement are not proven.** Even a passing C64 would prove synthetic pixel correctness, not L4D2 in-game FPS or an optimized GPU data transfer count.
+
+## Next high-payoff work after correctness
+
+Instrument average updates/batch, bytes/batch, aggregate staging bytes, v5 submit CPU time and IPC block-copy cost. Run original vs v5 same-scene in-game pressure A/B and compare low FPS. Only then decide whether adding a merged dirty-range DXVK upload protocol is worthwhile. Preserve DISCARD epoch boundaries, NOOVERWRITE promises, and all resource visibility barriers—never merge across a Draw.
