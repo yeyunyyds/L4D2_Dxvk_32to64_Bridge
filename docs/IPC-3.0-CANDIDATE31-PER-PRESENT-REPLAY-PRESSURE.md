@@ -40,6 +40,8 @@ Example (use actual observed tick bounds; omitting tick parameters uses the firs
 python scripts/analyze_bridge_replay_pressure.py --client api-wait-client.log --host api-wait-host-x64.log > replay-pressure.json
 ```
 
+The analyzer now preserves the Host complete-snapshot `schema=3 host_buffer_probe=1` capability marker: a new-probe window with **zero successful buffer uploads** is reported as `host_buffer_histogram_status=measured_zero`, whereas old schema=1/2 logs without histogram instrumentation are reported as `unavailable`. This avoids confusing absent evidence with true zero cost. If counters are present, status is `measured_nonzero`; histogram bin reads are still approximately atomic.
+
 The analyzer refuses windows with no completed Host Present. It provides no API-level frame timestamps, no Host queue delay, no GPU timestamp, no critical-path computation and no cross-version FPS equivalence. Host completed Presents may not equal displayed frames.
 
 Unit tests cover measured Host buffer phases, absence of legacy histogram, missing backend scope, successful-upload aggregation, non-atomic histogram snapshots, invalid roles and no Present windows. Both Windows and Linux test matrix passed in [CI 48685739369](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48685739369).
