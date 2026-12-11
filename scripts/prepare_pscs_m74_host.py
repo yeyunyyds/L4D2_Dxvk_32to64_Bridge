@@ -32,9 +32,9 @@ def main():
         changed[rel] = manifest[rel]
 
     q = UTIL / "ipc_full/message_queue.h"
-    // Native framing is shared by the x86 Client and x64 Host. Adding a
-    // Host reader opcode whitelist ALONE would never make SetTexture Native;
-    // both endpoints must negotiate the exact same opt-in word width.
+    # Native framing is shared by the x86 Client and x64 Host. Adding a
+    # Host reader opcode whitelist ALONE would never make SetTexture Native;
+    # both endpoints must negotiate the exact same opt-in word width.
     amend(q,
           "case Commands::IDirect3DDevice9Ex_SetPixelShader: return 1;",
           """case Commands::IDirect3DDevice9Ex_SetPixelShader: return 1;
