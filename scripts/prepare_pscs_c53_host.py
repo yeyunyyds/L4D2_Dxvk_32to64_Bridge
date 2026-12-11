@@ -107,6 +107,17 @@ def main():
         "      if(c51<0)break;\n      if(c51>0)continue;",
         """      if(c51<0)break;
       if(c51>0) {
+        // M71: receipts for each real direct resource+Draw batch that the
+        // x64 Host's v3 receiver has actually consumed (never on fallback).
+        static const bool m71Receipt=[] {
+          char flag[4]{};
+          return GetEnvironmentVariableA("LDB_M71_HOST_PROOF",flag,sizeof(flag))==1
+            && flag[0]=='1';
+        }();
+        if(m71Receipt && c54BoundResources)
+          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+            ? "M71_REAL_HOST_POST_RESET_V3_RESOURCE_DRAW_CONSUMED"
+            : "M71_REAL_HOST_PRE_RESET_V3_RESOURCE_DRAW_CONSUMED");
         static const bool c54Receipt=[] {
           char flag[4]{};
           return GetEnvironmentVariableA("LDB_C54_HOST_PROOF",flag,sizeof(flag))==1
