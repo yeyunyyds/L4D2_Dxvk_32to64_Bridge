@@ -64,8 +64,25 @@ DXVK update count in C72, and rejects any C72 receipt in other modes.
 The Windows CI workflow is `ipc-3-c72-s2-real-bridge.yml`.
 
 **Validation status (2026-12-11):** CPU owned-arena safety **PASS**.
-Paired-process CI
-[Actions #48893589331](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48893589331)
-was started but was not completed when this document was updated.
-Real gameplay FPS improvements are not established. A successful synthetic
-write reduction is insufficient to enable the feature by default.
+Real paired-process [Actions #48895187038](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48895187038)
+**SUCCESS**: the original 32-bit Bridge Client, real 64-bit Host and
+modified x64 DXVK completed all eight full-frame pixel readbacks across an
+actual Reset in the three separately launched modes: ordinary Host replay,
+C63 upload-v5, and C72 adjacent-v5. The original run log contains
+`C72_S2_VERIFIED_REAL_PROCESS_MODE adjacent-v5 frames=8 pre=True post=True`
+and the terminal
+`C72_S2_ACTUAL_X86_X64_DXVK_RESET_PIXEL_AND_WRITE_PARITY_PASS`.
+
+**Measured synthetic workload:** original 152 logical VB/IB Unlocks
+became **129 actual DXVK v5 updates** in C72 mode: 23 fewer updates,
+approximately **15.13% fewer update calls**. Original/actual bytes
+remain 736/736: this optimization does not remove the initial x86→x64
+transfer, does not reduce byte volume, and has no demonstrated FPS
+improvement. The separate real x86/x64 Host Release compile CI
+[#48895665596](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48895665596)
+also passed. Keep gameplay flag OFF; next require time-split and same-scene
+foreground benchmark before claiming actual performance benefit.
+
+**Earlier CI history:** first cross-process attempt #48893589331 failed
+because the C72 header was missing from frozen source-identity accounting;
+this was repaired without disabling the SHA256 gate.
