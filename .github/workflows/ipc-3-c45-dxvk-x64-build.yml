@@ -1,0 +1,50 @@
+name: IPC 3.0 C45 custom DXVK x64 build verification
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c45_*'
+      - 'scripts/prepare_c45_dxvk_scalar.py'
+      - '.github/workflows/ipc-3-c45-dxvk-x64-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dxvk-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install upstream DXVK cross build requirements
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix glslang-tools ninja-build pkg-config
+          python3 -m pip install --break-system-packages meson==1.6.1
+      - name: Checkout pinned official DXVK v2.6.1 and submodules
+        run: |
+          git clone --recursive --depth 1 --branch v2.6.1 https://github.com/doitsujin/dxvk.git .deps/c45-dxvk
+          git -C .deps/c45-dxvk describe --tags --always
+      - name: Prepare custom scalar backend source
+        run: python3 scripts/prepare_c45_dxvk_scalar.py --dxvk-dir .deps/c45-dxvk
+      - name: Compile scalar receiver independently with actual MinGW D3D9 headers
+        run: |
+          x86_64-w64-mingw32-g++ -std=c++17 -Wall -Wextra -Werror -c .deps/c45-dxvk/src/d3d9/c45_dxvk_scalar.cpp -o /tmp/c45_scalar.o
+      - name: Build DXVK x64 D3D9 only
+        run: |
+          cd .deps/c45-dxvk
+          meson setup build.c45 --cross-file build-win64.txt --buildtype release -Denable_dxgi=false -Denable_d3d8=false -Denable_d3d10=false -Denable_d3d11=false -Denable_d3d9=true
+          meson compile -C build.c45
+      - name: Inspect exact x64 PE DLL and negotiated export
+        run: |
+          dll=$(find .deps/c45-dxvk/build.c45 -name d3d9.dll -type f | head -n 1)
+          test -n "$dll"
+          file "$dll" | grep -q 'PE32+'
+          x86_64-w64-mingw32-objdump -p "$dll" | grep -q 'LdbDxvkQueryScalarV2'
+          sha256sum "$dll"
+          mkdir -p work/c45-no-install
+          cp "$dll" work/c45-no-install/d3d9-c45-experimental-x64.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c45-custom-dxvk-x64-not-game-ready
+          path: work/c45-no-install/d3d9-c45-experimental-x64.dll
+          if-no-files-found: error
+          retention-days: 7
