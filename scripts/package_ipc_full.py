@@ -45,6 +45,22 @@ if variant == 'pscs-native-c41-diagnostic':
             raise RuntimeError('C41 diagnostic definition accidentally reached Host '+host)
     receipt['diagnostic_compiler_verified']=True
     receipt['diagnostic_warning']='Diagnostic-only. Never install with binaries from other builds. Not game validated.'
+if variant == 'pscs-native-c49-audit':
+    if receipt.get('audit_compile_definition') != 'LDB_PSCS_C49_AUDIT=1' or receipt.get('audit_read_only') is not True or receipt.get('audit_default_enabled') is not False:
+        raise RuntimeError('C49 read-only audit metadata not enforced')
+    marker='LDB_PSCS_C49_AUDIT=1'
+    for role in ('_ipcFull_x86','_ipcFull_x64','_ipcFull_x86_server'):
+        cmds=json.loads((source/role/'compile_commands.json').read_text(encoding='utf-8'))
+        flagged=[entry for entry in cmds if marker in entry['command']]
+        if role=='_ipcFull_x86':
+            for name in ('/src/util/util_bridgecommand.cpp','/src/client/d3d9_device.cpp'):
+                exact=[entry for entry in cmds if entry['file'].replace(chr(92),'/').lower().endswith(name)]
+                if not exact or not all(marker in entry['command'] for entry in exact):
+                    raise RuntimeError('C49 Client audit missing actual compiler definition: '+name)
+        elif flagged:
+            raise RuntimeError('C49 audit definition leaked into Host: '+role)
+    receipt['audit_compiler_verified']=True
+    receipt['audit_warning']='Read-only structural overlap; no setter elimination, no UID changes, not gameplay validated.'
 if variant == 'pscs-native-c46-dxvk-host':
     if receipt.get('host_direct_compile_definition') != 'LDB_PSCS_C46_HOST_DIRECT=1' or receipt.get('direct_backend_default_enabled') is not False:
         raise RuntimeError('C46 Host experimental receipt mismatch')
