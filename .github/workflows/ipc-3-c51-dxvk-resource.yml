@@ -18,6 +18,8 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
       - 'scripts/run_c52_interprocess.py'
       - 'tests/ipc-3.0/dxvk-direct/test_c54_real_bridge_client.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c55_real_bridge_lifecycle.cpp'
+      - 'scripts/run_c55_real_bridge.py'
       - 'scripts/run_c54_real_bridge.py'
       - 'scripts/prepare_pscs_c53_host.py'
       - 'scripts/prepare_pscs_c53_receipt.py'
@@ -287,6 +289,43 @@ jobs:
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
           python ldb/scripts/run_c54_real_bridge.py --client ./c54_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c54_bridge.conf --out ./c54-process-evidence
           if ($LASTEXITCODE -ne 0) { throw 'C54 actual production Client-to-Host-to-DXVK runtime regression' }
+      - name: C55 actual Bridge Reset and resource lifecycle full-frame parity (replay vs v3)
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C55 MSVC not found' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C55 MSVC x86 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c55_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c55_real_bridge_lifecycle.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C55 actual x86 Client program compile failed' }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C55 Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C55 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C55 same-job custom DXVK binary missing' }
+          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          python ldb/scripts/run_c55_real_bridge.py --client ./c55_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c54_bridge.conf --out ./c55-process-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'C55 actual Client Host Reset and resource-Draw full-frame equivalence failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c55-REAL-BRIDGE-RESET-AND-FULL-PIXELS-${{ github.run_id }}
+          path: |
+            c55-process-evidence/c55-results.json
+            c55-process-evidence/c55-hash-mismatch.json
+            c55-process-evidence/**/L4D2BridgeLogs/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
