@@ -79,12 +79,14 @@ static void execute(const ReceiverV1* r,IDirect3DDevice9* d,
   }
 }
 static void exercise(HMODULE dll) {
+  std::puts("C47_STAGE_ABI_BEGIN");
   auto query=reinterpret_cast<QueryV1>(GetProcAddress(dll,"LdbDxvkQueryBatchV1"));
   check(query!=nullptr,"DXVK C45 v1 export");
   check(query(Abi+1,ProtocolFingerprint)==nullptr,"bad ABI rejected");
   check(query(Abi,ProtocolFingerprint^1)==nullptr,"bad fingerprint rejected");
   const auto* r=query(Abi,ProtocolFingerprint);
   check(compatible(r),"receiver ABI v1 exact contract");
+  std::puts("C47_STAGE_ABI_PASS");
   auto create=reinterpret_cast<IDirect3D9* (WINAPI*)(UINT)>(
     GetProcAddress(dll,"Direct3DCreate9"));
   check(create!=nullptr,"DXVK Direct3DCreate9 export");
@@ -94,8 +96,10 @@ static void exercise(HMODULE dll) {
         WS_OVERLAPPEDWINDOW,0,0,128,128,nullptr,nullptr,
         GetModuleHandleW(nullptr),nullptr);
   check(window!=nullptr,"Win32 test window creation");
+  std::puts("C47_STAGE_WINDOW_PASS");
   IDirect3D9* d3d=create(D3D_SDK_VERSION);
   check(d3d!=nullptr,"DXVK D3D9 frontend initialized on software ICD");
+  std::puts("C47_STAGE_D3D9_FRONTEND_PASS");
   D3DPRESENT_PARAMETERS pp{};
   pp.Windowed=TRUE;
   pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
@@ -138,6 +142,7 @@ static void exercise(HMODULE dll) {
   add(bytes,SetSamplerState,1u,DeviceId,
       {0u,static_cast<uint32_t>(D3DSAMP_ADDRESSV),expected.addressV});
 
+  std::puts("C47_STAGE_NEGATIVE_PREFLIGHT_BEGIN");
   // Zero-side-effect preflight: a malformed suffix must not modify prefix.
   auto invalid=bytes;
   add(invalid,130,3u,DeviceId,{4,0,0,0,0,0});
@@ -173,6 +178,7 @@ static void exercise(HMODULE dll) {
         "foreign object id rejected before mutation");
   check(read(d)==initial,"foreign object state unchanged");
 
+  std::puts("C47_STAGE_NATIVE_BATCH_BEGIN");
   execute(r,d,bytes,DeviceId,4);
   check(read(d)==control,"real DXVK COM vs raw batch state equivalence");
   std::puts("C47_REAL_DEVICE_STATE_PARITY_PASS uids=MAX-1,MAX,0,1 records=4");
@@ -196,6 +202,10 @@ static void exercise(HMODULE dll) {
   DestroyWindow(window);
 }
 int wmain(int argc,wchar_t** argv) {
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+  setvbuf(stdout,nullptr,_IONBF,0);
+  setvbuf(stderr,nullptr,_IONBF,0);
+  std::puts("C47_PROCESS_ENTRY");
   try {
     check(argc==2,"usage: c47_device <full path of modified d3d9.dll>");
     HMODULE dll=LoadLibraryExW(argv[1],nullptr,
@@ -204,6 +214,7 @@ int wmain(int argc,wchar_t** argv) {
       std::fprintf(stderr,"C47 DLL load error=%lu\n",GetLastError());
       return 2;
     }
+    std::puts("C47_DLL_LOADED");
     exercise(dll);
     FreeLibrary(dll);
     std::puts("C47_REAL_DXVK_STATE_TEST_PASS");
