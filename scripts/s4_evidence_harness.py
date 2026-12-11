@@ -136,7 +136,9 @@ def analyze(folders):
                       "host_batches": rounds[i]["batches"]["upload-v5"]})
     # A performance signal is provisional even when all gates pass: 3 synthetic
     # runs are inadequate to certify gameplay gains or distinguish GPU from CPU.
-    strict_control = (len(comparable) == 3 and
+    equal_batch_counts_across_rounds = len({tuple(r["batches"][m] for m in TIMED)
+                                           for r in rounds}) == 1
+    strict_control = (len(comparable) == 3 and equal_batch_counts_across_rounds and
                       all(spread[m] <= 2 for m in TIMED) and
                       all(.8 <= direction_bias[m] <= 1.25 for m in TIMED) and
                       all(.8 <= forward_drift[m] <= 1.25 for m in TIMED))
@@ -145,6 +147,8 @@ def analyze(folders):
     reasons = []
     if len(comparable) != 3:
         reasons.append("unmatched Host batches between modes")
+    if not equal_batch_counts_across_rounds:
+        reasons.append("Host batch counts differ across rounds")
     if any(spread[m] > 2 for m in TIMED):
         reasons.append("greater than 2x total timing spread")
     if any(not (.8 <= direction_bias[m] <= 1.25) for m in TIMED):
@@ -157,6 +161,7 @@ def analyze(folders):
             "correctness": "pass", "performance": status, "fps_claim": False,
             "not_a_game_fps_measurement": True, "run_count": 3,
             "rounds": rounds, "matched_batch_rounds": [i + 1 for i in comparable],
+            "equal_batch_counts_across_rounds": equal_batch_counts_across_rounds,
             "relative_complete_host_cost": pairs,
             "reverse_order_bias_ratio": direction_bias,
             "forward_run_drift_ratio": forward_drift,
