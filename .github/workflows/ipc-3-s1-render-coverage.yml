@@ -1,0 +1,118 @@
+name: IPC3 S1 isolated real DXVK texture v4 pixels
+on:
+  push:
+    branches: [research/ipc3-s1-render-coverage]
+    paths:
+      - 'scripts/s1_prepare_dxvk_texture_v4.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c61_*'
+      - 'tests/ipc-3.0/dxvk-direct/test_c61_*'
+      - '.github/workflows/ipc-3-s1-render-coverage.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  s1-pinned-real-x64-dxvk:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 167f9de161a4f1b71a5e53f6202ac3d241952ae1
+          path: dxvk-s1
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned build tools and public command enum
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson install failed' }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Compose C45 C48 C50 C51 with separate S1 v4 on pinned public DXVK
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c45_dxvk.py --dxvk dxvk-s1 --bridge-commands bridge_commands_c45.h --manifest s1-c45.json
+          if ($LASTEXITCODE -ne 0) { throw 'C45 failed' }
+          python ldb/scripts/prepare_c48_dxvk_single_lock.py --dxvk dxvk-s1 --manifest s1-c48.json
+          if ($LASTEXITCODE -ne 0) { throw 'C48 failed' }
+          python ldb/scripts/prepare_c50_dxvk_draw.py --dxvk dxvk-s1 --manifest s1-c50.json
+          if ($LASTEXITCODE -ne 0) { throw 'C50 failed' }
+          python ldb/scripts/prepare_c51_dxvk_resource.py --dxvk dxvk-s1 --manifest s1-c51.json
+          if ($LASTEXITCODE -ne 0) { throw 'C51 failed' }
+          python ldb/scripts/s1_prepare_dxvk_texture_v4.py --dxvk dxvk-s1 --manifest s1-v4.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v4 extraction/assembly failed' }
+          $m = Get-Content s1-v4.json -Raw | ConvertFrom-Json
+          if ($m.abi -ne 4 -or $m.v3_abi_modified -or $m.runtime_enabled) {
+            throw 'S1 isolation/ABI guard failed'
+          }
+      - name: Prepare legacy D3D8 headers used by pinned public DXVK
+        shell: pwsh
+        working-directory: dxvk-s1
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build actual x64 DXVK DLL and v3/v4 probes using MSVC
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          meson setup dxvk-s1/build-s1 dxvk-s1 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson setup failed' }
+          meson compile -C dxvk-s1/build-s1 d3d9
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_exports.exe ldb/tests/ipc-3.0/dxvk-direct/test_c61_v4_exports.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 export probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_pixels.exe ldb/tests/ipc-3.0/dxvk-direct/test_c61_real_texture_draw.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 pixel probe compile failed' }
+      - name: Install real software Vulkan ICD for exact DXVK fixture
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+      - name: Probe real v3/v4 exports, then four direct SetTexture indexed Draw pixel cycles
+        shell: pwsh
+        run: |
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'S1 Lavapipe missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'S1 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'S1 built DLL absent' }
+          & ./s1_v4_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v3/v4 ABI separation failed' }
+          & ./s1_v4_pixels.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK texture-to-Draw parity failed' }
+          Write-Host "S1_REAL_DXVK_V4_TEXTURE_DRAW_GREEN"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s1-dxvk-v4-proof
+          path: |
+            s1-*.json
+            dxvk-s1/build-s1/meson-logs/
+          if-no-files-found: warn
