@@ -52,6 +52,14 @@ def split(client, host, only=None):
             "host_backend_scoped_wall_us": round(backend.get("exclusive_us", 0.0), 3),
             "host_backend_scope_calls": backend.get("calls", 0),
             "host_unattributed_wall_us": round(unattr, 3),
+            "host_resource_lookup_scoped_wall_us":
+                round(hs.get("host_resource_lookup", {}).get("exclusive_us", 0.0), 3),
+            "host_resource_lookup_scope_calls":
+                hs.get("host_resource_lookup", {}).get("calls", 0),
+            "host_buffer_copy_scoped_wall_us":
+                round(hs.get("host_buffer_copy", {}).get("exclusive_us", 0.0), 3),
+            "host_buffer_copy_scope_calls":
+                hs.get("host_buffer_copy", {}).get("calls", 0),
             "host_buffer_prepare_wall_us":
                 round(hs.get("host_buffer_prepare", {}).get("exclusive_us", 0.0), 3),
             "host_buffer_copy_wall_us":
@@ -68,7 +76,8 @@ def split(client, host, only=None):
     warnings = [
         "Client/Host thread-wall durations overlap; never add across processes as frame time.",
         "backend_call is measured D3D9/DXVK CPU-side call wall time, NOT GPU execution.",
-        "Unattributed Host wall time includes lookups, validation, copying, scheduling and unmeasured D3D9 calls; it is NOT measured memcpy or pure dispatch CPU.",
+        "Unattributed Host wall time is residual non-nested phase wall duration, not measured memcpy or pure dispatch CPU; without new Host resource/copy scopes their cost is unseparated.",
+        "If Host lookup/copy scopes exist, they are exclusive subphases of the Host API and no longer count toward unattributed; their durations must not be added to the Host API total.",
         "Missing backend_call instrumentation is UNKNOWN backend cost, not zero backend work.",
         "Missing Host buffer probe spans are UNKNOWN prepare/copy costs, not zero copy or zero bytes.",
         "Client and Host API category call counts need not correspond 1:1.",
