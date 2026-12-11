@@ -91,6 +91,12 @@ def main():
                 frames[number]={"colored":int(color),"uploads":int(uploads),"hash":pixels_hash}
             if set(frames)!=set(range(8)):
                 raise RuntimeError("C64 missing D3D9 Reset lifecycle frames")
+            # M72 anti-stale gate: every cycle has a distinct final vertex
+            # color, despite the same triangle geometry and Reset boundary.
+            # Eight identical hashes would permit an undetected stale upload.
+            if len({frame["hash"] for frame in frames.values()}) != 8:
+                raise RuntimeError("M72 per-cycle color did not reach actual Draw "
+                                   "(stale v5 data or unexpected fixture)")
             if "C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_BARRIER_PASS" not in proc.stdout:
                 raise RuntimeError("C64 actual Client/Host Reset did not return")
             if "C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_RECREATE_DRAW_PASS" not in proc.stdout:
