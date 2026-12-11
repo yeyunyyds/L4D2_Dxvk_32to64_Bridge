@@ -1,0 +1,58 @@
+name: IPC 3.0 C47 SwiftShader control (same DXVK DLL)
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/test_c47_real_device.cpp'
+      - 'scripts/run_c47_real_device.ps1'
+      - '.github/workflows/ipc-3-c47-fast-swiftshader.yml'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  reuse-verified-dxvk:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact previously passing customized DXVK x64 DLL
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          run-id: 48710887606
+          name: c47-real-device-NOT-FOR-GAME-48710887606
+          path: c47-cache
+      - name: Stage only the unchanged previously tested DLL
+        shell: pwsh
+        run: |
+          $found = @(Get-ChildItem c47-cache -Filter d3d9.dll -Recurse)
+          if ($found.Count -ne 1) { throw "C47 expected exactly one DXVK d3d9.dll from pinned success build" }
+          $destination = 'c47-dxvk/build-c45/src/d3d9'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item $found[0].FullName (Join-Path $destination 'd3d9.dll')
+          $hash = (Get-FileHash (Join-Path $destination 'd3d9.dll') -Algorithm SHA256).Hash
+          Write-Host "C47_PINNED_REUSED_DXVK_SHA256=$hash from=48710887606"
+      - name: Install only Windows Vulkan Runtime and SwiftShader
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: true
+          install_lavapipe: false
+          install_swiftshader: true
+          cache: false
+      - name: Diagnose same DXVK binary, corrected UID wrap, numeric exit status
+        shell: pwsh
+        run: |
+          & ./scripts/run_c47_real_device.ps1 -DxvkDir ./c47-dxvk -SoftwareIcd 'C:\SwiftShader\vk_swiftshader_icd.json'
+          if ($LASTEXITCODE -ne 0) { throw "C47 reused DLL real-device test failed" }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: c47-swiftshader-control-dxvk-init-failure-${{ github.run_id }}
+          path: |
+            c47-dxvk/*.log
+            c47-dxvk/*.dmp
+          if-no-files-found: warn
