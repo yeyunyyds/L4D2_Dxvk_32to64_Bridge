@@ -95,9 +95,10 @@ jobs:
         with:
           vulkan_version: 1.4.328.1
           install_runtime: true
+          install_runtime_only: true
           install_lavapipe: true
           install_swiftshader: false
-          cache: true
+          cache: false
       - name: Create actual D3D9 device, compare Native batch vs COM and refuse malformed suffix
         shell: pwsh
         run: |
