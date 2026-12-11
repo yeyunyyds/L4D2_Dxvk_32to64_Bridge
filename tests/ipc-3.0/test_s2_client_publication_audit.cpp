@@ -50,6 +50,8 @@ static void deterministic() {
   a.published(mk(Op::Reset,113));
   a.published(mk(Op::Texture,114,1,0,1,0,20,11,5));
   a.attemptFailed();
+  a.forced(ForceReason::Draw);
+  a.forced(ForceReason::SynchronousQuery);
   a.cost(Cost::ClientSubmitCPU,840);
   a.cost(Cost::ClientSubmitCPU,610);
   a.cost(Cost::PublishMutexWait,150);
@@ -72,6 +74,9 @@ static void deterministic() {
   require(n.costs[size_t(Cost::CreditWait)].samples==1 &&
           n.costs[size_t(Cost::CreditWait)].totalNs==0,
           "S2 measured zero must differ from unmeasured/null");
+  require(n.forced[size_t(ForceReason::Draw)]==1 &&
+          n.forced[size_t(ForceReason::SynchronousQuery)]==1,
+          "S2 actual forced publication cause counters");
   require(n.fences[size_t(Fence::Reset)]==1 &&
           n.fences[size_t(Fence::StateBlock)]==1 &&
           n.fences[size_t(Fence::Failed)]==1,
@@ -98,13 +103,18 @@ static void shaderFencesAndWrap() {
   a.published(mk(Op::Texture,4,2,1,1,0,8,51,7));
   require(a.snapshot().candidateTextureSuperseded==0,
           "S2 conservative shader barrier must block texture fusion");
-  a.published(mk(Op::Texture,5,2,64,1,0,8,51,7));
+  a.published(mk(Op::Texture,5,2,UINT32_MAX,1,0,8,51,7));
   require(a.snapshot().invalidObservations==1,
           "S2 invalid texture slot must fail closed");
   a.published(mk(Op::PSFloat,6,2,4095,2,32));
   require(a.snapshot().invalidObservations==2,
           "S2 shader interval overrun must fail closed");
-  a.published(mk(Op::Draw,7));
+  a.published(mk(Op::Texture,7,2,256,1,0,8,0,0));
+  a.published(mk(Op::Texture,8,2,256,1,0,8,0,0));
+  require(a.snapshot().candidateTextureSuperseded==1 &&
+          a.snapshot().identicalTextureRebinds==1,
+          "S2 valid vertex sampler slot 256 and null texture unbind");
+  a.published(mk(Op::Draw,9));
   require(a.snapshot().verifiedSafeToSuppress==0,
           "S2 only structural estimates, never allow suppression");
   std::cout<<"S2_CLIENT_AUDIT_UID_WRAP_GETTER_STATEBLOCK_FAIL_CLOSED_PASS\n";
