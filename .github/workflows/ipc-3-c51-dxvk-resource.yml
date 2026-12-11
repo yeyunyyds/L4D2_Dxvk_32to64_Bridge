@@ -17,6 +17,9 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/test_c51_real_resource.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c59_real_bridge_shaders.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c60_real_bridge_texture.cpp'
+      - 'scripts/run_c60_real_bridge_texture.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c60_bridge.conf'
       - 'scripts/run_c59_real_bridge.py'
       - 'experiments/ipc-3.0/dxvk-direct/c59_bridge.conf'
       - 'tests/ipc-3.0/dxvk-direct/test_c52_interprocess.cpp'
@@ -357,6 +360,44 @@ jobs:
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
           python ldb/scripts/run_c59_real_bridge.py --client ./c59_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c59_bridge.conf --out ./c59-process-evidence
           if ($LASTEXITCODE -ne 0) { throw 'C59 REAL x86-to-x64 Host nonnull VS/PS Reset/Direct-v3 pixel equivalence failed' }
+      - name: C60 actual Bridge 2D default-pool texture lifetime and Reset, fallback vs direct v3 Draw
+        if: always()
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C60 MSVC not found' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C60 x86 MSVC setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c60_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c60_real_bridge_texture.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C60 original Bridge texture client compile failed' }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C60 Lavapipe Vulkan runtime missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C60 x64 loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C60 custom x64 DXVK is missing' }
+          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          python ldb/scripts/run_c60_real_bridge_texture.py --client ./c60_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c60_bridge.conf --out ./c60-process-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'C60 real paired Bridge texture lifecycle, Reset or pixel mismatch' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c60-ACTUAL-BRIDGE-2D-TEXTURE-RESET-${{ github.run_id }}
+          path: |
+            c60-process-evidence/c60-results.json
+            c60-process-evidence/c60-hash-mismatch.json
+            c60-process-evidence/**/L4D2BridgeLogs/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
