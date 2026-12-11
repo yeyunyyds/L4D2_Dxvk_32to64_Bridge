@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""C51 fail-closed, non-releasable matched x64 Host + DXVK Draw ABI v2."""
+"""C51 fail-closed, non-releasable matched x64 Host + DXVK Resource Draw ABI v3."""
 import hashlib,json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -8,7 +8,7 @@ RECEIPT=ROOT/"work/ipc-full-build.json"
 BASE=".deps/dxvk-remix/bridge/"
 SOURCE=tuple(BASE+p for p in
     ("src/util/ipc_full/c45_bridge_receiver.h",
-     "src/util/ipc_full/c51_bridge_receiver.h",
+     "src/util/ipc_full/c50_bridge_receiver.h",
      "src/util/ipc_full/c51_bridge_receiver.h",
      "src/server/main.cpp",
      "src/util/ipc_full/message_queue.h",
