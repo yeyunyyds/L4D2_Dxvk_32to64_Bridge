@@ -7,6 +7,11 @@ $receipt = Get-Content "$root/work/ipc-full-build.json" -Raw | ConvertFrom-Json
 $env:L4D2_BRIDGE_BUILD_ID = $receipt.build_id
 # Diagnostic mode is opt-in by receipt and applies to the x86 Client only.
 $diagnostic = $receipt.variant -eq 'pscs-native-c41-diagnostic'
+# C46 is a separate, never-default, x64 Host experiment.
+$c46 = $receipt.variant -eq 'pscs-native-c46-dxvk-host'
+if ($c46 -and ($receipt.host_direct_compile_definition -ne 'LDB_PSCS_C46_HOST_DIRECT=1' -or $receipt.direct_backend_default_enabled)) {
+  throw 'Invalid C46 Host-only receipt'
+}
 if ($diagnostic -and ($receipt.diagnostic_compile_definition -ne 'LDB_PSCS_C39_DRY_RUN=1' -or !$receipt.diagnostic_enabled)) {
   throw 'Invalid C41 diagnostic receipt'
 }
@@ -14,7 +19,8 @@ Push-Location "$root/.deps/dxvk-remix/bridge"
 try {
   foreach ($arch in @('x64','x86')) {
     $diagnosticCppArgs = if ($diagnostic -and $arch -eq 'x86') { ' -Dcpp_args=/DLDB_PSCS_C39_DRY_RUN=1' } else { '' }
-    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja$diagnosticCppArgs; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
+    $c46CppArgs = if ($c46 -and $arch -eq 'x64') { ' -Dcpp_args=/DLDB_PSCS_C46_HOST_DIRECT=1' } else { '' }
+    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja$diagnosticCppArgs$c46CppArgs; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
     & powershell.exe -NoProfile -Command $command
     if ($LASTEXITCODE -ne 0) { throw "Full Release build failed: $arch" }
   }
