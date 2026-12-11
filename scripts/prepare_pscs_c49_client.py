@@ -151,9 +151,10 @@ def overlay():
 
 '''
     s=once(s,original,prefix+original)
-    s=once(s,'    c.send_data(size, (void*)pConstantData); \\\n  }',
-      '    c.send_data(size, (void*)pConstantData); \\\n'
-      '    LDB_C49_SHADER_NOTE(func, StartRegister, Count, size); \\\n  }')
+    s=once(s,'    currentUID = c.get_uid(); \\\n    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; } \\\n  }',
+      '    currentUID = c.get_uid(); \\\n'
+      '    LDB_C49_SHADER_NOTE(func, StartRegister, Count, size); \\\n'
+      '    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; } \\\n  }')
     put(p,s)
 
     MANIFEST.write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
