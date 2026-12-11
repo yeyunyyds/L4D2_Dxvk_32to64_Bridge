@@ -110,6 +110,16 @@ jobs:
         run: |
           & ./ldb/scripts/run_c47_real_device.ps1 -DxvkDir ./dxvk-c45
           if ($LASTEXITCODE -ne 0) { throw 'C48 single-lock DXVK failed live device parity' }
+          # First run retains the original non-multithreaded C47 control.
+          # The second run enables the exact D3DCREATE_MULTITHREADED flag
+          # that activates DXVK's D3D9DeviceLock work.
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C48 matching single-lock DXVK x64 DLL missing' }
+          Write-Host "C48_MULTITHREADED_D3D9_LOCK_BENCH_BEGIN"
+          & ./dxvk-c45/c47_device.exe $dll.FullName --mt
+          $exitCode = [int]$LASTEXITCODE
+          Write-Host ("C48_MULTITHREADED_EXIT=0x{0:X8}" -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($exitCode),0))
+          if ($exitCode -ne 0) { throw 'C48 multithreaded same-DLL semantic parity or lock benchmark failed' }
       - uses: actions/upload-artifact@v4
         if: success()
         with:
