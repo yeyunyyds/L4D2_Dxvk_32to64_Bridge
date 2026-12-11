@@ -1,0 +1,25 @@
+name: IPC3 M76 verified single-binary A-B package gate
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/package_ipc3_m76_field.py'
+      - 'tests/ipc-3.0/test_m76_packager.py'
+      - '.github/workflows/ipc-3-m76-packaging-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  m76-fast-fail-closed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax, synthetic negative controls and locked A-B profile schema
+        run: |
+          python -m py_compile scripts/package_ipc3_m76_field.py tests/ipc-3.0/test_m76_packager.py
+          python -m unittest discover -v -s tests/ipc-3.0 -p test_m76_packager.py
+          echo M76_SOURCE_AND_NEGATIVE_CONTROLS_PASS
