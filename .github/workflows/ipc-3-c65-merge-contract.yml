@@ -1,0 +1,35 @@
+name: IPC 3.0 C65 CPU-only DISCARD NOOVERWRITE coalescer contract
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c65_discard_patch_coalescer.cpp'
+      - '.github/workflows/ipc-3-c65-merge-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conservative-19-to-2-byte-proof:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile x64 model and prove first-DISCARD interval semantics
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C65 real Windows x64 MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C65 x64 compiler setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c65_cpu.exe tests/ipc-3.0/dxvk-direct/test_c65_discard_patch_coalescer.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C65 CPU-only model MSVC compile failed' }
+          & ./c65_cpu.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C65 DISCARD/NOOVERWRITE model byte equality or safety guards failed' }
