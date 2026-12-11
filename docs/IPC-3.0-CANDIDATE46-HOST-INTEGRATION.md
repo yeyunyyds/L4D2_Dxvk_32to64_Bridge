@@ -19,6 +19,14 @@ On full success, the Host validates the full UID/HRESULT result array before emi
 
 The **C45 custom DXVK v1 implementation still calls its existing concrete D3D9 setter methods**. It has not yet removed the frontend's lock/state work. The most it can save in this phase is outer Host switch/COM dispatch and some per-record overhead; no FPS expectation is justified until measured.
 
+## Proven C46 compile milestone (2026-12-10)
+
+[CI run 48709315456](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48709315456) **all three jobs passed**: Windows and Linux receipt tests plus a real MSVC Release build of a matched x64 Host, x86 Client and x86 Host. The Host build emitted `C46_MATCHED_HOST_COMPILE_PASS ldb-pscs-c46-host+ceb4c0fb7f51d7e8`. The verifier inspected the actual compiler database: `LDB_PSCS_C46_HOST_DIRECT=1` is present only on the x64 Host, never on the x86 roles. It also verified matching build-ID strings, architecture roles and SHA-256 of the three Bridge binaries. The default runtime direct-path flag remains **OFF**.
+
+The first run [48709158402](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48709158402) correctly failed at an MSVC overload mismatch: `Channel::data(Block&)` cannot accept a `const Block&`. The subsequent fix explicitly borrows the writable queue Block object to obtain a **const byte pointer** while retaining the original reader mutex and credit ownership. No new reader or copying path was added.
+
+**What this does NOT prove:** The patched DXVK DLL and the C46 Host have not yet exercised an actual Host-local D3D9 device together in one end-to-end process. No GPU/Present validation, no pixel equivalence test and no FPS gain claim. The CI artifact intentionally contains build evidence only; there is no installable matched DXVK+Host package.
+
 ## Mandatory validation before any game install
 
 1. Windows x64 Host, x86 Client, x86 Host must compile as a matched build ID. Verify `compile_commands.json` independently; do not infer a macro was applied just because the workflow completed.
