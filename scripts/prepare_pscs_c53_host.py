@@ -78,11 +78,22 @@ def main():
     # prefix or a Draw using resources bound earlier by ordinary Host replay.
     changed = once(changed,
         "      const int c51=DeviceBridge::drainNativeDxvkBatch(",
-        "      bool c54BoundResources=false;\n      const int c51=DeviceBridge::drainNativeDxvkBatch(")
+        "      bool c54BoundResources=false;\n"
+        "      bool c59ShaderResourceDraw=false;\n"
+        "      const int c51=DeviceBridge::drainNativeDxvkBatch(")
     changed = once(changed,
         "        if(executed!=count)return -1;",
         "        if(executed!=count)return -1;\n"
-        "        if(snapshot.count>0)c54BoundResources=true;")
+        """        if(snapshot.count>0)c54BoundResources=true;
+        // C59 strict proof: success on a Draw-containing prefix AND real
+        // NON-NULL VertexProgram + PixelProgram resource IDs accepted by
+        // DXVK's typed receiver in this exact same submission.
+        bool c59SawVS=false,c59SawPS=false;
+        for(uint32_t n=0;n<snapshot.count;++n) {
+          c59SawVS |= snapshot.refs[n].kind==ldb_c51::VertexProgram;
+          c59SawPS |= snapshot.refs[n].kind==ldb_c51::PixelProgram;
+        }
+        if(c59SawVS && c59SawPS)c59ShaderResourceDraw=true;""")
     changed = once(changed,
         """        const HRESULT hresult = !PresentationParameters.Windowed && !bDxvkModuleLoaded
           ? D3DERR_INVALIDCALL : l4d2_api_wait::backend([&]() { return pD3DDevice->Reset(&PresentationParameters); });""",
@@ -118,6 +129,22 @@ def main():
            gC55RealHostResetSeen.load(std::memory_order_acquire) &&
            !c55Logged.exchange(true,std::memory_order_relaxed))
           Logger::info("C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS");
+        static const bool c59Receipt=[] {
+          char flag[4]{};
+          return GetEnvironmentVariableA("LDB_C59_NONNULL_SHADER_PROOF",flag,sizeof(flag))==1
+            && flag[0]=='1';
+        }();
+        static std::atomic<bool> c59BeforeLogged{false},c59AfterLogged{false};
+        if(c59Receipt && c59ShaderResourceDraw) {
+          const bool resetAlreadyFinished=
+            gC55RealHostResetSeen.load(std::memory_order_acquire);
+          if(!resetAlreadyFinished &&
+             !c59BeforeLogged.exchange(true,std::memory_order_relaxed))
+            Logger::info("C59_REAL_HOST_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS");
+          if(resetAlreadyFinished &&
+             !c59AfterLogged.exchange(true,std::memory_order_relaxed))
+            Logger::info("C59_REAL_HOST_POST_RESET_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS");
+        }
         continue;
       }""")
     server.write_text(changed, encoding="utf-8", newline="\n")
