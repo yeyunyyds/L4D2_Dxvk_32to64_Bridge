@@ -21,6 +21,11 @@ The new `LdbDxvkQueryBatchV1` C ABI export returns a constant ABI v1 receiver on
 
 ## Verification
 
+**Verified DLL milestone:** [Windows x64 C45 build + load CI 48707119342](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48707119342) **passed**. The pinned public DXVK was compiled as a real MSVC Release x64 D3D9 DLL, the custom exported C ABI was found via `LoadLibrary`/`GetProcAddress`, and the test emitted `C45_LOADED_REAL_DXVK_DLL_EXPORT_PASS`. This proves the export/ABI works on a real DLL, **not** that a Host has invoked it with live rendering commands. This first passing run predated the fix for valid Bridge UID zero, so a new run is required before claiming the corrected receiver was compiled and loaded.
+
+**Protocol correctness correction:** The pinned Bridge initializes `s_cmdUID=0`; C45's original preflight rejected UID 0 in error. Both the receiver and borrowed-prefix helper now preserve UID zero and eventual 32-bit wrap. The Win/Linux portable borrowed-prefix regression includes a UID-zero case.
+
+
 The [C45 standalone real DXVK x64 build](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/workflows/ipc-3-c45-dxvk-receiver.yml) checks out pinned public DXVK, applies exact source seams, attempts actual release D3D9 DLL compilation, and compiles a separate x64 test app that calls `LoadLibrary`, `GetProcAddress` and validates ABI acceptance/rejection. The test is GPU-independent: it checks a missing device is rejected; it **does not claim to execute real state setters without a D3D9 device**, and it is not a game benchmark. A compile-only or export-only pass is not a proof of gameplay correctness.
 
 ## Known integration blockers before LDB Host can use the export
