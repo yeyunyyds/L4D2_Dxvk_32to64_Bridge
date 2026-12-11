@@ -59,7 +59,9 @@ def report(path, begin_tick=None, end_tick=None, thread=None):
     start, finish = int(begin["header"]["tick_ms"]), int(end["header"]["tick_ms"])
     if finish <= start:
         raise ValueError("Begin/end resolve to the same or reversed snapshot")
-    if begin["header"].get("schema") != end["header"].get("schema") or begin["header"].get("host_buffer_probe") != end["header"].get("host_buffer_probe"):
+    if (begin["header"].get("schema") != end["header"].get("schema")
+            or begin["header"].get("host_buffer_probe") != end["header"].get("host_buffer_probe")
+            or begin["header"].get("host_rx_wait_probe") != end["header"].get("host_rx_wait_probe")):
         raise ValueError("Diagnostic schema/probe capability changed within log window")
     host_buffer_histogram_capable = (end["header"].get("role") == "host"
         and end["header"].get("host_buffer_probe") == "1"
@@ -98,6 +100,7 @@ def report(path, begin_tick=None, end_tick=None, thread=None):
             delta["approximate_snapshot"] = True
         uploads.append({"tid": int(tid), "kind": kind, **delta})
     return {
+        "host_receive_wait_capable": end["header"].get("role") == "host" and end["header"].get("host_rx_wait_probe") == "1",
         "host_buffer_histogram_capable": host_buffer_histogram_capable,
         "diagnostic_schema": end["header"].get("schema"),
         "host_buffer_uploads": uploads,
