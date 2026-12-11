@@ -1,0 +1,46 @@
+name: IPC 3.0 S3 C71 Host staging no-allocation contract
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c63_host_upload_queue.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c71_zero_alloc_staging.cpp'
+      - '.github/workflows/ipc-3-s3-c71-staging.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-stage-and-existing-upload-contracts:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and execute C63 C68 and C71 x64 contracts
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'S3 C71 MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'S3 C71 x64 environment setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $tests = @(
+            @('c63', 'tests/ipc-3.0/dxvk-direct/test_c63_host_upload_queue.cpp'),
+            @('c68', 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'),
+            @('c71', 'tests/ipc-3.0/dxvk-direct/test_c71_zero_alloc_staging.cpp')
+          )
+          foreach ($test in $tests) {
+            $binary = "s3_$($test[0]).exe"
+            cl /nologo /EHsc /O2 /std:c++17 "/Fe:$binary" $test[1] /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+            if ($LASTEXITCODE -ne 0) { throw "S3 $($test[0]) compile failed" }
+            & "./$binary"
+            if ($LASTEXITCODE -ne 0) { throw "S3 $($test[0]) runtime failed" }
+          }
+          Write-Host 'C71_S3_C63_C68_BACKWARD_COMPATIBLE_NOALLOC_PASS'
