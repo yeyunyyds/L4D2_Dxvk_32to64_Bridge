@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: MIT
+// C62 original x64 DXVK real device: genuine D3D9 buffer writes versus
+// versioned direct multi-update Lock->memcpy->Unlock within ONE device lock.
+// No x86 IPC integration or gameplay FPS assertion.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d9.h>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+#include "c62_upload_receiver.h"
+namespace {
+template<class T>struct Com {
+  T* p=nullptr;
+  ~Com(){ if(p)p->Release(); }
+  T** out(){return &p;}
+  T* operator->()const{return p;}
+  Com()=default;
+  Com(const Com&)=delete;
+  Com& operator=(const Com&)=delete;
+};
+void require(bool ok,const char* text){
+  if(!ok)throw std::runtime_error(text);
+}
+void checked(HRESULT hr,const char* text){
+  if(FAILED(hr)){
+    std::fprintf(stderr,"C62_HRESULT_ERROR %s 0x%08lx\n",text,(unsigned long)hr);
+    throw std::runtime_error(text);
+  }
+}
+constexpr unsigned Side=128;
+constexpr uint32_t Background=0xff020406u;
+struct Vertex {float x,y,z,rhw;uint32_t color;};
+constexpr DWORD Fvf=D3DFVF_XYZRHW|D3DFVF_DIFFUSE;
+const Vertex Triangle[3]={
+  {14.5f,14.5f,.5f,1.f,0xffe02828u},
+  {112.5f,14.5f,.5f,1.f,0xff2250e8u},
+  {64.5f,111.5f,.5f,1.f,0xff45cc38u}
+};
+const uint16_t Indices[3]={0,1,2};
+struct Mutation {
+  uint32_t kind,offset,flags;
+  std::vector<uint8_t> bytes;
+};
+template<class T>Mutation make(uint32_t kind,uint32_t offset,uint32_t flags,T x){
+  Mutation m{kind,offset,flags,{}};
+  m.bytes.resize(sizeof(T));
+  std::memcpy(m.bytes.data(),&x,sizeof(T));
+  return m;
+}
+std::vector<Mutation> makeUpdates(unsigned cycle) {
+  std::vector<Mutation> m;
+  m.reserve(32);
+  // Fresh dynamic DEFAULT buffers per cycle, full DISCARD first.
+  Mutation initVB{ldb_c62::VertexBuffer,0,D3DLOCK_DISCARD,{}};
+  initVB.bytes.resize(sizeof(Triangle));
+  std::memcpy(initVB.bytes.data(),Triangle,sizeof(Triangle));
+  m.push_back(std::move(initVB));
+  Mutation initIB{ldb_c62::IndexBuffer,0,D3DLOCK_DISCARD,{}};
+  initIB.bytes.resize(sizeof(Indices));
+  std::memcpy(initIB.bytes.data(),Indices,sizeof(Indices));
+  m.push_back(std::move(initIB));
+  // Small (1-4 byte) NOOVERWRITE patches. Before the first Draw these do
+  // not overlap with an in-flight GPU buffer slice; original order matters.
+  for(unsigned i=0;i<3;++i) {
+    const uint32_t color=Triangle[i].color;
+    const uint32_t offset=uint32_t(i*sizeof(Vertex)+offsetof(Vertex,color));
+    m.push_back(make(ldb_c62::VertexBuffer,offset,D3DLOCK_NOOVERWRITE,
+       uint16_t(color&0xffffu)));
+    m.push_back(make(ldb_c62::VertexBuffer,offset+2,D3DLOCK_NOOVERWRITE,
+       uint16_t(color>>16)));
+  }
+  for(unsigned i=0;i<3;++i)
+    m.push_back(make(ldb_c62::IndexBuffer,i*sizeof(uint16_t),
+       D3DLOCK_NOOVERWRITE,Indices[i]));
+  // More tiny updates to model hot small-writes, without changing pixels.
+  for(unsigned i=0;i<8;++i){
+    const unsigned vertex=(i+cycle)%3;
+    const uint32_t col=Triangle[vertex].color;
+    m.push_back(make(ldb_c62::VertexBuffer,
+        uint32_t(vertex*sizeof(Vertex)+offsetof(Vertex,color)+i%4),
+        D3DLOCK_NOOVERWRITE,
+        static_cast<uint8_t>((col>>(8*(i%4)))&0xff)));
+  }
+  return m;
+}
+std::vector<uint32_t> pixels(IDirect3DDevice9* d,
+  IDirect3DSurface9* rt,IDirect3DSurface9* sys){
+  checked(d->GetRenderTargetData(rt,sys),"GetRenderTargetData");
+  D3DLOCKED_RECT r{};
+  checked(sys->LockRect(&r,nullptr,D3DLOCK_READONLY),"readback LockRect");
+  std::vector<uint32_t> out(Side*Side);
+  for(unsigned y=0;y<Side;++y)
+    std::memcpy(out.data()+y*Side,
+      static_cast<const uint8_t*>(r.pBits)+y*r.Pitch,Side*4);
+  checked(sys->UnlockRect(),"readback UnlockRect");
+  return out;
+}
+void ordinaryUpload(IDirect3DVertexBuffer9* vb,IDirect3DIndexBuffer9* ib,
+                    const std::vector<Mutation>& updates){
+  for(const auto& u:updates) {
+    void* p=nullptr;
+    if(u.kind==ldb_c62::VertexBuffer){
+      checked(vb->Lock(u.offset,UINT(u.bytes.size()),&p,u.flags),"baseline VB Lock");
+      std::memcpy(p,u.bytes.data(),u.bytes.size());
+      checked(vb->Unlock(),"baseline VB Unlock");
+    }else{
+      checked(ib->Lock(u.offset,UINT(u.bytes.size()),&p,u.flags),"baseline IB Lock");
+      std::memcpy(p,u.bytes.data(),u.bytes.size());
+      checked(ib->Unlock(),"baseline IB Unlock");
+    }
+  }
+}
+void draw(IDirect3DDevice9* d,IDirect3DVertexBuffer9* vb,
+  IDirect3DIndexBuffer9* ib){
+  checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"clear");
+  checked(d->BeginScene(),"BeginScene");
+  checked(d->SetStreamSource(0,vb,0,sizeof(Vertex)),"SetStreamSource");
+  checked(d->SetIndices(ib),"SetIndices");
+  checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),"DrawIndexed");
+  checked(d->EndScene(),"EndScene");
+}
+void run(HMODULE dll){
+  auto query=reinterpret_cast<ldb_c62::Query>(
+      GetProcAddress(dll,"LdbDxvkQueryBufferUploadsV5"));
+  require(query!=nullptr,"C62 real patched DXVK v5 export missing");
+  auto receiver=query(ldb_c62::Abi,ldb_c62::Fingerprint);
+  require(ldb_c62::compatible(receiver),"C62 actual v5 DXVK ABI mismatch");
+  auto create=reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
+      GetProcAddress(dll,"Direct3DCreate9"));
+  require(create!=nullptr,"C62 Direct3DCreate9 missing");
+  HWND win=CreateWindowA("STATIC","C62 VB/IB upload",
+    WS_OVERLAPPEDWINDOW,0,0,Side,Side,nullptr,nullptr,
+    GetModuleHandleA(nullptr),nullptr);
+  require(win!=nullptr,"C62 CreateWindow");
+  ShowWindow(win,SW_SHOW);
+  {
+    Com<IDirect3D9> api;
+    api.p=create(D3D_SDK_VERSION);
+    require(api.p!=nullptr,"C62 factory");
+    D3DPRESENT_PARAMETERS pp{};
+    pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+    pp.BackBufferWidth=Side;pp.BackBufferHeight=Side;
+    pp.BackBufferFormat=D3DFMT_A8R8G8B8;
+    pp.hDeviceWindow=win;
+    pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
+    Com<IDirect3DDevice9> d,foreign;
+    checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
+       D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,d.out()),"device");
+    checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
+       D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,foreign.out()),"foreign device");
+    Com<IDirect3DSurface9> rt,sys;
+    checked(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
+       D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),"render target");
+    checked(d->SetRenderTarget(0,rt.p),"SetRenderTarget");
+    checked(d->CreateOffscreenPlainSurface(Side,Side,D3DFMT_A8R8G8B8,
+       D3DPOOL_SYSTEMMEM,sys.out(),nullptr),"sysmem surface");
+    checked(d->SetFVF(Fvf),"FVF");
+    checked(d->SetRenderState(D3DRS_ZENABLE,FALSE),"Z");
+    checked(d->SetRenderState(D3DRS_LIGHTING,FALSE),"lighting");
+    checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"cull");
+    for(unsigned cycle=0;cycle<4;++cycle){
+      Com<IDirect3DVertexBuffer9> bVB,dVB;
+      Com<IDirect3DIndexBuffer9> bIB,dIB;
+      checked(d->CreateVertexBuffer(sizeof(Triangle),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+          Fvf,D3DPOOL_DEFAULT,bVB.out(),nullptr),"baseline VB create");
+      checked(d->CreateIndexBuffer(sizeof(Indices),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+          D3DFMT_INDEX16,D3DPOOL_DEFAULT,bIB.out(),nullptr),"baseline IB create");
+      checked(d->CreateVertexBuffer(sizeof(Triangle),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+          Fvf,D3DPOOL_DEFAULT,dVB.out(),nullptr),"direct VB create");
+      checked(d->CreateIndexBuffer(sizeof(Indices),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+          D3DFMT_INDEX16,D3DPOOL_DEFAULT,dIB.out(),nullptr),"direct IB create");
+      auto changes=makeUpdates(cycle);
+      ordinaryUpload(bVB.p,bIB.p,changes);
+      draw(d.p,bVB.p,bIB.p);
+      auto baseline=pixels(d.p,rt.p,sys.p);
+      std::vector<ldb_c62::Update> descriptors;
+      descriptors.reserve(changes.size());
+      for(const auto& m:changes)
+        descriptors.push_back({m.kind==ldb_c62::VertexBuffer?21u:22u,
+          m.kind,m.offset,uint32_t(m.bytes.size()),m.flags,
+          m.kind==ldb_c62::VertexBuffer?
+            static_cast<IUnknown*>(dVB.p):static_cast<IUnknown*>(dIB.p),
+          m.bytes.data()});
+      std::array<ldb_c62::Result,ldb_c62::MaxUpdates> results{};
+      uint32_t executed=99;
+      auto status=receiver->submit(d.p,300,
+         descriptors.data(),uint32_t(descriptors.size()),
+         results.data(),uint32_t(results.size()),&executed);
+      require(status==ldb_c62::Status::Ok &&
+              executed==descriptors.size(),
+              "C62 actual DXVK single-lock multi VB/IB update batch");
+      for(unsigned i=0;i<executed;++i)
+        require(results[i].id==descriptors[i].id &&
+          SUCCEEDED(static_cast<HRESULT>(results[i].hresult)),
+          "C62 per-update result mismatch");
+      draw(d.p,dVB.p,dIB.p);
+      auto direct=pixels(d.p,rt.p,sys.p);
+      require(direct==baseline,"C62 full 128x128 VB/IB update pixels differ");
+      unsigned colored=0;
+      uint64_t hash=14695981039346656037ull;
+      for(uint32_t p:direct){if(p!=Background)++colored;
+        hash=(hash^p)*1099511628211ull;}
+      require(colored>4500&&colored<5000,
+              "C62 no real triangle after dynamic VB/IB uploads");
+      // Completely reject wrong-type, foreign-device and out-of-bounds
+      // batches before modifying even the first update.
+      auto invalid=descriptors;
+      invalid.back().offset=UINT32_MAX;
+      executed=77;
+      require(receiver->submit(d.p,300,invalid.data(),
+        uint32_t(invalid.size()),results.data(),uint32_t(results.size()),
+        &executed)==ldb_c62::Status::Unsupported && executed==0,
+        "C62 should reject out-of-bounds preflight before any write");
+      invalid=descriptors;
+      invalid[0].kind=ldb_c62::IndexBuffer;
+      executed=77;
+      require(receiver->submit(d.p,300,invalid.data(),
+        uint32_t(invalid.size()),results.data(),uint32_t(results.size()),
+        &executed)==ldb_c62::Status::Unsupported && executed==0,
+        "C62 wrong typed VB as IB accepted");
+      executed=77;
+      require(receiver->submit(foreign.p,300,descriptors.data(),
+        uint32_t(descriptors.size()),results.data(),
+        uint32_t(results.size()),&executed)==ldb_c62::Status::Unsupported &&
+        executed==0,"C62 foreign-device resource accepted");
+      checked(d->SetStreamSource(0,nullptr,0,0),"unbind VB");
+      checked(d->SetIndices(nullptr),"unbind IB");
+      std::printf("C62_REAL_DXVK_DYNAMIC_VB_IB_SINGLE_LOCK_PIXEL_PARITY_PASS "
+        "cycle=%u updates=%u colored=%u hash=%016llx\n",cycle,
+        static_cast<unsigned>(changes.size()),colored,
+        static_cast<unsigned long long>(hash));
+    }
+    std::puts("C62_REAL_DXVK_BUFFER_UPLOAD_BATCH_FOUR_LIFECYCLES_PASS");
+  }
+  DestroyWindow(win);
+}
+}
+int wmain(int argc,wchar_t** argv){
+  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+  setvbuf(stdout,nullptr,_IONBF,0);
+  try{
+    require(argc==2,"C62 requires exact customized x64 DXVK DLL path");
+    HMODULE dll=LoadLibraryExW(argv[1],nullptr,
+       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    require(dll!=nullptr,"C62 custom DXVK LoadLibrary failed");
+    run(dll);
+    FreeLibrary(dll);
+    return 0;
+  }catch(const std::exception& e){
+    std::fprintf(stderr,"C62_REAL_DXVK_BUFFER_BATCH_FAIL %s win32=%lu\n",
+                 e.what(),GetLastError());
+    return 1;
+  }
+}
