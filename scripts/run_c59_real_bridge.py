@@ -15,8 +15,8 @@ from pathlib import Path
 PIXEL = re.compile(
     r"C59_REAL_BRIDGE_NON_NULL_SHADER_PIXEL_PASS cycle=(\d+) "
     r"colored=(\d+) hash=([0-9a-f]{16})")
-DIRECT = "C54_REAL_HOST_DXVK_V3_RESOURCE_DRAW_BYPASS_PASS"
-POST_RESET = "C55_REAL_HOST_POST_RESET_DXVK_RESOURCE_DRAW_BYPASS_PASS"
+DIRECT = "C59_REAL_HOST_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS"
+POST_RESET = "C59_REAL_HOST_POST_RESET_NONNULL_VS_PS_DXVK_V3_BYPASS_PASS"
 
 
 def logs_under(root):
@@ -66,7 +66,8 @@ def main():
             shutil.copy2(source,dest)
         env = dict(os.environ,
                    LDB_C51_DXVK_RESOURCES="1" if enabled else "0",
-                   LDB_C54_HOST_PROOF="1",LDB_C55_HOST_RESET_PROOF="1")
+                   LDB_C54_HOST_PROOF="1",LDB_C55_HOST_RESET_PROOF="1",
+                   LDB_C59_NONNULL_SHADER_PROOF="1")
         row = {"mode":mode,"success":False}
         try:
             proc = subprocess.run([str(client),str(dll)],cwd=binpath,env=env,
