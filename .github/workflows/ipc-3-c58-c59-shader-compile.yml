@@ -1,0 +1,63 @@
+name: IPC 3.0 C58-C59 shader probe compile only
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c59_real_bridge_shaders.cpp'
+      - 'scripts/run_c59_real_bridge.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c59_bridge.conf'
+      - '.github/workflows/ipc-3-c58-c59-shader-compile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x86-x64-compiler:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python runner and exact process-match source contract
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/run_c59_real_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'C59 Python runner syntax' }
+          python -c "import pathlib; p=pathlib.Path('experiments/ipc-3.0/dxvk-direct/c59_bridge.conf'); assert 'client.targetProcess = c59_game_client32.exe' in p.read_text(); print('C59_PROCESS_CONFIG_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'C59 process target mismatch' }
+      - name: C58 genuine x64 MSVC probe compile (no DXVK build)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C58 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C58 x64 compiler setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c58_shader.exe tests/ipc-3.0/dxvk-direct/test_c58_real_shader_lifetime.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C58 nonnull VS/PS x64 probe MSVC compilation failed' }
+          Write-Host 'C58_REAL_MSVC_X64_SHADER_TEST_COMPILE_PASS'
+      - name: C59 genuine x86 MSVC game-free Client probe compile
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C59 compiler missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C59 x86 compiler setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c59_game_client32.exe tests/ipc-3.0/dxvk-direct/test_c59_real_bridge_shaders.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C59 actual x86 nonnull VS/PS client MSVC compilation failed' }
+          Write-Host 'C59_REAL_MSVC_X86_SHADER_CLIENT_COMPILE_PASS'
