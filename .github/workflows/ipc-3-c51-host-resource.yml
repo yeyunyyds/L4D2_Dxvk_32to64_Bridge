@@ -12,6 +12,7 @@ on:
       - 'scripts/build_ipc_full.ps1'
       - 'scripts/package_ipc_full.py'
       - 'tests/test_c51_receipt.py'
+      - 'docs/IPC-3.0-CANDIDATE51-RESOURCE-DRAW.md'
       - '.github/workflows/ipc-3-c51-host-resource.yml'
   workflow_dispatch:
 permissions:
