@@ -4,6 +4,8 @@ on:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/prepare_pscs_c66_host.py'
+      - 'scripts/prepare_pscs_m73_host.py'
+      - 'scripts/audit_m73_routes.py'
       - 'scripts/prepare_pscs_c68_host.py'
       - 'scripts/prepare_pscs_native_build.py'
       - 'experiments/ipc-3.0/dxvk-direct/c68_host_owned_inplace.h'
@@ -36,6 +38,11 @@ jobs:
         with:
           path: ldb
           fetch-depth: 0
+      - name: M73 pure-Python route parser negative controls
+        shell: pwsh
+        run: |
+          python ldb/scripts/audit_m73_routes.py
+          if ($LASTEXITCODE -ne 0) { throw 'M73 route parser negative control failed' }
       - uses: actions/checkout@v4
         with:
           repository: doitsujin/dxvk
@@ -216,6 +223,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C64 shared Host resource overlay failed' }
           python ldb/scripts/prepare_pscs_c53_host.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 C53 resource map overlay failed' }
+          python ldb/scripts/prepare_pscs_m73_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M73 actual Host exclusive Draw route overlay failed' }
           python ldb/scripts/prepare_pscs_c63_host.py
           if ($LASTEXITCODE -ne 0) { throw 'C66 C63 actual Host v5 aggregation overlay failed' }
           python ldb/scripts/prepare_pscs_c66_host.py
@@ -256,7 +265,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73
           if ($LASTEXITCODE -ne 0) { throw 'C66 real cross-process 152-to-16 actual DXVK writes or Reset pixels failed' }
           # Production of C70 repeated evidence is explicit, not a mandatory
           # threefold rebuild/runtime tax on every main integration push.

@@ -12,6 +12,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from audit_m73_routes import analyze as audit_m73_routes
+
 PIXEL = re.compile(
     r"C64_REAL_BRIDGE_DYNAMIC_UPLOAD_PIXEL_PASS cycle=(\d+) indexed=([01]) uploads=(\d+) "
     r"colored=(\d+) hash=([0-9a-f]{16})")
@@ -41,6 +43,9 @@ def main():
     ap.add_argument("--with-m71",action="store_true",
                     help="Add one real x86/x64 v3 resource Draw plus v5 buffer upload "
                          "mode in the SAME Host session, with strict pre/post Reset proof")
+    ap.add_argument("--with-m73",action="store_true",
+                    help="Audit exact real x64 Host scalar Draw handler vs completed "
+                         "resource-bound v3 receiver routing on both sides of Reset")
     ap.add_argument("--reverse-order",action="store_true",
                     help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
@@ -90,6 +95,7 @@ def main():
                    LDB_C54_HOST_PROOF="1" if direct_draw else "0",
                    LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
                    LDB_M71_HOST_PROOF="1" if direct_draw else "0",
+                   LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
                    LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
@@ -168,6 +174,19 @@ def main():
                         "batches on EACH side of Reset (or C54/C55 bypass proof)")
             elif pre_draw or post_draw or c54_draw or c55_draw:
                 raise RuntimeError("M71 direct v3 Draw ran without opt-in")
+            if args.with_m73:
+                route = audit_m73_routes(host_text,direct_expected=direct_draw)
+                row["m73_route_audit"] = route
+                if direct_draw and (route["pre_reset"]["direct_v3_resource_draws"] != pre_draw or
+                                    route["post_reset"]["direct_v3_resource_draws"] != post_draw):
+                    raise RuntimeError("M73 real v3 Draw route receipts disagree "
+                                       "with independent M71 receiver receipts")
+                print("M73_ACTUAL_HOST_DRAW_ROUTE mode="+mode+
+                      " pre_direct="+str(route["pre_reset"]["direct_v3_resource_draws"])+
+                      " pre_scalar="+str(route["pre_reset"]["scalar_draw_handlers"])+
+                      " post_direct="+str(route["post_reset"]["direct_v3_resource_draws"])+
+                      " post_scalar="+str(route["post_reset"]["scalar_draw_handlers"]),
+                      flush=True)
             row["direct_pre_reset"]=DIRECT in host_text
             row["direct_post_reset"]=POST_RESET in host_text
             print("C64_VERIFIED_REAL_X64_HOST mode="+mode+
@@ -379,6 +398,9 @@ def main():
         print("C68_REAL_BRIDGE_INPLACE_19_TO_2_RESET_PIXEL_PARITY_PASS",flush=True)
     if args.with_m71:
         print("M71_ACTUAL_X86_X64_HOST_DXVK_V3_DRAW_AND_V5_UPLOAD_RESET_PIXEL_PARITY_PASS",
+              flush=True)
+    if args.with_m73:
+        print("M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
               flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
