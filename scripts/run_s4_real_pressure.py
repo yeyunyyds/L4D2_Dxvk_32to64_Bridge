@@ -245,28 +245,57 @@ def compare_results(records, modes, cycles, rounds):
     require(all([x["frames"][c]["hash"] for c in range(cycles)] == baseline
                 for x in records), "cross-round pixel instability")
     details = []
-    if "direct-draw-upload-v5" in modes:
-        for n in range(1, rounds + 1):
-            a = next(x for x in records if x["round"] == n and x["mode"] == "ordinary-host")
-            b = next(x for x in records if x["round"] == n and x["mode"] == "direct-draw-upload-v5")
-            direct = b["percentiles"]["wall_us"]["p95"]
-            ordinary = a["percentiles"]["wall_us"]["p95"]
-            matched_batches = ("upload-v5" not in modes or
-                next(x for x in records if x["round"] == n and x["mode"] == "upload-v5")
-                ["host"]["host_counters"]["host_batches"] ==
-                b["host"]["host_counters"]["host_batches"])
-            details.append({"round": n, "wall_p95_direct_over_ordinary": round(direct/ordinary, 5),
-                            "host_batches_matched_with_upload": matched_batches})
-    # Warmup, workload scheduling and software-Vulkan latency can dominate:
-    # even all three rounds with a favorable ratio are only a candidate signal.
-    stable = (rounds >= 3 and len(details) == rounds and
-              all(d["host_batches_matched_with_upload"] for d in details))
+    mode_p95 = {mode: [] for mode in modes}
+    count_series = {mode: [] for mode in modes if mode != "ordinary-host"}
+    for n in range(1, rounds + 1):
+        by_mode = {x["mode"]: x for x in records if x["round"] == n}
+        for mode in modes:
+            mode_p95[mode].append(by_mode[mode]["percentiles"]["wall_us"]["p95"])
+            if mode in count_series:
+                count_series[mode].append(by_mode[mode]["host"]["host_counters"]["host_batches"])
+        if "direct-draw-upload-v5" in modes:
+            baseline = mode_p95["upload-v5"][-1]
+            direct = mode_p95["direct-draw-upload-v5"][-1]
+            ordinary = mode_p95["ordinary-host"][-1]
+            match = count_series["upload-v5"][-1] == count_series["direct-draw-upload-v5"][-1]
+            details.append({"round": n,
+                "wall_p95_direct_over_upload": round(direct / baseline, 6),
+                "wall_p95_direct_over_ordinary_context_only": round(direct / ordinary, 6),
+                "host_batches_matched_with_upload": match})
+    # One comparison needs the SAME upload behavior and original workload.
+    # Ordinary Host is a compatibility control, not a fair v3-only cost comparator.
+    batch_matched = (rounds == 3 and all(
+        count_series["upload-v5"][i] == count_series["direct-draw-upload-v5"][i]
+        for i in range(rounds)))
+    batch_stable = (rounds == 3 and all(
+        len(set(count_series[mode])) == 1 for mode in
+        ("upload-v5", "direct-draw-upload-v5")))
+    direction_bias = {}
+    forward_drift = {}
+    if rounds == 3:
+        for mode in modes:
+            q = mode_p95[mode]
+            direction_bias[mode] = round(q[1] / math.sqrt(q[0] * q[2]), 6)
+            forward_drift[mode] = round(q[2] / q[0], 6)
+    order_stable = (rounds == 3 and all(
+        .8 <= value <= 1.25 for value in
+        list(direction_bias.values()) + list(forward_drift.values())))
+    gain = rounds == 3 and all(x["wall_p95_direct_over_upload"] < .9
+                              for x in details)
+    # Even a signal is NOT a verified speedup, and especially not game FPS.
     return {
-        "status": "candidate_signal" if stable and
-                  all(d["wall_p95_direct_over_ordinary"] < .9 for d in details)
-                  else "inconclusive",
+        "status": ("candidate_signal" if
+                   batch_matched and batch_stable and order_stable and gain
+                   else "inconclusive"),
         "ratios": details, "no_fps_claim": True,
-        "reason": "three matching per-mode synthetic runs required; any gain remains provisional"
+        "batch_counts_stable": batch_stable,
+        "reverse_order_bias": direction_bias,
+        "forward_run_drift": forward_drift,
+        "reason": (
+           "Three matched upload-v5 vs direct-v3+v5 rounds with matching Host "
+           "batch counts, stable F/R/F order and >=10% consistent wall-p95 "
+           "reduction are required; synthetic QPC is never game FPS."
+        )
     }
 
 
@@ -292,13 +321,21 @@ def main():
     require(target == ["s4_proxy_client32.exe"],
             "Bridge targetProcess does not match actual S4 x86 executable")
     modes = BASE + EXTRA if args.full_modes else BASE
+    workload_spec = {
+        "cycles": args.cycles, "draws_per_cycle": args.draws, "seed": args.seed,
+        "reset_after": args.cycles // 2, "bank_count": 4,
+        "logical_unlocks_per_cycle": args.draws * 19,
+        "api_payload_bytes_per_cycle": args.draws * 92,
+        "shader_mode": "null", "draw_pattern": "alternating_indexed",
+        "patch_pattern": "2_discard+17_interleaved_nooverwrite_per_draw",
+        "color_pattern": "RGB_30_plus_seed_cycle_draw_mod_180",
+        "geometry": "128x128_triangle_xy_rhw",
+        "nonnull_shader_coverage": False
+    }
+    fixture_sha256 = hashlib.sha256(json.dumps(
+        workload_spec, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     manifest = {"schema": "ldb.ipc3.s4-pressure.v1", "fps_claim": False,
-                "workload": {"cycles": args.cycles, "draws_per_cycle": args.draws,
-                             "seed": args.seed, "reset_after": args.cycles // 2,
-                             "bank_count": 4,
-                             "logical_unlocks_per_cycle": args.draws * 19,
-                             "api_payload_bytes_per_cycle": args.draws * 92,
-                             "nonnull_shader_coverage": False},
+                "workload": workload_spec, "fixture_sha256": fixture_sha256,
                 "scope": "actual synthetic x86 Client/x64 Host/modified DXVK",
                 "sources_sha256": {key: sha256_file(value) for key, value in paths.items()},
                 "ipc_wire_bytes": None, "physical_gpu_submit_count": None,
