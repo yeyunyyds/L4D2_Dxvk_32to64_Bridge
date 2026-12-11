@@ -119,6 +119,17 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(p["run_record_length"]["max"],3)
         self.assertIsNone(out["observed_draw_route_coverage"]["direct_draw_share"])
 
+    def test_unknown_native_payload_length_is_not_falsely_verified(self):
+        sample=[
+            event(1,142,constant_start=5,constant_count=14),
+            event(2,130)
+        ]
+        out=analyze(records(sample))
+        p=out["profiles"]["s1-v5"]
+        self.assertEqual(p["unknown_constant_payload_records"],1)
+        self.assertEqual(p["opcode_eligible_records"],2)
+        self.assertIsNone(out["observed_draw_route_coverage"]["direct_draw_share"])
+
     def test_constant_metadata_invalid_types_rejected(self):
         for case in (
             event(1,142,constant_start=-1),
