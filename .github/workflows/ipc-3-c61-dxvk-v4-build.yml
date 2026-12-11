@@ -121,7 +121,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C61 x64 export test program failed to compile' }
           & ./c61_exports.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C61 real DXVK v3/v4 exported ABI capabilities incompatible' }
-      - name: Full Vulkan SDK and Lavapipe for C61 actual real DXVK Texture v4 pixel test
+      - name: Full Vulkan SDK and Lavapipe for C61 real DXVK v4 textured Draw
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
           vulkan_version: 1.4.328.1
@@ -130,7 +130,7 @@ jobs:
           install_lavapipe: true
           install_swiftshader: false
           cache: true
-      - name: C61 actual DXVK v4 SetTexture+VB/IB+Draw complete pixel parity and typed COM preflight
+      - name: C61 actual DXVK v4 SetTexture real pixel parity and typed COM preflight
         shell: pwsh
         run: |
           $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -140,13 +140,7 @@ jobs:
           $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
           if ($LASTEXITCODE -ne 0) { throw 'C61 MSVC x64 setup failed' }
           foreach ($line in $vars) {
-            if ($line -match '^([^=]+)=(.*)
-          path: |
-            c61-lock-extraction.json
-            c61-v4-overlay.json
-            dxvk-c45/build-c45/meson-logs/
-          if-no-files-found: warn
-) {
+            if ($line -match '^([^=]+)=(.*)$') {
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
@@ -155,14 +149,14 @@ jobs:
           $env:VK_DRIVER_FILES = $icd
           $env:VK_ICD_FILENAMES = $icd
           $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
-          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C61 Vulkan x64 loader missing' }
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C61 Vulkan loader missing' }
           $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C61 matching DLL missing' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c61_real_texture.exe ldb/tests/ipc-3.0/dxvk-direct/test_c61_real_texture_draw.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
-          if ($LASTEXITCODE -ne 0) { throw 'C61 real DXVK native v4 pixel probe compile failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'C61 real DXVK v4 pixel probe compile failed' }
           & ./c61_real_texture.exe $dll.FullName
-          if ($LASTEXITCODE -ne 0) { throw 'C61 direct v4 SetTexture real device pixels or typed lifetime failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'C61 real v4 SetTexture DXVK pixels or resource preflight failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
