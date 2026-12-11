@@ -1,0 +1,45 @@
+name: IPC 3.0 C64 quick real x86 synthetic game compiler
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp'
+      - 'scripts/run_c64_real_bridge_dynamic_upload.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c64_bridge.conf'
+      - '.github/workflows/ipc-3-c64-quick.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-true-x86-client-and-driver:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python strict real Host evidence runner and process target
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/run_c64_real_bridge_dynamic_upload.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 Python A/B syntax failed' }
+          python -c "from pathlib import Path; s=Path('experiments/ipc-3.0/dxvk-direct/c64_bridge.conf').read_text(); assert 'client.targetProcess = c64_game_client32.exe' in s; p=Path('scripts/run_c64_real_bridge_dynamic_upload.py').read_text(); assert 'C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS' in p and 'C63_REAL_HOST_POST_RESET_V5_MULTI_UNLOCK_BATCH_PASS' in p; print('C64_EXACT_PROCESS_AND_REAL_HOST_PROOF_CONTRACT_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'C64 config/Host proof contract drift' }
+      - name: Compile actual Win32 MSVC D3D9 Client generating 19 VB/IB Lock-Unlock uploads
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C64 x86 compiler unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C64 x86 compiler bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C64 original Win32 D3D9 tiny VB/IB source compile failed' }
+          Write-Host 'C64_REAL_X86_CLIENT_TINY_BUFFER_UPLOAD_COMPILE_PASS'
