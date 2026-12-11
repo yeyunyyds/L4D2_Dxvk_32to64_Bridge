@@ -115,9 +115,12 @@ HOST_BATCH = r"""
         const auto status=receiver->submit(found->second,first.object,
           blockBytes,byteCount,count,results.data(),results.size(),&executed);
         if(status!=ldb_c45::Status::Ok) {
-          // WrongDevice and Unsupported are safe fallback ONLY when no
-          // backend operation was executed. Never replay a partial prefix.
-          return executed==0?0:-1;
+          // A thrown setter may have mutated state before recording its UID.
+          // PartialFailure is NEVER replayable, even if executed==0.
+          const bool declined=status==ldb_c45::Status::WrongDevice ||
+            status==ldb_c45::Status::Unsupported ||
+            status==ldb_c45::Status::BadInput;
+          return declined && executed==0 ? 0 : -1;
         }
         if(executed!=count)return -1;
         // Validate the entire returned UID map BEFORE sending first reply.
