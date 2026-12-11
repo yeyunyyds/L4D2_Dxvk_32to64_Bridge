@@ -22,18 +22,18 @@ runtime hooks, proprietary game source, or the common DXVK/Host ABI.
   fingerprinted. Per-mode total Host flush time, batch count, actual writes,
   actual bytes, matched-round ratios, reverse/forward bias, and first-to-last
   forward drift are preserved. No FPS numbers are synthesized.
-- A provisional `candidate_signal` requires matched batch counts in **all
+- A provisional `candidate_signal` requires matched batch counts within **and across all
   three** rounds, at most 2x total timing spread, order-direction and forward
   drift within [0.8, 1.25], and C68's *full* Host flush cost <90% of C63 in
   every matched round. Otherwise output `inconclusive` plus specific reasons.
   Even `candidate_signal` is **not** a verified CPU speedup, renderer
   performance result, or L4D2 FPS gain.
-- `tests/test_s4_evidence_harness.py` covers eight correctness/bias cases.
+- `tests/test_s4_evidence_harness.py` covers nine correctness/bias cases.
   `tests/test_s4_evidence_stress.py` covers 64 deterministic faulty/warmup/
   fragmentation injected workloads plus no-FPS assertion.
 - Dedicated **source-only** CI:
   `.github/workflows/ipc-3-s4-evidence.yml`, no costly Host/DXVK rebuild.
-  All ten local `unittest` cases passed before branch submission.
+  All eleven local `unittest` cases passed before branch submission.
 
 ## How M runs this on real evidence (manual C70 CI only)
 
