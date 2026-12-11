@@ -127,6 +127,8 @@ def load_run(run,root):
             "client_pid":run["client_pid"],"host_pid":run["host_pid"],
             "device_id":run["device_id"],"route":route,
             "route_class":"direct" if route["direct"] else "scalar",
+            "route_proportions":{k:route[k]/route["executed_draws"] for k in
+                                 ("direct","native_scalar","generic_scalar")},
             "sha256":hashlib.sha256(filename.read_bytes()).hexdigest(),
             "common_fingerprints":{k:run[k] for k in
                 ("package_sha256","conditions_sha256","dxvk_sha256")},
@@ -184,7 +186,18 @@ def analyze(manifest,root):
         check(order==("AB" if i%2==0 else "BA"),"AB/BA launch order not alternated")
         a=next(x for x in records if x["variant"]=="A")
         b=next(x for x in records if x["variant"]=="B")
-        pair_results.append({"pair":pair,"order":order,"scenes":compare_pairs(a,b)})
+        aa=a["sections"];bb=b["sections"]
+        # Difference-in-differences: the extra flashlight penalty of each
+        # version is ON minus OFF, in the same physically-presented time unit.
+        did={"p99_flashlight_penalty_A_ms":aa["on"]["p99_ms"]-aa["off"]["p99_ms"],
+             "p99_flashlight_penalty_B_ms":bb["on"]["p99_ms"]-bb["off"]["p99_ms"],
+             "p99_excess_removed_ms":(aa["on"]["p99_ms"]-aa["off"]["p99_ms"])-
+                                     (bb["on"]["p99_ms"]-bb["off"]["p99_ms"]),
+             "long_excess_removed_per_minute":
+               (aa["on"]["long_per_minute"]-aa["off"]["long_per_minute"])-
+               (bb["on"]["long_per_minute"]-bb["off"]["long_per_minute"])}
+        pair_results.append({"pair":pair,"order":order,"scenes":compare_pairs(a,b),
+                             "flashlight_difference_in_differences":did})
     check(all(x["observer_mode"]=="summary" for x in treatment),
           "timed A/B must use same bounded summary observer")
     check(len({tuple(sorted(x["common_fingerprints"].items())) for x in treatment})==1,
@@ -212,6 +225,9 @@ def analyze(manifest,root):
                   a["common_fingerprints"]==b["common_fingerprints"],
                   purpose+" changed build, variant, route or workload")
             if purpose=="calibration":
+                check(all(abs(a["route_proportions"][k]-b["route_proportions"][k])<=.01
+                          for k in ("direct","native_scalar","generic_scalar")),
+                      "observer changed executed Draw route proportions >1%")
                 check({a["observer_mode"],b["observer_mode"]}=={"off","summary"},
                       "calibration requires summary vs off")
                 enabled=next(x for x in records if x["observer_mode"]=="summary")
@@ -250,6 +266,10 @@ def analyze(manifest,root):
         reasons.append("long frame >50ms per minute target >=30% not met")
     if any(p["scenes"]["empty"]["p50_reduction_percent"] < -3 for p in pair_results):
         reasons.append("empty scene P50 regression exceeds 3%")
+    flashlight_did={metric:med([p["flashlight_difference_in_differences"][metric]
+                                 for p in pair_results])
+                    for metric in ("p99_excess_removed_ms",
+                                   "long_excess_removed_per_minute")}
     drift=med([x["on_p99_drift_absolute_percent"] for x in noise])
     if drift is not None and medians["on"]["p99_reduction_percent"] <= drift:
         reasons.append("measured P99 gain does not exceed same-version drift")
@@ -258,6 +278,7 @@ def analyze(manifest,root):
             "verdict":"candidate_for_M76_review" if not reasons else "insufficient_evidence",
             "reasons":reasons, "pair_count":len(pair_results),
             "pair_results":pair_results,"median_reductions":medians,
+            "flashlight_difference_in_differences":flashlight_did,
             "observer_overhead":calibration,"same_version_noise":noise,
             "run_receipts":rows, "observed_routes":actual,
             "source_manifest_sha256":hashlib.sha256(json.dumps(
@@ -276,7 +297,9 @@ def one_page(report):
         lines.append("| "+section+" | "+fmt(d["p99_reduction_percent"])+" | "+
                      fmt(d["long_reduction_percent"])+" | "+
                      fmt(d["p50_reduction_percent"])+" |")
-    lines+=["","Paired trials: "+str(report["pair_count"])+
+    lines+=["","Flashlight ON-minus-OFF excess removed: "+
+            json.dumps(report["flashlight_difference_in_differences"])+".",
+            "Paired trials: "+str(report["pair_count"])+
             "; observer calibration pairs: "+str(len(report["observer_overhead"]))+
             "; same-version repeats: "+str(len(report["same_version_noise"]))+".",
             "Observed Host execution routes: "+json.dumps(report["observed_routes"]), "",
