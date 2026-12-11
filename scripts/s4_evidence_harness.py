@@ -13,6 +13,8 @@ from pathlib import Path
 
 MODES = ("ordinary-host", "upload-v5", "merged-v5", "inplace-v5")
 TIMED = MODES[1:]
+DIRECT = "direct-draw-upload-v5"
+MODES_M71 = MODES + (DIRECT,)
 ORDERS = (list(MODES), list(reversed(MODES)), list(MODES))
 
 class InvalidEvidence(ValueError):
@@ -27,21 +29,23 @@ def finite(value, name, positive=False):
     check(value > 0 if positive else value >= 0, name + " out of range")
     return float(value)
 
-def inspect_round(folder, expected_order):
+def inspect_round(folder, reverse=False):
     raw_results = (folder / "c66-results.json").read_bytes()
     raw_perf = (folder / "c67-performance.json").read_bytes()
     rows, perf = json.loads(raw_results), json.loads(raw_perf)
-    check(isinstance(rows, list) and len(rows) == 4, "need four actual mode receipts")
+    check(isinstance(rows, list) and len(rows) in (4, 5), "need four or five actual mode receipts")
     by_mode = {r.get("mode"): r for r in rows}
-    check(set(by_mode) == set(MODES), "duplicate or absent mode receipt")
+    modes = MODES_M71 if DIRECT in by_mode else MODES
+    check(len(rows) == len(modes) and set(by_mode) == set(modes), "duplicate or absent mode receipt")
+    expected_order = list(reversed(modes)) if reverse else list(modes)
     check(perf.get("execution_order") == expected_order, "unexpected mode order")
     check(perf.get("fps_claim") is False, "cannot interpret synthetic results as FPS")
     check(perf.get("valid_full_frame_parity") is True, "runner rejected pixel parity")
     check(perf.get("scheduling_diagnostic") is True, "missing C70 scheduling diagnostics")
     compare = perf.get("complete_host_flush_comparison")
-    check(isinstance(compare, dict) and set(compare) == set(TIMED), "missing Host timing mode")
+    check(isinstance(compare, dict) and set(compare) == set(modes[1:]), "missing Host timing mode")
     hashes = []
-    for mode in MODES:
+    for mode in modes:
         r = by_mode[mode]
         check(r.get("success") is True and r.get("exit") == 0, mode + " failed")
         check(len(r.get("host_log_paths", [])) == 1 and
@@ -55,6 +59,26 @@ def inspect_round(folder, expected_order):
         inplace = mode == "inplace-v5"
         check(r.get("c68_pre") is inplace and r.get("c68_post") is inplace,
               mode + " in-place Reset receipt mismatch")
+        # M71's fifth mode must really consume DXVK v3 resource Draws on both
+        # sides of Reset. Old four-mode C70 artifacts carry no M71 field.
+        if modes == MODES_M71:
+            draw = r.get("m71_direct_draw")
+            is_direct = mode == DIRECT
+            check(isinstance(draw, dict) and draw.get("enabled") is is_direct,
+                  mode + " missing M71 mode-gate receipt")
+            if is_direct:
+                check(type(draw.get("pre_reset_batches")) is int and
+                      type(draw.get("post_reset_batches")) is int and
+                      draw["pre_reset_batches"] >= 4 and draw["post_reset_batches"] >= 4 and
+                      draw.get("c54_receiver") is True and
+                      draw.get("c55_post_reset_receiver") is True,
+                      "M71 real v3 Draw missing before/after Reset")
+            else:
+                check(draw.get("pre_reset_batches") == 0 and
+                      draw.get("post_reset_batches") == 0 and
+                      draw.get("c54_receiver") is False and
+                      draw.get("c55_post_reset_receiver") is False,
+                      "M71 direct Draw executed outside selected mode")
         frames = r.get("frames", {})
         check(isinstance(frames, dict) and set(frames) == set(map(str, range(8))),
               mode + " missing/duplicate cycle")
@@ -105,7 +129,9 @@ def inspect_round(folder, expected_order):
         else:
             check("c67_host_performance" not in r, mode + " unexpected merge metrics")
     check(all(h == hashes[0] for h in hashes[1:]), "different full-frame pixels across modes")
-    return {"order": expected_order, "hashes": hashes[0], "time_ms": {
+    return {"order": expected_order, "mode_count": len(modes),
+            "m71_draw": by_mode[DIRECT]["m71_direct_draw"] if modes == MODES_M71 else None,
+            "hashes": hashes[0], "time_ms": {
         mode: finite(compare[mode]["host_flush_total_ms"], mode + " Host ms", True)
         for mode in TIMED}, "batches": {mode: compare[mode]["host_batches"] for mode in TIMED},
         "sha256": {"receipts": hashlib.sha256(raw_results).hexdigest(),
@@ -117,7 +143,9 @@ def inspect_round(folder, expected_order):
 
 def analyze(folders):
     check(len(folders) == 3, "S4 requires forward/reverse/forward independent rounds")
-    rounds = [inspect_round(folder, ORDERS[i]) for i, folder in enumerate(folders)]
+    rounds = [inspect_round(folder, reverse=(i == 1)) for i, folder in enumerate(folders)]
+    check(len({r["mode_count"] for r in rounds}) == 1,
+          "mixed four-mode and five-mode M71 rounds are incomparable")
     check(all(r["hashes"] == rounds[0]["hashes"] for r in rounds[1:]),
           "different synthetic workload pixels across rounds")
     comparable = [i for i, r in enumerate(rounds) if len(set(r["batches"].values())) == 1]
@@ -160,6 +188,8 @@ def analyze(folders):
     return {"schema": "ldb.ipc3.s4-evidence.v1", "scope": "synthetic paired x86/x64 custom DXVK",
             "correctness": "pass", "performance": status, "fps_claim": False,
             "not_a_game_fps_measurement": True, "run_count": 3,
+            "mode_count": rounds[0]["mode_count"],
+            "m71_draw_reset_proven": rounds[0]["mode_count"] == 5,
             "rounds": rounds, "matched_batch_rounds": [i + 1 for i in comparable],
             "equal_batch_counts_across_rounds": equal_batch_counts_across_rounds,
             "relative_complete_host_cost": pairs,
