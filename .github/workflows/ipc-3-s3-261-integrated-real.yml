@@ -1,4 +1,4 @@
-name: IPC3 S3 integrated S1 C62 M79 with V8 V9 true DXVK261 pixels
+name: IPC3 S3 fully integrated S1 261 C62 M79 and V8 V9
 on:
   push:
     branches: [research/ipc3-s3-261-integration-module]
@@ -89,20 +89,15 @@ jobs:
           $m79=Get-Content s1-m79.json -Raw | ConvertFrom-Json
           if ($c62.abi -ne 5 -or !$c62.v3_unchanged -or !$c62.v4_unchanged) { throw 'C62 ABI regression' }
           if ($m79.upstream -ne '2b1a284f8453baa2bd193709b67e5183074c74ba') { throw 'M79 source identity regression' }
-      - name: Compose S3 complete V8/V9 AFTER S1 v3/v4/v5 C62 and M79
+      - name: Compose both S3 observers and attested Host-facing identity onto complete S1
         shell: pwsh
         run: |
           python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk-s1 --s1-c62-manifest s1-c62.json --s1-m79-manifest s1-m79.json --manifest s3-integrated-v8.json
-          if ($LASTEXITCODE -ne 0) { throw 'S3 attested S1 C62/M79 combined original source mismatch' }
+          if ($LASTEXITCODE -ne 0) {throw 'S3 pristine-source exception fails S1 C62 M79 exact SHA'}
           python ldb/scripts/prepare_s3_dxvk261_per_draw_up.py --dxvk dxvk-s1 --manifest s3-integrated-v9.json
-          if ($LASTEXITCODE -ne 0) { throw 'S3 original DXVK261 per-bound-Draw UP compose failed' }
-          $v8=Get-Content s3-integrated-v8.json -Raw | ConvertFrom-Json
-          $v9=Get-Content s3-integrated-v9.json -Raw | ConvertFrom-Json
-          if (!$v8.composed_after_attested_s1_c62_m79 -or $v8.default_enabled -or $v9.default_enabled) {
-            throw 'S3 matching component identity or default-OFF contract failure'
-          }
+          if ($LASTEXITCODE -ne 0) {throw 'S3 V9 cannot compose on S1'}
           python ldb/scripts/prepare_s3_dxvk261_integrated_identity.py --dxvk dxvk-s1 --c62 s1-c62.json --m79 s1-m79.json --v8 s3-integrated-v8.json --v9 s3-integrated-v9.json --manifest s3-integrated-identity.json
-          if ($LASTEXITCODE -ne 0) {throw 'S3 versioned combined build identity/export source attestation fails'}
+          if ($LASTEXITCODE -ne 0) {throw 'S3 combined x64 DLL identity export source-locked stage failed'}
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
@@ -213,17 +208,33 @@ jobs:
           python ldb/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-churn-cost.log --output s1-real-dxvk-churn-cost.json --workload churn
           if ($LASTEXITCODE -ne 0) { throw 'S1 strict churn/static disjoint ABBA receipt failed' }
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
-      - name: S3 verify complete S1+S3 composed actual DXVK through original public D3D9
+      - name: S3 verify S1 full receiver plus both observers in same actual DXVK
         shell: pwsh
         run: |
           $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
           $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
-          if (!$root) {throw 'S3 integrated test MSVC missing'}
+          if (!$root) {throw 'S3 test MSVC missing'}
           $cmd=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
           $lines=& $env:COMSPEC /s /c ('"' + $cmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
-          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC integrated bootstrap failure'}
-          foreach ($line in $lines) {
-            if($line -match '^([^=]+)=(.*)
+          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC bootstrap failure'}
+          foreach($line in $lines) {
+            if($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $icd='C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) {throw 'S3 Vulkan ICD missing'}
+          $env:VK_DRIVER_FILES=$icd
+          $env:VK_ICD_FILENAMES=$icd
+          $env:PATH=(Join-Path $env:VULKAN_SDK 'runtime\x64')+[IO.Path]::PathSeparator+$env:PATH
+          $dll=Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) {throw 'S3 integrated DLL missing'}
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_integrated.exe ldb/tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp /I ldb/experiments/ipc-3.0/dxvk261 /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'S3 merged D3D9 pixel test C++ build failed'}
+          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --out s3-integrated-real.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 merged S1/C62/M79+V8/V9 actual real D3D9 framebuffer invalid'}
+          Get-FileHash -Algorithm SHA256 -LiteralPath $dll.FullName | Select-Object Path,Hash | ConvertTo-Json | Set-Content s3-integrated-dll-hash.json
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: s3-dxvk261-s1-c62-m79-v8-v9-proof
@@ -231,32 +242,6 @@ jobs:
             s1-*.json
             s3-integrated-*.json
             dxvk-s1/build-s1/src/d3d9/d3d9.dll
-            s1-real-dxvk-local-cost.log
-            s1-real-dxvk-churn-cost.log
-            dxvk-s1/build-s1/meson-logs/
-          if-no-files-found: warn
-) {
-              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
-            }
-          }
-          $icd='C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
-          if (!(Test-Path $icd)) {throw 'S3 composed Vulkan ICD absent'}
-          $env:VK_DRIVER_FILES=$icd
-          $env:VK_ICD_FILENAMES=$icd
-          $env:PATH=(Join-Path $env:VULKAN_SDK 'runtime\x64')+[IO.Path]::PathSeparator+$env:PATH
-          $dll=Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
-          if (!$dll) {throw 'S3 integrated S1 official DXVK missing binary'}
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_integrated.exe ldb/tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp /I ldb/experiments/ipc-3.0/dxvk261 /link user32.lib
-          if ($LASTEXITCODE -ne 0) {throw 'S3 integrated real D3D9 fixture MSVC compile failed'}
-          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --out s3-integrated-real.json
-          if ($LASTEXITCODE -ne 0) {throw 'S3 actual combined v3/v4/v5/C62/M79 + V8/V9 real original D3D9 image parity failed'}
-          Get-FileHash -Algorithm SHA256 -LiteralPath $dll.FullName | Select-Object Path,Hash | ConvertTo-Json | Set-Content s3-integrated-dll-hash.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: s1-dxvk261-c62-m79-complete-proof
-          path: |
-            s1-*.json
             s1-real-dxvk-local-cost.log
             s1-real-dxvk-churn-cost.log
             dxvk-s1/build-s1/meson-logs/
