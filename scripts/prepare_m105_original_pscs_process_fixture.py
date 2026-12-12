@@ -26,7 +26,10 @@ def main():
     code=p.read_text(encoding="utf-8")
     line='#include "full_bridge_cases.cpp"'
     if code.count(line)!=1:raise RuntimeError("M105 original fixture Dispatch changed")
-    p.write_text(code.replace(line,'#include "m105_original_bridge_x86_x64_queue.h"'),
+    # The old extraction intentionally strips top-level util_bridgecommand.h
+    # includes. Restore only the source-locked M101 type before its class body.
+    p.write_text('#include "ipc_full/m101_direct_writer.h"\n'+
+                 code.replace(line,'#include "m105_original_bridge_x86_x64_queue.h"'),
                  encoding="utf-8",newline="\n")
     shutil.copy2(SRC,OUT/SRC.name)
     source=ROOT/".deps/dxvk-remix/bridge/src/util/ipc_full"
