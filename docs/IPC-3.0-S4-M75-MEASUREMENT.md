@@ -218,3 +218,38 @@ adjudicator passed Windows/Linux source CI #48912170406 and combined M75
 unit CI #48912199289, respectively. The real M77 package from
 #48909229849 bundles an older reviewer snapshot and does **not** contain
 this new importer: M must explicitly source-lock it in a later package.
+
+
+## M77 same-Direct-path attribution hazard (S4 fail-closed)
+
+The current genuine M75 Host route recorder intentionally has three
+executed-Draw counters: direct, native_scalar and generic_scalar. The
+**direct** counter contains BOTH DXVK v3 resource Draw execution and
+DXVK v4 non-null texture Draw execution, which use different exported
+native receivers. Even a perfectly source-locked M77 texture-v4-v5
+profile switch is NOT evidence that a single texture v4 Draw executed
+in the actual game. M75 one-line real game summaries can distinguish
+scalar-v5 against direct-v3-v5, but they cannot tell
+direct-v3-v5 apart from texture-v4-v5.
+
+The S4 reviewer now fails closed on an A/B pair whose actual Host route
+classes are both direct or both scalar. A same-route feature experiment
+may be reviewed only after a **separate execution-proven feature
+receipt** is added to the measurement contract. The smallest M-owned
+instrumentation change for the M77 texture comparison would be
+monotonic, bounded counts at the existing successful v3 and v4 DXVK
+receiver acknowledgment points, emitted ONCE with the M75 shutdown
+summary as distinct executed_v3_draws and executed_v4_texture_draws,
+including actual build, Host PID, session, device and Reset provenance.
+Do not use process environment variables, Client intent, or per-Draw
+text logs as substitutes for actual x64 receiver execution.
+
+Such a new receipt requires separate version/schema and S4 validation
+of direct == executed_v3_draws + executed_v4_texture_draws (or
+additional explicitly enumerated Direct subclasses) with zero
+unclassified Direct Draws before allowing a positive v4-v3 game
+performance attribution. This is a proposal, not evidence of an
+implemented runtime hook; M owns that engineering change. S4 does not
+touch Host/Client render paths or source ABI. The existing ordinary
+scalar-vs-direct comparison can proceed using currently accepted M75
+route receipts while retaining real-game provenance requirements.
