@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <vector>
 #include "m103_dxvk_receiver.h"
+#include "m105_dxvk_uid_v2.h"
 #include "m102_registry.h"
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
@@ -112,6 +113,7 @@ struct RegistryState {
   std::array<ldb_m102::Pin,ldb_m100::MaxRecords> activePins{};
   std::array<IUnknown*,ldb_m100::MaxRecords> returned{};
   uint32_t resolves=0,releases=0,rejects=0,issued=0;
+  uint32_t checkedUids=0,rejectedUids=0;
 };
 bool __cdecl resolve(void* context,const ldb_m100::ResourceToken* token,
                      IDirect3DDevice9*,IUnknown** out) {
@@ -141,14 +143,24 @@ void __cdecl release(void* context,IUnknown* ref) {
   }
   require(false,"M105 M102 unmatched native COM release");
 }
+bool __cdecl originalUidAuthority(void* context,uint64_t ordinal,uint32_t uid) {
+  auto& state=*static_cast<RegistryState*>(context);
+  ++state.checkedUids;
+  const bool ok=ordinal>=1000 && ordinal<1006 &&
+                uid==500u+uint32_t(ordinal-1000);
+  if(!ok)++state.rejectedUids;
+  return ok;
+}
 void run(HMODULE module,std::vector<uint8_t> packet) {
   using namespace ldb_m100;
-  auto* query=reinterpret_cast<ldb_s1m103::Query>(
-     GetProcAddress(module,"LdbDxvkM103QueryDirectSpanReceiverV1"));
-  require(query!=nullptr,"M103 real DXVK x64 export absent");
-  const auto* recv=query(ldb_s1m103::NativeAbi,ldb_s1m103::Fingerprint);
-  require(ldb_s1m103::compatible(recv),"M103 receiver ABI drift");
-  require(query(9,ldb_s1m103::Fingerprint)==nullptr,"M103 bad ABI accepted");
+  auto* query=reinterpret_cast<ldb_m105uid::QueryV2>(
+     GetProcAddress(module,"LdbDxvkM105QueryDirectSpanReceiverV2"));
+  require(query!=nullptr,"M105 real DXVK x64 UID-protected export absent");
+  const auto* recv=query(ldb_m105uid::NativeAbi,ldb_m105uid::Fingerprint);
+  require(ldb_m105uid::compatible(recv),"M105 UID receiver v2 ABI drift");
+  require(query(1,ldb_m105uid::Fingerprint)==nullptr,
+          "M105 private V1 fallback must never satisfy UID proof");
+  require(query(ldb_m105uid::NativeAbi,0)==nullptr,"M105 wrong source accepted");
   auto* factory=reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
      GetProcAddress(module,"Direct3DCreate9"));
   require(factory!=nullptr,"DXVK factory absent");
@@ -215,7 +227,11 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
     for(const auto& entry:state.entries)
       require(state.table.registerExact(entry.token,entry.object)==ldb_m102::Status::Ok,
               "M105 original S3 registry must accept actual native DXVK COM object");
-    ldb_s1m103::Registry registry{sizeof(registry),0,&state,&resolve,&release};
+    ldb_m105uid::RegistryV2 registry{};
+    registry.resources=ldb_s1m103::Registry{
+         sizeof(ldb_s1m103::Registry),0,&state,&resolve,&release};
+    registry.orderedUidContext=&state;
+    registry.verifyOriginalUid=&originalUidAuthority;
     BlockHeader expected{};std::memcpy(&expected,packet.data(),sizeof(expected));
     std::array<ldb_s1m103::RecordResult,64> results{};
     const float a[4]{1.f,2.f,3.f,4.f};
@@ -288,6 +304,36 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
     checked(d->GetVertexShaderConstantF(3,vsRead,1),"tail VS state");
     require(std::memcmp(vsRead,wrong,sizeof(wrong))==0,
             "M103 invalid tail changed constants");
+    // Forged UID is monotone (499<501) and is FNV re-signed.
+    // Only original PSCS ordered UID authority can distinguish it.
+    auto badUid=packet;
+    const uint32_t forgedUid=499;
+    std::memcpy(badUid.data()+sizeof(BlockHeader)+4,&forgedUid,4);
+    const uint32_t forgedHash=fnv1a(badUid.data()+80,224);
+    std::memcpy(badUid.data()+72,&forgedHash,4);
+    beforePins=state.resolves;
+    const uint32_t priorRejectedUid=state.rejectedUids;
+    executed=99;
+    status=recv->submit(d.p,badUid.data(),uint32_t(badUid.size()),
+      &expected,4096,7,&registry,results.data(),64,&executed);
+    require(status==Delivery::PreflightRejectedNoEffects&&executed==0&&
+      state.resolves==beforePins&&state.rejectedUids==priorRejectedUid+1,
+      "M105 monotone but forged original UID must fail before COM Pin");
+    checked(d->GetTexture(0,bound.out()),"M105 forged UID texture state");
+    require(bound.p==nullptr,"M105 forged original UID mutated texture");
+    checked(d->GetVertexShaderConstantF(3,vsRead,1),"M105 forged UID VS state");
+    require(std::memcmp(vsRead,wrong,sizeof(wrong))==0,
+            "M105 forged original UID changed constant");
+    auto* keptAuthority=registry.verifyOriginalUid;
+    registry.verifyOriginalUid=nullptr;
+    beforePins=state.resolves;
+    executed=99;
+    status=recv->submit(d.p,packet.data(),uint32_t(packet.size()),
+      &expected,4096,7,&registry,results.data(),64,&executed);
+    require(status==Delivery::PreflightRejectedNoEffects&&executed==0&&
+      state.resolves==beforePins,
+      "M105 missing original UID authority must not fall back to v1");
+    registry.verifyOriginalUid=keptAuthority;
     // Valid structure, but S3 rejects stale generation: no state effects.
     auto stale=packet;
     const uint32_t gen=99;
@@ -305,9 +351,11 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
       "M103 stale third handle did not fail closed or pin rollback");
     checked(d->GetTexture(0,bound.out()),"query texture after stale handle");
     require(bound.p==nullptr,"M103 stale token modified texture");
-    std::printf("M105_REAL_M102_REGISTRY_M103_DXVK261_FULL_PIXELS_PASS colored=%u "
+    std::printf("M105_REAL_X86_M101_M102_M103_DXVK261_UID_V2_PIXELS_PASS colored=%u "
        "records=6 pins=%u releases=%u stale_rejects=%u\n",colored,
        state.resolves,state.releases,state.rejects);
+    require(state.checkedUids>=13 && state.rejectedUids==1,
+      "M105 original UID probe was not fully exercised");
     // Ensure no live fixture default-pool resources remain bound on teardown.
     checked(d->SetStreamSource(0,nullptr,0,0),"clear stream");
     checked(d->SetIndices(nullptr),"clear indices");
