@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // M101 CPU-cost experiment: SAME native Writer, SAME records/bytes/order.
-// A: existing copy -> shared-span readback FNV; B: opt-in fused copy+FNV.
+// A: pinned original copy -> shared readback FNV; B2: memcpy -> source FNV.
 // The original PSCS allocator/queue/mutex and in-game CPU ARE NOT modeled.
 // No production implementation is switched on by this fixture.
 // Exact old S2 M101 source is staged from Git blob 7f19b983a0332e611199b60f849703bcc5d275d2.
@@ -94,7 +94,7 @@ static Measurement runCore(unsigned batch,bool churn,unsigned iterations,
     g.capabilities=SupportedCapabilities;
     WriterT w;
     if constexpr(Fused)
-      check(w.begin(g,HashPolicy::FusedSourceCopy),"begin fused");
+      check(w.begin(g,HashPolicy::CopyThenSourceHash),"begin B2 source-hash");
     else check(w.begin(g),"begin original");
     const uint32_t slotMove=churn?i%23u:0u;
     const uint32_t genMove=churn?i%17u:0u;
@@ -162,7 +162,7 @@ static void workload(unsigned batch,bool churn,unsigned iterations) {
   const auto b=run(HashPolicy::FusedSourceCopy,batch,churn,48,true);
   check(a.first==b.first && a.firstTotal==b.firstTotal &&
         a.parityDigest==b.parityDigest,
-        "fused writer differs from original bytes");
+        "B2 source-hash differs from original bytes");
   // Run once for warm-up, exclude it from all timing/noise figures.
   run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations);
   run(HashPolicy::FusedSourceCopy,batch,churn,iterations);
@@ -205,7 +205,7 @@ int main(int argc,char** argv) {
     unsigned iterations=1000;
     if(argc==2)iterations=unsigned(std::stoul(argv[1]));
     check(iterations>=100 && iterations<=50000,"iterations 100..50000");
-    std::puts("M101_COST_BENCH_EXPERIMENT_ONLY;"
+    std::puts("M101_B2_SOURCE_HASH_BENCH_EXPERIMENT_ONLY;"
               " original_game_pscs_lock_wait=NOT_MEASURED;"
               " synthetic_queue_not_equal_live_runtime");
     std::puts("draw_batch,resource,iterations,cpu_unit,"
