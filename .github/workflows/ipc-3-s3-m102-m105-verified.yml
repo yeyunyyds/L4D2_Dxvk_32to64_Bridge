@@ -54,12 +54,13 @@ jobs:
         shell: pwsh
         run: |
           $path="m105/experiments/ipc-3.0/direct-span/m105_integration_seam.h"
-          $hash=(Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
+          $sourceHash = { param([string]$file) $txt=[IO.File]::ReadAllText((Resolve-Path $file)); $lf=$txt.Replace("`r`n","`n"); $buf=[Text.Encoding]::UTF8.GetBytes($lf); [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($buf)).ToLowerInvariant() }
+          $hash=(& $sourceHash $path)
           if ($hash -ne "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0") { throw "M105 HOST SEAM SOURCE PIN CHANGED" }
           $s3="s3/experiments/ipc-3.0/direct-span"
           $m105="m105/experiments/ipc-3.0/direct-span"
-          $m100hash=(Get-FileHash -Algorithm SHA256 "$s3/m100_contract.h").Hash.ToLowerInvariant()
-          $m100orig=(Get-FileHash -Algorithm SHA256 "$m105/m100_contract.h").Hash.ToLowerInvariant()
+          $m100hash=(& $sourceHash "$s3/m100_contract.h")
+          $m100orig=(& $sourceHash "$m105/m100_contract.h")
           if ($m100hash -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff" -or $m100hash -ne $m100orig) { throw "M100 ABI source mismatch" }
           New-Item -ItemType Directory -Path stage -Force | Out-Null
           Copy-Item "$s3/m102_*" stage/
