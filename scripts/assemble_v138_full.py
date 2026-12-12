@@ -49,7 +49,7 @@ def main():
     build=json.loads((PATCH/"BUILD-INFO.json").read_text(encoding="utf-8"))
     if (build.get("release_version")!="1.3.8" or
         build.get("variant")!="pscs-native-v138-official" or
-        build.get("distribution")!="prerelease" or
+        build.get("distribution")!="release" or
         len(build.get("files",{}))!=3):
         raise ValueError("Mismatched official triplet metadata")
     # Validate and preserve BOTH original DXVK backends exactly.
