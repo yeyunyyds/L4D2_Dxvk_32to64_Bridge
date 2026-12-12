@@ -36,7 +36,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror \
             experiments/ipc-3.0/direct-span/m100_fixture.cpp -o m100-linux
           ./m100-linux m100-original.bin
-          ./m102-linux m100-original.bin
+          ./m102-linux experiments/ipc-3.0/direct-span/m100-golden.hex
 
   real-mixed-bitness-m101-m102-host:
     runs-on: windows-2022
