@@ -61,8 +61,9 @@ class M93Provenance(unittest.TestCase):
 
     def test_missing_native_postcommit_or_host_or_reply_is_unknown(self):
         c,h=fixture()
-        dropped=[v for v in c if not
+        dropped=[dict(v) for v in c if not
                  (v["kind"]=="queued" and v.get("call_id")==1)]
+        for i,event in enumerate(dropped,1):event["seq"]=i
         # A result for a UID without a source queue is a genuine malformed
         # source record, not an acceptable quiet diagnostic dropout.
         with self.assertRaisesRegex(ValueError,"original reply without known"):
