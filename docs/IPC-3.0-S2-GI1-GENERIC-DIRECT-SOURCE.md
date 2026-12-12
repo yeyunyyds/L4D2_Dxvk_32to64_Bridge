@@ -152,3 +152,29 @@ The later small regression adds a separate "prior block committed then
 next command partially failed" no-replay scenario. It uses unchanged
 GI1 writer code, and has its own subsequent CI run; do not use the
 earlier green result as evidence for a later test revision.
+
+
+### Final regression and repeat benchmark
+
+[CI #48908763310](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908763310),
+source commit `4d103e07e7329b76fd40816cfadb31a9911f1afd`,
+**SUCCESS** on all three compiler/architecture stages. The additional
+`S2_GI1_PRIOR_COMMIT_THEN_PARTIAL_FAULT_NO_DUPLICATE_PASS` test verifies
+that a fully sent first command is retained exactly once after the
+next command's body encoder fails midway; no later UID is replayed.
+Actual reconstructed byte streams and stage-copy counts were unchanged.
+
+Repeated, same-input synthetic median nanoseconds after normal CI
+scheduling variation:
+
+| Runtime | Old staging | Direct | Interpretation |
+| --- | ---: | ---: | --- |
+| GCC x64 | 1,428,791 | 1,383,423 | ~3.18% faster |
+| MSVC x86 | 2,074,200 | 2,029,900 | ~2.14% faster |
+| MSVC x64 | 1,496,550 | 1,542,050 | ~3.04% slower |
+
+Across the two separate passing CI invocations, MSVC **x86 changed
+from ~0.3% slower to ~2.1% faster**, while MSVC x64 was slower
+in both. The synthetic timing dispersion and architecture disagreement
+make a CPU benefit **inconclusive** even with exact eliminated
+intermediate copies. The original stop/no-integration decision stands.
