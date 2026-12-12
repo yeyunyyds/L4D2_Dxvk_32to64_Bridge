@@ -120,7 +120,7 @@ static void m84_close() {
     # Existing bounded quiescent shutdown is after all commands and before
     # process/module teardown, never in the Draw hot path.
     anchor="""  Logger::info(std::string("M75_ROUTE_SESSION ") + gM75Routes.json(
-    gUniqueIdentifier.toString(),GetCurrentProcessId(),gM75ExpandedSummary));"""
+    gUniqueIdentifier.toString(),GetCurrentProcessId(),gM75ExpandedSummary()));"""
     patched=once(patched,anchor,anchor+"""
 #if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
   m84_close();
