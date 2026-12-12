@@ -1,0 +1,29 @@
+name: IPC3 S4 independent M79 original WER / Client-Hang evidence triage
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m79_wer_archive_triage.py'
+      - 'tests/test_s4_m79_wer_archive_triage.py'
+      - 'docs/IPC-3.0-S4-M79-HANG-FORENSIC.md'
+      - '.github/workflows/ipc-3-s4-m79-wer-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only-wer-archive-pairing:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate WER metadata, original archive SHA and no synthetic cause claims
+        run: |
+          python -m py_compile scripts/s4_m79_wer_archive_triage.py tests/test_s4_m79_wer_archive_triage.py
+          python -m unittest discover -s tests -p 'test_s4_m79_wer_archive_triage.py' -v
