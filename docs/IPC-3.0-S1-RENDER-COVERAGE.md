@@ -215,6 +215,37 @@ not M's independently named VB/IB Upload v5. StateBlock operations are
 independently verified capability/receiver contract and required fences;
 M owns paired x86/x64 Host integration and rollback.
 
+## S1 2.0 combined program/texture proof queue
+
+`tests/ipc-3.0/dxvk-direct/s1_v4_multitexture_stage.cpp` now tests
+real two-stage FFP texture modulation, two independently created
+same-device textures, native null/rebind on stages 0 and 1, matching
+ordinary D3D9 pixels, texture-stage-1 removal changing pixels,
+StateBlock Capture/Apply barrier, wrong resource-kind full-batch
+preflight and recycled original resource IDs across four lifetimes.
+
+`tests/ipc-3.0/dxvk-direct/s1_v5_texture_shader_combo.cpp` independently
+tests **one native v5 batch that uses all of the following together**:
+nonnull vertex and pixel shaders, VS c5/PS c2 float constants, a
+real UV-sampled texture bound with original opcode 113, typed VB/IB,
+and indexed Draw. It compares all 128×128 pixels against ordinary
+D3D9. Two independent negative controls remove the typed texture
+binding or change only the *native* PS float4 payload, respectively;
+both MUST change actual pixels. Four cycles recycle the same resource
+IDs and validate per-command original UID/HRESULT. No source/data in
+these tests is derived from game implementation.
+
+Both additional CI probes are linked to the isolated S1 pinned DXVK
+workflow; latest relevant runs are
+[real renderer](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906685148)
+and [fast source compile](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906679525).
+**Pending validation: neither is a PASS before the exact-head CI
+completes.** To avoid repeated costly full DXVK compilation when
+multiple S1 commits are made, the real-renderer workflow now uses a
+branch-scoped concurrency group with `cancel-in-progress`; the newest
+branch code supersedes older jobs *using the same concurrency key*.
+The deterministic existing v3/v4/v5 checks remain part of this CI.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
