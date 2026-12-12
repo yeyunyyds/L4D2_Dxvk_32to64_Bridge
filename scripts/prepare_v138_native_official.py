@@ -13,7 +13,6 @@ UNCHANGED=(
     "patches/l4d2-bridge.patch",
     "scripts/prepare_pscs_native_hotpath.py",
     "experiments/ipc-3.0/core/stream.h",
-    "scripts/package_ipc_full.py",
 )
 def main():
     if os.environ.get("LDB_V138_OFFICIAL_RELEASE")!="1":
