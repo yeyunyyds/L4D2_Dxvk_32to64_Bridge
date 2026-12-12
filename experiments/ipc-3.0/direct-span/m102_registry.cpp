@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "m102_registry.h"
 #include <mutex>
+#include <atomic>
 #include <unordered_map>
 #include <utility>
 #include <new>
@@ -12,6 +13,7 @@ public:
   Object(void* p, Refs refs) noexcept : p_(p), refs_(refs) { refs_.addRef(p_); }
   ~Object() noexcept { refs_.release(p_); }
   void* get() const noexcept { return p_; }
+  std::atomic<uint64_t> livePins{0};
 private:
   void* p_;
   Refs refs_;
@@ -54,6 +56,8 @@ void Pin::release() noexcept {
  if(s && object){
    { std::lock_guard<std::mutex> lock(s->mutex);
      if(s->counts.outstandingPins){--s->counts.outstandingPins;}
+     if(object->livePins.load(std::memory_order_relaxed))
+       object->livePins.fetch_sub(1,std::memory_order_relaxed);
      ++s->counts.releases;
    }
    // Drop the final COM owner ref OUTSIDE lock, preventing callback reentry.
@@ -98,7 +102,8 @@ Status Registry::registerExact(const Token& t,void* p) noexcept {
     slot.generation=t.generation;slot.kind=Kind(t.kind);
     slot.obj=std::move(fresh);
     if(previous){++s->counts.replacements;
-      if(s->counts.outstandingPins)++s->counts.retiredWhilePinned;
+      if(previous->livePins.load(std::memory_order_relaxed))
+        ++s->counts.retiredWhilePinned;
     }else ++s->counts.liveSlots;
   }
   ++s->counts.registrations;++s->counts.allocations;
@@ -121,6 +126,8 @@ Status Registry::unregisterExact(const Token& t) noexcept {
   if(t.kind!=uint16_t(slot.kind))return Status::WrongKind;
   if(!slot.obj)return Status::NotFound;
   old=std::move(slot.obj);
+  if(old->livePins.load(std::memory_order_relaxed))
+    ++s->counts.retiredWhilePinned;
   --s->counts.liveSlots;++s->counts.unregisters;
  }
  old.reset();
@@ -146,6 +153,7 @@ Status Registry::acquire(const Token& t,Pin& out) noexcept {
  if(s->counts.outstandingPins==std::numeric_limits<uint64_t>::max())
    return fail(Status::Refusal);
  ++s->counts.pins;++s->counts.outstandingPins;
+ slot.obj->livePins.fetch_add(1,std::memory_order_relaxed);
  out=Pin(s,slot.obj);
  return Status::Ok;
 }
