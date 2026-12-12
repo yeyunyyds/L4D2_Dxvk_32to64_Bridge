@@ -252,6 +252,21 @@ void render(HMODULE module){
         const char* modeName[3]={"scalar10","v4direct10","v4direct80"};
         std::array<ldb_c61::PerRecordResult,128> batchResults{};
         for(uint32_t workload=0;workload<2;++workload) {
+          // Distinct original UIDs for all 128 Draw sequences. Precompute
+          // outside the timed section, as for grouped v4 packets.
+          std::array<std::vector<uint8_t>,Draws> individual{};
+          for(uint32_t draw=0;draw<Draws;++draw) {
+            individual[draw]=single[workload?(draw&1):0];
+            size_t pos=0;
+            for(uint32_t record=0;record<Commands;++record) {
+              ldb_c61::Record h{};
+              std::memcpy(&h,individual[draw].data()+pos,sizeof(h));
+              h.uid=100000+draw*Commands+record;
+              std::memcpy(individual[draw].data()+pos,&h,sizeof(h));
+              pos+=sizeof(h)+h.bytes;
+            }
+            require(pos==individual[draw].size(),"v4 individual UID packet alignment");
+          }
           std::vector<uint8_t> big[Groups];
           for(uint32_t group=0;group<Groups;++group) {
             for(uint32_t j=0;j<GroupDraws;++j) {
@@ -295,13 +310,17 @@ void render(HMODULE module){
                 }
               } else if(mode==1) {
                 for(uint32_t k=0;k<Draws;++k) {
-                  const auto& packet=single[workload?(k&1):0];
+                  const auto& packet=individual[k];
                   uint32_t executed=0;
                   const auto st=receiver->submit(d.p,DeviceId,packet.data(),
                     static_cast<uint32_t>(packet.size()),Commands,
                     ref4,4,batchResults.data(),128,&executed);
                   require(st==ldb_c61::Status::Ok&&executed==Commands,
                     "v4 direct10 incomplete");
+                  for(uint32_t record=0;record<executed;++record)
+                    require(batchResults[record].uid==100000+k*Commands+record &&
+                      SUCCEEDED(static_cast<HRESULT>(batchResults[record].hresult)),
+                      "v4 direct10 result UID/HRESULT mismatch");
                 }
               } else {
                 for(uint32_t k=0;k<Groups;++k) {
@@ -311,6 +330,10 @@ void render(HMODULE module){
                     ref4,4,batchResults.data(),128,&executed);
                   require(st==ldb_c61::Status::Ok&&executed==GroupDraws*Commands,
                     "v4 direct80 incomplete");
+                  for(uint32_t record=0;record<executed;++record)
+                    require(batchResults[record].uid==100000+k*GroupDraws*Commands+record &&
+                      SUCCEEDED(static_cast<HRESULT>(batchResults[record].hresult)),
+                      "v4 direct80 result UID/HRESULT mismatch");
                 }
               }
               auto submitEnd=ticks();
