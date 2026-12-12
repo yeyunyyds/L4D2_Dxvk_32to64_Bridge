@@ -89,7 +89,9 @@ def analyze(text,receipt=None):
             or receipt.get("gameplay_validated") is not False
             or receipt.get("fr4_checkpoint_schema_version")!=2
             or receipt.get("summary_first_queued_present") is not True
-            or receipt.get("summary_every_queued_presents")!=256):
+            or receipt.get("summary_every_queued_presents")!=256
+            or receipt.get("client_counters_runtime_opt_in")!="LDB_S2_CLIENT_COUNTERS=1"
+            or receipt.get("client_counters_runtime_default_enabled") is not False):
 
             raise ValueError("FR3 supplied build receipt is not the default-off x86-only experiment")
     return {
