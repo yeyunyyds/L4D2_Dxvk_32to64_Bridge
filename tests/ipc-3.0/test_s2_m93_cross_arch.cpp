@@ -201,29 +201,38 @@ static std::vector<Record> work(bool reuse) {
   }
   return r;
 }
-static void bench() {
+static void bench(bool reverse) {
   for(bool reused:{true,false}) {
     const auto records=work(reused);
     std::vector<uint8_t> baseline,compact;
-    auto before=std::chrono::steady_clock::now();
-    for(auto& r:records)literal(baseline,r);
-    auto mid=std::chrono::steady_clock::now();
     Encoder enc;
-    for(auto& r:records)enc.push(r,compact);
-    auto after=std::chrono::steady_clock::now();
+    uint64_t literalNs=0,compactNs=0;
+    auto runLiteral=[&] {
+      const auto start=std::chrono::steady_clock::now();
+      for(auto& r:records)literal(baseline,r);
+      literalNs=static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now()-start).count());
+    };
+    auto runCompact=[&] {
+      const auto start=std::chrono::steady_clock::now();
+      for(auto& r:records)enc.push(r,compact);
+      compactNs=static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now()-start).count());
+    };
+    if(reverse){runCompact();runLiteral();}
+    else{runLiteral();runCompact();}
     Decoder d;
     auto decoded=d.decode(compact);
     check(decoded.size()==records.size(),"bench decode count drift");
     for(size_t i=0;i<records.size();i++)
       check(same(decoded[i],records[i]),"bench replay differs");
-    const auto literalNs=std::chrono::duration_cast<std::chrono::nanoseconds>(
-      mid-before).count();
-    const auto compactNs=std::chrono::duration_cast<std::chrono::nanoseconds>(
-      after-mid).count();
     check(baseline.size()==recordsBytes(records),
           "incorrect literal byte baseline");
     std::cout<<"S2_M93_X86_REAL_CPU_SERIALIZER_SAMPLE"
              <<" mode="<<(reused?"shader_reuse":"high_churn")
+             <<" order="<<(reverse?"compact_first":"literal_first")
              <<" commands="<<records.size()
              <<" literal_bytes="<<baseline.size()
              <<" compact_bytes="<<compact.size()
@@ -234,7 +243,8 @@ static void bench() {
 }
 int main(int argc,char** argv) {
   try {
-    if(argc==2&&std::string(argv[1])=="bench"){bench();return 0;}
+    if(argc==2&&std::string(argv[1])=="bench"){bench(false);return 0;}
+    if(argc==2&&std::string(argv[1])=="bench-reverse"){bench(true);return 0;}
     if(argc!=3)throw std::runtime_error("usage: encode|decode directoryprefix");
     if(std::string(argv[1])=="encode")encode(argv[2]);
     else if(std::string(argv[1])=="decode")decode(argv[2]);
