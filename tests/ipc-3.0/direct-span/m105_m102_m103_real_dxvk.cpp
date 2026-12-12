@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <initguid.h>
 #include <d3d9.h>
 #include <d3dcompiler.h>
 #include <array>
@@ -19,6 +20,9 @@
 #include "m105_m102_registry_adapter.h"
 #include "m105_win32_shared_state.h"
 #include "m102_registry.h"
+#include "m102_verified_device.h"
+#include "m102_d3d9_attestation.h"
+#include "m102_m105_verified_adapter.h"
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
 void checked(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(msg);}
@@ -382,6 +386,129 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
               "records=6 host_body_scans=0 host_snapshot=0 host_scalar_replay=0 "
               "consume=1 ack=1 duplicated=0");
 
+    // New S3 opt-in verified ResourceApi: QI/GetDevice/canonical IUnknown
+    // check happens ONCE at Host resource registration, not per Draw.
+    const auto checkedIdentity=ldb_m102::fromM105(realKey);
+    ldb_m102::VerifiedDeviceRegistry attested(
+        checkedIdentity,ldb_m102::Refs{s3AddRef,s3Release});
+    ldb_m102::D3D9StaticIdentityContext attestation{checkedIdentity,d.p};
+    ldb_m102::M105VerifiedBinding verifiedBinding{};
+    verifiedBinding.identity=realKey;
+    verifiedBinding.verified=&attested;
+    verifiedBinding.staticVerifier=&ldb_m102::verifyD3D9StaticIdentity;
+    verifiedBinding.staticContext=&attestation;
+    verifiedBinding.originalUid=&originalHostUid;
+    verifiedBinding.uidContext=&state;
+    auto verifiedApi=ldb_m102::m105VerifiedResourceApi(&verifiedBinding);
+    for(const auto& entry:state.entries)
+      require(verifiedApi.onRegister(verifiedApi.context,realKey,
+                                   entry.token,entry.object),
+              "M105 S3 genuine COM register attestation rejected");
+    const auto proof=attested.counters();
+    require(proof.registrationChecks==3 && proof.registrationFailures==0,
+            "M105 S3 real COM registration count must be three");
+    // Two independent negative identity proofs: wrong Host device, and a
+    // real VB object lying about its exact kind. Neither enters the registry.
+    auto foreignKey=realKey;foreignKey.hostDeviceId+=1;
+    require(!verifiedApi.onRegister(verifiedApi.context,foreignKey,
+                                  state.entries[0].token,state.entries[0].object),
+            "M105 S3 wrong actual Host device accepted");
+    auto badKind=state.entries[0].token;
+    badKind.slot=17;badKind.kind=uint16_t(Kind::Texture2D);
+    require(!verifiedApi.onRegister(verifiedApi.context,realKey,badKind,
+                                   state.entries[0].object),
+            "M105 S3 actual VB incorrectly attested as real Texture2D");
+    ldb_m105::HostDxvkV2 verifiedHost{};
+    require(verifiedHost.bind(realKey,d.p,module),
+            "M105 S3 checked Host could not bind genuine DXVK UID-V2 export");
+    auto verifiedReceiver=verifiedHost.originalReceiver(verifiedApi);
+    ldb_m100::SlotDescriptor verifiedSlot{};
+    verifiedSlot.state=uint32_t(ldb_m100::SlotState::Published);
+    verifiedSlot.leaseGeneration=24;verifiedSlot.offset=0;
+    verifiedSlot.capacityBytes=4096;
+    verifiedSlot.committedBytes=uint32_t(packet.size());
+    verifiedSlot.ownerBlockSequence=expected.blockSequence;
+    auto verifiedGrant=grant;verifiedGrant.slotIndex=12;
+    verifiedGrant.leaseGeneration=24;
+    OriginalAck verifiedAck{};
+    ldb_m105::OriginalCompletion verifiedCompletion{
+        &verifiedAck,&notifyOriginal};
+    auto verifiedDeliver=[&](const ldb_m105::Receiver& r,
+                             ldb_m100::SlotDescriptor& slot,
+                             const ldb_m105::OriginalPscsGrant& g,
+                             OriginalAck& ack) {
+      return ldb_m105::deliverHead(
+         shared.data(),shared.size(),slot,g,q,negotiated,
+         ldb_m105::CanonicalM100V1Fingerprint,r,
+         ldb_m105::OriginalCompletion{&ack,&notifyOriginal},
+         ldb_m105::Win32SharedSlotOps::acquire,
+         ldb_m105::Win32SharedSlotOps::cas);
+    };
+    checked(d->SetVertexShaderConstantF(3,wrong,1),
+            "M105 S3 checked wrong VS state");
+    checked(d->SetPixelShaderConstantF(5,wrong,1),
+            "M105 S3 checked wrong PS state");
+    checked(d->SetTexture(0,nullptr),"M105 checked unbind real Texture");
+    checked(d->SetStreamSource(0,nullptr,0,0),"M105 checked unbind real VB");
+    checked(d->SetIndices(nullptr),"M105 checked unbind real IB");
+    checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "M105 checked clear");
+    checked(d->BeginScene(),"M105 S3 checked BeginScene");
+    const auto verifiedStatus=verifiedDeliver(
+          verifiedReceiver,verifiedSlot,verifiedGrant,verifiedAck);
+    checked(d->EndScene(),"M105 S3 checked EndScene");
+    require(verifiedStatus==Delivery::Accepted &&
+            verifiedAck.notifications==1 &&
+            verifiedAck.last==Delivery::Accepted &&
+            verifiedSlot.state==uint32_t(SlotState::Completed) &&
+            verifiedHost.deliveredBlocks==1 &&
+            verifiedHost.decodedRecords==6 &&
+            verifiedHost.lastExecuted==6 &&
+            verifiedBinding.quiescent(),
+            "M105 S3 checked adapter original Host UID-V2 delivery/Pin");
+    require(pixels(d.p,rt.p,readback.p)==original,
+            "M105 S3 checked adapter actual DXVK261 whole pixel mismatch");
+    const auto afterVerified=attested.registryCounters();
+    require(afterVerified.pins==afterVerified.releases &&
+            afterVerified.pins>=3 && afterVerified.outstandingPins==0,
+            "M105 S3 checked real D3D9 COM references leaked");
+    require(attested.counters().registrationChecks==4,
+            "M105 S3 verified adapter repeated registration QI on Draw");
+    require(verifiedDeliver(verifiedReceiver,verifiedSlot,
+                            verifiedGrant,verifiedAck)==Delivery::StaleLease &&
+            verifiedAck.notifications==1,
+            "M105 S3 verified real Host duplicated original FIFO lease");
+    // In the NEXT standalone lease, re-signed forged UID must be rejected
+    // BEFORE any new S3 Pin or any public DXVK D3D9 Set/Draw.
+    auto forgedVerified=packet;
+    const uint32_t forgedOriginalUid=499;
+    std::memcpy(forgedVerified.data()+sizeof(BlockHeader)+4,
+                &forgedOriginalUid,4);
+    const uint32_t signedForgery=fnv1a(forgedVerified.data()+80,224);
+    std::memcpy(forgedVerified.data()+72,&signedForgery,4);
+    std::memcpy(shared.data(),forgedVerified.data(),forgedVerified.size());
+    ldb_m100::SlotDescriptor badVerifiedSlot{};
+    badVerifiedSlot.state=uint32_t(SlotState::Published);
+    badVerifiedSlot.leaseGeneration=25;badVerifiedSlot.offset=0;
+    badVerifiedSlot.capacityBytes=4096;
+    badVerifiedSlot.committedBytes=uint32_t(packet.size());
+    badVerifiedSlot.ownerBlockSequence=expected.blockSequence;
+    auto badVerifiedGrant=grant;
+    badVerifiedGrant.slotIndex=13;badVerifiedGrant.leaseGeneration=25;
+    OriginalAck forgedAck{};
+    const auto preForgePins=attested.registryCounters().pins;
+    const auto forgeryStatus=verifiedDeliver(verifiedReceiver,badVerifiedSlot,
+                                            badVerifiedGrant,forgedAck);
+    require(forgeryStatus==Delivery::PreflightRejectedNoEffects &&
+            forgedAck.notifications==1 &&
+            badVerifiedSlot.state==uint32_t(SlotState::Poisoned) &&
+            attested.registryCounters().pins==preForgePins &&
+            verifiedBinding.quiescent(),
+            "M105 verified S3 checked route forged UID touched real resources");
+    std::memcpy(shared.data(),packet.data(),packet.size());
+    std::printf("M105_REAL_VERIFIED_S3_DXVK261_UID_V2_FULL_PIXELS_PASS "
+       "colored=%u attestation=3 pin_balanced=1 uid_forgery_no_effect=1 "
+       "host_opcode_body_scans=0\n",colored);
     // A malformed final Draw still has a valid FNV checksum. No prior
     // bindings or constants may change (preflight must reject whole span).
     auto badTail=packet;
