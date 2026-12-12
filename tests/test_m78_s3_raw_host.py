@@ -74,7 +74,7 @@ class StrictM78S3(unittest.TestCase):
             s.inspect(log(probe=x))
     def test_duplicate_S3_receipts_rejected(self):
         with self.assertRaisesRegex(ValueError,"duplicated"):
-            s.inspect(log()+log())
+            s.inspect(log()+ "M78_S3_DXVK_SESSION "+json.dumps(S3)+"\n")
     def test_fence_bin_cannot_exceed_original_real_wait(self):
         x=copy.deepcopy(S3);x["size_bins"]["attributed_fence_wait_calls"][0]=2
         with self.assertRaisesRegex(ValueError,"exceed actual"):
