@@ -1,0 +1,114 @@
+name: M105 original PSCS UploadPool M100 direct transport source gate
+on:
+  push:
+    branches: [research/ipc3-m105-all-node-native-integration]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h'
+      - 'experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp'
+      - 'scripts/prepare_pscs_m105_original_upload_transport.py'
+      - '.github/workflows/ipc-3-m105-original-pscs-transport.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-uid-receipt:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: linux
+          - os: windows-2022
+            arch: x86
+          - os: windows-2022
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.arch != 'linux'
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile and run genuine 304B M100 + original PSCS UID provenance receipt
+        shell: pwsh
+        run: |
+          if ('${{ matrix.arch }}' -eq 'linux') {
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp -o m105-original-uid
+            if ($LASTEXITCODE -ne 0) { throw 'M105 native GCC compile failed' }
+            ./m105-original-uid
+          } else {
+            cl /nologo /EHsc /std:c++17 /W4 /WX /Od experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp /Fe:m105-original-uid.exe
+            if ($LASTEXITCODE -ne 0) { throw 'M105 native MSVC x86/x64 compile failed' }
+            ./m105-original-uid.exe
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original UID source/gaps/lease failed' }
+  prepared-actual-queue-compile:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Source lock original Native C53 Client and Host before separate M105 opt-in
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Bridge missing' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original PSCS base missing' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'M105 Native source drift' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C46 source drift' }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C50 source drift' }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C51 source drift' }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C53 source drift' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Native fingerprint invalid' }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C53 source receipt invalid' }
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-pretransport-original-audit.json
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source check failed' }
+      - name: Inject only default-off original UploadPool and original ordered FIFO transport
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_m105_original_upload_transport.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==4; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
+      - name: Compile original prepared C53 Bridge with experimental M105 source ON, no game package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            foreach ($arch in @('x86','x64')) {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _m105_{0}_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _m105_{0}_proof; & meson compile -C _m105_{0}_proof; exit $LASTEXITCODE' -f $arch
+              & powershell.exe -NoProfile -Command $cmd
+              if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
+            }
+          } finally { Pop-Location }
+          Write-Host 'M105_REAL_PREPARED_QUEUE_X86_X64_OPT_IN_SOURCE_COMPILE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-SOURCE-ONLY-PROVENANCE-NO-GAME-DLL
+          path: |
+            work/m105-original-pscs-transport-overlay.json
+            work/m105-pretransport-original-audit.json
+            .deps/dxvk-remix/bridge/_m105_*/meson-logs/
+          if-no-files-found: warn
