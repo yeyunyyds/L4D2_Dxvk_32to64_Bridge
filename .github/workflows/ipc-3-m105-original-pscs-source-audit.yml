@@ -1,0 +1,66 @@
+name: M105 actual old PSCS prepared native Client Host UID source audit
+on:
+  push:
+    branches: [research/ipc3-m105-all-node-native-integration]
+    paths:
+      - 'scripts/m105_audit_prepared_native_pscs.py'
+      - '.github/workflows/ipc-3-m105-original-pscs-source-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-prepared-source:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare ACTUAL pinned native C53 Bridge Client and Host source
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 pinned original Bridge preparation failed' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'M105 pinned PSCS fixture dependency failed' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Native writer/reader source drift' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C46 overlay drift' }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C50 overlay drift' }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C51 overlay drift' }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C53 overlay drift' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Native source SHA mismatch' }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C53 source receipt SHA mismatch' }
+      - name: Audit actual old PSCS writer lock / UID / lane / queue / Host for M105 runtime wiring
+        shell: pwsh
+        run: |
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-original-pscs-source-audit.json
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual prepared old PSCS source ownership unknown' }
+          $audit=Get-Content work/m105-original-pscs-source-audit.json -Raw | ConvertFrom-Json
+          if ($audit.production_m105_wired -or !$audit.observations.original_native_queue_publishes_logical_uid -or !$audit.observations.original_host_consumes_native_lane -or !$audit.observations.original_c53_host_d3d9_receiver) {
+            throw 'M105 original Native/C53 source proof/disabled control drift'
+          }
+          Write-Host 'M105_ACTUAL_ORIGINAL_QUEUE_UID_NO_GAME_HOOK_SOURCE_PROOF_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-ACTUAL-PREPARED-OLD-PSCS-SOURCE-OWNERSHIP-NO-RUNTIME-PROOF
+          path: |
+            work/m105-original-pscs-source-audit.json
+            work/ipc-full-build.json
+            work/pscs-native-hotpath/overlay-manifest.json
+          if-no-files-found: warn
