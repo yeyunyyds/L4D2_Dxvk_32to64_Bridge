@@ -1,0 +1,145 @@
+name: IPC3 S2 M93 original-order lossless compact x86-to-x64 prototype
+on:
+  push:
+    branches: [research/ipc3-s2-m93-ordered-compact]
+    paths:
+      - 'experiments/ipc-3.0/core/s2_m93_lossless_compact.h'
+      - 'experiments/ipc-3.0/core/s2_m93_diagnostic_seam.h'
+      - 'tests/ipc-3.0/test_s2_m93_cross_arch.cpp'
+      - 'scripts/s2_m93_*.py'
+      - 'scripts/package_s2_m93_ready.py'
+      - 'tests/test_s2_m93_ready_package.py'
+      - 'docs/IPC-3.0-S2-M93-MODULE-README.md'
+      - 'tests/test_s2_m93_*.py'
+      - 'docs/IPC-3.0-S2-M93-ORDERED-COMPACT.md'
+      - '.github/workflows/ipc-3-s2-m93-lossless.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: s2-m93-cross-arch
+  cancel-in-progress: true
+jobs:
+  portable-source-adversarial:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile exact independent lossless source codec and deny malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -I experiments/ipc-3.0/core \
+            tests/ipc-3.0/test_s2_m93_cross_arch.cpp \
+            -o /tmp/s2-m93-linux
+          /tmp/s2-m93-linux encode /tmp/s2-m93-fixture
+          /tmp/s2-m93-linux decode /tmp/s2-m93-fixture
+          /tmp/s2-m93-linux bench | tee /tmp/s2-m93-linux-cpu.txt
+          echo S2_M93_LINUX_SOURCE_EXACT_UID_REPLY_RESET_AND_MALFORMED_TEST_PASS
+      - name: Python adversarial cross-session source provenance and source counterfactual
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -v -s tests -p 'test_s2_m93_*.py'
+          echo S2_M93_SOURCE_CANDIDATES_NOT_EQUAL_SAFE_SUPPRESSIONS_PASS
+  real-cross-architecture-msvc:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build REAL x86 encoder and x64 decoder from exactly same header
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) {throw 'S2 M93 real VS x86+x64 toolchain absent'}
+          $dev=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          foreach ($arch in @('x86','x64')) {
+            $variables=& $env:COMSPEC /s /c ('"' + $dev + '" -arch=' + $arch + ' -host_arch=x64 -no_logo && set')
+            if ($LASTEXITCODE -ne 0) {throw "S2 M93 MSVC init $arch failed"}
+            foreach ($line in $variables) {
+              if ($line -match '^([^=]+)=(.*)$') {
+                [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+              }
+            }
+            $exe="s2_m93_$arch.exe"
+            cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /Iexperiments/ipc-3.0/core /Fe:$exe tests/ipc-3.0/test_s2_m93_cross_arch.cpp
+            if ($LASTEXITCODE -ne 0) {throw "S2 M93 $arch native MSVC compile failed"}
+          }
+          New-Item -ItemType Directory s2-m93-native-evidence -Force | Out-Null
+          Copy-Item s2_m93_x86.exe,s2_m93_x64.exe s2-m93-native-evidence/
+          Write-Host 'S2_M93_REAL_MSVC_X86_AND_X64_CODECS_BUILT_PASS'
+      - name: Execute compiled two-role diagnostic source/Host header and strict exact UID/HRESULT correlator
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory s2-m93-native-evidence -Force | Out-Null
+          & ./s2_m93_x86.exe diag-client ./s2-m93-native-evidence/x86-client-original-events.jsonl
+          if ($LASTEXITCODE -ne 0) {throw 'M93 real x86 source POD event module failed'}
+          & ./s2_m93_x64.exe diag-host ./s2-m93-native-evidence/x64-host-actual-consume.jsonl
+          if ($LASTEXITCODE -ne 0) {throw 'M93 real x64 Host POD event module failed'}
+          python scripts/s2_m93_provenance.py --client ./s2-m93-native-evidence/x86-client-original-events.jsonl --host ./s2-m93-native-evidence/x64-host-actual-consume.jsonl --out ./s2-m93-native-evidence/x86-x64-UID-HRESULT-PROVENANCE.json
+          if ($LASTEXITCODE -ne 0) {throw 'M93 source UID Native/Generic Host actual consumed and result join failed'}
+          Write-Host 'S2_M93_ACTUAL_MSVC_X86_X64_TYPED_DIAG_MODULE_UID_HRESULT_JOIN_PASS'
+      - name: Execute real x86 Client-equivalent encoder followed by separate x64 Host-equivalent decoder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./s2_m93_x86.exe encode ./s2-m93-native-evidence/s2-wire
+          if ($LASTEXITCODE -ne 0) {throw 'x86 source encoder failed'}
+          & ./s2_m93_x64.exe decode ./s2-m93-native-evidence/s2-wire
+          if ($LASTEXITCODE -ne 0) {throw 'x64 independent decoder altered original UID/reply/Reset payload'}
+          $cpuPath='s2-m93-native-evidence/x86-cpu-and-actual-wire-bytes.txt'
+          foreach($trial in 0..11) {
+            $order=if(($trial%2) -eq 0){'bench'}else{'bench-reverse'}
+            & ./s2_m93_x86.exe $order | Tee-Object -FilePath $cpuPath -Append
+            if ($LASTEXITCODE -ne 0) {throw "x86 CPU/bytes trial $trial failed"}
+          }
+          python scripts/s2_m93_bench_review.py --in $cpuPath --exe ./s2_m93_x86.exe --out s2-m93-native-evidence/x86-12-trial-CPU-review.json
+          if ($LASTEXITCODE -ne 0) {throw 'x86 original six AB/BA paired CPU reviewer rejected source evidence'}
+          $receipt=[ordered]@{
+            schema='ldb.s2.m93.crossarch.actual-msvc.v1'
+            cross_process_ipc_executed=$false
+            game_binary_modified=$false
+            true_win_x86_encoder=(Get-FileHash ./s2_m93_x86.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+            true_win_x64_decoder=(Get-FileHash ./s2_m93_x64.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+            original_literal_wire_sha=(Get-FileHash ./s2-m93-native-evidence/s2-wire.original -Algorithm SHA256).Hash.ToLowerInvariant()
+            compact_candidate_wire_sha=(Get-FileHash ./s2-m93-native-evidence/s2-wire.compact -Algorithm SHA256).Hash.ToLowerInvariant()
+            original_literal_wire_bytes=(Get-Item ./s2-m93-native-evidence/s2-wire.original).Length
+            actual_compact_candidate_wire_bytes=(Get-Item ./s2-m93-native-evidence/s2-wire.compact).Length
+            true_win_x86_source_cpu_text=(Get-Content ./s2-m93-native-evidence/x86-cpu-and-actual-wire-bytes.txt -Raw)
+            true_win_x86_twelve_trial_cpu_report=(Get-Content ./s2-m93-native-evidence/x86-12-trial-CPU-review.json -Raw | ConvertFrom-Json)
+            actual_game_fps=$null
+            real_pscs_physical_bytes=$null
+            confirmed_semantic_command_deletion=0
+          }
+          $receipt | ConvertTo-Json -Depth 5 | Set-Content ./s2-m93-native-evidence/S2-M93-MSVC-RECEIPT.json
+          Write-Host "S2_M93_REAL_WINDOWS_X86_TO_X64_OFFLINE_FILE_HANDOFF_EXACT_UID_REPLY_RESET_PASS"
+      - name: Build one exact import-ready module with full x86/x64 native evidence & file-SHA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/package_s2_m93_ready.py --evidence ./s2-m93-native-evidence --out ./S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip --source-commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {throw 'S2 M93 directly importable module source/binary/CPU/UID validation failed'}
+          if (!(Test-Path ./S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip.sha256)) {throw 'S2 M93 full SHA file missing'}
+          Write-Host 'S2_M93_FULL_DIRECT_MODULE_ALL_SOURCE_BINARY_AND_CPU_SHA_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M93-OFFICIAL261-READY-SOURCE-CODEC-AND-DIAGNOSTIC
+          path: |
+            S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip
+            S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S2-M93-X86-ENCODER-X64-DECODER-LOSSLESS-UID-REPLY-PROTOTYPE
+          path: s2-m93-native-evidence/
+          if-no-files-found: warn
+          retention-days: 30
