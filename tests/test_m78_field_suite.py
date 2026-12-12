@@ -109,5 +109,52 @@ class FieldSuiteTests(unittest.TestCase):
         self.assertFalse((suite/"runs"/"run-c"/"capture.json").exists())
         self.assertFalse((suite/"runs"/"run-c"/"host.log").exists())
 
+
+    def test_invalid_display_retries_without_corrupting_original_field_run(self):
+        suite=self.prepare()
+        host=self.root/"host-real-format-fixture.log"
+        receipt={
+            "schema":"ldb.m75.host-route.v1",
+            "source":"bounded_session_summary",
+            "observer_mode":"summary","session_id":"fixture-session-01",
+            "host_pid":777,"device_id":"0x44",
+            "direct":0,"native_scalar":2,"generic_scalar":0,
+            "executed_draws":2,"duplicate_uid_count":0,
+            "different_device_draws":0,"reset_count":0,
+            "reset_epochs":[0],"reset_overflow":False,
+            "first_draw_uid":12,"last_draw_uid":13
+        }
+        host.write_text("M75_ROUTE_SESSION "+json.dumps(receipt))
+        marks=self.root/"markers.json"
+        marks.write_text(json.dumps({"empty_start_s":0,"off_start_s":70,
+                                    "on_start_s":140,"end_s":210}))
+        raw=self.root/"presentmon-source.csv"
+        rows=[["left4dead2.exe","555","0xabc",t,"16.667","Application"]
+              for t in ("1","71","141")]
+        def save(metric):
+            with raw.open("w",newline="") as fh:
+                w=csv.writer(fh)
+                w.writerow(["Application","ProcessID","SwapChainAddress",
+                            "TimeInSeconds",metric,"FrameType"])
+                w.writerows(rows)
+        save("MsBetweenPresents")
+        with self.assertRaisesRegex(ValueError,"displayed interval"):
+            m.ingest(suite,"A1","A",host,raw,marks,555)
+        evidence_dir=suite/"runs"/"A1"
+        self.assertFalse((evidence_dir/"host.log").exists())
+        self.assertFalse((evidence_dir/"capture.json").exists())
+        save("DisplayedTime")
+        captured=m.ingest(suite,"A1","A",host,raw,marks,555)
+        self.assertFalse(captured["s1_route_and_v4_observed"])
+        self.assertTrue(captured["s1_route_receipt_present_but_game_session_link_unverified"])
+        self.assertTrue(captured["s4_original_display_imported"])
+        archived=m.archive(suite,self.root/"real-format-only-evidence.zip")
+        self.assertEqual(1,archived["s4_original_display_capture_count"])
+        self.assertEqual(0,archived["s1_draw_route_capture_count"])
+        self.assertEqual(1,archived["s1_unlinked_host_receipt_count"])
+        self.assertEqual(0,archived["s2_fr3_instrumented_capture_count"])
+        self.assertEqual(0,archived["s3_real_dxvk_stage_capture_count"])
+        self.assertIsNone(captured["game_performance_improvement_percent"])
+
 if __name__=="__main__":
     unittest.main()
