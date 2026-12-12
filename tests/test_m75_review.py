@@ -115,6 +115,26 @@ class ReviewCases(unittest.TestCase):
         with self.assertRaisesRegex(m75.InvalidEvidence,"provenance invalid"):
             self.report()
 
+    def test_two_direct_modes_cannot_prove_texture_v4_usage(self):
+        # The actual x64 Host M75 recorder groups DXVK-v3 and texture-v4
+        # executed draws in ONE Direct bin.  A positive v4-v3 comparison
+        # cannot be inferred from a self-declared profile switch.
+        for run in self.manifest["runs"]:
+            if run["variant"] == "A":
+                run["route"]["direct"] = 48
+                run["route"]["native_scalar"] = 0
+        self.manifest["expected_route_class"] = {"A":"direct","B":"direct"}
+        report = self.report()
+        self.assertEqual("insufficient_evidence", report["verdict"])
+        self.assertTrue(any("same coarse executed Host route class" in reason
+                            for reason in report["reasons"]))
+
+    def test_scalar_vs_direct_host_route_remains_distinguishable(self):
+        report = self.report()
+        self.assertEqual({"A":"scalar","B":"direct"}, report["observed_routes"])
+        self.assertFalse(any("same coarse executed Host route class" in reason
+                             for reason in report["reasons"]))
+
     def test_reject_api_wait_and_per_draw_logging(self):
         for flag in ("api_wait","per_draw_text_log"):
             with self.subTest(flag=flag):
