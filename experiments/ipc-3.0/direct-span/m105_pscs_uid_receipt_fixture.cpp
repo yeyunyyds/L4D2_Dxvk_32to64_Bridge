@@ -56,8 +56,10 @@ int main() {
     std::memcpy(gapped.data()+recordUidOffsets[i],&gappedUids[i],4);
   const uint32_t gapHash=ldb_m100::fnv1a(gapped.data()+80,224);
   std::memcpy(gapped.data()+72,&gapHash,4);
+  ldb_m100::BlockHeader gapHeader{};
+  std::memcpy(&gapHeader,gapped.data(),sizeof(gapHeader));
   ldb_m100::DecodedBatch gapDecoded{};
-  assert(ldb_m100::decodeOnce(gapped.data(),gapped.size(),h,gapDecoded)==
+  assert(ldb_m100::decodeOnce(gapped.data(),gapped.size(),gapHeader,gapDecoded)==
          ldb_m100::Delivery::Accepted);
   assert(writePrefix(shared.data(),pre+reserve,e,gappedUids.data()));
   std::memcpy(shared.data()+pre,gapped.data(),gapped.size());
