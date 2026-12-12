@@ -159,7 +159,8 @@ class ReadyRealM90Deliverable(unittest.TestCase):
         self.assertIsNone(matrix["rows"][1]["real_display_P99_ms"])
         self.assertFalse(matrix["valid_A_C_Cv5_paired_performance_claim"])
         self.assertEqual(["A","A"],plan["order"][0]["positions"])
-        self.assertEqual(["A","C+Shader-v5"],plan["order"][1]["positions"])
+        self.assertEqual(["C+Shader-v5-unchanged","C+Shader-v5-only-M89"],plan["order"][1]["positions"])
+        self.assertEqual(["A","C+Shader-v5"],plan["order"][2]["positions"])
         self.assertTrue(plan["no_extra_independent_S4_install_or_game_test"])
 
     def test_direct_M91_CI_summary_can_execute_in_unpacked_real_game_ZIP(self):
