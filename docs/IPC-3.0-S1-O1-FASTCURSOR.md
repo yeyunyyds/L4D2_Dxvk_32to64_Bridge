@@ -30,7 +30,10 @@ data-motion points in the isolated S1 v5 receiver:
 
 - Outer complete preflight still validates `payloadValid` and all
   records before any mutation, including count, bound, every typed QI,
-  same-device ownership, UID/item and resource-kind consistency.
+  same-device ownership, opcode/object ID and resource-kind consistency.
+  Original per-record UIDs/HRESULTs are preserved, but **the receiver
+  does not independently enforce global UID uniqueness across batches**:
+  M owns execution-route exclusivity and UID attestation.
 - For resource-binding opcodes only, copy a checked maximum of 24 bytes
   into `uint32_t data[6]` for resource-id lookup. No full temporary
   initialization or unnecessary float payload copying in preflight.
