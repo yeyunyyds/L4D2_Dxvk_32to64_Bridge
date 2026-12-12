@@ -41,3 +41,28 @@ B2 是与 B1 不同的候选，在拿到独立 CI 的 x86/x64/Linux 源码锁定
 [MSVC x86/x64 + Linux CI #49041871486 全绿](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49041871486)，锁定原始 Writer；B2 保留块状 `memcpy` 但随后从输入数据计算 FNV。Windows **x86 全 8 档仍退化约 +100%～126%**，6/6 配对无一次胜出。Windows x64 部分较快，Linux 近乎持平，目标平台 x86 明确不满足成本门禁：**B2 不集成**。
 
 B3 为诊断 x86 MSVC 的编译器分支影响，增设**纯编译期开关** `LDB_M101_STATIC_SOURCE_HASH_EXPERIMENT`，A 仍为独立锁定的原始 blob，B3 在编译阶段确定 `memcpy + source FNV`，不保留每条记录的 HashPolicy 条件跳转。即使 x86 因此转正，也仍需真实共享映射/原 Writer mutex/UID receipt 和处理延迟测量，不能仅用此独立夹具做默认启用决定。
+
+## 第三轮 B3 原始源锁定结果（最终决策）
+
+三平台 GCC/Linux + MSVC Windows **x86 + x64 均编译与执行 SUCCESS**：[CI #49041991958](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49041991958)，B3 C++ 源提交 `42a900ddccfdeb1c34e91139510448a56bcccd03`，A 原始源码 blob 仍为 `7f19b983a0332e611199b60f849703bcc5d275d2`。严格验证同一 48 组输入的完整共享字节、M100 envelope 和一次完整 decode，原始 304B 布局不变。
+
+| 单块 Draw | Win x86 稳态 A CPU 周期/千 Draw | Win x86 B3 CPU 周期/千 Draw | x86 B3 相对 A（固定 / churn） |
+|---:|---:|---:|---:|
+| 1 | 652,115 | 690,406 | **+5.96% / +5.72%** |
+| 2 | 588,968 | 613,662 | **+4.18% / +4.74%** |
+| 4 | 555,528 | 580,092 | **+4.46% / +4.57%** |
+| 8 | 539,992 | 563,608 | **+4.36% / +4.52%** |
+
+*表中 A/B3 CPU 周期列为固定资源输入的中位结果；百分数同时包含固定资源 / churn 两类。每档均为 6 组 A/B/B/A 的配对中位数，x86 8/8 均 `no_proven_gain`，没有一个场景的 B3 获得 5/6 胜出。*
+
+相同 CI 中，Windows x64 的 B3 离线 CPU 下降约 13%–25%，Linux x64 约 5%–9%（个别场景未超过 5% 的预注册门槛）。**二者均不能推翻目标 x86 的反向结论。**
+
+**工程决策：停止 S2 的 FNV 输入地址/写入融合微优化，不合入 M101 原始 Writer，也不在 M105 原 PSCS 上启用任何 B1/B2/B3。** 现有读回校验方式仍为基线；保留本研究 PR 和 CI 以供日后做代码生成分析。由于消除运行时分支令 x86 退化从 >100% 收敛到约 4%–6%，有明确编译器代码生成效应，不能将 B1/B2 劣势直接推为 FNV 算法复杂度的结论。只用 x86 机器上**真实旧 writer mutex/credit/UID receipt**的 CPU 配对测量，才有理由考虑另一种完全不同的策略。
+
+### 下一优先级：真正有可能解释高压落差的 S2/主节点接点
+
+1. **M 负责真实旧 PSCS 源内接线**（不是本研究 mock）：在旧 UID 分配锁之内授权 `slotIndex, leaseGeneration, leaseId, deviceEpoch, streamId, blockSequence, firstLogicalOrdinal, recordCount, UID[recordCount]` 的有序 receipt；控制命令屏障仍属于原 PSCS 有序队列。不得额外创建平行 UID/无序队列，不跨进程传指针或 callback。
+2. **S2 提供成本字段与对照方法**：按同一提交/输入、A/A/ABBA 配对记录旧 writer 实际每千 Draw CPU、记录检查次数/周期、最终 shared bytes、源 payload bytes、FNV hash read CPU、授信/封块/Release publish CPU、原 mutex 等待墙钟与线程 CPU、所有 synchronous barrier/wake 次数。隔离来源 UID receipt 的额外字节和 CPU。
+3. **M/S4 验收实际高压批次分布和端到端独占关键路径**，报告普通场景代价、关灯/开灯长帧、真实 P99，不将 Client 小样本 CPU 直接外推到用户游戏 FPS。
+
+所有实验默认 OFF，S2 当前不索要用户实机、不要求部署 DLL、不修改冻结 M90/M99/stable。此结论不是“桥架构优化失败”，只是**当前 FNV 微优化路线在 x86 测量中没有价值**。
