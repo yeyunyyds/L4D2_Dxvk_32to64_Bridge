@@ -13,6 +13,11 @@ GOLDEN=SRC/'m100-golden.hex'
 MANIFEST=SRC/'M100-ABI-CONTRACT.json'
 
 
+def canonical_sha(path):
+    # Git stores canonical LF. Windows checkout may translate working tree to CRLF.
+    return hashlib.sha256(path.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
+
+
 class M100Golden(unittest.TestCase):
     def setUp(self):
         self.raw=bytes.fromhex(GOLDEN.read_text(encoding='ascii').strip())
@@ -24,9 +29,9 @@ class M100Golden(unittest.TestCase):
         self.assertEqual(self.proof['official_dxvk261_source_sha'],
                          '2b1a284f8453baa2bd193709b67e5183074c74ba')
         self.assertEqual(self.proof['header_sha256'],
-                         hashlib.sha256((SRC/'m100_contract.h').read_bytes()).hexdigest())
+                         canonical_sha(SRC/'m100_contract.h'))
         self.assertEqual(self.proof['host_handoff_sha256'],
-                         hashlib.sha256((SRC/'m100_host_handoff.h').read_bytes()).hexdigest())
+                         canonical_sha(SRC/'m100_host_handoff.h'))
         self.assertEqual(len(self.raw),304)
         self.assertEqual(hashlib.sha256(self.raw).hexdigest(),self.proof['golden_sha256'])
         if os.environ.get('M100_NATIVE_FIXTURE_FILE'):
