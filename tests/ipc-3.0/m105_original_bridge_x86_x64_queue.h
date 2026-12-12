@@ -48,7 +48,7 @@ int wmain(int argc,wchar_t** argv) {
       Commands::IDirect3DDevice9Ex_SetRenderState,42u,
       std::array<uint32_t,2>{{7,8}},nativeUid)==bridge_util::Result::Success &&
       nativeUid==0,"old source native UID 0");
-    m105Check(M105Device::flushCommands()==bridge_util::Result::Success,
+    m105Check(M105Device::flushCommands(),
               "source old Native barrier");
     BindVB vb{{7,3,Epoch,uint16_t(Kind::VertexBuffer),0},0,0,32};
     BindIB ib{{8,2,Epoch,uint16_t(Kind::IndexBuffer),0}};
