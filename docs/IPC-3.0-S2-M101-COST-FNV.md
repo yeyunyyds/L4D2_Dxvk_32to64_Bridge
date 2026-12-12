@@ -35,3 +35,9 @@ S2 的此优化若离线确有收益，仍需 M 在原 **Native + C53** 的 Writ
 [真正锁定原始 A 的三平台 CI #49041735255](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49041735255) **PASS**；B1 逐字节融合在 Windows MSVC Release **x86 8/8 场景全部退化 +100%～123% CPU/1000 Draw**，每档 0/6 ABBA 优胜，判定 `no_proven_gain`。Windows x64 和 Linux 部分档虽有所改善，但 x86 为目标 Client 架构，因此 B1 **不准继续集成或默认启用**。
 
 B2 是与 B1 不同的候选，在拿到独立 CI 的 x86/x64/Linux 源码锁定配对测量、完整字节一致性及噪声门槛前，**不作收益预测**，也不修改 M 已导入的 PR #69 版本。
+
+## 第二轮 B2 结果（否决）与 B3 下一步
+
+[MSVC x86/x64 + Linux CI #49041871486 全绿](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49041871486)，锁定原始 Writer；B2 保留块状 `memcpy` 但随后从输入数据计算 FNV。Windows **x86 全 8 档仍退化约 +100%～126%**，6/6 配对无一次胜出。Windows x64 部分较快，Linux 近乎持平，目标平台 x86 明确不满足成本门禁：**B2 不集成**。
+
+B3 为诊断 x86 MSVC 的编译器分支影响，增设**纯编译期开关** `LDB_M101_STATIC_SOURCE_HASH_EXPERIMENT`，A 仍为独立锁定的原始 blob，B3 在编译阶段确定 `memcpy + source FNV`，不保留每条记录的 HashPolicy 条件跳转。即使 x86 因此转正，也仍需真实共享映射/原 Writer mutex/UID receipt 和处理延迟测量，不能仅用此独立夹具做默认启用决定。
