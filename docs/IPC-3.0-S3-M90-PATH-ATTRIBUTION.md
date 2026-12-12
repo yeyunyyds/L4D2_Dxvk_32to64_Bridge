@@ -37,3 +37,37 @@ The audit uses raw source-known textual markers (M75_ROUTE_SESSION, M78_PROFILE_
 ## Regression / release boundary
 
 No changes to Client/Host, DXVK binary, wire ABI, observer flags, budgets, synchronization, staging policy, hot-path logging or M90 matched packaging. S3 test fixture is synthetic and the audit is offline. Do not extrapolate V8/V9 zero observations to all DXVK operations. Next decision is conditional on actual M90 A/C/v5 field data, not on another local counter optimization. M remains owner of any future full-game integration; S4 independently judges comparable presented frames.
+
+## M95 follow-up: verified original M90 game-session evidence (2026-12-12)
+
+Source: [M90 field issue #53](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53), original run archives `5bc02b8e-5c84-4f88-a0ca-02ddab0f0a4a.zip` (C) and `cf32e3d5-340a-4afe-bd14-86947f485246.zip` (C+Shader-v5). These are **two separate real-game sessions** (not synthetic CI); the present table is a verified-issue evidence transcription, **not a fresh rerun of the uploaded archives**. All original numbers remain approximate where reported by the player.
+
+| Evidence | C / Texture-v4, shader-v5 OFF | C + Shader-v5 ON |
+|---|---|---|
+| Shared build | `ldb-pscs-c53-host+1f5d9b3893edf05b` | same |
+| Host PID | 25912 | 19044 |
+| Client PID | 24888 | 26528 |
+| Approx FPS empty / horde no light / horde light | 177 / 46 / 33 | 201 / 51 / 37 |
+| Host uptime | ~341s | ~337–338s |
+| Actual M75 Direct | 28,590,632 | 20,198,034 |
+| Actual M75 GenericScalar | 108,559 | 7,514 |
+| Actual M75 NativeScalar | 0 | 0 |
+| M75 duplicate UID / Reset | 0 / 1 | 0 / 1 |
+| M80-v5 batch / constant-record / direct-draw | NOT APPLICABLE (shader-v5 OFF) | 10,162,305 / 25,347,883 / 11,194,597 |
+| C63 completed Host-owned VB/IB Upload-v5 batches | 0 | 0 |
+| Original M74 synchronous per-Draw log entries | 0 | 0 |
+| M84 true DXVK261 staging/UP/fence telemetry | OFF, null | OFF, null |
+| M85 executed subtype audit | OFF, null | OFF, null |
+| True presented-frame P99, >50ms/min | null | null |
+| Original Host CPU nested preflight/apply, GPU submit/completion, queue age | null | null |
+
+### M95 evidence-bound causal conclusion
+
+1. Confirmed **actual game reachability**: both game sessions executed millions of Native Direct Draws, not merely feature flags. However M75 Direct is **not itself a v4/v5 subtype receipt** while M85 is OFF. v5 receipt exists separately in C+Shader-v5's M80 summary, but counting M80 direct-draws against M75 direct-draws does not establish all-resource or every-frame coverage.
+2. Confirmed **major previous instrumentation confounder removed**: old M86 C generated 1,115,489 synchronous per-Draw Host lines (~89 MB over 183s); both quiet M90 game logs have zero. The player's older approximate M86 C 100/10/5 and newer M90 C 177/46/33 are consistent with major avoidable overhead, **not a controlled same-scene speedup claim**.
+3. C and C+Shader-v5 do not constitute a paired one-variable controlled comparison: scene, user camera, command mix and even Direct Draw count differ substantially, with different PID/session and active shader path. In particular, C+v5 has **8,392,598 fewer** M75 Direct Draws than C. The apparent 33→37 flashlight FPS difference cannot be assigned to Shader-v5, DXVK staging, Host per-Draw CPU, or GPU.
+4. **C63 batches=0 in both** means only that successfully completed C63 Host-owned Upload-v5 batching was unobserved. No measured rate of scalar resource Lock/Unlock, SWVP UploadPerDrawData, DXVK staging/fence, or Vulkan submit follows. The independent S3 V9 2.6.1 SWVP original-D3D9 positive control already proves bound Draw UP copies may occur with zero effective DISCARD and staging.
+5. Existing M90 user game logs have **no authoritative true Host CreateDevice BehaviorFlags**, no enabled S3 V8/V9 counters, no nested CPU-cost breakdown, no direct hardware queue/gpu completion or presented-frame P99. These values remain **null**. The prior S1/S3 flags align only for independent fixtures with different input; no same-load causal speedup proof exists.
+6. Compatibility and stability are separate from FPS: both runs have nonfatal 1×1 DXT1 CreateTexture failures. C game teardown reported an unrelated-yet-unassigned execute AV after Host shutdown; C+v5 provided no such AV. No S3 optimization is justified from this asymmetry.
+
+**Decision:** M95 downstream optimization **HOLD / evidence insufficient**. Do **not** modify memory throttle, fences, staging allocator, Host hot-path logging or C63 extent, and do not schedule a separate S3 game test. M may reuse exactly these two archived sessions and the existing read-only `scripts/s3_review_m90_paths.py` on original Host logs for normalized JSON receipts. S4 owns paired real displayed-frame metrics; only after the same-source M92/M97 controlled comparison shows real downstream CPU or wait cost and matching Device flags should S3 prototype one isolated low-risk variable. This M95 evidence amendment introduces no runtime instrumentation and is independent of the frozen M90 candidate.
