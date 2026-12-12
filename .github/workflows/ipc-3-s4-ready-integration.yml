@@ -1,0 +1,88 @@
+name: IPC3 S4 one-piece directly integrable real M79 field module
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_build_field_module.py'
+      - 'scripts/s4_field_runtime.py'
+      - 'scripts/m75_host_attest.py'
+      - 'scripts/m75_presentmon_import.py'
+      - 'scripts/m75_review.py'
+      - 'scripts/m75_timeline.py'
+      - 'scripts/s4_m79_wer_archive_triage.py'
+      - 'tests/test_s4_field_ready_integration.py'
+      - 'docs/IPC-3.0-S4-READY-INTEGRATION.md'
+      - '.github/workflows/ipc-3-s4-ready-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-real-m79-binaries-plus-complete-s4-ready-module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Acquire original genuine M79 full research candidate — no rebuild, no substitutions
+        uses: actions/download-artifact@v4
+        with:
+          name: M79-OOM-GUARD-S1-S4-RESEARCH-48927239469
+          run-id: 48927239469
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-main-game-artifact
+      - name: Produce S4 whole-source module and real-binary-unchanged unified experiment
+        run: |
+          python -m py_compile scripts/s4_build_field_module.py scripts/s4_field_runtime.py tests/test_s4_field_ready_integration.py
+          test -f original-main-game-artifact/m79-oom-guard-unified-RESEARCH.zip
+          mkdir -p ready-module
+          cp original-main-game-artifact/m79-oom-guard-unified-RESEARCH.zip real-m79-original-candidate.zip
+          python scripts/s4_build_field_module.py build --out ready-module/S4-FIELD-MODULE-READY.zip --source-sha "$GITHUB_SHA"
+          python scripts/s4_build_field_module.py install --candidate real-m79-original-candidate.zip --module ready-module/S4-FIELD-MODULE-READY.zip --out ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip
+          python scripts/s4_build_field_module.py verify-integrated --zip ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip > ready-module/S4-READY-ACCEPTANCE.json
+          S4_REAL_M79_GAME_CANDIDATE=real-m79-original-candidate.zip S4_REAL_S4_MODULE=ready-module/S4-FIELD-MODULE-READY.zip S4_REAL_M79_S4_COMBINED=ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip python -m unittest discover -s tests -p 'test_s4_field_ready_integration.py' -v
+          python - <<'PY'
+          import json,zipfile
+          from pathlib import Path
+          d=json.loads(Path('ready-module/S4-READY-ACCEPTANCE.json').read_text())
+          assert d['source_locked_known_M79_candidate'] is True
+          assert d['full_integrated_payload_sha256_verified'] is True
+          assert d['original_client_host_dxvk_and_bridge_conf_preserved'] is True
+          assert d['improved_P99_proven'] is False
+          assert d['real_game_AppHang_fixed'] is False
+          with zipfile.ZipFile('ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip') as z:
+              assert 'measurement/s4_field/run.py' in z.namelist()
+              assert 'measurement/m79_collect_field.py' in z.namelist()
+              p=json.loads(z.read('S4-FIELD-INSTALL-ATTESTATION.json'))
+              assert len(p['complete_payload_sha256'])==len(z.namelist())-1
+          print('S4_DIRECT_MODULE_AND_GENUINE_M79_INTEGRATION_READY')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-READY-DROP-IN-M79-FIELD-MODULE-AND-ONE-PIECE-EXPERIMENT
+          path: ready-module/
+          if-no-files-found: error
+  windows-confirm-source-locked-integration:
+    runs-on: windows-2022
+    needs: build-real-m79-binaries-plus-complete-s4-ready-module
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: S4-READY-DROP-IN-M79-FIELD-MODULE-AND-ONE-PIECE-EXPERIMENT
+          path: ready-module
+      - name: Confirm real unchanged M79 game ZIP and complete module on native Windows
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/s4_build_field_module.py scripts/s4_field_runtime.py
+          python scripts/s4_build_field_module.py verify-integrated --zip ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip
+          python -c "import zipfile;zipfile.ZipFile('ready-module/M79-S4-ONE-PIECE-READY-EXPERIMENT.zip').extractall('ready-module/windows-extracted')"
+          python ready-module/windows-extracted/measurement/s4_field/run.py verify
+          python -m unittest discover -s tests -p "test_s4_m79_wer_archive_triage.py" -v
