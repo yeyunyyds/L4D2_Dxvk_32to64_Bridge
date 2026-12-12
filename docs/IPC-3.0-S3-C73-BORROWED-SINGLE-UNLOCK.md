@@ -75,3 +75,46 @@ bytes. These receipts report actual borrowed input usage, **not** a benchmark.
   repeated upload after partial backend mutation, abandon the attempt.
   A fast singleton is valuable only if actual game traffic frequently has
   eligible isolated uploads; C63/C68 remains the opt-in fallback.
+
+
+## Postmortem: actual paired-process source gate (December 11, 2026)
+
+The [real x86 Client → x64 Host → custom DXVK
+CI #48896342266](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48896342266)
+compiled both source-matched Bridge processes, ran `owned-copy-v5`
+and `borrowed-v5`, and yielded identical eight full pixel hashes
+through Reset. However, the **borrowed optimization itself DID NOT
+EXECUTE**, and CI correctly failed its required Host receipts.
+
+Archived **borrowed-v5 Host** shutdown receipts:
+
+```text
+C63_REAL_HOST_V5_UPLOAD_AGGREGATE_SUMMARY batches=144 updates=152 bytes=736 multi=8 singleton=136 max_batch=2 native_submit_ms=0.238500
+C73_REAL_HOST_BORROWED_SINGLE_SUMMARY count=0 source_bytes_no_host_copy=0
+```
+
+Archived **owned-copy-v5** control similarly reported
+`batches=144 updates=152 bytes=736 multi=8 singleton=136
+native_submit_ms=0.243200` with no C73 attempted path.
+
+**136 singleton C63 flushes are not 136 eligible C73 borrows.**
+Most singleton flushes may occur at a later barrier *after*
+`c63Pending.enqueue` copied the original IPC bytes; C73 instead
+requires the current Unlock to be the last record of the *already
+published* block while the C63 pending queue is **empty** and the
+original read pin remains held. This artificial synthetic workload
+never satisfied all necessary conditions. The actual failing
+subpredicate (published-last versus pending-not-empty versus other
+runtime gate) cannot be uniquely distinguished from the existing
+aggregated logs, so do **not** claim the exact root cause is proven.
+
+**Disposition under Remote-DXVK plan 2.0:** stop expanding this
+candidate. Even if eligibility could be raised by holding IPC credits
+or delaying publication, that alters lifetime/backpressure and violates
+the goal of reducing long-frame stalls without larger persistent
+queues. Under this test input, original bytes were only **736 bytes
+across 152 updates**, so the work saved by bypassing a Host memory
+copy is not established as material. C63 continues to work correctly
+and remains the fallback. Revisit only after representative real-game
+per-frame Host CPU/copy cost demonstrates a material source-copy
+bottleneck and M can validate an in-scope source lifetime.
