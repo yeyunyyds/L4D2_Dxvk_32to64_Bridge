@@ -46,6 +46,29 @@ def main():
         raise RuntimeError("FR4 actual Generic Command/Present/Reset/Destroy checkpoint missing")
     if "ldb_s2_fr3::physical(used);" not in stream:
         raise RuntimeError("FR3 physical PSCS block publication hook missing")
+    # FR5 lock-order guarantee on the actual *generated* Client TU.
+    # A Logger call under the original Device mutex can perturb game
+    # P99 or cause a wait-chain inversion: fail source attestation unless
+    # the queued-command snapshot precedes UID advance and the bounded
+    # log runs strictly AFTER original lock release and command counter.
+    if bridge.count("DECL_COMMAND_FUNC(, ~Command) {")!=1:
+        raise RuntimeError("FR5 original Command destructor source identity drift")
+    destructor=bridge.split("DECL_COMMAND_FUNC(, ~Command) {",1)[1]
+    markers=(
+        "fr4Snapshot=ldb_s2_fr3::summary();",
+        "++s_cmdUID;",
+        "s_pWriterChannel->m_mutex.unlock();",
+        "++s_cmdCounter;",
+        'Logger::info(format_string("LDB S2 FR3 counts '
+    )
+    positions=[destructor.find(marker) for marker in markers]
+    if any(i<0 for i in positions) or positions!=sorted(positions) or len(set(positions))!=len(positions):
+        raise RuntimeError("FR5 Client log must occur only after native UID, unlock and counter updates")
+    if destructor.count('Logger::info(format_string("LDB S2 FR3 counts ')!=1:
+        raise RuntimeError("FR5 Client summary must log only once per checkpoint")
+    if "if (fr4SummaryPending)" not in destructor:
+        raise RuntimeError("FR5 Client original-mutex-free logging guard missing")
+
     fingerprint=hashlib.sha256(json.dumps(hashes,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     receipt.update(
         variant=VARIANT,
@@ -65,6 +88,8 @@ def main():
         summary_every_queued_presents=256,
         summary_queued_reset_destroy=True,
         fr4_checkpoint_schema_version=2,
+        client_log_outside_writer_lock=True,
+        client_log_after_original_uid_and_unlock=True,
         no_direct_detail_events=True,
         game_tested=False,gameplay_validated=False,release_version=None,
         install_document="docs/IPC-3.0-S2-FR3-REAL-CLIENT-INTEGRATION.md"
