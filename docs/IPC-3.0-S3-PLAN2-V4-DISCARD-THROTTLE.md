@@ -1,7 +1,8 @@
 # S3 Remote-DXVK plan 2.0 — dynamic VB DISCARD allocation/fence observer
 
-**Status:** implemented as an isolated source-locked prototype, actual
-DXVK CI pending. Research branch `research/ipc3-s3-dxvk-staging`.
+**Status:** genuine pinned public DXVK four-process CI **PASS**
+[#48908511572](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908511572),
+tested source SHA `390af2c626d6808caef1e8dd0148a6f6c33f605a`. Research branch `research/ipc3-s3-dxvk-staging`.
 Release/main/Host/Client/x86 protocol/DXVK v3-v5 ABI remain unchanged;
 all new execution observation is **default OFF**.
 
@@ -151,3 +152,51 @@ Actual current-game Host UID/queue age, resource size/flag mix and
 per-frame P99 remain unknown and require M/S4 integration.
 No new performance path should disable synchronization or raise
 budgets based solely on this positive-control example.
+
+
+## Corrected complete four-process verdict
+
+The corrected [full x64 DXVK v4 CI #48908511572](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908511572)
+**PASSED** with source commit
+`390af2c626d6808caef1e8dd0148a6f6c33f605a`:
+pinned public DXVK overlays and x64 MSVC build,
+original v3/v5 interface and C62 dynamic VB/IB readback checks,
+and four fresh **OFF → ON → ON → OFF** 48 MiB big-dynamic-VB
+positive-control sessions. All original 4×128×128 readbacks per
+process and the large-buffer triangle had identical pixels.
+
+| Metric | OFF #0 | ON #1 | ON #2 | OFF #3 |
+|---|---:|---:|---:|---:|
+| Actual original large VB DISCARD writes | 4 | 4 | 4 | 4 |
+| S3 observer DISCARD count | 0 | 4 | 4 | 0 |
+| Observer whole-buffer accounted bytes | 0 | 201,326,592 | 201,326,592 | 0 |
+| Actual S3-counted `waitForFence` calls | 0 | 3 | 3 | 0 |
+| Actual S3-counted forced `ExecuteFlush` calls | 0 | 0 | 0 | 0 |
+| Fence wait QPC wall (ms, available only when ON) | null | **0.1621** | **0.1628** | null |
+| Whole v5 four-DISCARD caller wall (ms) | 0.2067 | 0.2038 | 0.1991 | 0.2331 |
+
+The **correctly paired** OFF caller median (0.2199 ms) and ON
+caller median (0.20145 ms) are not an optimization result:
+the same DXVK behavior executes in all four rounds, environment
+noise is large relative to those timings, and observation is
+read-only. The actual **3 fence wait calls** per ON run and
+~0.162 ms aggregate wait are real CPU-visible timings on the
+**Lavapipe** test, not real GPU completion timings.
+
+All ON runs recorded **4 normal soft flush requests**, **0 forced
+`ExecuteFlush`** and **3 fence waits**. Soft flush can advance the
+staging memory signaled state, so the forced flush branch need
+not execute even with >90 MiB peak whole-buffer DISCARD accounting.
+This clarifies why original red CI was due to a false
+`forced_flush>=1` assertion, not missing DXVK branch execution.
+
+**Final decision:** source-level long-frame mechanism plausibly
+exists and is independently executable. **Actual L4D2 model
+buffer usage, DISCARD size/frequency, GPU driver fence wait,
+framerate and P99 remain null/unknown.** Do not deploy
+larger budgets, fence bypass, a persistent buffer pool or
+unsafe ownership changes. M must independently establish
+real in-game correlation between Host consumer stalls and
+the DISCARD pressure stream; S4 must measure presented
+frames and A/A noise. Only if that evidence is positive may
+S3 propose one conservative bounded optimization.
