@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// M101 additive client-side direct final-span writer. NOT wired to game runtime.
+// Existing PSCS allocator MUST grant the span, credit, epoch and ordered UID range.
+#pragma once
+#include "m100_contract.h"
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+#include <limits>
+namespace ldb_m101 {
+using namespace ldb_m100;
+struct Grant {
+  uint8_t* mappedBytes=nullptr; // local x86 mapping of EXISTING PSCS shared region
+  uint32_t capacity=0;
+  uint64_t sessionNonce=0, firstSequence=0, blockSequence=0, leaseId=0;
+  uint32_t streamId=0, deviceEpoch=0, capabilities=0;
+};
+struct Counters {
+  uint64_t committedBytes=0, payloadWritten=0, copiedFromTemporary=0;
+  uint64_t fnvInputBytes=0, payloadRescanBytes=0, publishCalls=0;
+  uint64_t rejected=0, cancelled=0, sealedBlocks=0;
+};
+class Writer {
+ public:
+  // Caller serializes against the original PSCS writer lock; this class
+  // must NOT allocate credit, reorder UIDs or publish into a second queue.
+  bool begin(const Grant& g) {
+    reset();
+    if (!g.mappedBytes || g.capacity<sizeof(BlockHeader)+sizeof(RecordHeader) ||
+        g.capacity>std::numeric_limits<uint32_t>::max() ||
+        g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
+        (g.capabilities&SupportedCapabilities)!=SupportedCapabilities) return reject();
+    grant_=g; live_=true; return true;
+  }
+  bool append(Opcode op,uint32_t uid,const void* data,uint32_t size) {
+    if(!live_ || sealed_ || count_>=MaxRecords ||
+       (size && !data) || size>MaxPayload ||
+       (count_ && uid!=lastUid_+1u) ||
+       (!count_ && uid!=uint32_t(grant_.firstSequence)) ||
+       lastUid_==UINT32_MAX) return reject();
+    if(size>MaxPayload-used_-sizeof(RecordHeader) ||
+       sizeof(BlockHeader)+used_+sizeof(RecordHeader)+size>grant_.capacity) return reject();
+    if(!valid(op,data,size)) return reject();
+    RecordHeader r{uint16_t(op),Lane,uid,size,0};
+    uint8_t* target=grant_.mappedBytes+sizeof(BlockHeader)+used_;
+    // Direct writes into leased shared storage; no packet staging/vector.
+    std::memcpy(target,&r,sizeof(r));
+    if(size)std::memcpy(target+sizeof(r),data,size);
+    const uint32_t appended=uint32_t(sizeof(r))+size;
+    for(uint32_t i=0;i<appended;++i){fnv_^=target[i];fnv_*=16777619u;}
+    used_+=appended; count_++; lastUid_=uid;
+    stats_.payloadWritten+=appended;
+    stats_.copiedFromTemporary+=size; // source payload -> final shared span
+    stats_.fnvInputBytes+=appended; // a read, NOT another packet copy
+    return true;
+  }
+  bool seal(uint32_t* totalBytes) {
+    if(!live_||sealed_||!count_||!totalBytes)return reject();
+    BlockHeader h{};
+    h.magic=Magic;h.abi=Abi;h.headerBytes=sizeof(BlockHeader);
+    h.flags=FlagAsyncNoReply;h.requiredCaps=SupportedCapabilities;
+    h.sessionNonce=grant_.sessionNonce;h.streamId=grant_.streamId;
+    h.deviceEpoch=grant_.deviceEpoch;h.firstSequence=grant_.firstSequence;
+    h.blockSequence=grant_.blockSequence;h.recordCount=count_;
+    h.payloadBytes=used_;h.reservedCapacity=grant_.capacity;
+    h.replyCount=0;h.leaseId=grant_.leaseId;h.fnv1aPayload=fnv_;
+    std::memcpy(grant_.mappedBytes,&h,sizeof(h));
+    *totalBytes=uint32_t(sizeof(h))+used_;
+    stats_.committedBytes+=*totalBytes;stats_.sealedBlocks++;
+    sealed_=true;return true;
+  }
+  // Publish callback is the original ordered PSCS credit/lease state transition.
+  // Returns false without claiming published when callback refuses the grant.
+  template<class OrderedPublish>
+  bool publish(OrderedPublish&& publishFn,uint32_t committedBytes) {
+    if(!live_||!sealed_ || committedBytes!=sizeof(BlockHeader)+used_)return reject();
+    ++stats_.publishCalls;
+    if(!publishFn(grant_,committedBytes))return reject();
+    live_=false;return true;
+  }
+  // Requires original allocator to cancel the still-reserved lease.
+  template<class CancelLease> bool cancel(CancelLease&& fn) {
+    if(!live_||published())return reject();
+    bool ok=fn(grant_);if(ok){++stats_.cancelled;live_=false;}else reject();
+    return ok;
+  }
+  bool active()const{return live_;}
+  bool published()const{return !live_ && sealed_;}
+  const Counters& counters()const{return stats_;}
+ private:
+  static bool valid(Opcode op,const void* data,uint32_t bytes) {
+    if(!data)return false;
+    switch(op) {
+      case Opcode::BindVB: {
+        if(bytes!=sizeof(BindVB))return false;
+        BindVB v{};std::memcpy(&v,data,sizeof(v));
+        return v.resource.slot && v.resource.generation && v.resource.kind==uint16_t(Kind::VertexBuffer) &&
+          !v.resource.reserved && v.stream<16 && v.stride>0 && v.stride<=4096;
+      }
+      case Opcode::BindIB:case Opcode::BindTexture: {
+        if(bytes!=(op==Opcode::BindIB?sizeof(BindIB):sizeof(BindTexture)))return false;
+        ResourceToken t{};std::memcpy(&t,data,sizeof(t));
+        if(!t.slot||!t.generation||t.reserved||
+           t.kind!=uint16_t(op==Opcode::BindIB?Kind::IndexBuffer:Kind::Texture2D))return false;
+        if(op==Opcode::BindTexture){BindTexture b{};std::memcpy(&b,data,sizeof(b));return b.stage<16;}
+        return true;
+      }
+      case Opcode::SetVSFloat:case Opcode::SetPSFloat: {
+        if(bytes<sizeof(FloatRange))return false;
+        FloatRange r{};std::memcpy(&r,data,sizeof(r));
+        return r.registerCount>0 && r.registerCount<=16 &&
+          uint32_t(r.startRegister)+r.registerCount<=256 && bytes==4u+16u*r.registerCount;
+      }
+      case Opcode::DrawIndexed: {
+        if(bytes!=sizeof(DrawIndexed))return false;
+        DrawIndexed d{};std::memcpy(&d,data,sizeof(d));
+        return d.primitiveType==4 && d.numVertices && d.primitiveCount;
+      }
+      default:return false;
+    }
+  }
+  bool reject(){++stats_.rejected;return false;}
+  void reset(){grant_={};live_=false;sealed_=false;used_=count_=lastUid_=0;fnv_=2166136261u;stats_={};}
+  Grant grant_{};Counters stats_{};
+  bool live_=false,sealed_=false;
+  uint32_t used_=0,count_=0,lastUid_=0,fnv_=2166136261u;
+};
+// IMPORTANT: Win32 callers must do a true cross-process Interlocked CAS
+// Reserved -> Published with Release and Published -> Borrowed with Acquire.
+// Do not use volatile-only state stores or reuse a Borrowed span.
+} // namespace ldb_m101
