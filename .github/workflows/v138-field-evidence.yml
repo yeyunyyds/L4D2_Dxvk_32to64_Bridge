@@ -1,0 +1,23 @@
+name: LDB v1.3.8 field evidence input safety
+on:
+  push:
+    branches: [release/v1.3.8-staging]
+    paths:
+      - 'scripts/analyze_v138_native_field.py'
+      - '.github/workflows/v138-field-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  field-evidence-offline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax and synthetic release gate rejection coverage
+        run: |
+          python -m py_compile scripts/analyze_v138_native_field.py
+          python scripts/analyze_v138_native_field.py --self-test
