@@ -226,7 +226,7 @@ static void verifiedIdentity(){
   }
   // Static QI/GetDevice/class is once at Create, NOT once per Draw.
   assert(staticQueries==2);
-  assert(reg.counters().registrationChecks==3);
+  assert(reg.counters().registrationChecks==2);
   assert(reg.counters().dynamicChecks==20);
   eq(reg.acquire(other,base,pin,dynamicIdentity,&ready),Status::Refusal);
   ready=false;
