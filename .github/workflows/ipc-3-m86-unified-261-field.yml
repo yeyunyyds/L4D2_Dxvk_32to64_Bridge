@@ -1,0 +1,90 @@
+name: IPC3 M86 verified official DXVK261 single matched game field candidate
+on:
+  push:
+    branches: [research/ipc3-m86-unified-261-field-package]
+    paths:
+      - 'scripts/package_m86_unified_261_field.py'
+      - 'docs/IPC-3.0-M86-UNIFIED-261-FIELD.md'
+      - '.github/workflows/ipc-3-m86-unified-261-field.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipc3-m86-one-package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  immutable-successful-m85-to-one-261-research-bundle:
+    runs-on: windows-2022
+    timeout-minutes: 16
+    steps:
+      - name: Checkout M-owned game field packager and S4 independent reviewers
+        uses: actions/checkout@v4
+        with:
+          path: ldb
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve exact already-successful actual M85 x86/x64/DXVK261 run
+        uses: actions/download-artifact@v4
+        with:
+          name: M85-TYPED-V345-X86-X64-DXVK261-48951557906
+          run-id: 48951557906
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: accepted-m85
+      - name: Fail closed on missing raw M85 binaries or matching evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='accepted-m85'
+          $required=@(
+            "$root/ldb/dist/pscs-native-c53-dxvk-shared-host/bin/dxvk_d3d9.dll",
+            "$root/ldb/dist/pscs-native-c53-dxvk-shared-host/bin/.l4d2bridge/L4D2Bridge64.exe",
+            "$root/ldb/dist/pscs-native-c53-dxvk-shared-host/bin/.l4d2bridge/L4D2Bridge32.exe",
+            "$root/ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json",
+            "$root/s3-bin/d3d9.dll",
+            "$root/s3-bin/s3-integrated-identity.json",
+            "$root/m84-real-evidence/m83-paired-receipt.json"
+          )
+          foreach($path in $required) {
+            if(!(Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "M86 missing accepted M85 exact artifact file: $path"
+            }
+          }
+          $got=(Get-FileHash "$root/s3-bin/d3d9.dll" -Algorithm SHA256).Hash.ToUpperInvariant()
+          if($got -ne '21832074BD12E2CF15D7F795D2F94689D3B70ED3EFB634DFB0025E0DD27AEF86') {
+            throw "M86 accepted S3 DXVK SHA changed: $got"
+          }
+          Write-Host "M86_ORIGINAL_GREEN_M85_NATIVE_ARTIFACT_PIN_PASS $got"
+      - name: Construct and verify all-file SHA256 protected single research field bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m py_compile ldb/scripts/package_m86_unified_261_field.py ldb/scripts/m75_review.py ldb/scripts/m75_host_attest.py ldb/scripts/m75_presentmon_import.py ldb/scripts/m75_timeline.py
+          if($LASTEXITCODE -ne 0){throw 'M86 and S4 independent static reviewers syntax-invalid'}
+          python ldb/scripts/package_m86_unified_261_field.py --dist accepted-m85/ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk accepted-m85/s3-bin/d3d9.dll --evidence accepted-m85/m84-real-evidence/m83-paired-receipt.json --identity accepted-m85/s3-bin/s3-integrated-identity.json --config ldb/config/bridge.conf --out ./M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY
+          if($LASTEXITCODE -ne 0){throw 'M86 genuine evidence-based game candidate validation failed'}
+          python ldb/scripts/package_m86_unified_261_field.py --verify ./M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY
+          if($LASTEXITCODE -ne 0){throw 'M86 full-file manifest validation failed'}
+          python -c "import pathlib,zipfile; z=zipfile.ZipFile('M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY.zip'); assert z.testzip() is None; print('M86_RESEARCH_ZIP_ALL_MEMBERS_CRC_PASS',len(z.namelist()))"
+          if($LASTEXITCODE -ne 0){throw 'M86 ZIP roundtrip CRC mismatch'}
+      - name: Adversarial corruption guard for executable configurations
+        shell: pwsh
+        run: |
+          Copy-Item ./M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY ./M86-PROBE-INVALID -Recurse -Force
+          Add-Content ./M86-PROBE-INVALID/measurement/configs/C-Shader-v5.conf -Value '# invalid-binary-manifest-guard'
+          python ldb/scripts/package_m86_unified_261_field.py --verify ./M86-PROBE-INVALID
+          if($LASTEXITCODE -eq 0){throw 'M86 falsely accepted mutated original game experimental config'}
+          Write-Host 'M86_MODIFIED_GAME_CONFIG_SHA_NEGATIVE_CONTROL_PASS'
+          Remove-Item ./M86-PROBE-INVALID -Recurse -Force
+      - name: Preserve exact package and complete manifest
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: M86-SINGLE-MATCHED-OFFICIAL-261-GAME-RESEARCH-NOT-TESTED-${{ github.run_id }}
+          path: |
+            M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY.zip
+            M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY.zip.sha256
+            M86-ONE-MATCHED-DXVK261-RESEARCH-ONLY/M86-FULL-PAYLOAD.json
+          if-no-files-found: error
