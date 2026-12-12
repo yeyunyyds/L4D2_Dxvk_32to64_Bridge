@@ -11,6 +11,14 @@ $diagnostic = $receipt.variant -eq 'pscs-native-c41-diagnostic'
 $c46 = $receipt.variant -in @('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host','pscs-native-c51-dxvk-resource-host','pscs-native-c53-dxvk-shared-host')
 # C49: read-only shader overwrite audit in x86 Client only.
 $c49 = $receipt.variant -eq 'pscs-native-c49-audit'
+# Research-only M78 S2 FR3 source counters. Same matched Host binaries,
+# original ordered protocol; explicit compiler-verified x86 Client only.
+$m78S2 = $receipt.m78_s2_fr3_x86_client_only -eq $true
+if ($m78S2 -and ($receipt.variant -ne 'pscs-native-c53-dxvk-shared-host' -or
+    $receipt.m78_s2_fr3_compiled_flag -ne 'LDB_PSCS_S2_READ_ONLY_AUDIT=1' -or
+    !$receipt.m78_s2_fr3_read_only -or $receipt.gameplay_validated)) {
+  throw 'Invalid paired M78 S2 Client-only provenance'
+}
 if ($c49 -and ($receipt.audit_compile_definition -ne 'LDB_PSCS_C49_AUDIT=1' -or !$receipt.audit_read_only -or $receipt.audit_default_enabled)) {
   throw 'Invalid C49 read-only Client audit receipt'
 }
@@ -26,7 +34,8 @@ try {
     $diagnosticCppArgs = if ($diagnostic -and $arch -eq 'x86') { ' -Dcpp_args=/DLDB_PSCS_C39_DRY_RUN=1' } else { '' }
     $c46CppArgs = if ($c46 -and $arch -eq 'x64') { ' -Dcpp_args=/DLDB_PSCS_C46_HOST_DIRECT=1' } else { '' }
     $c49CppArgs = if ($c49 -and $arch -eq 'x86') { ' -Dcpp_args=/DLDB_PSCS_C49_AUDIT=1' } else { '' }
-    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja$diagnosticCppArgs$c46CppArgs$c49CppArgs; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
+    $m78S2CppArgs = if ($m78S2 -and $arch -eq 'x86') { ' -Dcpp_args=/DLDB_PSCS_S2_READ_ONLY_AUDIT=1' } else { '' }
+    $command = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipcFull_$arch --buildtype release --backend ninja$diagnosticCppArgs$c46CppArgs$c49CppArgs$m78S2CppArgs; if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipcFull_$arch; & meson compile -C _ipcFull_$arch; exit `$LASTEXITCODE"
     & powershell.exe -NoProfile -Command $command
     if ($LASTEXITCODE -ne 0) { throw "Full Release build failed: $arch" }
   }
