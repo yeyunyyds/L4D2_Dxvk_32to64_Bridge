@@ -88,7 +88,10 @@ def main():
     bridge=UTIL/"util_bridgecommand.h"
     def bridge_edit(s):
         s=once(s,'#include "ipc_full/m78_field_profile.h"',
-               '#include "ipc_full/m78_field_profile.h"\n#include "ipc_full/m80_native_shader_wire.h"')
+               '#include "ipc_full/m78_field_profile.h"\n'
+               '#include "ipc_full/m80_native_shader_wire.h"\n'
+               '#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT\n'
+               '#include "ipc_full/s2_fr3_live_hooks.h"\n#endif')
         seam="  template<size_t N>\n  static Result submitNativeScalar("
         method=r"""  // A dedicated variable-length Native publisher for F constants only.
   // Preserves the exact original writer lock, UID, response and fence order.
@@ -134,6 +137,13 @@ def main():
         l4d2_api_wait::queued();
         bridge_exception::recordCommand(true,bridge_exception::Queue::Device,
           op,static_cast<uint32_t>(object),true,uid);
+#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
+        // Count successfully committed Native shader records alongside the
+        // old Generic command commits; FR4 must not silently lose them.
+        (void)ldb_s2_fr3::committed(
+          op==ldb_m80::VertexConstF ? ldb_s2::Op::VSFloat : ldb_s2::Op::PSFloat,
+          uid,static_cast<uint32_t>(object));
+#endif
       }
       l4d2_data::Wire wire;wire.add(bytes+4,0,ok);
       l4d2_data::sent(op,false,wire,ok,ok?sizeof(pscs_core::Header):0);
