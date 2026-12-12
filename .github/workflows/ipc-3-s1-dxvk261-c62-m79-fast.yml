@@ -41,8 +41,6 @@ jobs:
           python3 ldb/scripts/s1_261_c51.py --dxvk dxvk261 --manifest m51.json
           python3 ldb/scripts/s1_261_texture_v4.py --dxvk dxvk261 --manifest m61.json
           python3 ldb/scripts/s1_261_shader_v5.py --dxvk dxvk261 --bridge-commands bridge_commands_c45.h --manifest mS1v5.json
-            mC62.json
-            mM79.json
           python3 ldb/scripts/s1_261_c62_upload_v5.py --dxvk dxvk261 --manifest mC62.json
           python3 ldb/scripts/s1_261_m79_oom_guard.py --dxvk dxvk261 --manifest mM79.json
           python3 - <<'PY'
@@ -82,4 +80,6 @@ jobs:
             m51.json
             m61.json
             mS1v5.json
+            mC62.json
+            mM79.json
           if-no-files-found: ignore
