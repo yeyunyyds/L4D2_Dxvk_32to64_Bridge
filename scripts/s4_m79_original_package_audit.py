@@ -217,6 +217,12 @@ def review_package(z,real,patch,build,details):
         for name in REQUIRED_SIDE:
             need(original(z,OUTER_PREFIX+name)==original(inner,name),
                  "M79 external source receipt differs from internal game candidate")
+        for outer in z.namelist():
+            if outer.startswith(OUTER_PREFIX) and not outer.endswith("/"):
+                inner_path=outer[len(OUTER_PREFIX):]
+                need(inner_path in members and
+                     original(z,outer)==original(inner,inner_path),
+                     "M79 package duplicated outer measurement script differs from inner ZIP")
         info=as_json(inner,"BUILD-INFO.json")
         env=as_json(inner,"M76-MODES.json")
         routes=as_json(inner,"M77-ROUTE-ATTESTATION.json")
@@ -277,6 +283,9 @@ def review_package(z,real,patch,build,details):
         # script and data asset is source-addressed by a manifest.
         executable_untracked=[x for x in untracked
                               if x.endswith((".py",".exe",".dll"))]
+        observed_untracked_sha256={
+            name:sha(original(inner,name)) for name in untracked
+        }
         return {
             "source_sha":info["source_sha"],"ci_run":RUN_ID,
             "original_evidence_sha256":sha(real),
@@ -285,6 +294,8 @@ def review_package(z,real,patch,build,details):
             "build_info_milestone":info.get("milestone"),
             "verified_manifest_files_count":len(declared),
             "untracked_payload_files":untracked,
+            "observed_untracked_file_sha256_not_in_build_info":
+                observed_untracked_sha256,
             "untracked_executable_or_measurement_scripts":executable_untracked,
             "nested_all_payload_file_count":len(members),
             "verified_pe_architecture":True,
