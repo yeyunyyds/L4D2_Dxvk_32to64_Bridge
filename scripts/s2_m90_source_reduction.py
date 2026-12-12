@@ -22,6 +22,9 @@ import analyze_s2_fr3_client_log as fr6
 
 SCHEMA = "ldb.s2.m90.source-reduction.v1"
 TRACE = "ldb.s2.m90.source-events.v1"
+# Exact composed S1+C62+M79+S3 official-2.6.1 DXVK DLL genuinely loaded
+# by the M87 CI. A mere marketing version label is not provenance.
+M87_DXVK_SHA256 = "21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86"
 FAMILIES = fr6.FAMILIES
 SHADERS = frozenset(FAMILIES[:-1])
 BARRIERS = frozenset((
@@ -45,7 +48,9 @@ def nonnegative(value):
 def family_empty():
     return {
         "raw_original_api":0, "existing_client_filtered":0,
-        "generic_queued":0, "native_queued":0, "unknown_or_failed":0,
+        "generic_queued":0, "native_queued":0,
+        "physically_published_records_for_family":None,
+        "unknown_or_failed":0,
         "confirmed_source_elided":0,
         "conditionally_equal_state_not_proven_elidable":0,
         "additional_provably_elidable":0,
@@ -61,6 +66,7 @@ def summary_mode(text, receipt=None):
             "existing_client_filtered":current["existingSkipped"],
             "generic_queued":current["queued"],
             "native_queued":None,
+            "physically_published_records_for_family":None,
             "unknown_or_failed":None,
             "confirmed_source_elided":current["existingSkipped"],
             "conditionally_equal_state_not_proven_elidable":None,
@@ -98,18 +104,22 @@ def events_mode(text):
     lines=[(i,json.loads(s)) for i,s in enumerate(text.splitlines(),1) if s.strip()]
     need(bool(lines),"ordered event ledger is empty")
     _,session=lines[0]
-    allowed(session,{"kind","schema","client_pid","source_build_id","backend"})
+    allowed(session,{"kind","schema","client_pid","source_build_id",
+                     "backend","dxvk_sha256"})
     need(session["kind"]=="session" and session["schema"]==TRACE,
          "no exact source-events schema header")
     need(nonnegative(session["client_pid"]) and session["client_pid"]>0,
          "Client PID missing")
-    need(session["backend"]=="official-dxvk-2.6.1","mixed DXVK3.x trace refused")
+    need(session["backend"]=="official-dxvk-2.6.1" and
+         session["dxvk_sha256"]==M87_DXVK_SHA256,
+         "mixed/non-pinned official 2.6.1 DXVK trace refused")
     need(isinstance(session["source_build_id"],str) and
          session["source_build_id"].startswith("ldb-pscs-c53-host+"),
          "M87 compiled build identity missing")
     counts={k:family_empty() for k in FAMILIES}
     windows={} # (device, epoch, family, exact slot/range) -> payload identity
     seq=0
+    previous_call_id=-1
     epoch={}
     previous_uid={} # per-device sequence; gaps are hidden commands/barriers
     barriers={name:0 for name in sorted(BARRIERS)}
@@ -153,6 +163,10 @@ def events_mode(text):
                     windows.pop(k)
             previous_uid.pop(device,None)
             continue
+        call_id=item["call_id"]
+        need(nonnegative(call_id) and call_id>previous_call_id,
+             "duplicate/regressing original API call_id")
+        previous_call_id=call_id
         family=item["family"]
         c=counts[family]
         c["raw_original_api"]+=1
