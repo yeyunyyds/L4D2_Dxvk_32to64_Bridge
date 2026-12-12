@@ -292,9 +292,16 @@ def analyze(manifest,root):
         reasons.append("missing independently parsed real Host M75 shutdown log")
     if any(x["display_provenance"] is None for x in rows):
         reasons.append("missing independently SHA-matched original display-tracked collector")
-    elif any(not x["display_provenance"]["actual_collector_etw_zero_loss_verified"]
-             for x in rows):
-        reasons.append("original display collector has unknown ETW loss status")
+    else:
+        display_metrics={x["display_provenance"]["display_metric"] for x in rows}
+        collector_versions={x["collector_version"] for x in rows}
+        if len(display_metrics)!=1:
+            reasons.append("mixed actual display interval semantics across matched runs")
+        if len(collector_versions)!=1:
+            reasons.append("mixed PresentMon collector versions across matched runs")
+        if any(not x["display_provenance"]["actual_collector_etw_zero_loss_verified"]
+               for x in rows):
+            reasons.append("original display collector has unknown ETW loss status")
 
 
     if any(x["sample_loss"]>.005 for x in rows):
