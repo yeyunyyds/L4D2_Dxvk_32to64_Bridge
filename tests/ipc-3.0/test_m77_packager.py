@@ -95,6 +95,13 @@ class M77Tests(unittest.TestCase):
         self.assertTrue(info["m75_bounded_host_route_attested_in_real_paired_fixture"])
         self.assertTrue(info["m75_gameplay_route_attestation_still_required"])
         self.assertTrue((out/"M77-ROUTE-ATTESTATION.json").is_file())
+        for check in ("m75_review.py","m75_host_attest.py","m75_timeline.py",
+                      "M75-REAL-GAME-EVIDENCE-CONTRACT.md"):
+            name="measurement/"+check
+            raw=(out/name).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                             info["files_sha256"][name])
+        self.assertTrue(info["m75_independent_reviewers_bundled"])
         modes=json.loads((out/"M76-MODES.json").read_text())
         self.assertEqual("1",modes["common_environment"]["LDB_M75_SUMMARY"])
         self.assertEqual("0",modes["common_environment"]["LDB_M73_ROUTE_PROOF"])
