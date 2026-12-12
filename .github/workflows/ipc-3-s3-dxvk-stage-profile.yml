@@ -20,6 +20,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ipc3-s3-real-dxvk-stage-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   isolated-dxvk-real-upload:
     runs-on: windows-2022
