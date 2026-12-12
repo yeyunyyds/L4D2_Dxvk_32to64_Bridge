@@ -1,8 +1,8 @@
-# LDB v1.3.6
+# LDB v1.3.8
 
-核心桥接开销优化：LG、Query、Shader 封包、VB/IB Lock 元数据、渲染状态去重及小型常量批量发布。保留默认后端、回收策略及四项优化的独立回退开关。
+C19 PSCS Native 八项指令快路径与顺序回退整合正式版；以高压负载下的实机可用性为准，性能收益因场景而异。
 
-[本次改动](docs/RELEASE-V1.3.6-NOTES.md) · [安装与回退](docs/RELEASE-V1.3.6.md) · [L4N 菜单](docs/L4N-CONFIG-MENU.md)
+[本次更新与安装](docs/RELEASE-V1.3.8.md) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/new/choose)
 
 以下保留旧版本记录。
 
@@ -13,6 +13,15 @@
 # L4D2 Bridge 简明版本记录
 
 这里只记录已经加入各版本的功能和修复。安装见 [README](README.md)，详细历史见 [CHANGELOG](CHANGELOG.md)。
+
+## v1.3.8
+
+- 接入 C19 Native typed 八项指令，保留 Generic、Upload 和 Reply 回退；Host 512 接收自旋、默认 C8 不变。
+- 实机未发现新运行时崩溃；观察到的高压收益仍需要更多硬件及 MOD 场景反馈确认。退出错误留待后续。
+
+## v1.3.7
+
+- 支持可选延长普通 IPC 回复等待，L4N 菜单构建版本同步修正。
 
 ## v1.3.6
 
