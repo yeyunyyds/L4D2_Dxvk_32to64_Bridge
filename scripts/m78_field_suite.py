@@ -184,7 +184,7 @@ def launch(root, run_id, mode, game_exe):
         "result": "launched_not_attested",
     }
     safe_write(out / "launch.json", json_bytes(launch_info))
-    process = subprocess.Popen([str(exe)], cwd=str(exe.parent.parent), env=env)
+    process = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env)
     process.wait()
     launch_info["launched_pid"] = process.pid
     launch_info["launch_return_code"] = process.returncode
@@ -221,7 +221,10 @@ def ingest(root, run_id, mode, host_log, presentmon_csv,
     demand(all(not (out / name).exists() for name, _ in incoming),
            "refuse to overwrite raw field evidence")
     raw = Path(host_log).read_bytes()
-    host = parse_raw_log(raw.decode("utf-8", errors="replace"))
+    host_text = raw.decode("utf-8", errors="replace")
+    demand(not re.search(r"\bM73_(?:SCALAR_ROUTE|DIRECT_ROUTE)_", host_text),
+           "per-Draw detailed logging invalidates M78 performance capture")
+    host = parse_raw_log(host_text)
     demand(host["observer_mode"] == "summary",
            "M78 timed mode requires bounded M75 real Host summary")
     actual_direct = host["direct"]
@@ -254,7 +257,8 @@ def ingest(root, run_id, mode, host_log, presentmon_csv,
         "source_presentmon_sha256": source_report["input_original_sha256"],
         "derived_display_sha256": source_report["output_m75_csv_sha256"],
         "raw_sources": {name: digest((out / name).read_bytes()) for name, _ in incoming},
-        "s1_route_and_v4_observed": True,
+        "s1_route_receipt_present_but_game_session_link_unverified": True,
+        "s1_route_and_v4_observed": False,
         "s1_shader_v5_observed": False,
         "s2_fr3_source_observed": False,
         "s3_dxvk_stage_latency_observed": False,
@@ -281,6 +285,7 @@ def archive(root, output):
         "capture_count": len(receipts),
         "mode_counts": {mode: sum(r["mode"] == mode for r in receipts) for mode in MODES},
         "s1_draw_route_capture_count": sum(r["s1_route_and_v4_observed"] for r in receipts),
+        "s1_unlinked_host_receipt_count": sum(r["s1_route_receipt_present_but_game_session_link_unverified"] for r in receipts),
         "s1_shader_constant_v5_capture_count": 0,
         "s2_fr3_instrumented_capture_count": 0,
         "s3_real_dxvk_stage_capture_count": 0,
