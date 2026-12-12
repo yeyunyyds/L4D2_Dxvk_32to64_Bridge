@@ -76,8 +76,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'x86 source encoder failed'}
           & ./s2_m93_x64.exe decode ./s2-m93-native-evidence/s2-wire
           if ($LASTEXITCODE -ne 0) {throw 'x64 independent decoder altered original UID/reply/Reset payload'}
-          & ./s2_m93_x86.exe bench | Tee-Object s2-m93-native-evidence/x86-cpu-and-actual-wire-bytes.txt
-          if ($LASTEXITCODE -ne 0) {throw 'x86 actual CPU/serialized bytes evidence failed'}
+          $cpuPath='s2-m93-native-evidence/x86-cpu-and-actual-wire-bytes.txt'
+          foreach($trial in 0..11) {
+            $order=if(($trial%2) -eq 0){'bench'}else{'bench-reverse'}
+            & ./s2_m93_x86.exe $order | Tee-Object -FilePath $cpuPath -Append
+            if ($LASTEXITCODE -ne 0) {throw "x86 CPU/bytes trial $trial failed"}
+          }
+          python scripts/s2_m93_bench_review.py --in $cpuPath --exe ./s2_m93_x86.exe --out s2-m93-native-evidence/x86-12-trial-CPU-review.json
+          if ($LASTEXITCODE -ne 0) {throw 'x86 original six AB/BA paired CPU reviewer rejected source evidence'}
           $receipt=[ordered]@{
             schema='ldb.s2.m93.crossarch.actual-msvc.v1'
             cross_process_ipc_executed=$false
@@ -89,6 +95,7 @@ jobs:
             original_literal_wire_bytes=(Get-Item ./s2-m93-native-evidence/s2-wire.original).Length
             actual_compact_candidate_wire_bytes=(Get-Item ./s2-m93-native-evidence/s2-wire.compact).Length
             true_win_x86_source_cpu_text=(Get-Content ./s2-m93-native-evidence/x86-cpu-and-actual-wire-bytes.txt -Raw)
+            true_win_x86_twelve_trial_cpu_report=(Get-Content ./s2-m93-native-evidence/x86-12-trial-CPU-review.json -Raw | ConvertFrom-Json)
             actual_game_fps=$null
             real_pscs_physical_bytes=$null
             confirmed_semantic_command_deletion=0
