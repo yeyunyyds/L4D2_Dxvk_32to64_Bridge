@@ -185,14 +185,21 @@ def matrix(doc):
 
 def corroborate(doc,session_id,real_host,mode):
     """Upgrade selected M-reported case ONLY with its own original Host bytes."""
-    import s4_m90_independent_field_audit as prior
     require(mode in ("C","C-Shader-v5"),"M91 only verifies actual M90 pilot C/C-v5")
-    data=real_host
-    require(0<len(data)<150_000_000,"missing/oversized actual original Host log")
     row=next((x for x in doc["observations"] if x["session_id"]==session_id),None)
     require(row is not None,"unknown original M90 game session")
     require(mode==("C-Shader-v5" if row["shader_v5"] else "C"),
             "operator mode cannot mismatch source index")
+    data=real_host
+    require(0<len(data)<150_000_000,"missing/oversized actual original Host log")
+    import importlib.util
+    neighbor=Path(__file__).with_name("s4_m90.py")
+    if not neighbor.is_file():
+        neighbor=Path(__file__).with_name("s4_m90_independent_field_audit.py")
+    require(neighbor.is_file(),"original matched S4 M90 raw Host checker missing")
+    spec=importlib.util.spec_from_file_location("s4_m90_corroboration",neighbor)
+    prior=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prior)
     audit=prior.inspect_game_host(data,mode)
     m=row["m75"]
     require(audit["session_id"]==row["session_id"] and
