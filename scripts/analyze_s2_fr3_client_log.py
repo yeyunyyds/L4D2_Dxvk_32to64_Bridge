@@ -53,15 +53,26 @@ def analyze(text,receipt=None):
     samples=parse(text)
     first,last=samples[0]["counts"],samples[-1]["counts"]
     delta={k:last[k]-first[k] for k in FIELDS} if len(samples)>1 else None
-    label="unattested" if receipt is None else "receipt-present-not-log-session-matched"
+    label="unattested"
     if receipt is not None:
-        if (receipt.get("variant")!="pscs-native-s2-fr3-readonly"
-            or receipt.get("audit_compile_definition")!="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
-            or receipt.get("audit_client_only") is not True
-            or receipt.get("audit_read_only") is not True
-            or receipt.get("audit_default_enabled") is not False
-            or receipt.get("gameplay_validated") is not False):
-            raise ValueError("FR3 supplied build receipt is not the default-off x86-only experiment")
+        original=(receipt.get("variant")=="pscs-native-s2-fr3-readonly"
+            and receipt.get("audit_compile_definition")=="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
+            and receipt.get("audit_client_only") is True
+            and receipt.get("audit_read_only") is True
+            and receipt.get("audit_default_enabled") is False
+            and receipt.get("gameplay_validated") is False)
+        integrated=(receipt.get("variant")=="pscs-native-c53-dxvk-shared-host"
+            and receipt.get("m78_s2_fr3_compiled_flag")=="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
+            and receipt.get("m78_s2_fr3_x86_client_only") is True
+            and receipt.get("m78_s2_fr3_read_only") is True
+            and receipt.get("gameplay_validated") is False)
+        if not (original or integrated):
+            raise ValueError("FR3 supplied build receipt not the source-locked x86-only experiment")
+        # A packaged declaration alone cannot prove real Client log identity
+        # or the actual x86-only compiler flags. CI verifies compile_commands
+        # separately and raw log must still match the actual game PID/session.
+        label=("paired-M78-source-receipt-present-compiler-and-session-unmatched"
+               if integrated else "receipt-present-not-log-session-matched")
     return {
       "mode":"S2_FR3_READ_ONLY_CLIENT_EXACT_ONLY",
       "summary_count":len(samples),
