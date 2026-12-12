@@ -10,7 +10,7 @@
 #include <cstdint>
 namespace ldb_s3_stage {
 struct Snapshot {
-  uint32_t size=sizeof(Snapshot),version=2;
+  uint32_t size=sizeof(Snapshot),version=3;
   uint64_t qpc_frequency=0,accepted=0,rejected=0,updates=0,bytes=0;
   uint64_t receiver_qpc=0,thread_cpu_100ns=0,marker_qpc=0,preflight_qpc=0;
   // All submitted descriptor attempts and all v5 ingress are inclusive.
@@ -22,6 +22,11 @@ struct Snapshot {
   uint64_t apply_qpc=0,device_wait_qpc=0,device_held_qpc=0;
   uint64_t lock_buffer_qpc=0,memcpy_qpc=0,unlock_buffer_qpc=0;
   uint64_t lock_calls=0,copy_bytes=0,unlocks=0;
+  // V3: original DXVK mapped buffer mode / actual FlushBuffer staging path.
+  // Count actual DXVK second-copy+CS writes, not merely possible work.
+  uint64_t buffer_mode_unlocks=0,nonbuffer_mode_unlocks=0;
+  uint64_t flush_buffer_calls=0,staging_alloc_calls=0,staging_alloc_bytes=0;
+  uint64_t staging_copy_calls=0,staging_copy_bytes=0,staging_emit_cs_calls=0;
 };
 inline bool enabled() noexcept {
   static const bool on=[] {
@@ -48,6 +53,9 @@ struct Local {
   uint64_t start=0,cpu_start=0,marker=0,preflight=0,apply=0;
   uint64_t wait=0,held=0,lock=0,copy=0,unlock=0;
   uint64_t lock_calls=0,copy_bytes=0,unlocks=0,bytes=0;
+  uint64_t buffer_mode_unlocks=0,nonbuffer_mode_unlocks=0;
+  uint64_t flush_buffer_calls=0,staging_alloc_calls=0,staging_alloc_bytes=0;
+  uint64_t staging_copy_calls=0,staging_copy_bytes=0,staging_emit_cs_calls=0;
   uint32_t updates=0;
   bool accepted=false;
 };
@@ -63,6 +71,9 @@ struct Atomic {
   std::atomic<uint64_t> successful_updates{0},rejected_update_attempts{0};
   std::atomic<uint64_t> wait{0},held{0},lock{0},copy{0},unlock{0};
   std::atomic<uint64_t> lock_calls{0},copy_bytes{0},unlocks{0};
+  std::atomic<uint64_t> buffer_mode_unlocks{0},nonbuffer_mode_unlocks{0};
+  std::atomic<uint64_t> flush_buffer_calls{0},staging_alloc_calls{0},staging_alloc_bytes{0};
+  std::atomic<uint64_t> staging_copy_calls{0},staging_copy_bytes{0},staging_emit_cs_calls{0};
 };
 inline Atomic& totals() noexcept {static Atomic data;return data;}
 inline void add(std::atomic<uint64_t>& dest,uint64_t n) noexcept {
@@ -109,6 +120,14 @@ public:
     add(t.lock,local_.lock);add(t.copy,local_.copy);add(t.unlock,local_.unlock);
     add(t.lock_calls,local_.lock_calls);add(t.copy_bytes,local_.copy_bytes);
     add(t.unlocks,local_.unlocks);
+    add(t.buffer_mode_unlocks,local_.buffer_mode_unlocks);
+    add(t.nonbuffer_mode_unlocks,local_.nonbuffer_mode_unlocks);
+    add(t.flush_buffer_calls,local_.flush_buffer_calls);
+    add(t.staging_alloc_calls,local_.staging_alloc_calls);
+    add(t.staging_alloc_bytes,local_.staging_alloc_bytes);
+    add(t.staging_copy_calls,local_.staging_copy_calls);
+    add(t.staging_copy_bytes,local_.staging_copy_bytes);
+    add(t.staging_emit_cs_calls,local_.staging_emit_cs_calls);
   }
 };
 inline Snapshot snapshot() noexcept {
@@ -139,6 +158,14 @@ inline Snapshot snapshot() noexcept {
   out.lock_calls=s.lock_calls.load(std::memory_order_relaxed);
   out.copy_bytes=s.copy_bytes.load(std::memory_order_relaxed);
   out.unlocks=s.unlocks.load(std::memory_order_relaxed);
+  out.buffer_mode_unlocks=s.buffer_mode_unlocks.load(std::memory_order_relaxed);
+  out.nonbuffer_mode_unlocks=s.nonbuffer_mode_unlocks.load(std::memory_order_relaxed);
+  out.flush_buffer_calls=s.flush_buffer_calls.load(std::memory_order_relaxed);
+  out.staging_alloc_calls=s.staging_alloc_calls.load(std::memory_order_relaxed);
+  out.staging_alloc_bytes=s.staging_alloc_bytes.load(std::memory_order_relaxed);
+  out.staging_copy_calls=s.staging_copy_calls.load(std::memory_order_relaxed);
+  out.staging_copy_bytes=s.staging_copy_bytes.load(std::memory_order_relaxed);
+  out.staging_emit_cs_calls=s.staging_emit_cs_calls.load(std::memory_order_relaxed);
   return out;
 }
 } // namespace ldb_s3_stage
