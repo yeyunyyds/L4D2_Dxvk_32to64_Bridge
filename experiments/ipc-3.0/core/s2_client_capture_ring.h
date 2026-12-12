@@ -18,6 +18,8 @@ enum class CaptureKind : uint8_t {
 struct CaptureEvent {
   CaptureKind kind=CaptureKind::Published;
   uint64_t sequence=0;
+  uint64_t sessionTag=0; // caller-provided synthetic, not a process pointer
+  uint32_t frame=0,resetEpoch=0;
   Record record{};
   uint64_t value=0; // physical bytes, sampled nanoseconds, else zero
   uint8_t subtype=0; // Cost, ForceReason or Fence, never an IPC opcode
@@ -41,6 +43,8 @@ class CaptureRing {
   // Only writer touches serial_. It advances even when ring overflows so
   // downstream sees a hole before the next accepted event.
   uint64_t serial_=0;
+  uint64_t sessionTag_=0;
+  uint32_t frame_=0,resetEpoch_=0;
   std::atomic<uint64_t> dropped_{0};
   std::atomic<uint64_t> highWater_{0};
   // Only the independent observer thread touches these fields.
@@ -49,6 +53,8 @@ class CaptureRing {
 
   bool push(CaptureEvent event) noexcept {
     event.sequence=serial_++;
+    event.sessionTag=sessionTag_;event.frame=frame_;
+    event.resetEpoch=resetEpoch_;
     const uint64_t head=write_.load(std::memory_order_relaxed);
     const uint64_t tail=read_.load(std::memory_order_acquire);
     const uint64_t used=head-tail;
@@ -84,6 +90,11 @@ public:
   CaptureRing()=default;
   CaptureRing(const CaptureRing&)=delete;
   CaptureRing& operator=(const CaptureRing&)=delete;
+  // Original writer-mutex owner sets context before publishing events.
+  // Do not guess Present means a presented frame; M/S4 supply frame ID.
+  void context(uint64_t session,uint32_t frame,uint32_t epoch) noexcept {
+    sessionTag_=session;frame_=frame;resetEpoch_=epoch;
+  }
 
   bool record(const Record& r) noexcept {
     CaptureEvent event{};
