@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/ipc-3.0/direct-span/**'
       - 'tests/test_m105_all_node_imports.py'
+      - 'tests/test_m105_host_adapter_compile.cpp'
       - '.github/workflows/ipc-3-m105-m101-m102-native.yml'
   workflow_dispatch:
 concurrency:
@@ -68,6 +69,11 @@ jobs:
         shell: cmd
         run: |
           cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_m101_m102_interprocess_win.cpp experiments\ipc-3.0\direct-span\m102_registry.cpp /Fe:m105-m102-x64.exe
+          if errorlevel 1 exit /b 1
+      - name: Compile actual x64 Host to official261 DXVK v2 and S3 M102 type seam
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /WX /c tests\test_m105_host_adapter_compile.cpp /Fotest_m105_host_adapter_compile.obj
           if errorlevel 1 exit /b 1
       - name: Verify real PE machine IDs, x86 producer => x64 real M102 registry and no duplicate ACK
         shell: pwsh
