@@ -43,12 +43,17 @@ def main():
     ap.add_argument("--with-m71",action="store_true",
                     help="Add one real x86/x64 v3 resource Draw plus v5 buffer upload "
                          "mode in the SAME Host session, with strict pre/post Reset proof")
+    ap.add_argument("--with-m74",action="store_true",
+                    help="Two extra matched real tinted-texture modes: "
+                         "scalar v5 versus opt-in native DXVK v4 + v5 uploads")
     ap.add_argument("--with-m73",action="store_true",
                     help="Audit exact real x64 Host scalar Draw handler vs completed "
                          "resource-bound v3 receiver routing on both sides of Reset")
     ap.add_argument("--reverse-order",action="store_true",
                     help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
+    if args.with_m74 and not (args.with_m71 and args.with_m73 and args.with_c68):
+        raise RuntimeError("M74 needs stable M71/M72/M73 and C68 baseline modes")
     files = {key: getattr(args,key).resolve() for key in
              ("client", "bridge", "host", "dxvk", "config")}
     if not all(p.is_file() for p in files.values()):
@@ -70,13 +75,18 @@ def main():
         modes+=("inplace-v5",)
     if args.with_m71:
         modes+=("direct-draw-upload-v5",)
+    if args.with_m74:
+        modes+=("texture-scalar-upload-v5","texture-v4-upload-v5")
     execution_order=tuple(reversed(modes)) if args.reverse_order else modes
     print("C70_REAL_HOST_LAUNCH_ORDER " + ",".join(execution_order),flush=True)
     for mode in execution_order:
         enabled = mode != "ordinary-host"
         merged = mode in ("merged-v5", "inplace-v5")
         inplace = mode == "inplace-v5"
+        m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5")
+        m74_v4 = mode == "texture-v4-upload-v5"
         direct_draw = mode == "direct-draw-upload-v5"
+        native_draw_route = direct_draw or m74_v4
         root = out / mode / "game"
         binpath = root / "bin"
         hostpath = binpath / ".l4d2bridge"
@@ -91,11 +101,13 @@ def main():
         ):
             shutil.copy2(source,dest)
         env = dict(os.environ,
-                   LDB_C51_DXVK_RESOURCES="1" if direct_draw else "0",
+                   LDB_C51_DXVK_RESOURCES="1" if native_draw_route else "0",
                    LDB_C54_HOST_PROOF="1" if direct_draw else "0",
                    LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
                    LDB_M71_HOST_PROOF="1" if direct_draw else "0",
                    LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
+                   LDB_M74_TEXTURE_TEST="1" if m74_texture else "0",
+                   LDB_M74_TEXTURE_V4="1" if m74_v4 else "0",
                    LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
@@ -175,7 +187,7 @@ def main():
             elif pre_draw or post_draw or c54_draw or c55_draw:
                 raise RuntimeError("M71 direct v3 Draw ran without opt-in")
             if args.with_m73:
-                route = audit_m73_routes(host_text,direct_expected=direct_draw)
+                route = audit_m73_routes(host_text,direct_expected=native_draw_route)
                 row["m73_route_audit"] = route
                 if direct_draw and (route["pre_reset"]["direct_v3_resource_draws"] != pre_draw or
                                     route["post_reset"]["direct_v3_resource_draws"] != post_draw):
@@ -187,6 +199,21 @@ def main():
                       " post_direct="+str(route["post_reset"]["direct_v3_resource_draws"])+
                       " post_scalar="+str(route["post_reset"]["scalar_draw_handlers"]),
                       flush=True)
+            m74_pre=host_text.count(
+                "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
+            m74_post=host_text.count(
+                "M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
+            row["m74_texture_v4"]={
+                "enabled":m74_v4,"pre_reset_batches":m74_pre,
+                "post_reset_batches":m74_post,
+                "native_route_excludes_host_scalar_draw":
+                    bool(m74_v4 and args.with_m73)}
+            if m74_v4:
+                if (m74_pre,m74_post)!=(4,4):
+                    raise RuntimeError("M74 v4 missing four real Host nonnull "
+                                       "texture+Draw receipts per Reset half")
+            elif m74_pre or m74_post:
+                raise RuntimeError("M74 DXVK v4 texture route ran without opt-in")
             row["direct_pre_reset"]=DIRECT in host_text
             row["direct_post_reset"]=POST_RESET in host_text
             print("C64_VERIFIED_REAL_X64_HOST mode="+mode+
@@ -370,12 +397,24 @@ def main():
         "fps_claim": False,
     }, indent=2)+"\n",encoding="utf-8")
     baseline=receipts[0]["frames"]
+    # A tinted texture intentionally changes the image. Compare the two
+    # textured modes AGAINST EACH OTHER and demand a positive texture effect
+    # against the original five untextured modes.
+    textured_baseline=(next(x["frames"] for x in receipts
+                           if x["mode"]=="texture-scalar-upload-v5")
+                       if args.with_m74 else None)
+    if textured_baseline:
+        if any(baseline[n]==textured_baseline[n] for n in range(8)):
+            raise RuntimeError("M74 tinted texture failed to change one of "
+                               "the eight full-frame raster hashes")
     for receipt in receipts[1:]:
-        unequal=[n for n in range(8) if baseline[n]!=receipt["frames"][n]]
+        reference=(textured_baseline if receipt["mode"].startswith("texture-")
+                   else baseline)
+        unequal=[n for n in range(8) if reference[n]!=receipt["frames"][n]]
         if unequal:
             (out/"c66-hash-mismatch.json").write_text(
                 json.dumps({"mode":receipt["mode"],"frames":{str(n):[
-                    baseline[n],receipt["frames"][n]] for n in unequal}},indent=2)+"\n",
+                    reference[n],receipt["frames"][n]] for n in unequal}},indent=2)+"\n",
                 encoding="utf-8")
             raise RuntimeError("C66 full-pixel mismatches: "+str(unequal))
     for n in range(8):
@@ -402,6 +441,9 @@ def main():
     if args.with_m73:
         print("M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
               flush=True)
+    if args.with_m74:
+        print("M74_ACTUAL_X86_X64_HOST_V4_TEXTURE_DRAW_AND_V5_UPLOAD_"
+              "RESET_FULL_FRAME_PIXEL_PARITY_PASS",flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
               "original="+str(receipts[2]["c66_summary"][0])+

@@ -1,0 +1,38 @@
+name: IPC3 M74 Host texture snapshot x64 bounded contract
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/c74_host_texture_snapshot.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_m74_host_texture_snapshot.cpp'
+      - '.github/workflows/ipc-3-m74-host-snapshot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-stage-and-existing-upload-contracts:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile actual x64 Host texture resource snapshot C++ contract
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'M74 MSVC x64 unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'M74 x64 compiler setup failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m74_snapshot.exe tests/ipc-3.0/dxvk-direct/test_m74_host_texture_snapshot.cpp /I experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M74 real Host local snapshot compile failed' }
+          ./m74_snapshot.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M74 resource lifetime/negative control failed' }
+          python -m py_compile scripts/prepare_pscs_m74_host.py scripts/prepare_pscs_m73_host.py scripts/run_c66_real_bridge_merge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M74 Python overlay/runner syntax invalid' }
+          Write-Host 'M74_HOST_TEXTURE_SNAPSHOT_AND_OPTIONAL_SCRIPT_SYNTAX_PASS'

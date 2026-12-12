@@ -5,6 +5,11 @@ on:
     paths:
       - 'scripts/prepare_pscs_c66_host.py'
       - 'scripts/prepare_pscs_m73_host.py'
+      - 'scripts/prepare_pscs_m74_host.py'
+      - 'scripts/s1_prepare_dxvk_texture_v4.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c74_host_texture_snapshot.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_m74_host_texture_snapshot.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp'
       - 'scripts/audit_m73_routes.py'
       - 'scripts/package_ipc3_m76_field.py'
       - 'scripts/prepare_pscs_c68_host.py'
@@ -88,6 +93,8 @@ jobs:
         run: |
           python ldb/scripts/prepare_c51_dxvk_resource.py --dxvk dxvk-c45 --manifest c51-overlay.json
           if ($LASTEXITCODE -ne 0) { throw 'C51 pinned DXVK resource-bind extraction failed' }
+          python ldb/scripts/s1_prepare_dxvk_texture_v4.py --dxvk dxvk-c45 --manifest m74-v4-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M74 v4 custom DXVK SetTexture resource receiver source drift' }
       - name: C62 isolate original DXVK LockBuffer/UnlockBuffer under one device lock
         shell: pwsh
         run: |
@@ -226,6 +233,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C64 C53 resource map overlay failed' }
           python ldb/scripts/prepare_pscs_m73_host.py
           if ($LASTEXITCODE -ne 0) { throw 'M73 actual Host exclusive Draw route overlay failed' }
+          python ldb/scripts/prepare_pscs_m74_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M74 opt-in native SetTexture/x64 Host resource snapshot source drift' }
           python ldb/scripts/prepare_pscs_c63_host.py
           if ($LASTEXITCODE -ne 0) { throw 'C66 C63 actual Host v5 aggregation overlay failed' }
           python ldb/scripts/prepare_pscs_c66_host.py
@@ -307,12 +316,25 @@ jobs:
             m76-verified-game-candidate/M76-INSTALL-AND-TEST.md
           if-no-files-found: error
           compression-level: 0
+      - name: M74 integrated seven-mode real x86 Client x64 Host custom DXVK v4 texture Draw parity
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'M74 customized DXVK v4 backend missing' }
+          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c74-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74
+          if ($LASTEXITCODE -ne 0) { throw 'M74 integrated real seven-mode v3-v4-v5 Draw/texture/buffer Reset pixels or Host Draw exclusivity failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: c66-ACTUAL-152-TO-16-VB-IB-DXVK-RESET-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
+            c74-process-evidence/c66-results.json
+            c74-process-evidence/c67-performance.json
+            c74-process-evidence/**/L4D2BridgeLogs/
+            ldb/work/pscs-m74-host/overlay-manifest.json
+            m74-v4-overlay.json
             c66-process-evidence/c67-performance.json
             c70-forward-evidence/c66-results.json
             c70-forward-evidence/c67-performance.json
