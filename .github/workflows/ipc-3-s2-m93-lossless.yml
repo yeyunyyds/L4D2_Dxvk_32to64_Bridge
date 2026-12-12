@@ -7,6 +7,9 @@ on:
       - 'experiments/ipc-3.0/core/s2_m93_diagnostic_seam.h'
       - 'tests/ipc-3.0/test_s2_m93_cross_arch.cpp'
       - 'scripts/s2_m93_*.py'
+      - 'scripts/package_s2_m93_ready.py'
+      - 'tests/test_s2_m93_ready_package.py'
+      - 'docs/IPC-3.0-S2-M93-MODULE-README.md'
       - 'tests/test_s2_m93_*.py'
       - 'docs/IPC-3.0-S2-M93-ORDERED-COMPACT.md'
       - '.github/workflows/ipc-3-s2-m93-lossless.yml'
@@ -33,7 +36,6 @@ jobs:
           /tmp/s2-m93-linux encode /tmp/s2-m93-fixture
           /tmp/s2-m93-linux decode /tmp/s2-m93-fixture
           /tmp/s2-m93-linux bench | tee /tmp/s2-m93-linux-cpu.txt
-          grep -q S2_M93_REAL_X86_ENCODE_X64_DECODE_EXACT_ORDER_UID_REPLY_BYTES_PASS /dev/null || true
           echo S2_M93_LINUX_SOURCE_EXACT_UID_REPLY_RESET_AND_MALFORMED_TEST_PASS
       - name: Python adversarial cross-session source provenance and source counterfactual
         shell: bash
@@ -118,6 +120,22 @@ jobs:
           }
           $receipt | ConvertTo-Json -Depth 5 | Set-Content ./s2-m93-native-evidence/S2-M93-MSVC-RECEIPT.json
           Write-Host "S2_M93_REAL_WINDOWS_X86_TO_X64_OFFLINE_FILE_HANDOFF_EXACT_UID_REPLY_RESET_PASS"
+      - name: Build one exact import-ready module with full x86/x64 native evidence & file-SHA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/package_s2_m93_ready.py --evidence ./s2-m93-native-evidence --out ./S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip --source-commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {throw 'S2 M93 directly importable module source/binary/CPU/UID validation failed'}
+          if (!(Test-Path ./S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip.sha256)) {throw 'S2 M93 full SHA file missing'}
+          Write-Host 'S2_M93_FULL_DIRECT_MODULE_ALL_SOURCE_BINARY_AND_CPU_SHA_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M93-OFFICIAL261-READY-SOURCE-CODEC-AND-DIAGNOSTIC
+          path: |
+            S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip
+            S2-M93-OFFICIAL261-LOSSLESS-ORDER-PROVENANCE-READY.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
