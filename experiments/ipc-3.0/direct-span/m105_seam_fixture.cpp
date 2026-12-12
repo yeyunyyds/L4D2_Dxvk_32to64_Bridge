@@ -112,7 +112,7 @@ int main() {
   OriginalQueueHead q{};q.device=dev;q.nextSequence=1000;
   q.nextBlockSequence=42;q.isHeadOfOrderedQueue=true;
   q.previousControlCompleted=true;
-  constexpr uint64_t Source=0x1122aa335566bb77ULL;
+  constexpr uint64_t Source=ldb_m105::CanonicalM100V1Fingerprint;
   Negotiated n{};n.wireAbi=ldb_m100::Abi;
   n.clientCaps=FullV1Capabilities;n.hostCaps=FullV1Capabilities;
   n.receiverCaps=FullV1Capabilities;n.sourceFingerprint=Source;
