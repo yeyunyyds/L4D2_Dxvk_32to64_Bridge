@@ -89,7 +89,8 @@ int invokeChild(const wchar_t* exe,const wchar_t* name) {
 }
 int wmain(int argc,wchar_t**argv) {
   if(argc==3 && std::wcscmp(argv[1],L"--child")==0)return child(argv[2]);
-  if(argc!=1)return 2;
+  const bool crossArchPeer=argc==3 && std::wcscmp(argv[1],L"--peer")==0;
+  if(argc!=1 && !crossArchPeer)return 2;
   const auto v=make();
   wchar_t name[128]{};
   if(swprintf_s(name,128,L"Local\\LDB_M105_Lease_%lu_%lu",
@@ -111,8 +112,9 @@ int wmain(int argc,wchar_t**argv) {
   if(!GetModuleFileNameW(nullptr,exe,1000)){
     UnmapViewOfFile(m);CloseHandle(file);return 6;
   }
-  int first=invokeChild(exe,name);
-  int second=first==0?invokeChild(exe,name):100;
+  const wchar_t* consumerExe=crossArchPeer?argv[2]:exe;
+  int first=invokeChild(consumerExe,name);
+  int second=first==0?invokeChild(consumerExe,name):100;
   const LONG count=InterlockedCompareExchange(&m->completedCount,0,0);
   const bool ok=first==0 && second==0 && count==1 &&
     Win32SharedSlotOps::acquire(m->slot)==SlotState::Completed;
