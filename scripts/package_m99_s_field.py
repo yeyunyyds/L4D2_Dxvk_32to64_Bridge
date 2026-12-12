@@ -27,7 +27,9 @@ GAME = ("bin/dxvk_d3d9.dll", "bin/.l4d2bridge/L4D2Bridge32.exe",
         "bin/.l4d2bridge/L4D2Bridge64.exe",
         "bin/.l4d2bridge/d3d9vk_x64.dll",
         "bin/.l4d2bridge/bridge.conf")
-SKIP_OLDER_S4 = ("measurement/s4_m90.py",\n                 "measurement/S4-M90-DIRECT-FIELD.md",\n                 "measurement/configs/C-v4-evidence.conf")
+SKIP_OLDER_S4 = ("measurement/s4_m90.py",
+                 "measurement/S4-M90-DIRECT-FIELD.md",
+                 "measurement/configs/C-v4-evidence.conf")
 MAX_BYTES = 200_000_000
 
 
@@ -69,7 +71,9 @@ def readzip(path):
 
 
 def assert_hashes(data, hashes, excluding, allow_extra=False):
-    need(isinstance(hashes, dict) and\n         ((set(hashes) | set(excluding)) <= set(data) if allow_extra else\n          set(data) == set(hashes) | set(excluding)),
+    need(isinstance(hashes, dict) and
+         ((set(hashes) | set(excluding)) <= set(data) if allow_extra else
+          set(data) == set(hashes) | set(excluding)),
          "manifest does not cover the complete original payload")
     for path, expected in hashes.items():
         need(re.fullmatch(r"[a-f0-9]{64}", expected or "") and
@@ -86,7 +90,8 @@ def original_s4(data, allow_extra=False):
          s4.get("same_M88_M90_x86_x64_DLLs_unmodified") is True and
          s4.get("gameplay_performance_P99_gain") is None,
          "S4 provenance, unchanged original binaries, or no-game-gain contract failed")
-    assert_hashes(data, s4.get("all_payload_sha256"),\n                  {"S4-M90-READY-INTEGRATION.json"}, allow_extra=allow_extra)
+    assert_hashes(data, s4.get("all_payload_sha256"),
+                  {"S4-M90-READY-INTEGRATION.json"}, allow_extra=allow_extra)
     need(m90.get("schema") == "ldb.m90.research.field.payload.v1" and
          m90.get("accepted_source_commit") == M88 and
          m90.get("dxvk_261_sha256") == DXVK and
