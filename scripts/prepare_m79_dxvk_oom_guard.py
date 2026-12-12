@@ -50,7 +50,7 @@ def constructors(s,cls,expected):
     return s[:start]+segment+s[stop:]
 
 def rewrite_buffer(old):
-    s=once(old,'#include "dxvk_buffer.h"','#include "dxvk_buffer.h"\n#include "m79_dxvk_oom_guard.h"')
+    s=once(old,'#include "dxvk_buffer.h"','#include "dxvk_buffer.h"\\n#include "../util/util_error.h"\\n#include "m79_dxvk_oom_guard.h"')
     s=constructors(s,"DxvkBuffer",2)
     signature="  Rc<DxvkResourceAllocation> DxvkBuffer::assignStorage(Rc<DxvkResourceAllocation>&& slice) {"
     s=once(s,signature,signature+"""
