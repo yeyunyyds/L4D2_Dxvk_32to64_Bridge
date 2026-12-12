@@ -458,7 +458,7 @@ void run(HMODULE module,bool costMode) {
               completeSamples[mode].push_back(completeUs);
               std::printf("S1_LOCAL_DXVK_COST_SAMPLE mode=%s pair=%d "
                  "draws=%u submit_us=%.2f complete_us=%.2f "
-                 "scope=x64_local_only\\n",
+                 "scope=x64_local_only\n",
                  labels[mode],pair,DrawCount,submitUs,completeUs);
             }
           }
@@ -476,7 +476,7 @@ void run(HMODULE module,bool costMode) {
           "native112_submit_us=%.2f "
           "scalar_complete_us=%.2f native14_complete_us=%.2f "
           "native112_complete_us=%.2f "
-          "scope=x64_only_no_game_fps_no_ipc\\n",
+          "scope=x64_only_no_game_fps_no_ipc\n",
           DrawCount,median(submissionSamples[0]),
           median(submissionSamples[1]),median(submissionSamples[2]),
           median(completeSamples[0]),median(completeSamples[1]),
