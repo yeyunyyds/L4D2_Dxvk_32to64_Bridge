@@ -4,6 +4,7 @@
 import argparse
 import csv
 import json
+import math
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -30,7 +31,8 @@ def evaluate(rows):
             if arm in cells[key]:
                 raise ValueError("duplicate paired measurement")
             measurements = {k: float(row[k]) for k in FIELDS}
-            if any(v < 0 for v in measurements.values()) or measurements["mean_fps"] <= 0:
+            if (any(not math.isfinite(v) or v < 0 for v in measurements.values())
+                or measurements["mean_fps"] <= 0):
                 raise ValueError("nonpositive FPS or negative measurement")
             measurements["visual_ok"] = row["visual_ok"].strip().lower() in ("true", "1", "yes")
             measurements["live_crash"] = row["live_crash"].strip().lower() in ("true", "1", "yes")
@@ -98,6 +100,12 @@ def selftest():
         if row["scene"] == "crowd-on" and row["arm"] == "rc":
             row["mean_fps"] = "30"
     assert evaluate(data)["decision"] == "FIELD_NOT_APPROVED"
+    nan_case = [dict(row) for row in data]
+    nan_case[0]["p99_ms"] = "NaN"
+    assert evaluate(nan_case)["decision"] == "FIELD_NOT_APPROVED"
+    infinity_case = [dict(row) for row in data]
+    infinity_case[0]["long50_per_min"] = "Infinity"
+    assert evaluate(infinity_case)["decision"] == "FIELD_NOT_APPROVED"
     print("V138_NATIVE_FIELD_GATE_SELFTEST_PASS synthetic_only=True")
 
 def main():
