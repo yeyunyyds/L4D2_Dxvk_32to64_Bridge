@@ -1,0 +1,69 @@
+name: IPC3 S3 official DXVK261 real UP per Draw source-locked offline proof
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk261-updraw]
+    paths:
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_per_draw_up.h'
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_global_staging.h'
+      - 'scripts/prepare_s3_dxvk261_global_staging.py'
+      - 'scripts/prepare_s3_dxvk261_per_draw_up.py'
+      - '.github/workflows/ipc-3-s3-dxvk261-updraw-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  true-original-source:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk261
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Two source-locked no-mutation original public DXVK261 UP observer overlays
+        run: |
+          python -m py_compile ldb/scripts/prepare_s3_dxvk261_global_staging.py ldb/scripts/prepare_s3_dxvk261_per_draw_up.py
+          python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --manifest s3-staging.json
+          python ldb/scripts/prepare_s3_dxvk261_per_draw_up.py --dxvk dxvk261 --check-only --manifest s3-up-check.json
+          python ldb/scripts/prepare_s3_dxvk261_per_draw_up.py --dxvk dxvk261 --manifest s3-up-overlay.json
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          j=json.loads(Path("s3-up-overlay.json").read_text())
+          assert j["default_enabled"] is False
+          assert j["original_allocup_calls_unchanged"] is True
+          assert j["source_wait_semantics_changed"] is False
+          assert j["upstream_commit"]=="2b1a284f8453baa2bd193709b67e5183074c74ba"
+          c=Path("dxvk261/src/d3d9/d3d9_device.cpp").read_text()
+          assert c.count("LdbDxvkS3StagingV261StatsV1")==1
+          assert c.count("LdbDxvkS3UPPerDraw261StatsV1")==1
+          assert c.count("auto upSlice = AllocUPBuffer(totalUpBufferSize);")==1
+          assert c.count("WaitStagingBuffer();")==2
+          assert c.count("m_dxvkDevice->waitForFence(")==1
+          print("S3_OFFICIAL_DXVK261_UP_PER_DRAW_SEPARATE_FROM_STAGING_PASS")
+          PY
+      - name: Verify reapplication fails closed and original DXVK LockBuffer/UP paths unchanged
+        run: |
+          if python ldb/scripts/prepare_s3_dxvk261_per_draw_up.py --dxvk dxvk261 --manifest should-not-exist.json; then
+            echo "S3 duplicate UP observer unexpectedly accepted"
+            exit 1
+          fi
+          test ! -e should-not-exist.json
+          echo "S3_OFFICIAL_DXVK261_UP_NO_DOUBLE_INSTRUMENTATION_PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s3-OFFICIAL-DXVK261-UP-DRAW-SOURCE-ONLY-${{ github.run_id }}
+          path: |
+            s3-staging.json
+            s3-up-check.json
+            s3-up-overlay.json
+          if-no-files-found: warn
