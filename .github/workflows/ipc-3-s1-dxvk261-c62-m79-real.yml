@@ -3,7 +3,9 @@ on:
   push:
     branches: [research/ipc3-s1-261-c62-m79-port]
     paths:
-      - 'scripts/s1_261_*.py'\n      - 'tests/ipc-3.0/dxvk-direct/test_c62_*.cpp'\n      - 'tests/ipc-3.0/dxvk-direct/test_m79_*.cpp'
+      - 'scripts/s1_261_*.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_c62_*.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_m79_*.cpp'
       - 'scripts/s1_verify_official_dxvk261.py'
       - 'scripts/s1_review_local_dxvk_cost.py'
       - 'experiments/ipc-3.0/dxvk-direct/s1_*'
