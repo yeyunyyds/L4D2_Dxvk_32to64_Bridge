@@ -1,0 +1,69 @@
+name: IPC3 S4 independent M90 official261 quiet A/C field gate
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m90_independent_field_audit.py'
+      - 'tests/test_s4_m90_independent_field_audit.py'
+      - 'docs/IPC-3.0-S4-M90-QUIET-FIELD.md'
+      - '.github/workflows/ipc-3-s4-m90-independent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independently-audit-real-original-M88-to-M90:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: M88-QUIET-V4-M85-TYPED-X86-X64-DXVK261-48964009832
+          run-id: 48964009832
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: old-M88
+      - uses: actions/download-artifact@v4
+        with:
+          name: M90-SINGLE-MATCHED-OFFICIAL-261-GAME-RESEARCH-NOT-TESTED-48964711709
+          run-id: 48964711709
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: new-M90
+      - name: Re-archive ORIGINAL unchanged M88 and M90 artifacts and test direct source comparison
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          for source,output in [('old-M88','s4-m88-original.zip'),
+                                ('new-M90','s4-m90-original.zip')]:
+              root=Path(source)
+              assert root.is_dir()
+              with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
+                  for f in sorted(root.rglob('*')):
+                      if f.is_file():
+                          z.write(f,f.relative_to(root).as_posix())
+          PY
+          python -m py_compile scripts/s4_m90_independent_field_audit.py tests/test_s4_m90_independent_field_audit.py
+          python scripts/s4_m90_independent_field_audit.py audit-ci --m90-original s4-m90-original.zip --m88-original s4-m88-original.zip --out S4-M90-INDEPENDENT-REAL-ARTIFACT-AUDIT.json
+          S4_REAL_M88_ARTIFACT=s4-m88-original.zip S4_REAL_M90_ARTIFACT=s4-m90-original.zip python -m unittest discover -s tests -p 'test_s4_m90_independent_field_audit.py' -v
+          python - <<'PY'
+          import json
+          d=json.load(open('S4-M90-INDEPENDENT-REAL-ARTIFACT-AUDIT.json'))
+          assert d['M90_binary_equivalent_to_original_paired_M88']
+          assert d['M74_high_frequency_log_removed_in_genuine_3_mode_CI']
+          assert d['M85_typed_C_receipt_default_off_in_timed_game']
+          assert d['M75_always_on_real_executed_Draw_counter_unisolated_CPU_cost'] is None
+          assert d['actual_user_game_A_C_presented_frame_p99'] is None
+          assert d['original_game_real_C_v4_route_observed'] is False
+          print('S4_M90_REAL_M88_ORIGINAL_ARTIFACT_ROUTE_NOISE_VERSION_GAP_INDEPENDENT_PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-M90-INDEPENDENT-REAL-M88-BINARY-ROUTE-AND-QUIET-AUDIT
+          path: S4-M90-INDEPENDENT-REAL-ARTIFACT-AUDIT.json
+          if-no-files-found: error
