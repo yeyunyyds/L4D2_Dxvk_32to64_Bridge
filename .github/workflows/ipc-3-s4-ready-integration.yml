@@ -11,6 +11,7 @@ on:
       - 'scripts/m75_timeline.py'
       - 'scripts/s4_m79_wer_archive_triage.py'
       - 'tests/test_s4_field_ready_integration.py'
+      - 'tests/test_s4_m79_wer_archive_triage.py'
       - 'docs/IPC-3.0-S4-READY-INTEGRATION.md'
       - '.github/workflows/ipc-3-s4-ready-integration.yml'
   workflow_dispatch:
