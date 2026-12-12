@@ -161,8 +161,41 @@ class GenuineM90Audit(unittest.TestCase):
             original=z.read(name)
         out=s4.inspect_game_host(original,"C-v4-evidence")
         self.assertTrue(out["M85_typed_actual_v4_in_this_game_run"])
-        self.assertTrue(out["original_game_log_clean_for_time_comparison"])
+        self.assertFalse(out["original_game_log_clean_for_time_comparison"])
+        self.assertEqual(8,out["M85_verified_v4_draws"])
+        self.assertEqual(0,out["M85_direct_draws_not_attributed_to_v4"])
         self.assertEqual(0,out["M74_per_Draw_log_count"])
+
+    def v4_host(self):
+        with zipfile.ZipFile(io.BytesIO(self.m88)) as z:
+            return z.read(next(n for n in z.namelist() if
+                n.endswith("bridge-host-x64.log") and "c-texture-v4-261" in n))
+
+    def test_diagnostic_markers_exclude_otherwise_quiet_C(self):
+        raw=self.v4_host()
+        quiet=b"\n".join(line for line in raw.splitlines()
+                         if b"M85_NATIVE_RECEIVER_ROUTE_SESSION" not in line)
+        clean="original_game_log_clean_for_time_comparison"
+        self.assertTrue(s4.inspect_game_host(quiet,"C")[clean])
+        for sample in (raw,quiet+b"\nM84_S3_ATTACH status=0 attached=1"):
+            result=s4.inspect_game_host(sample,"C")
+            self.assertFalse(result[clean])
+            self.assertIsNone(result["M85_verified_v4_draws"])
+
+    def test_partial_v4_only_credits_observed_draws(self):
+        raw=self.v4_host().replace(b'"v4_pre":4',b'"v4_pre":1')
+        result=s4.inspect_game_host(raw,"C-v4-evidence")
+        self.assertEqual(5,result["M85_verified_v4_draws"])
+        self.assertEqual(3,result["M85_direct_draws_not_attributed_to_v4"])
+
+    def test_reject_malformed_v4_counts(self):
+        raw=self.v4_host()
+        for key,value in [(b'"v3_pre":0',b'"v3_pre":false'),
+                          (b'"v4_pre":4',b'"v4_pre":-1'),
+                          (b'"v5_pre":0,',b''),
+                          (b'ldb.m85.native-version.v1',b'wrong')]:
+            with self.subTest(key=key),self.assertRaises(s4.InvalidM90):
+                s4.inspect_game_host(raw.replace(key,value),"C-v4-evidence")
 
     def test_C_v4_diagnostic_rejects_host_shader_v5_config_confusion(self):
         with zipfile.ZipFile(io.BytesIO(self.m88)) as z:

@@ -325,23 +325,28 @@ def inspect_game_host(host_bytes,actual_profile):
         found=re.search(r"\b(M\d\d_[A-Za-z0-9_]+|C\d\d_[A-Za-z0-9_]+)\b",line)
         if found:noise[found.group(1)]+=1
     hot_candidates={k:v for k,v in noise.items() if v>100}
-    types=re.findall(r"\bM85_NATIVE_RECEIVER_ROUTE_SESSION\s+(\{[^\r\n]+\})",text)
-    typed=json.loads(types[0]) if len(types)==1 else None
+    typed_seen=bool(re.search(r"\bM85_NATIVE_RECEIVER_ROUTE_SESSION\b",text))
+    s3_seen=bool(re.search(r"\bM84_S3_\w+",text))
     typed_verified=False
+    v4_count=None
     if actual_profile=="C-v4-evidence":
-        demand(typed is not None and
+        typed=original_receipt(host_bytes,"M85_NATIVE_RECEIVER_ROUTE_SESSION")
+        fields=[v+"_"+phase for v in ("v3","v4","v5") for phase in ("pre","post")]
+        demand(isinstance(typed,dict) and
+               typed.get("schema")=="ldb.m85.native-version.v1" and
                typed.get("session_id")==m75.get("session_id") and
                typed.get("host_pid")==m75.get("host_pid") and
-               typed.get("v3_pre",0)+typed.get("v3_post",0)==0 and
-               typed.get("v5_pre",0)+typed.get("v5_post",0)==0 and
-               typed.get("v4_pre",0)+typed.get("v4_post",0)>0 and
-               typed.get("v4_pre",0)+typed.get("v4_post",0)<=direct,
+               all(type(typed.get(k)) is int and typed[k]>=0 for k in fields),
+               "invalid M85 v4 evidence identity or counters")
+        v4_count=typed["v4_pre"]+typed["v4_post"]
+        demand(typed["v3_pre"]+typed["v3_post"]==0 and
+               typed["v5_pre"]+typed["v5_post"]==0 and
+               0<v4_count<=direct,
                "v4 route proof unavailable even with explicit C-v4 evidence option")
         typed_verified=True
-    # C normal is intentionally not declared proven by config or Direct
-    # class alone; even a fabricated typed summary cannot be promoted
-    # unless this capture explicitly ran the opt-in C-v4-evidence profile.
     noisy=hot_m74>0 or debug_m73>0 or bool(hot_candidates)
+    # A quiet log can still be from an instrumented diagnostic session.
+    diagnostic=typed_seen or s3_seen or actual_profile=="C-v4-evidence"
     return {
        "schema":"ldb.s4.m90.real-game-Host-executed-route.v1",
        "original_host_log_sha256":sha(host_bytes),
@@ -357,7 +362,11 @@ def inspect_game_host(host_bytes,actual_profile):
        "M85_typed_actual_v4_in_this_game_run":typed_verified,
        "M85_unavailable_or_not_attributable_to_timed_C":
            not typed_verified,
-       "original_game_log_clean_for_time_comparison":not noisy,
+       "M85_verified_v4_draws":v4_count,
+       "M85_direct_draws_not_attributed_to_v4":direct-v4_count if typed_verified else None,
+       "M85_route_record_seen":typed_seen,
+       "M84_S3_diagnostics_seen":s3_seen,
+       "original_game_log_clean_for_time_comparison":not noisy and not diagnostic,
        "sample_observer_cpu_overhead_measured":False,
        "clock_to_display_trace_verified":False,
        "C_v4_receiver_proof_status":("true_executed_v4_typed_in_optin_diagnostic"
