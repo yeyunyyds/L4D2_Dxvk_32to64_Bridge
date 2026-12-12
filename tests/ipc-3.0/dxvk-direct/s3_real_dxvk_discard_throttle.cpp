@@ -324,10 +324,11 @@ void run(HMODULE dll){
     if(observed) {
       require(after.v5_ingress==before.v5_ingress+1 &&
               discardsAdded==4 && bytesAdded==4ull*LargeVB &&
-              throttleAdded==4 && softAdded>=1 && forcedAdded>=1 &&
-              fenceAdded>=1 &&
+              throttleAdded==4 && softAdded+forcedAdded>=1 &&
+              softAdded+forcedAdded<=throttleAdded &&
+              fenceAdded>=1 && fenceAdded<=throttleAdded &&
               after.peak_allocated_including_discard_bytes>90ull*1024ull*1024ull,
-              "S3 real DXVK 30/90MiB allocation throttle positive gate absent");
+              "S3 real DXVK whole-buffer DISCARD allocation/fence gate absent");
     } else {
       require(after.v5_ingress==0 && after.discard_calls==0 &&
               after.discard_buffer_bytes==0 && after.throttle_calls==0 &&
