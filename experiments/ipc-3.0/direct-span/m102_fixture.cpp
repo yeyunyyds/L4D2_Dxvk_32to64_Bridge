@@ -257,9 +257,57 @@ static void verifiedIdentity(){
   assert(c.releases==22);
 }
 
+static void verifiedCost() {
+  constexpr uint32_t Reads=15000, Churn=3000;
+  using Clock=std::chrono::steady_clock;
+  auto ns=[](Clock::time_point a,Clock::time_point b){
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(b-a).count();
+  };
+  HostDeviceIdentity dev{0xabcULL,3,2,0x44ULL};
+  FakeCom obj{{1},1};
+  unsigned verifierCalls=0;
+  Registry control(2,refs);
+  VerifiedDeviceRegistry verified(dev,refs);
+  eq(control.registerExact(tok(11,1,2,Kind::VertexBuffer),&obj),Status::Ok);
+  eq(verified.registerVerified(dev,tok(11,1,2,Kind::VertexBuffer),
+     &obj,staticIdentity,&verifierCalls),Status::Ok);
+  auto a=Clock::now();
+  for(uint32_t i=0;i<Reads;++i){
+    Pin pin;eq(control.acquire(tok(11,1,2,Kind::VertexBuffer),pin),Status::Ok);
+    pin.release();
+  }
+  auto b=Clock::now();
+  for(uint32_t i=0;i<Reads;++i){
+    Pin pin;eq(verified.acquire(dev,tok(11,1,2,Kind::VertexBuffer),pin),Status::Ok);
+    pin.release();
+  }
+  auto c=Clock::now();
+  assert(verifierCalls==1);
+  for(uint32_t i=2;i<Churn+2;++i){
+    auto token=tok(11,i,2,Kind::VertexBuffer);
+    eq(control.registerExact(token,&obj),Status::Ok);
+    Pin pin;eq(control.acquire(token,pin),Status::Ok);pin.release();
+  }
+  auto d=Clock::now();
+  for(uint32_t i=2;i<Churn+2;++i){
+    auto token=tok(11,i,2,Kind::VertexBuffer);
+    eq(verified.registerVerified(dev,token,&obj,staticIdentity,&verifierCalls),Status::Ok);
+    Pin pin;eq(verified.acquire(dev,token,pin),Status::Ok);pin.release();
+  }
+  auto e=Clock::now();
+  assert(verifierCalls==Churn+1);
+  eq(control.unregisterExact(tok(11,Churn+1,2,Kind::VertexBuffer)),Status::Ok);
+  eq(verified.retire(dev,tok(11,Churn+1,2,Kind::VertexBuffer)),Status::Ok);
+  assert(obj.refs==1);
+  std::printf("M102_VERIFIED_CPU_ONLY control_stable_ns=%.2f verified_stable_ns=%.2f control_churn_ns=%.2f verified_churn_ns=%.2f static_checks=%u stable_resolves=%u churn_replacements=%u (unpaired fixture wall; no game inference)\\n",
+         double(ns(a,b))/Reads,double(ns(b,c))/Reads,
+         double(ns(c,d))/Churn,double(ns(d,e))/Churn,
+         verifierCalls,Reads,Churn);
+}
+
 int main(int argc,char** argv){
  if(argc!=2)return 2;
- golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();
+ golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();verifiedCost();
  std::puts("M102_GOLDEN_REAL_BINDING_AND_LIFETIME_PASS");
  return 0;
 }
