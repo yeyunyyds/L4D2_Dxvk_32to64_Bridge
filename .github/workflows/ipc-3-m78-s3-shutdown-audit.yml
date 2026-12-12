@@ -4,6 +4,7 @@ on:
     branches: [research/ipc3-m78-s3-real-dxvk-hist-paired]
     paths:
       - 'scripts/audit_m78_s3_raw_host.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_m78_s3_host_readout.cpp'
       - 'tests/test_m78_s3_raw_host.py'
       - 'scripts/prepare_m78_s3_host_readout.py'
       - 'experiments/ipc-3.0/dxvk-direct/m78_s3_host_readout.h'
@@ -38,3 +39,22 @@ jobs:
           assert 'LdbDxvkS3DiscardSizeHistogramV1' in h
           print('M78_S3_SOURCE_LOCKED_ACTUAL_HOST_SHUTDOWN_READOUT_CONTRACT_PASS')
           PY
+      - name: Actual Windows x64 MSVC Host helper compile and missing-export null sentinel
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw 'M78 S3 x64 MSVC unavailable'}
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'M78 S3 x64 MSVC setup failed'}
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)) {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /std:c++17 /W4 /WX /Fe:m78_s3_helper.exe tests/ipc-3.0/dxvk-direct/test_m78_s3_host_readout.cpp /I experiments/ipc-3.0/dxvk-direct /link kernel32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'M78 S3 true Windows Host helper x64 compile failed'}
+          & ./m78_s3_helper.exe
+          if ($LASTEXITCODE -ne 0) {throw 'M78 S3 missing DXVK export falsely treated as zero'}
