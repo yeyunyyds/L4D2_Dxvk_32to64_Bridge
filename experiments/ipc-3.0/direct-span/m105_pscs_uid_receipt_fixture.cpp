@@ -82,7 +82,7 @@ int main() {
   std::memcpy(forged.data(),trusted.block,304);
   uint32_t fakeFirstUid=499;
   std::memcpy(forged.data()+80+4,&fakeFirstUid,4);
-  digest=ldb_m100::fnv1a(forged.data()+80,224);
+  const uint32_t digest=ldb_m100::fnv1a(forged.data()+80,224);
   std::memcpy(forged.data()+72,&digest,4);
   assert(!originalUid(trusted,1000,fakeFirstUid));
   assert(originalUid(trusted,1000,500));
