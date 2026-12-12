@@ -269,6 +269,21 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         inputs[name] = data
     inputs[BACKEND] = dxvk_bytes
     inputs["bin/.l4d2bridge/bridge.conf"] = config.read_bytes()
+    if require_m75:
+        # The independent S4 checkers travel with the actual game candidate;
+        # they run after capture, never in the game's render process.
+        # No sample graphics frames, timestamps or FPS are invented.
+        repo_root=Path(__file__).resolve().parents[1]
+        for source, dest in (
+            ("scripts/m75_review.py", "measurement/m75_review.py"),
+            ("scripts/m75_host_attest.py", "measurement/m75_host_attest.py"),
+            ("scripts/m75_timeline.py", "measurement/m75_timeline.py"),
+            ("docs/IPC-3.0-S4-M75-MEASUREMENT.md",
+             "measurement/M75-REAL-GAME-EVIDENCE-CONTRACT.md")
+        ):
+            original=repo_root/source
+            require(original.is_file(), "M77 missing S4 independent evidence source: "+source)
+            inputs[dest]=original.read_bytes()
 
     info = {
         "milestone": "M77" if require_m75 else "M76", "scope": "experimental single-binary on/off game candidate",
@@ -282,6 +297,7 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         "m75_bounded_host_route_attested_in_real_paired_fixture":bool(require_m75),
         "m75_gameplay_route_attestation_still_required":True,
         "seven_mode_evidence_sha256":sha256(evidence_bytes),
+        "m75_independent_reviewers_bundled":bool(require_m75),
         "timed_runs_m73_per_draw_logging_enabled": False,
         "files_sha256": {k: sha256(v) for k, v in sorted(inputs.items())},
     }
