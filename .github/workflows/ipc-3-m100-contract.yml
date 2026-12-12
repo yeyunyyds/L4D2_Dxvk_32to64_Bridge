@@ -1,0 +1,124 @@
+name: IPC3 M100 source-locked shared direct-span x86 x64 ABI
+on:
+  push:
+    branches: [research/ipc3-m100-direct-span-contract]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/**'
+      - 'tests/test_m100_contract.py'
+      - 'tests/test_m105_source_lock.py'
+      - 'docs/IPC-3.0-M100-SHARED-DIRECT-SPAN-CONTRACT.md'
+      - '.github/workflows/ipc-3-m100-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  linux-native-and-independent-golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile M100 ABI and M105 Host device grant/borrow seam
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            experiments/ipc-3.0/direct-span/m100_fixture.cpp -o m100-linux
+          ./m100-linux m100-linux.bin
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            experiments/ipc-3.0/direct-span/m105_seam_fixture.cpp -o m105-linux
+          ./m105-linux
+          python -c "import hashlib,pathlib; root=pathlib.Path('experiments/ipc-3.0/direct-span'); print('M105_COMMON_SHA256',hashlib.sha256((root/'m105_integration_seam.h').read_bytes()).hexdigest()); print('M105_WIN32_CAS_SHA256',hashlib.sha256((root/'m105_win32_shared_state.h').read_bytes()).hexdigest()); print('M100_ORIGINAL_ABI_SHA256',hashlib.sha256((root/'m100_contract.h').read_bytes()).hexdigest())"
+          M100_NATIVE_FIXTURE_FILE=m100-linux.bin \
+            python -m unittest discover -s tests -p 'test_m10*_*.py' -v
+          sha256sum m100-linux.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M100-original-linux-golden
+          path: m100-linux.bin
+          if-no-files-found: error
+
+  real-msvc-x86-x64-same-wire:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    runs-on: windows-2022
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile original MSVC PE architecture and compare exact ABI bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m100_fixture.cpp /Fe:m100-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M100 native MSVC x86/x64 compile failed' }
+          .\m100-windows.exe m100-windows.bin
+          if ($LASTEXITCODE -ne 0) { throw 'M100 genuine native fixture rejected' }
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m105_seam_fixture.cpp /Fe:m105-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 MSVC x86/x64 Host seam compile rejected' }
+          .\m105-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real native Host grant/borrow failed' }
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m105_interprocess_win.cpp /Fe:m105-ipc.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real Windows interprocess compile failed' }
+          .\m105-ipc.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real shared interprocess CAS / no-replay failed' }
+          $env:M100_NATIVE_FIXTURE_FILE = 'm100-windows.bin'
+          python -m unittest discover -s tests -p 'test_m10*_*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'M100 independent original golden mismatch' }
+          python -c "import hashlib,pathlib; b=pathlib.Path('m100-windows.bin').read_bytes(); assert len(b)==304 and hashlib.sha256(b).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'; print('M100_MSVC_${{ matrix.arch }}_SAME_WIRE_SHA_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M100 x86/x64 frozen vector drift' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M100-msvc-${{ matrix.arch }}-original-golden
+          path: m100-windows.bin
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M105-msvc-${{ matrix.arch }}-actual-process
+          path: m105-ipc.exe
+          if-no-files-found: error
+
+  cross-architecture-shared-memory-x86-x64:
+    needs: real-msvc-x86-x64-same-wire
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-msvc-x86-actual-process
+          path: m105-x86
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-msvc-x64-actual-process
+          path: m105-x64
+      - name: Check real x86 and x64 PE machine and interprocess borrowed span
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import pathlib, struct
+          for name,machine in [('m105-x86/m105-ipc.exe',0x14c),('m105-x64/m105-ipc.exe',0x8664)]:
+              b=pathlib.Path(name).read_bytes()
+              pos=struct.unpack_from('<I',b,0x3c)[0]
+              assert b[pos:pos+4]==bytes([80,69,0,0])
+              assert struct.unpack_from('<H',b,pos+4)[0]==machine
+              print('M105_REAL_PE_MACHINE_PASS',name,hex(machine))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real producer/consumer PE architecture mismatch' }
+          $peer64 = (Resolve-Path '.\\m105-x64\\m105-ipc.exe').Path
+          $peer32 = (Resolve-Path '.\\m105-x86\\m105-ipc.exe').Path
+          & $peer32 --peer $peer64
+          if ($LASTEXITCODE -ne 0) { throw 'M105 x86->x64 original shared-span mapping failed' }
+          & $peer64 --peer $peer32
+          if ($LASTEXITCODE -ne 0) { throw 'M105 x64->x86 original shared-span mapping failed' }
+          Write-Host 'M105_TRUE_X86_X64_INTERPROCESS_LEASE_PASS'

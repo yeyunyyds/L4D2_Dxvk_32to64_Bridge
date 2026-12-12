@@ -1,0 +1,20 @@
+{
+  "schema": "ldb.ipc3.m105.integration-seam.v1",
+  "status": "experimental_default_off_conditional_M100_review",
+  "base_contract_sha256": "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff",
+  "golden_binary_sha256": "fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a",
+  "common_host_local_interface_path": "experiments/ipc-3.0/direct-span/m105_integration_seam.h",
+  "common_host_local_interface_sha256": "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0",
+  "windows_shared_memory_adapter_path": "experiments/ipc-3.0/direct-span/m105_win32_shared_state.h",
+  "windows_shared_memory_adapter_sha256": "f42d9054a846ec07e3281dd1afc9d255528a0147796792831cd9165b01e4e05f",
+  "source_fingerprint_64bit_only": "0x1126135a2ab931b0",
+  "source_fingerprint_not_security_digest": true,
+  "original_pscs_queue_and_allocator_authoritative": true,
+  "new_unordered_queue_added": false,
+  "original_m90_m99_changed": false,
+  "real_gameplay_tested": false,
+  "real_dxvk_pixel_equivalence_proven": false,
+  "real_game_fps_gain_proven": false,
+  "known_green_native_abi_ci_run": 49030075372,
+  "notes": "Host-local M105 source SHA pins M100 v1 compatible signatures. Real x86->x64 interprocess test and S1/S2/S3 runtime modules have separate gates; do not infer from native fixture. Replacement requires M central single SHA republication."
+}
