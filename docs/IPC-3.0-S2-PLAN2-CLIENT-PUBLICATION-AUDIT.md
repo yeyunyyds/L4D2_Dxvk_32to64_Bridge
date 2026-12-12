@@ -118,3 +118,75 @@ whole-command savings are negligible or local-read/StateBlock
 semantics cannot be preserved, **stop suppression work**; a zero
 result is acceptable. If useful, S2 may propose a separately gated,
 bounded, UID/reply-preserving compact-submit contract for M.
+
+
+## FR1 — bounded capture so the measurement does not become the bottleneck
+
+The earlier standalone `s2_client_publication_audit.h` contains C49
+`std::unordered_map` and `std::vector` bookkeeping. That is appropriate
+for a **consumer-side interpretation**, not for directly executing per-Setter
+on the hot x86 game thread, because it may allocate and traverse growing
+maps every Draw/StateBlock interval.
+
+`s2_client_capture_ring.h` now provides a separate, fixed-capacity
+single-publisher/single-consumer flight recorder with **no allocation,
+dynamic payload copy, sleep, spin, mutex, IPC side effects or throw from
+the producer**. Default `CaptureRing<2048>` is a fixed footprint,
+bounded at compile time to under 1 MiB of x86 VA. Instantiate once
+with static/owned lifetime rather than on a game thread stack.
+
+- Publisher **must** already own the *original* Bridge serialization
+  mutex. Only it calls `context(sessionTag,frame,resetEpoch)`,
+  `record()`, `publishedBlock()`, `sample()`, `force()`, `failed()`
+  or `barrier()`. Do not introduce a second publishing lock.
+- `CaptureEvent` stores immutable value copies and an ordinal; it never
+  stores a pointer to a Client payload, COM object or x86 buffer. The
+  `Record` may include an actual observed HRESULT when available;
+  otherwise `hresultMeasured=false`. Absence of an expected reply
+  cannot be labeled as success.
+- The independent consumer invokes `drain()` or `drainWith()` to run
+  expensive C49 / texture identity observation. This must **not**
+  synchronously drain under the game's submission lock or synchronously
+  log per Draw.
+- If the ring fills, **only telemetry** is dropped; original Client
+  submission and UID/HRESULT are never blocked, retried, delayed or
+  suppressed. A skipped ordinal and a drop counter fence candidate
+  windows, including the case in which the last lost event was Draw
+  or Reset.
+- Crucially, publisher-owned `exactSnapshot()` tracks successful
+  publications per opcode, logical and *actually observed* wire bytes,
+  actual physical PSCS block bytes, genuine observed HRESULT counts,
+  forced flushes and wait-time samples **before** lossy enqueue. These
+  aggregate counters remain accurate even when event details were lost.
+  Read them only under the original publishing mutex or after the
+  publisher has fully stopped.
+- `concurrentStats()` reports ring accepted/dropped/high-water/backlog
+  without accessing writer-only state. Its multi-atomic snapshot may
+  be approximate during concurrent operation; totals are exact only
+  after the publisher is quiescent and the consumer has drained. A
+  nonzero drop rate invalidates event-level Shader/texture opportunity
+  estimates and frame comparisons, **not** the independent exact
+  publisher-owned command/byte totals.
+- All per-frame/session tags are caller-provided. Neither a Draw nor a
+  Present is automatically treated as a displayed frame. M/S4 must
+  pass the authoritative session, frame number and Reset epoch.
+- Because events cannot carry arbitrary C++ or COM pointers, this
+  recorder does **not** create a cross-process shared-memory lease,
+  x64 pointer channel or new PSCS protocol.
+
+The separate `test_s2_client_capture_ring.cpp` requires original
+UID and optional HRESULT equality after ring transport, 80,000 real
+interleaved producer/consumer operations, forced overflow with dropped
+Draw+Reset, overflow-independent exact counts, a global heap allocation
+trap during the single-threaded publisher segment and the original
+C49 consumer's interpretation. Workflow
+`ipc3-s2-client-audit.yml` now also attempts a genuine 32-bit
+MSVC Client-side compilation alongside Linux x64 GCC and Windows
+native x64 MSVC.
+
+**Remaining proof boundary:** these are test fixtures; a source-only
+compile or local 80k-message simulation is **not** a live game trace.
+Do not claim game FPS improvement, a successful low-overhead observer
+integration or a verified suppressible command rate. M must own any
+real Client hook; S4 must measure the observer's own CPU and drop rate
+and reject a configuration that perturbs existing Direct/Scalar routing.
