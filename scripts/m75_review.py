@@ -15,6 +15,11 @@ _HOST_SPEC = importlib.util.spec_from_file_location(
 _HOST_MODULE = importlib.util.module_from_spec(_HOST_SPEC)
 _HOST_SPEC.loader.exec_module(_HOST_MODULE)
 
+_CAPTURE_SPEC = importlib.util.spec_from_file_location(
+    "m75_presentmon_import", Path(__file__).with_name("m75_presentmon_import.py"))
+_CAPTURE_MODULE = importlib.util.module_from_spec(_CAPTURE_SPEC)
+_CAPTURE_SPEC.loader.exec_module(_CAPTURE_MODULE)
+
 SECTIONS = ("empty", "off", "on")
 FIELDS = ("frame_id", "section", "frame_us")
 SCHEMA = "ldb.m75.input.v1"
@@ -131,12 +136,19 @@ def load_run(run,root):
     # Human-entered route counts are not proof of executed Host commands.
     # Optional raw Host receipt is validated and matched field-by-field.
     host_attestation=None
+    display_provenance=None
+    if run.get("presentmon_provenance"):
+        try:
+            display_provenance=_CAPTURE_MODULE.verify_against_original(run,root)
+        except _CAPTURE_MODULE.InvalidCapture as exc:
+            raise InvalidEvidence("original Presented-frame provenance invalid: "+str(exc)) from exc
     if run.get("host_log"):
         host_path=Path(run["host_log"])
         check(not host_path.is_absolute() and ".." not in host_path.parts,
               "unsafe raw Host log path")
         host_attestation=_HOST_MODULE.validate_attested_route(run, root/host_path)
     return {"host_attestation":host_attestation,
+            "display_provenance":display_provenance,
             "id":run["id"],"pair":run["pair"],"position":run["position"],
             "variant":run["variant"],"purpose":run["purpose"],
             "observer_mode":run["observer_mode"], "capture_source":capture,
@@ -278,6 +290,12 @@ def analyze(manifest,root):
         reasons.append("Present API is not physically presented frame data")
     if any(x["host_attestation"] is None for x in rows):
         reasons.append("missing independently parsed real Host M75 shutdown log")
+    if any(x["display_provenance"] is None for x in rows):
+        reasons.append("missing independently SHA-matched original display-tracked collector")
+    elif any(not x["display_provenance"]["actual_collector_etw_zero_loss_verified"]
+             for x in rows):
+        reasons.append("original display collector has unknown ETW loss status")
+
 
     if any(x["sample_loss"]>.005 for x in rows):
         reasons.append("capture sample loss exceeds 0.5%")
