@@ -22,6 +22,10 @@ Before candidates, measure exclusive old Host scan/snapshot/duplicate-check cost
 
 The accepted default-off M100 prototype must preserve full record, UID, original replies and full framebuffer pixels; source and resource versions/Reset/leases remain valid. In successful eligible Host block, body opcode visits, snapshot rebuilds and scalar replays must all be zero, and DXVK must decode every logical record once (not zero times or repeated). Original buffer ownership through DXVK synchronous consumption; incomplete/malformed tail produces zero preflight side effects. Fail closed on any discrepancy. Native x86 Client→x64 Host→official DXVK261 actual full build is M105, not proven by S4 parsing fixtures.
 
+## Updated M99 genuine-game reference (source limitation)
+
+Main reviewed new same-build original M90 A Client PID 9784, Host PID 2656, NativeScalar=15,527,369, Direct=0 and approximate empty/off/on=220/50/38 FPS. Main separately reviewed C+Shader-v5 session 02011b90-e9ca-4764-8a94-1b7ac1ad214a, Client PID 15208, Host PID 12952, Direct=46,341,429, true M80 v5 summary=24,598,544 and 21,742,885 remaining Direct UNATTRIBUTED, approximate 214/50/37 FPS. Both game sessions share build +1f5d9b but unequal durations (264s vs 681s), no guaranteed same pressure workload/time, no raw physically displayed-frame CSV, and source user ZIPs are private to M. Existing A=200/50/34 was old M86 and must never enter the M99 same-build matrix. User's native DXVK approximate 280/77/58 is an unmatched external reference; 58 vs 37 FPS is NOT evidence that Host can recover that frame-time difference. Current S4 M104 actual game P99 and old scan/snapshot cost remain null.
+
 ## IPC3.0.1 acceptance changes
 
 A slower one-Draw case DOES NOT automatically stop experimentation. A faster 16+ Draw-only case DOES NOT automatically approve it. The crucial missing evidence is the REAL histogram of batches and Draw share specifically for empty, crowd/off, crowd/on, with static vs churn. Full-session mean Draw per batch cannot substitute for crowd/on distribution. Without an original bounded histogram, scene-weighted gain is null. The evaluator prints each independent small/large stratum and percentage of actually covered high-pressure Draws, with unmatched categories explicit and no hallucinated zero.
@@ -30,7 +34,7 @@ First investigate whether removable exclusive Host scan/snapshot/recheck work is
 
 ## Future single M-owned game field gate
 
-M + S4 will reuse M95–M99 original true-screen PresentMon, source PID and unique swapchain, original loss/ETW guards, fixed scene markers, 3 A/A calibration pairs followed by 5 AB/BA matched A/C+v5/prototype comparisons only after M105 native cross-process and resource/pixel checks. Crowd with flashlight ON P99 and >50ms/min are primary. Original game P99/1%Low and input-latency are currently UNKNOWN and must stay null; old M86/M90 screenshots not a same-source test. C exit 0xc0000005 and repeated DXT1 remain separate stability investigations. No additional S4 installation, gameplay request or runtime modification.
+M + S4 will reuse M95–M99 original true-screen PresentMon, source PID and unique swapchain, original loss/ETW guards, fixed scene markers, 3 A/A calibration pairs followed by 5 AB/BA matched A/C+v5/prototype comparisons only after M105 native cross-process and resource/pixel checks. Crowd with flashlight ON P99 and >50ms/min are primary. Original game P99/1%Low and input-latency are currently UNKNOWN and must stay null; the older M86 A belongs to a DIFFERENT build; M99 new A and C+v5 belong to the same M90 source but were not matched in scene/time (264s vs 681s) and have no real displayed-frame series. No such approximate screenshot figure is a controlled P99 performance measurement. C exit 0xc0000005 and repeated DXT1 remain separate stability investigations. No additional S4 installation, gameplay request or runtime modification.
 
 ## Independent executable deliverable
 
