@@ -8,6 +8,12 @@ import json
 import math
 import statistics
 from pathlib import Path
+import importlib.util
+
+_HOST_SPEC = importlib.util.spec_from_file_location(
+    "m75_host_attest", Path(__file__).with_name("m75_host_attest.py"))
+_HOST_MODULE = importlib.util.module_from_spec(_HOST_SPEC)
+_HOST_SPEC.loader.exec_module(_HOST_MODULE)
 
 SECTIONS = ("empty", "off", "on")
 FIELDS = ("frame_id", "section", "frame_us")
@@ -108,7 +114,10 @@ def load_run(run,root):
     check(route["executed_draws"]>0 and
           sum(route[k] for k in keys[:3])==route["executed_draws"] and
           route["duplicate_uid_count"]==0, "route lost, duplicated or replayed Draws")
-    check(route.get("reset_epochs")==[0,1], "reset epoch receipt missing")
+    epochs=route.get("reset_epochs")
+    check(isinstance(epochs,list) and epochs and epochs[0]==0 and
+          epochs==list(range(len(epochs))) and len(epochs)<=17,
+          "reset generations must be a bounded contiguous list starting at zero")
     capture = run["capture_source"]
     check(capture in ("presented_frame","present_api"), "unknown capture source")
     check(type(run["sample_loss_reported"]) is int and run["sample_loss_reported"]>=0,
@@ -119,7 +128,16 @@ def load_run(run,root):
     count=sum(len(x) for x in data.values())
     lost=run["sample_loss_reported"]+gaps
     filename=root/rel
-    return {"id":run["id"],"pair":run["pair"],"position":run["position"],
+    # Human-entered route counts are not proof of executed Host commands.
+    # Optional raw Host receipt is validated and matched field-by-field.
+    host_attestation=None
+    if run.get("host_log"):
+        host_path=Path(run["host_log"])
+        check(not host_path.is_absolute() and ".." not in host_path.parts,
+              "unsafe raw Host log path")
+        host_attestation=_HOST_MODULE.validate_attested_route(run, root/host_path)
+    return {"host_attestation":host_attestation,
+            "id":run["id"],"pair":run["pair"],"position":run["position"],
             "variant":run["variant"],"purpose":run["purpose"],
             "observer_mode":run["observer_mode"], "capture_source":capture,
             "capture_tool":run["capture_tool"], "collector_version":run["collector_version"],
@@ -249,6 +267,9 @@ def analyze(manifest,root):
     if len(pair_results)<5: reasons.append("need >=5 paired AB/BA trials")
     if any(x["capture_source"]!="presented_frame" for x in rows):
         reasons.append("Present API is not physically presented frame data")
+    if any(x["host_attestation"] is None for x in rows):
+        reasons.append("missing independently parsed real Host M75 shutdown log")
+
     if any(x["sample_loss"]>.005 for x in rows):
         reasons.append("capture sample loss exceeds 0.5%")
     if any(not sec["confirmatory_duration"] for x in rows
