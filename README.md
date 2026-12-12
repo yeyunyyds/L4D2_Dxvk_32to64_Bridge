@@ -1,16 +1,16 @@
-# LDB v1.3.7
+# LDB v1.3.8
 
-本版新增默认关闭的 IPC 回复延长等待选项，并让 L4N 菜单和插件元数据使用构建版本。
+正式版接入 C19 PSCS Native 八项高频 D3D9 命令快路径；以高压渲染稳定性为优先目标。收益因设备及 MOD 场景而异，欢迎提交实机对照反馈。
 
-[更新说明](docs/RELEASE-V1.3.7-NOTES.md) · [安装、默认值与回退](docs/RELEASE-V1.3.6.md)
+[本版更新与安装](docs/RELEASE-V1.3.8.md) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/new/choose)
 
 # L4D2 DXVK Bridge
 
-[中文](#chinese) | [English](#english) · [v1.3.7 更新说明](docs/RELEASE-V1.3.7-NOTES.md) · [简明版本记录](LDBREADME.md) · [详细更新历史](CHANGELOG.md)
+[中文](#chinese) | [English](#english) · [v1.3.8 更新说明](docs/RELEASE-V1.3.8.md) · [简明版本记录](LDBREADME.md) · [详细更新历史](CHANGELOG.md)
 
-**当前主线版本：v1.3.7。** 延长 IPC 回复等待默认关闭。默认 C8、Shadow 映射关闭、详细诊断关闭。
+**当前发布版本：v1.3.8。** 默认 C8、Shadow 映射关闭、详细诊断关闭；保留 Native fallback。
 
-[下载 v1.3.7](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.7)：已有安装优先选三件套补丁，保留配置、DXVK、ReShade 和 retention DB。完整包用于首次安装；L4N 插件单独下载。历史附件保持原样。
+[下载 v1.3.8](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.8)：已有安装优先选择三件套补丁，以保留配置、DXVK、ReShade 与 retention DB。完整包仅供首次安装；L4N 菜单插件沿用 v1.3.7，版本没有变化，不另行重包。
 
 开发者参考：[当前技术架构](docs/ARCHITECTURE.md) · [API 与 ABI](docs/API.md) · [配置说明](docs/CONFIGURATION.md)。
 
@@ -21,6 +21,14 @@
 在 Windows《Left 4 Dead 2》的 **32 位游戏进程**中接收 D3D9 调用，通过共享内存和命令队列交给独立 x86/x64 Bridge Host，由 DXVK 转为 Vulkan 渲染。游戏引擎和 Bridge Client 始终是 32 位；x64 Host 提供更大的渲染端地址空间。
 
 桥负责 D3D9 接口、桥接资源、跨进程传输与呈现，以及这些实现引起的问题。它不修改 Source 游戏逻辑、私有对象或任务队列。项目没有显卡厂商白名单，不要求 NVIDIA/RTX，实际支持取决于所选 DXVK、GPU 和驱动。
+
+
+## v1.3.8 的变化
+
+- C19 PSCS Native 八项 D3D9 高频指令快路径；保留 Generic/Upload 回退、UID 顺序与资源生命周期，默认 C8，Host 等待自旋 512。
+- 高模群怪开灯实机同日单次对照显示平均 FPS 35 → 38、1% Low 30 → 34；**收益未经多次严格配对验证，不承诺普遍性能提升**。
+- 退出时异常与 1×1 DXT1 错误目前都不是新版本独有；本版只记录、不修复。后续以用户的实际运行反馈为依据。
+- 参见 [正式更新说明](docs/RELEASE-V1.3.8.md)。
 
 ## v1.3.7 的变化
 
@@ -72,9 +80,9 @@
 
 | Release 文件 | 选择方式 |
 |---|---|
-| `l4d2-bridge-v1.3.7.zip` | 首次安装；包含 Client、x86/x64 Host、官方 DXVK 2.6.1 和默认配置 |
-| `l4d2-bridge-patch-v1.3.7.zip` | 已有安装；只更新三个桥二进制，保留运行配置、后端、ReShade 和 retention DB |
-| `l4d2-bridge-l4n-v1.3.7.zip` | 可选 L4N SDK v2 菜单插件，独立于本体和补丁 |
+| `l4d2-bridge-v1.3.8.zip` | 首次安装；包含 Client、x86/x64 Host、官方 DXVK 2.6.1 和默认配置 |
+| `l4d2-bridge-patch-v1.3.8.zip` | 已有安装；只更新三个桥二进制，保留运行配置、后端、ReShade 和 retention DB |
+| `l4d2-bridge-l4n-v1.3.7.zip` | 兼容 v1.3.8 的既有 L4N SDK v2 插件，沿用旧附件，独立于本体和补丁 |
 | `SHA256SUMS.txt` | 下载文件校验；包内另有二进制 SHA256 和构建记录 |
 
 1. 完全退出游戏与所有 Host，备份 `bin/dxvk_d3d9.dll` 和 `bin/.l4d2bridge/`。已有用户优先使用补丁包，完整包会覆盖同路径默认配置与 DXVK。
