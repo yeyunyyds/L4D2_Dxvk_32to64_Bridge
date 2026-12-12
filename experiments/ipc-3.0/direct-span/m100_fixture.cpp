@@ -122,4 +122,5 @@ int main(int argc,char**argv) {
   }
   std::printf("M100_ABI_FIXTURE_PASS bytes=%zu records=6 lane=%u ",v.size(),Lane);
   std::printf("fnv1a=%08x\n",fnv1a(v.data()+80,224));
+  return 0;
 }
