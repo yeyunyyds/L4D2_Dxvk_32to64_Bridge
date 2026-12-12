@@ -66,6 +66,21 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(p["barriers_by_reason"]["DrawRectPatch"],1)
         self.assertEqual(p["barriers_by_reason"]["DrawTriPatch"],1)
 
+    def test_impossible_direct_routes_are_rejected_not_counted(self):
+        rejected=[
+            event(1,131,route="direct"),
+            event(1,132,route="direct"),
+            event(1,163,route="direct"),
+            event(1,164,route="direct"),
+            event(1,105,route="direct"),
+            event(1,129,route="direct",preflight_ok=False),
+            event(1,130,route="direct",preflight_ok=False),
+        ]
+        for row in rejected:
+            with self.subTest(row=row),self.assertRaisesRegex(
+                    ValueError,"direct route incompatible"):
+                analyze(records([row]))
+
     def test_unrouted_drawup_does_not_inflate_direct_share(self):
         out=analyze(records([event(1,129,route="direct"),event(2,131)]))
         self.assertEqual(out["draws"],2)
