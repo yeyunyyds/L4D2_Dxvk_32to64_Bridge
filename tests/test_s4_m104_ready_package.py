@@ -88,7 +88,7 @@ class ReadyModule(unittest.TestCase):
         bad=Path(self.tmp.name)/"mutated-pin.zip"
         with zipfile.ZipFile(bad,"w",zipfile.ZIP_DEFLATED) as z:
             for name,payload in sorted(parts.items()):z.writestr(name,payload)
-        with self.assertRaisesRegex(module.InvalidModule,"source-pin"):
+        with self.assertRaisesRegex(module.InvalidModule,"source pin changed"):
             module.verify(bad,self.checkout)
 
     def test_new_unknown_file_is_refused(self):
