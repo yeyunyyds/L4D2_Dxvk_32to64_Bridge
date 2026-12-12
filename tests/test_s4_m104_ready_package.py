@@ -34,8 +34,8 @@ class ReadyModule(unittest.TestCase):
 
     def test_real_m100_original_header_and_golden_verified_before_build(self):
         self.assertTrue(self.report["actual_original_M100_files_rechecked"])
-        self.assertEqual(6,self.report["member_count"])
-        self.assertEqual(5,self.report["payload_digest_count"])
+        self.assertEqual(8,self.report["member_count"])
+        self.assertEqual(7,self.report["payload_digest_count"])
         self.assertIsNone(self.report["actual_game_performance_P99"])
 
     def test_run_imports_as_one_complete_source_locked_folder(self):
@@ -43,16 +43,22 @@ class ReadyModule(unittest.TestCase):
             names=archive.namelist()
             self.assertIn(module.RUN,names)
             self.assertIn(module.PLAN,names)
+            self.assertIn(module.PHASE_RUN,names)
+            self.assertIn(module.PHASE_PLAN,names)
+            self.assertEqual(json.loads(archive.read(module.PHASE_PLAN)),
+                             __import__("s4_m104_variant_pairs").protocol())
             self.assertIn(module.PIN,names)
-            self.assertEqual(6,len(names))
+            self.assertEqual(8,len(names))
             self.assertFalse(any(name.endswith((".exe",".dll",".lib",".h"))
                                  for name in names))
             self.assertEqual(archive.read(module.RUN),
                    (ROOT/"scripts/s4_m104_cost_gate.py").read_bytes())
+            self.assertEqual(archive.read(module.PHASE_RUN),
+                   (ROOT/"scripts/s4_m104_variant_pairs.py").read_bytes())
 
     def test_all_original_module_source_hashes_checked(self):
         verify=module.verify(self.path,self.checkout)
-        self.assertEqual(6,verify["member_count"])
+        self.assertEqual(8,verify["member_count"])
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),
                          verify["module_zip_sha256"])
 
@@ -109,6 +115,19 @@ class ReadyModule(unittest.TestCase):
                 report=json.loads(dest.read_text(encoding="utf-8"))
                 self.assertIsNone(report.get("already_observed_game_P99"))
                 self.assertTrue(dest.exists())
+
+    def test_phase2_extracted_cli_and_tamper_refusal(self):
+        with zipfile.ZipFile(self.path) as z, tempfile.TemporaryDirectory() as td:
+            z.extractall(td)
+            output=Path(td)/"P2-M105-PLAN.json"
+            cmd=[sys.executable,str(Path(td)/module.PHASE_RUN),
+                 "preregister","--out",str(output)]
+            report=subprocess.run(cmd,capture_output=True,text=True,timeout=20)
+            self.assertEqual(0,report.returncode,report.stderr)
+            self.assertTrue(json.loads(output.read_text())["original_m105_V2_full_raster_path_currently_fixture_not_game"])
+        bad=self.edited_archive(module.PHASE_RUN,b"print('substituted')")
+        with self.assertRaisesRegex(module.InvalidModule,"digest"):
+            module.verify(bad,self.checkout)
 
     def test_build_existing_module_fails_without_overwriting(self):
         digest=self.path.read_bytes()
