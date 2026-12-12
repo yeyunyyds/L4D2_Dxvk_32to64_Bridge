@@ -75,18 +75,22 @@ void m80CompilePixelShader(IDirect3DDevice9* device,
       return tex2D(texSampler,float2(0.25,0.25)) * diffuse * tint;
     }
   )";
-  Com<ID3DBlob> code,errors;
-  HRESULT hr=compile(source,sizeof(source)-1,"m80-real-paired-shader",
-     nullptr,nullptr,"main","ps_3_0",
-     D3DCOMPILE_OPTIMIZATION_LEVEL3,0,code.out(),errors.out());
-  if(FAILED(hr) && errors.p)
-    std::fprintf(stderr,"M80_HLSL_ERROR %.*s\n",
-        static_cast<int>(errors->GetBufferSize()),
-        static_cast<const char*>(errors->GetBufferPointer()));
-  checked(hr,"M80 real PixelShader HLSL compilation");
-  checked(device->CreatePixelShader(
-      static_cast<const DWORD*>(code.p->GetBufferPointer()),
-      output.out()),"M80 actual D3D9 PixelShader creation");
+  {
+    // The returned D3DBlob has a COM Release vtable in d3dcompiler_47.dll.
+    // Release all Blob objects BEFORE allowing FreeLibrary to unload it.
+    Com<ID3DBlob> code,errors;
+    HRESULT hr=compile(source,sizeof(source)-1,"m80-real-paired-shader",
+       nullptr,nullptr,"main","ps_3_0",
+       D3DCOMPILE_OPTIMIZATION_LEVEL3,0,code.out(),errors.out());
+    if(FAILED(hr) && errors.p)
+      std::fprintf(stderr,"M80_HLSL_ERROR %.*s\n",
+          static_cast<int>(errors->GetBufferSize()),
+          static_cast<const char*>(errors->GetBufferPointer()));
+    checked(hr,"M80 real PixelShader HLSL compilation");
+    checked(device->CreatePixelShader(
+        static_cast<const DWORD*>(code.p->GetBufferPointer()),
+        output.out()),"M80 actual D3D9 PixelShader creation");
+  }
   FreeLibrary(module);
 }
 struct PixelResult {unsigned colored=0;std::uint64_t hash=14695981039346656037ull;};

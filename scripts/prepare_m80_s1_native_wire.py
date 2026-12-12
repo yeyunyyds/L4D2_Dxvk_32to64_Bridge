@@ -198,17 +198,26 @@ def main():
         s=once(s,'#include "ipc_full/m78_field_profile.h"',
                '#include "ipc_full/m78_field_profile.h"\n'
                '#include "ipc_full/m80_native_shader_wire.h"')
+        # Preserve the original tiny NativeScalar scratch for every ordinary
+        # Draw. Only variable-length F constants require a larger copy, and
+        # only after the strict M80 length+range preflight passed.
         s=once(s,"uint32_t a[6];std::memcpy(a,body,h.bytes);",
-               "uint32_t a[64]{};std::memcpy(a,body,h.bytes);")
+               """uint32_t a[6];
+      if(h.bytes<=sizeof(a))std::memcpy(a,body,h.bytes);
+      else {
+        if(!ldb_m80::valid(h.opcode,body,h.bytes))return false;
+        std::memcpy(a,body,8); // StartRegister + Count only.
+      }""")
         seam="} else if(command==Commands::IDirect3DDevice9Ex_DrawPrimitive) {"
         fallback=r""" } else if(command==Commands::IDirect3DDevice9Ex_SetVertexShaderConstantF ||
                    command==Commands::IDirect3DDevice9Ex_SetPixelShaderConstantF) {
         if(!ldb_m80::valid(h.opcode,body,h.bytes))return false;
-        const float* values=reinterpret_cast<const float*>(a+2);
+        std::array<float,4*ldb_m80::MaxVec> values{};
+        std::memcpy(values.data(),body+8,16*a[1]);
         hr=l4d2_api_wait::backend([&]() {
           return command==Commands::IDirect3DDevice9Ex_SetVertexShaderConstantF
-            ? device->SetVertexShaderConstantF(a[0],values,a[1])
-            : device->SetPixelShaderConstantF(a[0],values,a[1]);
+            ? device->SetVertexShaderConstantF(a[0],values.data(),a[1])
+            : device->SetPixelShaderConstantF(a[0],values.data(),a[1]);
         });
       """
         s=once(s,seam,fallback+seam)
