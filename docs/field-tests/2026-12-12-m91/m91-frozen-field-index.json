@@ -1,0 +1,235 @@
+{
+  "schema": "ldb.ipc3.m91.field-evidence.v1",
+  "captured_utc": "2026-12-12",
+  "central_task": "issue-20#issuecomment-7650516061",
+  "source_of_truth": "original user-uploaded five ZIP archives; no raw logs in repository",
+  "frozen_m90": {
+    "branch": "research/ipc3-m90-quiet-field-261",
+    "commit": "5bee70c15811ba34902cd83eaec3d8dbd329a0cf",
+    "source_m88": "19ba6bd261cfdb4b1364b2c1bf1c7a13a6b8345d",
+    "ci_run": 48964711709,
+    "artifact_id": 16613191354,
+    "inner_zip_sha256": "f3246e7e8fbf2312119135060be6c96ae8df5e9d8c354376349ddb9e06c74585",
+    "official_dxvk261_sha256": "21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86",
+    "default_a": true,
+    "gameplay_previously_unverified": true
+  },
+  "sessions": [
+    {
+      "id": "78bd2c59-3127-4d32-8671-f444f93e9baa",
+      "archive": "L4D2BridgeLogs (3).zip",
+      "archive_sha256": "952b0ff9914b57655c68514a45696667b032ac64a913862b8bcb782e3ba15f3d",
+      "build_id": "ldb-pscs-c53-host+9d5167ec39e2df3b",
+      "series": "M86",
+      "profile": "A",
+      "shader_v5": false,
+      "client_pid": 18772,
+      "host_pid": 2616,
+      "direct_draws": 0,
+      "native_scalar_draws": 2167034,
+      "generic_scalar_draws": 0,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 0,
+      "create_texture_dxt1_invalidcall_count": 0,
+      "client_av_dump_present": false,
+      "game_observation": "first_map_entry_crash_user_reported_kernelbase_offset_unknown",
+      "fps": null
+    },
+    {
+      "id": "6e63076e-e826-4910-adcd-010e1e315e54",
+      "archive": "L4D2BridgeLogs (3).zip",
+      "archive_sha256": "952b0ff9914b57655c68514a45696667b032ac64a913862b8bcb782e3ba15f3d",
+      "build_id": "ldb-pscs-c53-host+9d5167ec39e2df3b",
+      "series": "M86",
+      "profile": "A",
+      "shader_v5": false,
+      "client_pid": 25596,
+      "host_pid": 11372,
+      "direct_draws": 0,
+      "native_scalar_draws": 8751157,
+      "generic_scalar_draws": 0,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 0,
+      "create_texture_dxt1_invalidcall_count": 1,
+      "client_av_dump_present": false,
+      "game_observation": "A_completed_brief_play",
+      "fps": {
+        "empty": 200,
+        "horde_off": 50,
+        "horde_on": 34
+      }
+    },
+    {
+      "id": "8a52f60e-9534-4e6d-8e3c-fdccde642b95",
+      "archive": "8a52f60e-9534-4e6d-8e3c-fdccde642b95.zip",
+      "archive_sha256": "7ed0898231b22769897c71c6edb68c3d789610c9f2d333578a04ed9963fe0e66",
+      "build_id": "ldb-pscs-c53-host+9d5167ec39e2df3b",
+      "series": "M86",
+      "profile": "C",
+      "shader_v5": false,
+      "client_pid": 15704,
+      "host_pid": 26652,
+      "direct_draws": 3554235,
+      "native_scalar_draws": 0,
+      "generic_scalar_draws": 9099,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 1115489,
+      "create_texture_dxt1_invalidcall_count": 1,
+      "client_av_dump_present": false,
+      "game_observation": "C_compatibility_with_serious_timed_logging",
+      "fps": {
+        "empty": 100,
+        "horde_off": 10,
+        "horde_on": 5
+      }
+    },
+    {
+      "id": "3544ea92-2539-44dd-8344-894045941be4",
+      "archive": "3544ea92-2539-44dd-8344-894045941be4.zip",
+      "archive_sha256": "d98abb68e5f58dee1341d2ed01177105848b689175032e1c097f1e8890271645",
+      "build_id": "ldb-pscs-c53-host+9d5167ec39e2df3b",
+      "series": "M86",
+      "profile": "C",
+      "shader_v5": true,
+      "client_pid": 5752,
+      "host_pid": 26320,
+      "direct_draws": 4318382,
+      "native_scalar_draws": 0,
+      "generic_scalar_draws": 157,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 837869,
+      "create_texture_dxt1_invalidcall_count": 1,
+      "client_av_dump_present": true,
+      "client_av": {
+        "exception_code": "0xc0000005",
+        "access": "execute",
+        "fault_target": "0x000104b0",
+        "module": "unknown",
+        "stack_contains": [
+          "necola.dll+0x1512d1",
+          "necola.dll+0x1513b3"
+        ],
+        "cause_established": false
+      },
+      "game_observation": "v5_old_hotlog_with_teardown_av",
+      "fps": {
+        "empty": 120,
+        "horde_off": 40,
+        "horde_on": 8
+      }
+    },
+    {
+      "id": "5bc02b8e-5c84-4f88-a0ca-02ddab0f0a4a",
+      "archive": "5bc02b8e-5c84-4f88-a0ca-02ddab0f0a4a.zip",
+      "archive_sha256": "aaab1d8c4df9956bff2e1b9971d825ac53f60560b2ce98d06fad1382b0784461",
+      "build_id": "ldb-pscs-c53-host+1f5d9b3893edf05b",
+      "series": "M90",
+      "profile": "C",
+      "shader_v5": false,
+      "client_pid": 24888,
+      "host_pid": 25912,
+      "direct_draws": 28590632,
+      "native_scalar_draws": 0,
+      "generic_scalar_draws": 108559,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 0,
+      "create_texture_dxt1_invalidcall_count": 1,
+      "client_av_dump_present": true,
+      "client_av": {
+        "exception_code": "0xc0000005",
+        "access": "execute",
+        "fault_target": "0x000104b0",
+        "module": "unknown",
+        "stack_contains": [
+          "necola.dll+0x1512d1",
+          "necola.dll+0x1513b3"
+        ],
+        "cause_established": false
+      },
+      "game_observation": "C_no_hotlog_with_teardown_av_after_host_close",
+      "fps": {
+        "empty": 177,
+        "horde_off": 46,
+        "horde_on": 33
+      }
+    },
+    {
+      "id": "cf32e3d5-340a-4afe-bd14-86947f485246",
+      "archive": "cf32e3d5-340a-4afe-bd14-86947f485246.zip",
+      "archive_sha256": "4f344b867e9457cd838a001cc311365081dd1d464830c72d1c71b8de29bf9fa2",
+      "build_id": "ldb-pscs-c53-host+1f5d9b3893edf05b",
+      "series": "M90",
+      "profile": "C",
+      "shader_v5": true,
+      "client_pid": 26528,
+      "host_pid": 19044,
+      "direct_draws": 20198034,
+      "native_scalar_draws": 0,
+      "generic_scalar_draws": 7514,
+      "duplicate_uid_count": 0,
+      "reset_count": 1,
+      "hotlog_m74_count": 0,
+      "create_texture_dxt1_invalidcall_count": 1,
+      "client_av_dump_present": false,
+      "m80_v5_direct_draws": 11194597,
+      "m80_v5_constant_records": 25347883,
+      "game_observation": "v5_no_hotlog_clean_client_host_shutdown_reported",
+      "fps": {
+        "empty": 201,
+        "horde_off": 51,
+        "horde_on": 37
+      }
+    }
+  ],
+  "metrics": {
+    "type": "user_approximate_in_game_fps",
+    "presentmon_displayed_p99_ms": null,
+    "over_50ms_per_min": null,
+    "frames_paired": null,
+    "matched_m90_a_game_session_available": false,
+    "controlled_same_scene_replicates": 0,
+    "performance_gain_validated": false
+  },
+  "risks": [
+    {
+      "code": "MAP_ENTRY_A_M86",
+      "status": "open",
+      "source": "user report first A map entry crash; no faulting stack available",
+      "root_cause": null,
+      "workstream": "M91 stability only"
+    },
+    {
+      "code": "CLIENT_TEARDOWN_AV",
+      "status": "open",
+      "source": "two distinct game ZIP exception-client.txt; execute AV at 0x104b0 after Host session",
+      "root_cause": null,
+      "workstream": "M91 separate teardown"
+    },
+    {
+      "code": "DXT1_1X1_INVALIDCALL",
+      "status": "open",
+      "source": "repeated Host CreateTexture 1x1 format 0x31545844 HRESULT 0x8876086c",
+      "root_cause": null,
+      "workstream": "M91 compatibility"
+    },
+    {
+      "code": "C63_UPLOAD_ZERO",
+      "status": "observed_not_causally_attributed",
+      "source": "M90 C/v5 0 completed C63 batches, not zero all DXVK uploads",
+      "root_cause": null,
+      "workstream": "S3 attribution"
+    }
+  ],
+  "caveats": [
+    "Only reported FPS; no PresentMon raw CSV or scene boundaries.",
+    "Original M86 A must NOT be compared as a matched-binary M90 A.",
+    "M90 true C game typed v4 route not observed: M85 route audit disabled during timing; Direct count alone is not v4 proof.",
+    "Do not infer causes from stack module inventory, CreateTexture HRESULT alone or client report absence.",
+    "All archive full contents remain local and are NOT committed to GitHub."
+  ]
+}
