@@ -114,6 +114,13 @@ void render(HMODULE module){
       GetProcAddress(module,"LdbDxvkQueryShaderTextureDrawBatchV5"));
   require(queryV5!=nullptr,"M94 real DXVK v5 export missing");
   const auto v5=queryV5(ldb_s1v5::Abi,ldb_s1v5::Fingerprint);
+  using M94Control=uint32_t(__cdecl*)(uint32_t,uint32_t);
+  const auto control=reinterpret_cast<M94Control>(
+      GetProcAddress(module,"LdbDxvkM94IdentityReuseControlV1"));
+  require(control!=nullptr,"M94 isolated v5 default-off control export missing");
+  require(control(0u,0u)==0u,"M94 v5 identity hoist must default OFF");
+  require(control(1u,2u)==0xffffffffu && control(0u,0u)==0u,
+          "M94 rejected invalid mode changed default");
   require(ldb_s1v5::compatible(v5),"M94 DXVK shader-v5 ABI mismatch");
   auto factory=reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
       GetProcAddress(module,"Direct3DCreate9"));
@@ -275,7 +282,9 @@ void render(HMODULE module){
           return k.QuadPart+u.QuadPart; // 100 ns units, not QPC wall time
         };
         const char* workloadName[2]={"static","churn"};
-        const char* modeName[5]={"scalar10","v4direct10","v5direct10","v4direct80","v5direct80"};
+        const char* modeName[7]={"scalar10","v4direct10","v5direct10",
+                                 "v4direct80","v5direct80",
+                                 "v5reuse10","v5reuse80"};
         std::array<ldb_c61::PerRecordResult,128> batchResults{};
         std::vector<uint32_t> staticLastPixel;
         for(uint32_t workload=0;workload<2;++workload) {
@@ -312,14 +321,16 @@ void render(HMODULE module){
           }
           std::vector<uint32_t> reference;
           for(int pair=-1;pair<6;++pair) {
-            for(uint32_t ordinal=0;ordinal<5;++ordinal) {
-              const uint32_t mode=(pair%2==0)?ordinal:4-ordinal;
+            for(uint32_t ordinal=0;ordinal<7;++ordinal) {
+              const uint32_t mode=(pair%2==0)?ordinal:6-ordinal;
               checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
                 "v4 cost clear");
               auto totalStart=ticks();
               checked(d->BeginScene(),"v4 cost scene begin");
               auto submitStart=ticks();
               auto cpuStart=threadCpuTicks();
+              require(control(1u,mode>=5u?1u:0u)==(mode>=5u?1u:0u),
+                      "M94 could not set requested hoist mode");
               if(mode==0) {
                 for(uint32_t k=0;k<Draws;++k) {
                   auto* chosen=workload&&(k&1)?alt.p:texture.p;
@@ -336,7 +347,7 @@ void render(HMODULE module){
                   checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
                     "scalar Draw");
                 }
-              } else if(mode==1 || mode==2) {
+              } else if(mode==1 || mode==2 || mode==5) {
                 for(uint32_t k=0;k<Draws;++k) {
                   const auto& packet=individual[k];
                   uint32_t executed=0;
@@ -377,12 +388,14 @@ void render(HMODULE module){
               std::printf(
                 "S1_M94_COMMON workload=%s pair=%d mode=%s draw=128 records=1280 batches=%u refs=4 thread_cpu_us=%.3f submit_us=%.3f wall_us=%.3f pixel_equal=1\n",
                 workloadName[workload],pair,modeName[mode],
-                mode<=2?128u:16u,
+                mode<=2||mode==5?128u:16u,
                 double(cpuEnd-cpuStart)/10.0,
                 micros(submitStart,submitEnd),micros(totalStart,totalEnd));
             }
           }
           if(workload==0)staticLastPixel=reference;
+          require(control(1u,0u)==0u && control(0u,0u)==0u,
+                  "M94 receiver test switch failed to restore default");
         }
       }
       // Wrong typed texture kind must reject before any state change.
