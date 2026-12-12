@@ -38,6 +38,25 @@ def fixture(drop=None,modify=None):
     return "".join(parts)
 
 class ReviewTests(unittest.TestCase):
+    def test_churn_workload_is_explicit_and_isolated(self):
+        churn=fixture().replace("scope=x64_local_only\\n",
+            "scope=x64_local_only workload=churn\\n").replace(
+            "scope=x64_only_no_game_fps_no_ipc\\n",
+            "scope=x64_only_no_game_fps_no_ipc workload=churn\\n")
+        report=audit(churn,workload="churn")
+        self.assertEqual(report["workload_kind"],"churn")
+        self.assertTrue(report["workload"]
+                        ["every_other_draw_changes_texture_vs_ps"])
+        self.assertEqual(len(report["samples"]),18)
+        for text,kind in ((churn,"static"),(fixture(),"churn")):
+            with self.subTest(kind=kind),self.assertRaisesRegex(
+                    ValueError,"mislabeled static/churn"):
+                audit(text,workload=kind)
+        mixed=churn.replace("scope=x64_local_only workload=churn",
+             "scope=x64_local_only",1)
+        with self.assertRaisesRegex(ValueError,"mislabeled static/churn"):
+            audit(mixed,workload="churn")
+
     def test_all_eighteen_real_shape_samples(self):
         report=audit(fixture())
         self.assertEqual(len(report["samples"]),18)
