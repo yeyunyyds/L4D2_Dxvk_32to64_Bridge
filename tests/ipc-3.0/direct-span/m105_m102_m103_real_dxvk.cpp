@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: MIT
+// Real independent official-DXVK261 Vulkan raster test of original M100 304B.
+// Tests observable VB/IB/nonnull UV texture, VS/PS floats, Draw, full pixels,
+// typed S3 x64 pin adapter, entire tail bad and stale resource fail-closed.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d9.h>
+#include <d3dcompiler.h>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
+#include "m103_dxvk_receiver.h"
+#include "m102_registry.h"
+namespace {
+void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
+void checked(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(msg);}
+template<class T> struct Com {
+  T* p=nullptr;T** out(){return &p;}T* operator->()const{return p;}
+  ~Com(){if(p)p->Release();}
+  Com(const Com&)=delete;Com&operator=(const Com&)=delete;Com()=default;
+};
+struct Vertex {float pos[4];float color[4];};
+constexpr uint32_t Side=128;
+constexpr D3DCOLOR Background=0xff020406;
+constexpr Vertex Vertices[]={
+  {{-.85f,-.85f,.5f,1.f},{.9f,.8f,.8f,1.f}},
+  {{-.10f, .85f,.5f,1.f},{.8f,1.f,.8f,1.f}},
+  {{ .85f,-.85f,.5f,1.f},{.8f,.8f,1.f,1.f}}
+};
+constexpr uint16_t Indices[]={0,1,2};
+constexpr char VS[]=
+  "struct In{float4 p:POSITION0;float4 c:COLOR0;};"
+  "struct Out{float4 p:POSITION0;float4 c:COLOR0;float2 uv:TEXCOORD0;};"
+  "float4 v:register(c3);"
+  "Out main(In i){Out o;o.p=i.p+float4(v.xy*.02,0,0);"
+  "o.c=i.c;o.uv=float2((i.p.x+1)*.5,(1-i.p.y)*.5);return o;}";
+constexpr char PS[]=
+  "sampler2D tx:register(s0);float4 tint:register(c5);"
+  "float4 main(float4 c:COLOR0,float2 uv:TEXCOORD0):COLOR0"
+  "{return tex2D(tx,uv)*c*tint;}";
+using Compiler=decltype(&D3DCompile);
+std::vector<uint8_t> readGolden(const wchar_t* path){
+  FILE* f=nullptr;require(_wfopen_s(&f,path,L"rb")==0 && f,"open original 304B golden");
+  std::vector<uint8_t> out;
+  uint8_t buffer[512]{};
+  size_t n=std::fread(buffer,1,sizeof(buffer),f);
+  std::fclose(f);
+  out.assign(buffer,buffer+n);
+  require(out.size()==304,"M100 exact golden length drift");
+  return out;
+}
+void upload(IDirect3DVertexBuffer9* vb){
+  void* raw=nullptr;checked(vb->Lock(0,0,&raw,0),"vb Lock");
+  std::memcpy(raw,Vertices,sizeof(Vertices));checked(vb->Unlock(),"vb Unlock");
+}
+void upload(IDirect3DIndexBuffer9* ib){
+  void* raw=nullptr;checked(ib->Lock(0,0,&raw,0),"ib Lock");
+  std::memcpy(raw,Indices,sizeof(Indices));checked(ib->Unlock(),"ib Unlock");
+}
+void upload(IDirect3DTexture9* tex,bool other){
+  D3DLOCKED_RECT locked{};
+  checked(tex->LockRect(0,&locked,nullptr,D3DLOCK_DISCARD),"tex LockRect");
+  for(int y=0;y<2;++y){
+    auto* pixels=reinterpret_cast<uint32_t*>(
+          static_cast<uint8_t*>(locked.pBits)+locked.Pitch*y);
+    for(int x=0;x<2;++x)
+      pixels[x]=other?(((x+y)&1)?0xff17d05au:0xffd02b70u):
+                      (((x+y)&1)?0xff3270ddu:0xffdd4832u);
+  }
+  checked(tex->UnlockRect(0),"tex UnlockRect");
+}
+std::vector<uint32_t> pixels(IDirect3DDevice9* dev,IDirect3DSurface9* rt,
+                              IDirect3DSurface9* memory){
+  checked(dev->GetRenderTargetData(rt,memory),"GetRenderTargetData");
+  D3DLOCKED_RECT row{};checked(memory->LockRect(&row,nullptr,D3DLOCK_READONLY),
+                              "RT Lock");
+  std::vector<uint32_t> pix(Side*Side);
+  for(unsigned y=0;y<Side;++y)
+    std::memcpy(pix.data()+y*Side,
+       static_cast<const uint8_t*>(row.pBits)+row.Pitch*y,Side*4);
+  checked(memory->UnlockRect(),"RT Unlock");
+  return pix;
+}
+void compile(Compiler fn,const char* source,const char* shader,
+             Com<ID3DBlob>& output){
+  Com<ID3DBlob> err;
+  HRESULT hr=fn(source,std::strlen(source),"m103-public-test",
+      nullptr,nullptr,"main",shader,D3DCOMPILE_OPTIMIZATION_LEVEL3,
+      0,output.out(),err.out());
+  if(FAILED(hr)&&err.p)
+    std::fprintf(stderr,"M103_HLSL_ERROR %.*s\n",
+       static_cast<int>(err->GetBufferSize()),
+       static_cast<const char*>(err->GetBufferPointer()));
+  checked(hr,"M103 real HLSL");
+}
+// The original S3 M102 *compiled* registry is used, not the S1 fake map.
+// The x64 native COM objects are held until the synchronous DXVK receiver
+// relinquishes its Pins; GPU refs remain owned by DXVK D3D9 itself.
+void s3AddRef(void* p) noexcept { static_cast<IUnknown*>(p)->AddRef(); }
+void s3Release(void* p) noexcept { static_cast<IUnknown*>(p)->Release(); }
+struct Registered {
+  ldb_m100::ResourceToken token;
+  IUnknown* object;
+};
+struct RegistryState {
+  std::array<Registered,3> entries{};
+  ldb_m102::Registry table{2,ldb_m102::Refs{s3AddRef,s3Release}};
+  std::array<ldb_m102::Pin,ldb_m100::MaxRecords> activePins{};
+  std::array<IUnknown*,ldb_m100::MaxRecords> returned{};
+  uint32_t resolves=0,releases=0,rejects=0,issued=0;
+};
+bool __cdecl resolve(void* context,const ldb_m100::ResourceToken* token,
+                     IDirect3DDevice9*,IUnknown** out) {
+  auto& s=*static_cast<RegistryState*>(context);
+  if(!out || !token)return false;
+  *out=nullptr;
+  if(s.issued>=s.activePins.size())return false;
+  const uint32_t at=s.issued++;
+  if(s.table.acquire(*token,s.activePins[at])!=ldb_m102::Status::Ok) {
+    ++s.rejects;return false;
+  }
+  auto* resource=static_cast<IUnknown*>(s.activePins[at].get());
+  if(!resource){s.activePins[at].release();++s.rejects;return false;}
+  resource->AddRef();s.returned[at]=resource;
+  *out=resource;++s.resolves;return true;
+}
+void __cdecl release(void* context,IUnknown* ref) {
+  auto& s=*static_cast<RegistryState*>(context);
+  require(ref!=nullptr,"M105 M102 release null");
+  for(uint32_t i=0;i<s.issued;++i) {
+    if(s.returned[i]!=ref)continue;
+    s.returned[i]=nullptr;
+    s.activePins[i].release();
+    ref->Release();
+    ++s.releases;
+    return;
+  }
+  require(false,"M105 M102 unmatched native COM release");
+}
+void run(HMODULE module,std::vector<uint8_t> packet) {
+  using namespace ldb_m100;
+  auto* query=reinterpret_cast<ldb_s1m103::Query>(
+     GetProcAddress(module,"LdbDxvkM103QueryDirectSpanReceiverV1"));
+  require(query!=nullptr,"M103 real DXVK x64 export absent");
+  const auto* recv=query(ldb_s1m103::NativeAbi,ldb_s1m103::Fingerprint);
+  require(ldb_s1m103::compatible(recv),"M103 receiver ABI drift");
+  require(query(9,ldb_s1m103::Fingerprint)==nullptr,"M103 bad ABI accepted");
+  auto* factory=reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
+     GetProcAddress(module,"Direct3DCreate9"));
+  require(factory!=nullptr,"DXVK factory absent");
+  HMODULE d3dCompiler=LoadLibraryW(L"d3dcompiler_47.dll");
+  require(d3dCompiler!=nullptr,"d3dcompiler_47.dll absent");
+  Compiler compiler=reinterpret_cast<Compiler>(
+     GetProcAddress(d3dCompiler,"D3DCompile"));
+  require(compiler!=nullptr,"D3DCompile absent");
+  HWND window=CreateWindowW(L"STATIC",L"M103 official DXVK direct span",
+     WS_OVERLAPPEDWINDOW,0,0,Side,Side,nullptr,nullptr,
+     GetModuleHandleW(nullptr),nullptr);
+  require(window!=nullptr,"fixture window");
+  ShowWindow(window,SW_SHOW);
+  {
+    Com<ID3DBlob> vcode,pcode;
+    compile(compiler,VS,"vs_3_0",vcode);
+    compile(compiler,PS,"ps_3_0",pcode);
+    Com<IDirect3D9> api;
+    api.p=factory(D3D_SDK_VERSION);require(api.p!=nullptr,"actual DXVK D3D9");
+    D3DPRESENT_PARAMETERS pp{};
+    pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+    pp.hDeviceWindow=window;pp.BackBufferWidth=Side;
+    pp.BackBufferHeight=Side;pp.BackBufferFormat=D3DFMT_A8R8G8B8;
+    pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
+    Com<IDirect3DDevice9> d;
+    checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,window,
+      D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,d.out()),"real DXVK CreateDevice");
+    Com<IDirect3DSurface9> rt,readback;
+    checked(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
+      D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),"RT create");
+    checked(d->CreateOffscreenPlainSurface(Side,Side,D3DFMT_A8R8G8B8,
+      D3DPOOL_SYSTEMMEM,readback.out(),nullptr),"readback create");
+    checked(d->SetRenderTarget(0,rt.p),"bind RT");
+    const D3DVERTEXELEMENT9 elements[]{
+      {0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
+      {0,16,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},
+      D3DDECL_END()
+    };
+    Com<IDirect3DVertexDeclaration9> decl;
+    checked(d->CreateVertexDeclaration(elements,decl.out()),"create decl");
+    checked(d->SetVertexDeclaration(decl.p),"bind decl");
+    Com<IDirect3DVertexBuffer9> vb;
+    Com<IDirect3DIndexBuffer9> ib;
+    Com<IDirect3DTexture9> tx,alternate;
+    Com<IDirect3DVertexShader9> vs;
+    Com<IDirect3DPixelShader9> ps;
+    checked(d->CreateVertexBuffer(sizeof(Vertices),0,0,D3DPOOL_DEFAULT,
+       vb.out(),nullptr),"VB create");
+    checked(d->CreateIndexBuffer(sizeof(Indices),0,D3DFMT_INDEX16,
+       D3DPOOL_DEFAULT,ib.out(),nullptr),"IB create");
+    checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
+       D3DPOOL_DEFAULT,tx.out(),nullptr),"texture create");
+    checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
+       D3DPOOL_DEFAULT,alternate.out(),nullptr),"alt texture create");
+    checked(d->CreateVertexShader(reinterpret_cast<const DWORD*>(
+       vcode->GetBufferPointer()),vs.out()),"VS create");
+    checked(d->CreatePixelShader(reinterpret_cast<const DWORD*>(
+       pcode->GetBufferPointer()),ps.out()),"PS create");
+    upload(vb.p);upload(ib.p);upload(tx.p,false);upload(alternate.p,true);
+    RegistryState state{};
+    state.entries={{Registered{{7,3,2,uint16_t(Kind::VertexBuffer),0},vb.p},
+                    Registered{{8,2,2,uint16_t(Kind::IndexBuffer),0},ib.p},
+                    Registered{{9,5,2,uint16_t(Kind::Texture2D),0},tx.p}}};
+    for(const auto& entry:state.entries)
+      require(state.table.registerExact(entry.token,entry.object)==ldb_m102::Status::Ok,
+              "M105 original S3 registry must accept actual native DXVK COM object");
+    ldb_s1m103::Registry registry{sizeof(registry),0,&state,&resolve,&release};
+    BlockHeader expected{};std::memcpy(&expected,packet.data(),sizeof(expected));
+    std::array<ldb_s1m103::RecordResult,64> results{};
+    const float a[4]{1.f,2.f,3.f,4.f};
+    const float b[4]{.5f,.25f,0.f,1.f};
+    const float wrong[4]{0.f,0.f,0.f,1.f};
+    checked(d->SetVertexShader(vs.p),"bind preexisting VS");
+    checked(d->SetPixelShader(ps.p),"bind preexisting PS");
+    checked(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),"sampler min");
+    checked(d->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_POINT),"sampler mag");
+    checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"no cull");
+    checked(d->SetRenderState(D3DRS_LIGHTING,FALSE),"lighting off");
+    checked(d->SetRenderState(D3DRS_ZENABLE,FALSE),"depth off");
+    checked(d->SetTexture(0,tx.p),"baseline tex");
+    checked(d->SetStreamSource(0,vb.p,0,32),"baseline vb");
+    checked(d->SetIndices(ib.p),"baseline ib");
+    checked(d->SetVertexShaderConstantF(3,a,1),"baseline VS float");
+    checked(d->SetPixelShaderConstantF(5,b,1),"baseline PS float");
+    checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "baseline clear");
+    checked(d->BeginScene(),"baseline begin");
+    checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+            "baseline draw");
+    checked(d->EndScene(),"baseline end");
+    const auto original=pixels(d.p,rt.p,readback.p);
+    uint32_t colored=0;
+    for(uint32_t px:original)if(px!=Background)++colored;
+    require(colored>500,"M103 baseline no real textured triangle");
+    checked(d->SetVertexShaderConstantF(3,wrong,1),"reset VS state wrong");
+    checked(d->SetPixelShaderConstantF(5,wrong,1),"reset PS state wrong");
+    checked(d->SetTexture(0,nullptr),"unbind texture");
+    checked(d->SetStreamSource(0,nullptr,0,0),"unbind VB");
+    checked(d->SetIndices(nullptr),"unbind IB");
+    checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "M103 clear");
+    checked(d->BeginScene(),"M103 begin");
+    uint32_t executed=0;
+    auto status=recv->submit(d.p,packet.data(),uint32_t(packet.size()),
+       &expected,4096,7,&registry,results.data(),64,&executed);
+    require(status==Delivery::Accepted&&executed==6,"M103 real native apply");
+    for(uint32_t i=0;i<6;++i)
+      require(results[i].uid==500+i &&
+           SUCCEEDED(HRESULT(results[i].hresult)),"M103 UID/HRESULT original parity");
+    checked(d->EndScene(),"M103 end");
+    const auto direct=pixels(d.p,rt.p,readback.p);
+    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");
+    float vsRead[4]{},psRead[4]{};
+    checked(d->GetVertexShaderConstantF(3,vsRead,1),"read applied VS float");
+    checked(d->GetPixelShaderConstantF(5,psRead,1),"read applied PS float");
+    require(std::memcmp(vsRead,a,sizeof(a))==0 &&
+            std::memcmp(psRead,b,sizeof(b))==0,
+            "M103 shader floating constants state mismatch");
+    require(state.resolves==3&&state.releases==3,"M103 COM pin ref leak");
+    // A malformed final Draw still has a valid FNV checksum. No prior
+    // bindings or constants may change (preflight must reject whole span).
+    auto badTail=packet;
+    badTail[300]=0;
+    const uint32_t tailHash=fnv1a(badTail.data()+80,224);
+    std::memcpy(badTail.data()+72,&tailHash,4);
+    checked(d->SetVertexShaderConstantF(3,wrong,1),"tail wrong prestate");
+    checked(d->SetTexture(0,nullptr),"tail prestate no texture");
+    uint32_t beforePins=state.resolves;
+    executed=99;
+    status=recv->submit(d.p,badTail.data(),uint32_t(badTail.size()),
+      &expected,4096,7,&registry,results.data(),64,&executed);
+    require(status==Delivery::PreflightRejectedNoEffects&&executed==0&&
+            state.resolves==beforePins,"M103 invalid tail had side effects");
+    Com<IDirect3DBaseTexture9> bound;
+    checked(d->GetTexture(0,bound.out()),"query texture after bad tail");
+    require(bound.p==nullptr,"M103 invalid final Draw mutated texture");
+    checked(d->GetVertexShaderConstantF(3,vsRead,1),"tail VS state");
+    require(std::memcmp(vsRead,wrong,sizeof(wrong))==0,
+            "M103 invalid tail changed constants");
+    // Valid structure, but S3 rejects stale generation: no state effects.
+    auto stale=packet;
+    const uint32_t gen=99;
+    // BindTexture token generation: 80 + (16+28) + (16+16) + 16 + 4.
+    constexpr size_t TokenGeneration=80+44+32+16+4;
+    std::memcpy(stale.data()+TokenGeneration,&gen,4);
+    const uint32_t hash=fnv1a(stale.data()+80,224);
+    std::memcpy(stale.data()+72,&hash,4);
+    beforePins=state.resolves;
+    executed=99;
+    status=recv->submit(d.p,stale.data(),uint32_t(stale.size()),
+      &expected,4096,7,&registry,results.data(),64,&executed);
+    require(status==Delivery::PreflightRejectedNoEffects&&executed==0&&
+      state.resolves==beforePins+2&&state.releases==state.resolves,
+      "M103 stale third handle did not fail closed or pin rollback");
+    checked(d->GetTexture(0,bound.out()),"query texture after stale handle");
+    require(bound.p==nullptr,"M103 stale token modified texture");
+    std::printf("M105_REAL_M102_REGISTRY_M103_DXVK261_FULL_PIXELS_PASS colored=%u "
+       "records=6 pins=%u releases=%u stale_rejects=%u\n",colored,
+       state.resolves,state.releases,state.rejects);
+    // Ensure no live fixture default-pool resources remain bound on teardown.
+    checked(d->SetStreamSource(0,nullptr,0,0),"clear stream");
+    checked(d->SetIndices(nullptr),"clear indices");
+    checked(d->SetVertexShader(nullptr),"clear VS");
+    checked(d->SetPixelShader(nullptr),"clear PS");
+    checked(d->SetTexture(0,nullptr),"clear texture");
+    vcode.p->Release();vcode.p=nullptr;
+    pcode.p->Release();pcode.p=nullptr;
+  }
+  DestroyWindow(window);
+  FreeLibrary(d3dCompiler);
+}
+}
+int wmain(int argc,wchar_t**argv){
+  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+  setvbuf(stdout,nullptr,_IONBF,0);
+  try{
+    require(argc==3,"usage: m103_fixture <actual-custom-d3d9.dll> <M100-304B-golden>");
+    HMODULE module=LoadLibraryExW(argv[1],nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    require(module!=nullptr,"load actual M103 DXVK DLL");
+    run(module,readGolden(argv[2]));
+    FreeLibrary(module);
+    return 0;
+  }catch(const std::exception& e){
+    std::fprintf(stderr,"M105_M102_M103_REAL_DXVK_FAIL %s win32=%lu\n",
+                 e.what(),GetLastError());return 1;
+  }
+}
