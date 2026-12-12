@@ -126,3 +126,40 @@ substitute for a game test.
   path that could overwrite original evidence.
 
 There is no sample real L4D2 frame timing data in this repo.
+
+
+## Raw-source receipt fields in the M75 run manifest
+
+For each individual game run, point S4's updated m75_review.py at the
+unmodified original raw CSV and the importer output by setting:
+
+    "capture_source": "presented_frame",
+    "capture_tool": "PresentMon",
+    "presentmon_raw_csv": "capture/PresentMon-original.csv",
+    "presentmon_provenance": "capture/m75-original-provenance.json",
+    "samples_csv": "capture/m75-displayed-frames.csv",
+    "sample_loss_reported": 0
+
+The paths are **examples**. Replace with actual run-relative paths and
+the importer's truthful sample_loss_reported_for_m75 integer; 0 is NOT
+a default to assume. Keep the existing exact per-run Host log,
+client_pid, host_pid, build SHA, M77 package and DXVK SHA, scene/
+graphics identity, A/B position and actual executed-route counters.
+
+S4's updated M75 reviewer reopens BOTH original files and verifies
+their SHA256 against the importer receipt. It checks that the
+original PresentMon PID equals the real selected x86 Client PID,
+the display metric is a true displayed interval, and dropped samples
+in the manifest agree with original capture provenance. Missing
+original collector evidence or unknown ETW loss status makes any
+otherwise positive candidate ineligible; it is not silently promoted
+from mere Present API cadence. The raw ETW origin remains externally
+unauthenticated, so file checks alone are not a forensic guarantee.
+
+**Current packaging boundary:** The original genuine M77 game candidate
+artifact from CI #48909229849 bundles an *older* snapshot of S4's
+review scripts; it does NOT contain this later PresentMon ingestion
+or new raw-file gate. Use the S4 branch tools independently when
+auditing real capture and do not represent the prior ZIP as
+already updated. M alone may include this checked source in a
+future matched candidate, after validating its source identity.
