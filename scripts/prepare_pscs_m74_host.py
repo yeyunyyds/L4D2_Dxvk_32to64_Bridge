@@ -31,6 +31,25 @@ def main():
         manifest[rel]["after"] = hashlib.sha256(new.encode()).hexdigest()
         changed[rel] = manifest[rel]
 
+    # The native codec is NOT the only whitelist. Client
+    # DeviceBridge::submitNativeScalar has its own compile-time eligibility
+    # check. Real CI #48901627156 proved an omitted SetTexture here causes
+    # 'native-invalid-submit' at the very first SetTexture(0,null), before
+    # any x64 Host/DXVK receiver could run.
+    bridge=UTIL/"util_bridgecommand.h"
+    amend(bridge,
+          "    const bool allowed=(c==Commands::IDirect3DDevice9Ex_SetRenderState&&N==2)||",
+          """    static const bool m74PublisherAllowed=[] {
+      char flag[4]{};
+      return GetEnvironmentVariableA("LDB_M74_TEXTURE_V4",flag,sizeof(flag))==1
+        && flag[0]=='1';
+    }();
+    const bool allowed=(c==Commands::IDirect3DDevice9Ex_SetRenderState&&N==2)||""")
+    amend(bridge,
+          "(c==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive&&N==6);",
+          """(c==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive&&N==6)||
+                       (c==Commands::IDirect3DDevice9Ex_SetTexture&&N==2&&m74PublisherAllowed);""")
+
     q = UTIL / "ipc_full/message_queue.h"
     # Native framing is shared by the x86 Client and x64 Host. Adding a
     # Host reader opcode whitelist ALONE would never make SetTexture Native;
