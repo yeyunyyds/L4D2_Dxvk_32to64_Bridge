@@ -11,7 +11,8 @@ spec=importlib.util.spec_from_file_location(
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 SOURCE={"kind":"session","schema":m.TRACE,"client_pid":901,
         "source_build_id":"ldb-pscs-c53-host+real261-src",
-        "backend":"official-dxvk-2.6.1"}
+        "backend":"official-dxvk-2.6.1",
+        "dxvk_sha256":m.M87_DXVK_SHA256}
 H="e"*64
 def api(seq,family="tex",outcome="queued",**kwargs):
     base={"kind":"api","seq":seq,"call_id":seq,"family":family,
@@ -115,10 +116,17 @@ class S2M90Reduction(unittest.TestCase):
         self.assertEqual(a["family"]["tex"]["unknown_or_failed"],1)
         self.assertEqual(a["family"]["tex"]["conditionally_equal_state_not_proven_elidable"],0)
 
+    def test_duplicate_original_api_id_with_unique_source_sequence_rejected(self):
+        a=api(1)
+        b=api(2,call_id=1)
+        with self.assertRaisesRegex(ValueError,"original API call_id"):
+            calculate(a,b)
+
     def test_invalid_session_duplicate_sequence_or_mixed_backend(self):
         ev=api(1)
         for modified in (
             dict(SOURCE,backend="old-custom-dxvk-3.2.1"),
+            dict(SOURCE,dxvk_sha256="0"*64),
             dict(SOURCE,client_pid=0),
             dict(SOURCE,source_build_id="unknown"),
             dict(SOURCE,schema="old"),
