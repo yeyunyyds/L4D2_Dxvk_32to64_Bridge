@@ -1,0 +1,60 @@
+name: IPC3 M77 short public source-locked M74-plus-M75 integration
+on:
+  push:
+    branches: [research/ipc3-m77-unified-m74-m75]
+    paths:
+      - '.github/workflows/ipc-3-m77-source-overlay-fast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-overlay-preflight:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: ldb/.deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify real public Bridge M74 and M75 source overlays, no DXVK rebuild
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M77 pinned public Bridge preparation failed' }
+          python ldb/.deps/ipc-v2-pr6/scripts/prepare_bridge.py --source ldb/.deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'M77 C32 pinned source preparation failed' }
+          $scripts = @(
+            'prepare_pscs_native_hotpath.py',
+            'prepare_pscs_c46_host.py',
+            'prepare_pscs_c50_host.py',
+            'prepare_pscs_c51_host.py',
+            'prepare_pscs_c53_host.py',
+            'prepare_pscs_m73_host.py',
+            'prepare_pscs_m74_host.py',
+            'prepare_pscs_m75_host.py',
+            'prepare_pscs_c63_host.py',
+            'prepare_pscs_c66_host.py',
+            'prepare_pscs_c68_host.py',
+            'prepare_pscs_native_build.py',
+            'prepare_pscs_c53_receipt.py'
+          )
+          foreach ($script in $scripts) {
+            Write-Host "M77_VERIFY_SOURCE_LOCK $script"
+            if ($script -eq 'prepare_pscs_native_hotpath.py') {
+              python "ldb/scripts/$script" overlay
+            } else {
+              python "ldb/scripts/$script"
+            }
+            if ($LASTEXITCODE -ne 0) { throw "M77 public Bridge source drift at $script" }
+          }
+          python -m py_compile ldb/scripts/prepare_pscs_m75_host.py ldb/scripts/prepare_pscs_m74_host.py ldb/scripts/audit_m75_summary.py ldb/scripts/run_c66_real_bridge_merge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M77 runner/parser syntax failed' }
+          python -c "import json; from pathlib import Path; root=Path('ldb'); h=(root/'.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); info=json.loads((root/'work/ipc-full-build.json').read_text()); assert h.count('gM75Routes.draw(')==7; assert 'LdbDxvkQueryTextureDrawBatchV4' in h; assert 'M75_ROUTE_SESSION ' in h; assert info['m74_texture_v4_source_locked'] and info['m75_host_route_summary_source_locked']; print('M77_PUBLIC_SOURCE_LOCK_M74_V4_M75_BOUND_HOST_SUMMARY_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M77 actual combined Host DXVK v4/route marker source incomplete' }
