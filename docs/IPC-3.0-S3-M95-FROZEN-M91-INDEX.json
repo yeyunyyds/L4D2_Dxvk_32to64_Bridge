@@ -1,0 +1,142 @@
+{
+  "schema": "ldb.s4.m91.observation-index.v1",
+  "plan": "Remote-DXVK 2.0; S4 M91 independent evidence; central #29 2026-12-12T11:11:17Z",
+  "status": "M-reported primary-log findings; NOT independently reread by S4",
+  "source_urls": [
+    "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53#issuecomment-7650331222",
+    "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53#issuecomment-7650423147",
+    "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/58"
+  ],
+  "reference": {
+    "id": "historical-A",
+    "variant": "A",
+    "build_id": null,
+    "client_pid": null,
+    "host_pid": null,
+    "session_id": null,
+    "origin": "older approximate A reference reported by M, NOT same source/session as M90",
+    "source_url": "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53#issuecomment-7650331222",
+    "approx_on_screen_fps": {
+      "empty": 200,
+      "off": 50,
+      "on": 34
+    },
+    "actual_presented_csv": null,
+    "host_log_sha256": null,
+    "summary": "historical benchmark only; exact A matching build identity unavailable; no controlled M90 A/A"
+  },
+  "observations": [
+    {
+      "id": "m90-C-original-pilot",
+      "variant": "C",
+      "source_url": "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53#issuecomment-7650331222",
+      "original_upload_name": "5bc02b8e-5c84-4f88-a0ca-02ddab0f0a4a.zip",
+      "build_id": "ldb-pscs-c53-host+1f5d9b3893edf05b",
+      "session_id": "5bc02b8e-5c84-4f88-a0ca-02ddab0f0a4a",
+      "client_pid": 24888,
+      "host_pid": 25912,
+      "profile": "C",
+      "shader_v5": false,
+      "m84_s3": false,
+      "m85_typed": false,
+      "fps_approx": {
+        "empty": 177,
+        "off": 46,
+        "on": 33
+      },
+      "m75": {
+        "direct": 28590632,
+        "native_scalar": 0,
+        "generic_scalar": 108559,
+        "executed_draws": 28699191,
+        "duplicate_uid_count": 0,
+        "reset_count": 1
+      },
+      "m80_v5": null,
+      "m74_hot_lines": 0,
+      "host_log_bytes": 15419,
+      "host_log_lines": 163,
+      "session_seconds": 341,
+      "glitch": {
+        "create_texture_DXT1_hresult": "0x8876086c",
+        "client_teardown_execute_AV": "0xc0000005",
+        "AV_execute_address": "0x000104b0",
+        "first_return_frames": [
+          "necola.dll+0x1512d1",
+          "necola.dll+0x1513b3"
+        ],
+        "AV_after_graceful_host_shutdown": true,
+        "client_root_cause": null
+      },
+      "actual_presented_csv": null,
+      "original_zip_sha256": null,
+      "original_host_sha256": null,
+      "host_receipt_source": "M reviewed original user-supplied Client+Host log in issue #53; not available as raw bytes to S4"
+    },
+    {
+      "id": "m90-Cv5-original-pilot",
+      "variant": "C+Shader-v5",
+      "source_url": "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/53#issuecomment-7650423147",
+      "original_upload_name": "cf32e3d5-340a-4afe-bd14-86947f485246.zip",
+      "build_id": "ldb-pscs-c53-host+1f5d9b3893edf05b",
+      "session_id": "cf32e3d5-340a-4afe-bd14-86947f485246",
+      "client_pid": 26528,
+      "host_pid": 19044,
+      "profile": "C",
+      "shader_v5": true,
+      "m84_s3": false,
+      "m85_typed": false,
+      "fps_approx": {
+        "empty": 201,
+        "off": 51,
+        "on": 37
+      },
+      "m75": {
+        "direct": 20198034,
+        "native_scalar": 0,
+        "generic_scalar": 7514,
+        "executed_draws": 20205548,
+        "duplicate_uid_count": 0,
+        "different_device_draws": 0,
+        "reset_count": 1,
+        "reset_epochs": [
+          0,
+          1
+        ]
+      },
+      "m80_v5": {
+        "batches": 10162305,
+        "constant_records": 25347883,
+        "direct_draws": 11194597
+      },
+      "m74_hot_lines": 0,
+      "host_log_bytes": 15704,
+      "host_log_lines": 166,
+      "session_seconds": 338,
+      "glitch": {
+        "create_texture_DXT1_hresult": "0x8876086c",
+        "client_teardown_execute_AV": null,
+        "client_shutdown_clean": true,
+        "host_shutdown_clean": true
+      },
+      "actual_presented_csv": null,
+      "original_zip_sha256": null,
+      "original_host_sha256": null,
+      "host_receipt_source": "M reviewed original user-supplied Client+Host log in issue #53; not available as raw bytes to S4"
+    }
+  ],
+  "m90_A_compatibility": {
+    "status": "map-entry failure previously observed; no independently comparable successful A sample in this report",
+    "original_game_build_verified": null,
+    "real_game_A_P99": null,
+    "original_A_presentmon": null,
+    "source_url": "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/29"
+  },
+  "extra_original_data_available_to_S4": false,
+  "s3_snapshot_provenance": {
+    "source_branch": "research/ipc3-s4-evidence-harness",
+    "source_file": "docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json",
+    "source_blob_sha": "e4bcac9a1332ec934f7ff097098ecfc5834be223",
+    "annotation": "Copied from S4 issue-53 index, NOT independent S3 replay of original game log ZIPs"
+  }
+}

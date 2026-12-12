@@ -1,0 +1,25 @@
+name: IPC3 S3 M95 offline pair provenance gate
+on:
+  push:
+    branches: [research/ipc3-s3-m90-path-attribution]
+    paths:
+      - 'scripts/s3_m95_pair_gate.py'
+      - 'tests/ipc-3.0/test_s3_m95_pair_gate.py'
+      - '.github/workflows/ipc-3-s3-m95-pair-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  m95-gate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S3 M95 strict receipt & regression tests
+        run: python -m unittest discover -s tests/ipc-3.0 -p test_s3_m95_pair_gate.py -v
