@@ -28,7 +28,7 @@ RECEIPT={
     "session_id":SESSION,"host_pid":23880,"device_id":"0x1234",
     "direct":0,"native_scalar":139899,"generic_scalar":0,
     "executed_draws":139899,"duplicate_uid_count":0,
-    "reset_count":1,"reset_epochs":[0,1],"first_draw_uid":2,
+    "reset_count":1,"reset_overflow":False,"reset_epochs":[0,1],"first_draw_uid":2,
     "last_draw_uid":139900,"different_device_draws":0,
 }
 PROFILE={"schema":"ldb.m78.profile-session.v1",
