@@ -25,7 +25,10 @@ def verify():
         receipt.get("summary_every_queued_presents")!=256 or
         receipt.get("summary_queued_reset_destroy") is not True or
         receipt.get("client_log_outside_writer_lock") is not True or
-        receipt.get("client_log_after_original_uid_and_unlock") is not True):
+        receipt.get("client_log_after_original_uid_and_unlock") is not True or
+        receipt.get("client_counters_runtime_opt_in")!="LDB_S2_CLIENT_COUNTERS=1" or
+        receipt.get("client_counters_runtime_default_enabled") is not False or
+        receipt.get("client_counters_runtime_latched") is not True):
         raise RuntimeError("FR4 real x86 Client checkpoint schema missing from matched package")
     evidence={}
     for role in ("_ipcFull_x86","_ipcFull_x64","_ipcFull_x86_server"):
