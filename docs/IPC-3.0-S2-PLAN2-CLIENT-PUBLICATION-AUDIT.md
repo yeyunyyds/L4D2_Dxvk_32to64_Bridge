@@ -219,3 +219,28 @@ counts-only with identical command routing; enable complete detail only
 after this overhead has been measured and found acceptable. It is
 legitimate to stop at accurate raw/after-dedup/physical totals if detailed
 tracking is too expensive.
+
+### FR1 teardown and exception-safe observer
+
+M must own recorder lifetime: after the original Client writer is quiescent,
+call `close()`, let the optional analysis consumer drain the fixed
+buffer, stop/join the analysis thread, **then** destroy the recorder.
+Neither `close()` nor a rejected telemetry event may alter the original
+D3D9 message delivery, reply or UID. A post-close detailed-event refusal
+increments diagnostic loss and forces a candidate barrier on subsequent
+drain; this is not a new game command failure.
+
+Complex C49 consumer analysis can itself throw on memory allocation or
+bad diagnostic payload. `drainWith()` catches all observer exceptions,
+increments `consumerFailures` and fences the current candidate window
+rather than letting a detached/observer thread terminate the game. A
+nonzero consumer fault makes the corresponding detailed candidate
+analysis invalid, while the original publisher-owned exact totals
+remain independent. The consumer callback must perform no game render,
+IPC reply or resource mutation.
+
+**Evidence gates:** deterministic test intentionally throws on the second
+accepted event, then checks consumer-fault counting, no throw back to
+game-side code, explicit `close()` state, dropped post-close diagnostic
+and final fail-closed barrier. Native x86 compile is separately required;
+a green x64 test alone does not prove x86 interoperability.
