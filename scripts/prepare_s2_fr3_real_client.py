@@ -26,7 +26,10 @@ def install():
         relative=path.relative_to(ROOT).as_posix()
         original=path.read_text(encoding="utf-8") if path.exists() else ""
         before=hashlib.sha256(original.encode("utf-8")).hexdigest()
-        if native and (relative not in manifest or manifest[relative]["after"]!=before):
+        # Some unchanged upstream TUs are not tracked by the Native overlay
+        # manifest. Verify any previously instrumented TUs, but allow and
+        # then source-lock an otherwise untouched original TU as C49 does.
+        if native and relative in manifest and manifest[relative]["after"]!=before:
             raise RuntimeError("FR3 Native prepared file drift: "+relative)
         if original==replacement:
             raise RuntimeError("FR3 no-op overlay: "+relative)
@@ -34,7 +37,10 @@ def install():
         path.write_text(replacement,encoding="utf-8",newline="\n")
         after=hashlib.sha256(replacement.encode("utf-8")).hexdigest()
         if native:
-            manifest[relative]["after"]=after
+            if relative in manifest:
+                manifest[relative]["after"]=after
+            else:
+                manifest[relative]={"before":before,"after":after}
         edits[relative]={"before":before,"after":after}
     # A separate FR2 source identity is carried in the FR3 receipt. C49 and
     # the bounded FR2 collector remain source dependencies, but ONLY the
