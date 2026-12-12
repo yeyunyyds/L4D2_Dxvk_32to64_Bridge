@@ -86,7 +86,7 @@ uint32_t __cdecl LdbDxvkS3ReadStageStats(
     ldb_s3_stage::Snapshot* output,uint32_t outputBytes) {
   if(!output || outputBytes!=sizeof(ldb_s3_stage::Snapshot))return 0;
   *output=ldb_s3_stage::snapshot();
-  return output->version==1?1u:0u;
+  return output->version==2?1u:0u;
 }
 """
     d=once(original_dev,
