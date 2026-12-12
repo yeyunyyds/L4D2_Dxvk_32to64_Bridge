@@ -53,9 +53,12 @@ def main():
     p.add_argument("--dxvk",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--expected-c62-sha",required=True)
+    p.add_argument("--expected-m79-sha",required=True)
     a=p.parse_args()
     if not re.fullmatch(r"[0-9a-f]{64}",a.expected_c62_sha):
         raise RuntimeError("S3 Host absolute S1 composed C62 source hash required")
+    if not re.fullmatch(r"[0-9a-f]{64}",a.expected_m79_sha):
+        raise RuntimeError("S3 Host absolute S1 M79 source manifest hash required")
     test=a.test.resolve();dll=a.dxvk.resolve()
     if not test.is_file() or not dll.is_file():
         raise RuntimeError("S3 original v2.6.1 DLL or public D3D9 UP test absent")
@@ -70,7 +73,7 @@ def main():
                              ("True" if direct else "False"),
                  DXVK_CONFIG_FILE="")
         p=subprocess.run([str(test),str(dll),"soft" if swvp else "hard",
-                          a.expected_c62_sha],
+                          a.expected_c62_sha,a.expected_m79_sha],
                          env=env,text=True,stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT,timeout=180,check=False)
         if p.returncode:
@@ -90,11 +93,11 @@ def main():
             if key in receipt:raise RuntimeError("S3 duplicate Host receipt field")
             receipt[key]=int(value)
         if (set(receipt)!={"enabled","swvp","jsonl_bytes",
-                           "stale_epoch_rejected","exact_s1_identity"} or
+                           "stale_epoch_rejected","exact_s1_identity","exact_m79_identity"} or
             receipt["enabled"]!=int(enabled) or
             receipt["swvp"]!=int(swvp) or
             receipt["stale_epoch_rejected"]!=1 or
-            receipt["exact_s1_identity"]!=1 or
+            receipt["exact_s1_identity"]!=1 or receipt["exact_m79_identity"]!=1 or
             bool(receipt["jsonl_bytes"])!=enabled):
             raise RuntimeError("S3 Host fail-closed attach/Reset/emit acceptance mismatch")
         rows.append({"mode":name,"actual_original":original,"per_draw_up":up,
@@ -114,6 +117,7 @@ def main():
       "real_dxvk_x64_pe_sha256":dll_sha,
       "attached_x64_host_static_module":True,
       "source_matched_s1_c62_sha256":a.expected_c62_sha,
+      "source_matched_s1_m79_manifest_sha256":a.expected_m79_sha,
       "actual_loaded_same_dxvk_dll_host_jsonl":True,
       "host_wrong_dll_and_wrong_s1_sha_rejected":True,
       "host_reset_epoch_stale_capture_rejected":True,
