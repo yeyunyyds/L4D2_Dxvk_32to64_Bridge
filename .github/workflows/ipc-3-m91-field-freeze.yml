@@ -1,0 +1,48 @@
+name: IPC3 M91 immutable actual-game evidence format and stability triage
+on:
+  push:
+    branches: [research/ipc3-m91-field-stability-freeze]
+    paths:
+      - 'docs/field-tests/2026-12-12-m91/**'
+      - 'scripts/m91_audit_original_game_sessions.py'
+      - 'tests/ipc-3.0/test_m91_frozen_field_audit.py'
+      - '.github/workflows/ipc-3-m91-field-freeze.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipc3-m91-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  freeze-original-game-sessions-and-risks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prove immutable M90 official DXVK original identity and no invented M90 A/P99
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/m91_audit_original_game_sessions.py tests/ipc-3.0/test_m91_frozen_field_audit.py
+          if($LASTEXITCODE -ne 0){throw 'M91 evidence parser syntax failed'}
+          python -c "import json;d=json.load(open('docs/field-tests/2026-12-12-m91/m91-frozen-field-index.json',encoding='utf-8'));assert d['frozen_m90']['source_m88']=='19ba6bd261cfdb4b1364b2c1bf1c7a13a6b8345d';assert d['frozen_m90']['official_dxvk261_sha256']=='21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86';assert len(d['sessions'])==6;assert all(s['series']=='M86' for s in d['sessions'] if s['profile']=='A');assert d['metrics']['presentmon_displayed_p99_ms'] is None;print('M91_REAL_SOURCE_INDEX_NO_CROSS_VERSION_A_BASELINE_AND_NULL_P99_PASS')"
+          if($LASTEXITCODE -ne 0){throw 'M91 frozen real-data source identity drift'}
+      - name: Audit fictional archive/hash/Draw/Reset/AV/DXT1 tamper controls
+        shell: pwsh
+        run: |
+          python -m unittest discover -v -s tests/ipc-3.0 -p test_m91_frozen_field_audit.py
+          if($LASTEXITCODE -ne 0){throw 'M91 strict original-ZIP offline contract failed'}
+          Write-Host 'M91_SIX_ORIGINAL_SESSION_SCHEMA_AND_EIGHT_NEGATIVE_CONTROLS_PASS'
+      - name: Guard against accidental raw field logs in M91 git tree
+        shell: pwsh
+        run: |
+          $bad=Get-ChildItem docs/field-tests/2026-12-12-m91 -Recurse -File |
+            Where-Object { $_.Extension -in @('.zip','.wer','.dmp','.log') }
+          if($bad){throw 'M91 public branch cannot contain raw game paths, dumps, or logs'}
+          Write-Host 'M91_NO_USER_GAME_LOGS_OR_PRIVATE_PATHS_COMMITTED_PASS'
