@@ -1,0 +1,49 @@
+name: IPC 3.0 S2 GI1 same-wire Generic direct body source candidate
+on:
+  push:
+    branches: [research/ipc3-s2-generic-inline-reserve]
+    paths:
+      - 'experiments/ipc-3.0/core/s2_generic_inline_direct.h'
+      - 'tests/ipc-3.0/test_s2_generic_inline_direct.cpp'
+      - '.github/workflows/ipc3-s2-generic-inline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: s2-gi1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux-strict:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: C++17 exact 64000 Generic PSCS bytes and fail-closed preflight
+        shell: bash
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_generic_inline_direct.cpp -o s2_gi1
+          ./s2_gi1
+  actual-msvc-x86-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native 32 and 64 bit compiler and byte-identical Generic PSCS proof
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'S2 GI1 MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          foreach ($arch in @('x86','x64')) {
+            $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=' + $arch + ' -host_arch=x64 -no_logo && set')
+            if ($LASTEXITCODE -ne 0) { throw "S2 GI1 MSVC $arch environment failed" }
+            foreach ($line in $vars) {
+              if ($line -match '^([^=]+)=(.*)$') {
+                [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+              }
+            }
+            cl /nologo /EHsc /O2 /std:c++17 /W4 /Fe:s2_gi1_$arch.exe tests/ipc-3.0/test_s2_generic_inline_direct.cpp /I experiments/ipc-3.0/core
+            if ($LASTEXITCODE -ne 0) { throw "S2 GI1 $arch compilation failed" }
+            & "./s2_gi1_$arch.exe"
+            if ($LASTEXITCODE -ne 0) { throw "S2 GI1 $arch exact Generic record test failed" }
+            Write-Host "S2_GI1_ACTUAL_MSVC_${arch}_SAME_WIRE_PROOF_PASS"
+          }
