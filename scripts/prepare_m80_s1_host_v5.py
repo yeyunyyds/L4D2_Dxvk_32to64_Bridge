@@ -122,8 +122,8 @@ static std::atomic<uint64_t> gM80V5NativeBatches{0};
            "if(c54Receipt && c54BoundResources && !m74BoundTexture && !m80V5Done &&")
     s=once(s,"if(c55Receipt && c54BoundResources && !m74BoundTexture &&",
            "if(c55Receipt && c54BoundResources && !m74BoundTexture && !m80V5Done &&")
-    s=once(s,"if(m74BoundTexture)",
-           "if(m74BoundTexture && !m80V5Done)")
+    s=once(s,"if(m74BoundTexture &&\n             (command==Commands::IDirect3DDevice9Ex_DrawPrimitive",
+           "if(m74BoundTexture && !m80V5Done &&\n             (command==Commands::IDirect3DDevice9Ex_DrawPrimitive")
     s=once(s,'  Logger::info(std::string("M75_ROUTE_SESSION ") +',
           r"""  // Independent actual execution proof, NOT a synthetic queue count.
   if(gM80V5NativeBatches.load(std::memory_order_relaxed))
