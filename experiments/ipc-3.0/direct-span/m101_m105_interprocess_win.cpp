@@ -165,6 +165,23 @@ int wmain(int argc,wchar_t**argv){
   OriginalQueueHead q=head();Negotiated n=negotiated();
   configure(*m,g);OriginalCtx ctx{m,true,0};
   ClientIngress writer;
+  // Original allocator/queue failure gates MUST reject before writing/publishing.
+  auto badCaps=n;badCaps.receiverCaps=3;
+  bool capability=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,
+      badCaps,LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  auto badGeneration=g;badGeneration.leaseGeneration=24;
+  bool generation=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,
+      badGeneration,q,n,LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  auto outOfBounds=g;outOfBounds.offset=4090;
+  bool bounds=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,
+      outOfBounds,q,n,LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  auto overflow=g;overflow.firstSequence=UINT64_MAX-2;
+  bool wrap=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,
+      overflow,q,n,LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  ctx.locked=false;
+  bool noLock=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
+      LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  ctx.locked=true;
   // No-new-format while original previous control/reply is incomplete.
   q.previousControlCompleted=false;
   bool blocked=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
@@ -174,6 +191,12 @@ int wmain(int argc,wchar_t**argv){
       LogicalCallClass::Reset,callbacks(&ctx));
   bool started=writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
       LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  // Authoritative source UID oracle rejects a fabricated original UID.
+  const BindVB wrongUidVB{{7,3,2,uint16_t(Kind::VertexBuffer),0},0,0,32};
+  bool unauthorizedUid=started &&
+    !writer.appendAuthorized(Opcode::BindVB,999,&wrongUidVB,sizeof(wrongUidVB)) &&
+    writer.recordCount()==0;
+  bool premature=started && !writer.publish();
   bool filled=started && fillSix(writer);
   auto golden=make();
   bool committed=filled && writer.publish();
@@ -186,7 +209,9 @@ int wmain(int argc,wchar_t**argv){
     ctx.uidOracleCalls==6;
   int first=same?invoke(argv[2],name):30;
   int second=first==0?invoke(argv[2],name):31;
-  bool pass=blocked && barrier && same && first==0 && second==0 &&
+  bool pass=capability && generation && bounds && wrap && noLock &&
+    blocked && barrier && unauthorizedUid && premature && same &&
+    first==0 && second==0 &&
     InterlockedCompareExchange(&m->completed,0,0)==1 &&
     m->slot.state==uint32_t(SlotState::Completed) &&
     InterlockedCompareExchange(&m->wake,0,0)==1;
