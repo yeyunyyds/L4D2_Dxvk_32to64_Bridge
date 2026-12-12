@@ -4,6 +4,7 @@ on:
     branches: [research/ipc3-s2-m93-ordered-compact]
     paths:
       - 'experiments/ipc-3.0/core/s2_m93_lossless_compact.h'
+      - 'experiments/ipc-3.0/core/s2_m93_diagnostic_seam.h'
       - 'tests/ipc-3.0/test_s2_m93_cross_arch.cpp'
       - 'scripts/s2_m93_*.py'
       - 'tests/test_s2_m93_*.py'
@@ -45,6 +46,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Build REAL x86 encoder and x64 decoder from exactly same header
         shell: pwsh
         run: |
@@ -68,6 +72,18 @@ jobs:
           New-Item -ItemType Directory s2-m93-native-evidence -Force | Out-Null
           Copy-Item s2_m93_x86.exe,s2_m93_x64.exe s2-m93-native-evidence/
           Write-Host 'S2_M93_REAL_MSVC_X86_AND_X64_CODECS_BUILT_PASS'
+      - name: Execute compiled two-role diagnostic source/Host header and strict exact UID/HRESULT correlator
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory s2-m93-native-evidence -Force | Out-Null
+          & ./s2_m93_x86.exe diag-client ./s2-m93-native-evidence/x86-client-original-events.jsonl
+          if ($LASTEXITCODE -ne 0) {throw 'M93 real x86 source POD event module failed'}
+          & ./s2_m93_x64.exe diag-host ./s2-m93-native-evidence/x64-host-actual-consume.jsonl
+          if ($LASTEXITCODE -ne 0) {throw 'M93 real x64 Host POD event module failed'}
+          python scripts/s2_m93_provenance.py --client ./s2-m93-native-evidence/x86-client-original-events.jsonl --host ./s2-m93-native-evidence/x64-host-actual-consume.jsonl --out ./s2-m93-native-evidence/x86-x64-UID-HRESULT-PROVENANCE.json
+          if ($LASTEXITCODE -ne 0) {throw 'M93 source UID Native/Generic Host actual consumed and result join failed'}
+          Write-Host 'S2_M93_ACTUAL_MSVC_X86_X64_TYPED_DIAG_MODULE_UID_HRESULT_JOIN_PASS'
       - name: Execute real x86 Client-equivalent encoder followed by separate x64 Host-equivalent decoder
         shell: pwsh
         run: |
