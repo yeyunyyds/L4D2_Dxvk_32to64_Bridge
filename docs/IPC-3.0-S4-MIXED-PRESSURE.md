@@ -78,11 +78,16 @@ Artifacts: \`s4-pressure-evidence.json\`, Host and Client logs, binary and
 Bridge config SHA-256, canonical workload-spec SHA-256, execution order, original frame-level QPC/CPU timings,
 and p50/p95/p99 phase latencies. Results exclude the first frame on both
 sides of Reset **only in percentile statistics**; raw cycle samples remain.
-One round checks correctness; **three ordered forward/reverse/forward
-rounds** compare direct-v3+v5 against the **same pure v5 upload workload**
-(not the ordinary Host's different upload path). Comparable Host batches,
-reverse-order bias and forward-run drift are required for a provisional
-signal, never a verified FPS improvement.
+One round checks correctness; three ordered forward/reverse/forward
+rounds can expose scheduling and batch-count bias but **cannot yield
+an admissible performance signal**. This workflow enables per-Draw
+C54/C63/M71/M73 route-proof diagnostics and text logging, which can
+change the measured path. As required by execution plan 2.0, its status
+is always route_and_pixel_diagnostic_only, even when diagnostic ratios
+appear favorable. Any game performance decision must instead come from
+the low-overhead M75 physically presented-frame A/B capture, with A/A
+instrumentation overhead calibration. See
+docs/IPC-3.0-S4-M75-MEASUREMENT.md.
 
 ## CI
 
