@@ -15,6 +15,9 @@
 #include <vector>
 #include "m103_dxvk_receiver.h"
 #include "m105_dxvk_uid_v2.h"
+#include "m105_host_dxvk_v2_adapter.h"
+#include "m105_m102_registry_adapter.h"
+#include "m105_win32_shared_state.h"
 #include "m102_registry.h"
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
@@ -151,6 +154,22 @@ bool __cdecl originalUidAuthority(void* context,uint64_t ordinal,uint32_t uid) {
   if(!ok)++state.rejectedUids;
   return ok;
 }
+bool originalHostUid(void* ctx,const ldb_m105::DeviceKey& device,
+                     uint64_t ordinal,uint32_t uid) {
+  return device.sessionNonce==0xa1a2a3a4a5a6a7a8ULL &&
+    device.streamId==1 && device.deviceEpoch==2 &&
+    device.hostDeviceId==0xaabbccddULL &&
+    originalUidAuthority(ctx,ordinal,uid);
+}
+struct OriginalAck {
+  uint32_t notifications=0;
+  ldb_m100::Delivery last=ldb_m100::Delivery::StaleLease;
+};
+void notifyOriginal(void* ctx,const ldb_m105::OriginalPscsGrant&,
+                    ldb_m100::Delivery result) {
+  auto* ack=static_cast<OriginalAck*>(ctx);
+  ++ack->notifications;ack->last=result;
+}
 void run(HMODULE module,std::vector<uint8_t> packet) {
   using namespace ldb_m100;
   auto* query=reinterpret_cast<ldb_m105uid::QueryV2>(
@@ -284,6 +303,85 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
             std::memcmp(psRead,b,sizeof(b))==0,
             "M103 shader floating constants state mismatch");
     require(state.resolves==3&&state.releases==3,"M103 COM pin ref leak");
+    // M105 actual Host block-level consumer -> S3 real persistent registry
+    // -> one official261 DXVK v2 submit -> full pixel parity. Original PSCS
+    // allocator/ordered queue remains fixture-supplied, not a game hook.
+    const ldb_m105::DeviceKey realKey{
+      expected.sessionNonce,expected.streamId,expected.deviceEpoch,
+      0xaabbccddULL};
+    ldb_m105::HostDxvkV2 host;
+    require(host.bind(realKey,d.p,module),
+            "M105 Host must bind the actual matching DXVK v2 export");
+    ldb_m105::M102DeviceBinding binding{};
+    binding.identity=realKey;binding.original=&state.table;
+    binding.uidContext=&state;binding.originalUid=&originalHostUid;
+    auto resourceApi=ldb_m105::m102ResourceApi(&binding);
+    auto receiver=host.originalReceiver(resourceApi);
+    std::vector<uint8_t> shared(4096,0);
+    std::memcpy(shared.data(),packet.data(),packet.size());
+    ldb_m100::SlotDescriptor slot{};
+    slot.state=uint32_t(ldb_m100::SlotState::Published);
+    slot.leaseGeneration=23;slot.offset=0;slot.capacityBytes=4096;
+    slot.committedBytes=uint32_t(packet.size());
+    slot.ownerBlockSequence=expected.blockSequence;
+    ldb_m105::OriginalPscsGrant grant{};
+    grant.device=realKey;grant.slotIndex=11;grant.leaseGeneration=23;
+    grant.offset=0;grant.capacity=4096;grant.leaseId=expected.leaseId;
+    grant.blockSequence=expected.blockSequence;
+    grant.firstSequence=expected.firstSequence;
+    grant.recordCount=expected.recordCount;
+    grant.committedBytes=uint32_t(packet.size());
+    ldb_m105::OriginalQueueHead q{};
+    q.device=realKey;q.nextSequence=expected.firstSequence;
+    q.nextBlockSequence=expected.blockSequence;
+    q.isHeadOfOrderedQueue=true;q.previousControlCompleted=false;
+    ldb_m105::Negotiated negotiated{};
+    negotiated.wireAbi=ldb_m100::Abi;
+    negotiated.clientCaps=negotiated.hostCaps=negotiated.receiverCaps=7;
+    negotiated.sourceFingerprint=ldb_m105::CanonicalM100V1Fingerprint;
+    negotiated.clientReady=negotiated.hostReady=negotiated.receiverReady=true;
+    OriginalAck ack{};
+    ldb_m105::OriginalCompletion completion{&ack,&notifyOriginal};
+    auto deliver=[&] {
+      return ldb_m105::deliverHead(
+        shared.data(),shared.size(),slot,grant,q,negotiated,
+        ldb_m105::CanonicalM100V1Fingerprint,receiver,completion,
+        ldb_m105::Win32SharedSlotOps::acquire,
+        ldb_m105::Win32SharedSlotOps::cas);
+    };
+    require(deliver()==Delivery::StaleLease && ack.notifications==0 &&
+            slot.state==uint32_t(ldb_m100::SlotState::Published),
+            "M105 original reply barrier bypassed");
+    q.previousControlCompleted=true;
+    checked(d->SetVertexShaderConstantF(3,wrong,1),"Host prestate wrong VS");
+    checked(d->SetPixelShaderConstantF(5,wrong,1),"Host prestate wrong PS");
+    checked(d->SetTexture(0,nullptr),"Host prestate unbind texture");
+    checked(d->SetStreamSource(0,nullptr,0,0),"Host prestate unbind VB");
+    checked(d->SetIndices(nullptr),"Host prestate unbind IB");
+    checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"Host clear");
+    checked(d->BeginScene(),"M105 real Host begin");
+    const auto hostStatus=deliver();
+    checked(d->EndScene(),"M105 real Host end");
+    require(hostStatus==Delivery::Accepted && ack.notifications==1 &&
+            ack.last==Delivery::Accepted &&
+            slot.state==uint32_t(ldb_m100::SlotState::Completed) &&
+            host.deliveredBlocks==1 && host.decodedRecords==6 &&
+            host.lastExecuted==6,"M105 actual Host S3 DXVK v2 delivery");
+    const auto hostPixels=pixels(d.p,rt.p,readback.p);
+    require(hostPixels==original,
+            "M105 true Host->S3->official261 DXVK complete pixel mismatch");
+    const auto afterHostPins=state.table.counters();
+    require(afterHostPins.outstandingPins==0 &&
+            afterHostPins.pins>=3 &&
+            afterHostPins.releases==afterHostPins.pins,
+            "M105 Host x64 native S3 COM reference imbalance");
+    require(deliver()==Delivery::StaleLease &&
+            ack.notifications==1 && host.deliveredBlocks==1,
+            "M105 duplicated original lease must never redraw/ack");
+    std::puts("M105_HOST_LEASE_REAL_S3_DXVK261_UID_V2_FULL_PIXELS_PASS "
+              "records=6 host_body_scans=0 host_snapshot=0 host_scalar_replay=0 "
+              "consume=1 ack=1 duplicated=0");
+
     // A malformed final Draw still has a valid FNV checksum. No prior
     // bindings or constants may change (preflight must reject whole span).
     auto badTail=packet;
