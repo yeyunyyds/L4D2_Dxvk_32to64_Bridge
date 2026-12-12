@@ -17,7 +17,8 @@ struct Grant {
 };
 // Experimental policy is gated at compile-time and runtime. M105's pinned
 // integration continues to use ReadbackAfterCopy with no source changes.
-enum class HashPolicy : uint8_t { ReadbackAfterCopy=0, FusedSourceCopy=1 };
+enum class HashPolicy : uint8_t { ReadbackAfterCopy=0, FusedSourceCopy=1,
+                                   CopyThenSourceHash=2 };
 struct Counters {
   uint64_t committedBytes=0, payloadWritten=0, copiedFromTemporary=0;
   uint64_t fnvInputBytes=0, payloadRescanBytes=0, publishCalls=0;
@@ -64,6 +65,15 @@ class Writer {
       copyHashFused(target,reinterpret_cast<const uint8_t*>(&r),sizeof(r));
       if(size)copyHashFused(target+sizeof(r),
                   static_cast<const uint8_t*>(data),size);
+      stats_.sourceBytesReadForFnv+=appended;
+    }else if(policy_==HashPolicy::CopyThenSourceHash){
+      // B2 EXPERIMENT: preserve compiler-optimized memcpy into shared span.
+      // FNV reads immutable caller data in logical-record order, never an
+      // additional copied packet. Actual shared bytes still checked by DXVK.
+      std::memcpy(target,&r,sizeof(r));
+      if(size)std::memcpy(target+sizeof(r),data,size);
+      sourceHash(reinterpret_cast<const uint8_t*>(&r),sizeof(r));
+      if(size)sourceHash(static_cast<const uint8_t*>(data),size);
       stats_.sourceBytesReadForFnv+=appended;
     }else
 #endif
@@ -116,6 +126,9 @@ class Writer {
   const Counters& counters()const{return stats_;}
  private:
 #ifdef LDB_M101_FUSED_HASH_EXPERIMENT
+  void sourceHash(const uint8_t* src,uint32_t n){
+    for(uint32_t i=0;i<n;++i){fnv_^=src[i];fnv_*=16777619u;}
+  }
   void copyHashFused(uint8_t* dst,const uint8_t* src,uint32_t n) {
     // No second full buffer. Only safe under the existing exclusive writer
     // lease and non-overlapping record input contract, as with memcpy path.
