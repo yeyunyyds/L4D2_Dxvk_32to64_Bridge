@@ -33,7 +33,10 @@ jobs:
           g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror \
             experiments/ipc-3.0/direct-span/m102_registry.cpp \
             experiments/ipc-3.0/direct-span/m102_fixture.cpp -o m102-linux
-          ./m102-linux
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            experiments/ipc-3.0/direct-span/m100_fixture.cpp -o m100-linux
+          ./m100-linux m100-original.bin
+          ./m102-linux m100-original.bin
 
   real-mixed-bitness-m101-m102-host:
     runs-on: windows-2022
