@@ -15,21 +15,28 @@ struct Grant {
   uint64_t sessionNonce=0, firstSequence=0, blockSequence=0, leaseId=0;
   uint32_t streamId=0, deviceEpoch=0, capabilities=0;
 };
+// Experimental policy is gated at compile-time and runtime. M105's pinned
+// integration continues to use ReadbackAfterCopy with no source changes.
+enum class HashPolicy : uint8_t { ReadbackAfterCopy=0, FusedSourceCopy=1 };
 struct Counters {
   uint64_t committedBytes=0, payloadWritten=0, copiedFromTemporary=0;
   uint64_t fnvInputBytes=0, payloadRescanBytes=0, publishCalls=0;
+  uint64_t sharedBytesReadForFnv=0, sourceBytesReadForFnv=0;
   uint64_t rejected=0, cancelled=0, sealedBlocks=0;
 };
 class Writer {
  public:
   // Caller serializes against the original PSCS writer lock; this class
   // must NOT allocate credit, reorder UIDs or publish into a second queue.
-  bool begin(const Grant& g) {
+  bool begin(const Grant& g,HashPolicy policy=HashPolicy::ReadbackAfterCopy) {
     reset();
+#ifndef LDB_M101_FUSED_HASH_EXPERIMENT
+    if(policy!=HashPolicy::ReadbackAfterCopy)return reject();
+#endif
     if (!g.mappedBytes || g.capacity<sizeof(BlockHeader)+sizeof(RecordHeader) ||
         g.capacity>MaxBlockBytes || g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
         g.capabilities!=SupportedCapabilities || g.firstSequence==UINT64_MAX) return reject();
-    grant_=g; live_=true; return true;
+    grant_=g;policy_=policy;live_=true;return true;
   }
   bool append(Opcode op,uint32_t uid,const void* data,uint32_t size) {
     if(!live_ || sealed_ || count_>=MaxRecords ||
@@ -48,14 +55,28 @@ class Writer {
     RecordHeader r{uint16_t(op),Lane,uid,size,0};
     uint8_t* target=grant_.mappedBytes+sizeof(BlockHeader)+used_;
     // Direct writes into leased shared storage; no packet staging/vector.
-    std::memcpy(target,&r,sizeof(r));
-    if(size)std::memcpy(target+sizeof(r),data,size);
     const uint32_t appended=uint32_t(sizeof(r))+size;
-    for(uint32_t i=0;i<appended;++i){fnv_^=target[i];fnv_*=16777619u;}
+#ifdef LDB_M101_FUSED_HASH_EXPERIMENT
+    if(policy_==HashPolicy::FusedSourceCopy){
+      // A/B EXPERIMENT ONLY: hash the bytes in CPU registers as they are
+      // written to the final reserved span. Receiver still hashes/validates
+      // the actual shared bytes; no integrity or payload format is removed.
+      copyHashFused(target,reinterpret_cast<const uint8_t*>(&r),sizeof(r));
+      if(size)copyHashFused(target+sizeof(r),
+                  static_cast<const uint8_t*>(data),size);
+      stats_.sourceBytesReadForFnv+=appended;
+    }else
+#endif
+    {
+      std::memcpy(target,&r,sizeof(r));
+      if(size)std::memcpy(target+sizeof(r),data,size);
+      for(uint32_t i=0;i<appended;++i){fnv_^=target[i];fnv_*=16777619u;}
+      stats_.sharedBytesReadForFnv+=appended;
+    }
     used_+=appended; count_++; lastUid_=uid;
     stats_.payloadWritten+=appended;
     stats_.copiedFromTemporary+=size; // source payload -> final shared span
-    stats_.fnvInputBytes+=appended; // a read, NOT another packet copy
+    stats_.fnvInputBytes+=appended; // hash input, NOT another packet copy
     return true;
   }
   bool seal(uint32_t* totalBytes) {
@@ -94,6 +115,18 @@ class Writer {
   bool published()const{return published_;}
   const Counters& counters()const{return stats_;}
  private:
+#ifdef LDB_M101_FUSED_HASH_EXPERIMENT
+  void copyHashFused(uint8_t* dst,const uint8_t* src,uint32_t n) {
+    // No second full buffer. Only safe under the existing exclusive writer
+    // lease and non-overlapping record input contract, as with memcpy path.
+    for(uint32_t i=0;i<n;++i){
+      const uint8_t v=src[i];
+      dst[i]=v;
+      fnv_^=v;
+      fnv_*=16777619u;
+    }
+  }
+#endif
   static uint32_t resourceEpoch(const void* data) {
     ResourceToken t{};std::memcpy(&t,data,sizeof(t));return t.deviceEpoch;
   }
@@ -129,8 +162,9 @@ class Writer {
     }
   }
   bool reject(){++stats_.rejected;return false;}
-  void reset(){grant_={};live_=false;sealed_=false;published_=false;used_=count_=lastUid_=0;fnv_=2166136261u;stats_={};}
+  void reset(){grant_={};policy_=HashPolicy::ReadbackAfterCopy;live_=false;sealed_=false;published_=false;used_=count_=lastUid_=0;fnv_=2166136261u;stats_={};}
   Grant grant_{};Counters stats_{};
+  HashPolicy policy_=HashPolicy::ReadbackAfterCopy;
   bool live_=false,sealed_=false,published_=false;
   uint32_t used_=0,count_=0,lastUid_=0,fnv_=2166136261u;
 };
