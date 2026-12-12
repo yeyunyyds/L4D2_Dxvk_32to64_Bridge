@@ -438,6 +438,38 @@ jobs:
           Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
           python ldb/scripts/package_s2_fr6_m79_ready.py --stage ./m77-verified-game-candidate --bridge-receipt ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json --out ./S2-FR6-M79-READY-NOT-GAME-TESTED.zip --source-commit $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'S2 FR6 full matched ready-to-install game ZIP failed source/ABI/measurement hash lock' }
+      - name: Smoke-test direct full-game installation and exact rollback without starting a game
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $pwd 's2-fr6-installer-smoke'
+          $bundle = Join-Path $scratch 'extracted'
+          $game = Join-Path $scratch 'mock-game'
+          New-Item -ItemType Directory -Path $scratch, $game -Force | Out-Null
+          Expand-Archive -LiteralPath ./S2-FR6-M79-READY-NOT-GAME-TESTED.zip -DestinationPath $bundle
+          [IO.File]::WriteAllBytes((Join-Path $game 'left4dead2.exe'),[byte[]]@(77,90))
+          $originalConfig=Join-Path $game 'bin/.l4d2bridge/bridge.conf'
+          New-Item -ItemType Directory (Split-Path $originalConfig -Parent) -Force | Out-Null
+          [IO.File]::WriteAllText($originalConfig,"# original user's configuration - must restore exactly`n")
+          $originalHash=(Get-FileHash $originalConfig -Algorithm SHA256).Hash
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'measurement/Install-S2FR6.ps1') -GameRoot $game -Install
+          if ($LASTEXITCODE -ne 0) { throw 'S2 FR6 direct full ZIP install and SHA check failed' }
+          $raw=Get-Content (Join-Path $bundle 'S2-FR6-FULL-PAYLOAD.json') -Raw | ConvertFrom-Json
+          foreach($p in @('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe','bin/.l4d2bridge/L4D2Bridge32.exe','bin/.l4d2bridge/d3d9vk_x64.dll')) {
+            $installed=Join-Path $game $p
+            $origin=Join-Path $bundle $p
+            if (!(Test-Path $installed) -or (Get-FileHash $installed -Algorithm SHA256).Hash -ne (Get-FileHash $origin -Algorithm SHA256).Hash) {
+              throw "S2 FR6 did not install exact compiled matched binary $p"
+            }
+          }
+          $bak=Get-ChildItem $game -Directory -Filter 'S2-FR6-backup-*'
+          if (@($bak).Count -ne 1) {throw 'S2 FR6 expected exactly one safe backup'}
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'measurement/Install-S2FR6.ps1') -GameRoot $game -RestoreBackup $bak.FullName
+          if ($LASTEXITCODE -ne 0) {throw 'S2 FR6 installer restore path failed'}
+          if ((Get-FileHash $originalConfig -Algorithm SHA256).Hash -ne $originalHash) {throw 'S2 FR6 user config restore SHA mismatch'}
+          foreach($p in @('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe','bin/.l4d2bridge/L4D2Bridge32.exe','bin/.l4d2bridge/d3d9vk_x64.dll')) {
+            if(Test-Path (Join-Path $game $p)) {throw 'S2 FR6 restore left foreign experiment binary '+$p}
+          }
+          Write-Host 'S2_FR6_FULL_MATCHED_GAME_INSTALL_RESTORE_SMOKE_PASS'
       - uses: actions/upload-artifact@v4
         with:
           name: S2-FR6-M79-PAIRED-GAME-READY-NOT-PLAYTESTED-${{ github.run_id }}
