@@ -85,7 +85,9 @@ class S2FR3ParserTests(unittest.TestCase):
           "build_id":"dev-fr3-test",
           "fr4_checkpoint_schema_version":2,
           "summary_first_queued_present":True,
-          "summary_every_queued_presents":256
+          "summary_every_queued_presents":256,
+          "client_counters_runtime_opt_in":"LDB_S2_CLIENT_COUNTERS=1",
+          "client_counters_runtime_default_enabled":False
         }
         a=module.analyze(sample(),receipt)
         self.assertEqual(a["provenance_status"],"receipt-present-not-log-session-matched")
