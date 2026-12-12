@@ -17,6 +17,7 @@ on:
       - 'scripts/prepare_s3_dxvk261_integrated_identity.py'
       - 'experiments/ipc-3.0/dxvk261/**'
       - 'scripts/run_s3_dxvk261_*.py'
+      - 'docs/IPC-3.0-S3-261-READY-INTEGRATION.md'
       - 'tests/ipc-3.0/dxvk261/**'
       - '.github/workflows/ipc-3-s3-261-integrated-real.yml'
   workflow_dispatch:
@@ -229,11 +230,31 @@ jobs:
           $env:PATH=(Join-Path $env:VULKAN_SDK 'runtime\x64')+[IO.Path]::PathSeparator+$env:PATH
           $dll=Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) {throw 'S3 integrated DLL missing'}
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_integrated.exe ldb/tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp /I ldb/experiments/ipc-3.0/dxvk261 /link user32.lib
-          if ($LASTEXITCODE -ne 0) {throw 'S3 merged D3D9 pixel test C++ build failed'}
-          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --out s3-integrated-real.json
+          cl /nologo /EHsc /O2 /std:c++17 /c /Fo:s3_host_collector.obj ldb/experiments/ipc-3.0/dxvk261/s3_dxvk261_host_collector.cpp /I ldb/experiments/ipc-3.0/dxvk261
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual Host C++17 connector code failed MSVC'}
+          lib /nologo /OUT:s3_host_collector.lib s3_host_collector.obj
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual linkable Host collector static library failed'}
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_integrated.exe ldb/tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp s3_host_collector.lib /I ldb/experiments/ipc-3.0/dxvk261 /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual linked Host and D3D9 pixel test failed MSVC'}
+          $c62=Get-Content s1-c62.json -Raw | ConvertFrom-Json
+          $sha=$c62.files.'d3d9_device.cpp'.after
+          if ($sha -notmatch '^[0-9a-f]{64}$') {throw 'S3 actual S1 exact C62 source SHA manifest invalid'}
+          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --expected-c62-sha $sha --out s3-integrated-real.json
           if ($LASTEXITCODE -ne 0) {throw 'S3 merged S1/C62/M79+V8/V9 actual real D3D9 framebuffer invalid'}
           Get-FileHash -Algorithm SHA256 -LiteralPath $dll.FullName | Select-Object Path,Hash | ConvertTo-Json | Set-Content s3-integrated-dll-hash.json
+          $package='s3-dxvk261-ready'
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+          Copy-Item $dll.FullName (Join-Path $package 'd3d9.dll')
+          Copy-Item ./s3_host_collector.lib (Join-Path $package 's3_host_collector.lib')
+          foreach($h in @('s3_dxvk261_host_collector.h','s3_dxvk261_global_staging.h','s3_dxvk261_per_draw_up.h','s3_dxvk261_integration_contract.h')){
+            Copy-Item (Join-Path ldb/experiments/ipc-3.0/dxvk261 $h) (Join-Path $package $h)
+          }
+          foreach($record in @('s1-c62.json','s1-m79.json','s3-integrated-v8.json','s3-integrated-v9.json','s3-integrated-identity.json','s3-integrated-dll-hash.json','s3-integrated-real.json')){
+            Copy-Item $record (Join-Path $package $record)
+          }
+          Copy-Item ldb/docs/IPC-3.0-S3-261-READY-INTEGRATION.md (Join-Path $package 'README.md')
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath s3-dxvk261-ready-integration.zip -Force
+          if (!(Test-Path s3-dxvk261-ready-integration.zip)) {throw 'S3 ready integration package missing'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -242,6 +263,8 @@ jobs:
             s1-*.json
             s3-integrated-*.json
             dxvk-s1/build-s1/src/d3d9/d3d9.dll
+            s3_host_collector.lib
+            s3-dxvk261-ready-integration.zip
             s1-real-dxvk-local-cost.log
             s1-real-dxvk-churn-cost.log
             dxvk-s1/build-s1/meson-logs/
