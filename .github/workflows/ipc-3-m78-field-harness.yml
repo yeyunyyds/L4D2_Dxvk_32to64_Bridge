@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/m75_presentmon_import.py'
       - 'scripts/m75_review.py'
+      - 'scripts/m78_field_suite.py'
+      - 'tests/test_m78_field_suite.py'
       - 'scripts/m75_host_attest.py'
       - 'tests/test_m75_presentmon_import.py'
       - 'tests/test_m75_review.py'
@@ -28,7 +30,8 @@ jobs:
       - name: Original PresentMon displayed-frame provenance and M75 Host route rejection
         shell: bash
         run: |
-          python -m py_compile scripts/m75_presentmon_import.py scripts/m75_review.py scripts/m75_host_attest.py
+          python -m py_compile scripts/m75_presentmon_import.py scripts/m75_review.py scripts/m75_host_attest.py scripts/m78_field_suite.py
           python -m unittest discover -v -s tests -p 'test_m75_presentmon_import.py'
           python -m unittest discover -v -s tests -p 'test_m75_review.py'
           python -m unittest discover -v -s tests -p 'test_m75_host_attest.py'
+          python -m unittest discover -v -s tests -p 'test_m78_field_suite.py'
