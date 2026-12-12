@@ -30,6 +30,8 @@ C46_FILES=("src/util/ipc_full/c45_bridge_receiver.h",)
 C50_FILES=("src/util/ipc_full/c50_bridge_receiver.h",)
 C51_FILES=("src/util/ipc_full/c51_bridge_receiver.h",)
 C53_FILES=("src/util/ipc_full/c53_host_resource_snapshot.h",)
+# M75 bounded route summary belongs only to opt-in x64 Host experiment.
+M75_FILES=("src/util/ipc_full/m75_host_route_counters.h",)
 # C63 is opt-in, source-shared upload queue and versioned v5 Host-only ABI.
 C63_FILES=("src/util/ipc_full/c62_upload_receiver.h",
            "src/util/ipc_full/c63_host_upload_queue.h",)
@@ -48,6 +50,7 @@ def main():
     extra+=tuple(x for x in C50_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C51_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C53_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in M75_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C66_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C68_FILES if (BRIDGE/x).is_file())
@@ -98,6 +101,9 @@ def main():
         baseline="v1.3.7 70bb218ddc62d4ec70d26ee6470884627195e7a5",
         fallback_checkpoint="backup/v1.3.8-pscs-compat",
         last_native_ci_success=48519260154)
+    receipt["m75_host_route_summary_source_locked"]=(BRIDGE/M75_FILES[0]).is_file()
+    receipt["m75_minimal_receipt_always_on"]=receipt["m75_host_route_summary_source_locked"]
+    receipt["m75_expanded_summary_default_enabled"]=False
     out=ROOT/"work/ipc-full-build.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
