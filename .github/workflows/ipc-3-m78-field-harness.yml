@@ -1,0 +1,34 @@
+name: IPC3 M78 S4 real-display importer and route reviewer
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/m75_presentmon_import.py'
+      - 'scripts/m75_review.py'
+      - 'scripts/m75_host_attest.py'
+      - 'tests/test_m75_presentmon_import.py'
+      - 'tests/test_m75_review.py'
+      - '.github/workflows/ipc-3-m78-field-harness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-display-and-host-attestation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Original PresentMon displayed-frame provenance and M75 Host route rejection
+        shell: bash
+        run: |
+          python -m py_compile scripts/m75_presentmon_import.py scripts/m75_review.py scripts/m75_host_attest.py
+          python -m unittest discover -v -s tests -p 'test_m75_presentmon_import.py'
+          python -m unittest discover -v -s tests -p 'test_m75_review.py'
+          python -m unittest discover -v -s tests -p 'test_m75_host_attest.py'
