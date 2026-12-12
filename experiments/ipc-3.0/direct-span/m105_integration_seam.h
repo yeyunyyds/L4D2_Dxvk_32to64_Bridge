@@ -95,12 +95,18 @@ using RegisterFn=bool(*)(void* ctx,const DeviceKey&,const ResourceToken&,void* l
 using RetireFn=bool(*)(void* ctx,const DeviceKey&,const ResourceToken&);
 using ResolvePinFn=bool(*)(void* ctx,const DeviceKey&,const ResourceToken&,PinnedResource*);
 using ReleasePinFn=void(*)(void* ctx,const DeviceKey&,PinnedResource*);
+// Cross-check each decoded record UID against the ORIGINAL logical stream's
+// existing UID ordering evidence, not a newly generated parallel UID counter.
+// Only DXVK receiver invokes this after one decode, prior to any side effect.
+using VerifyOriginalUidFn=bool(*)(void* ctx,const DeviceKey&,
+                               uint64_t originalLogicalOrdinal,uint32_t uid);
 struct ResourceApi {
   void* context=nullptr;
   RegisterFn onRegister=nullptr;
   RetireFn onRetire=nullptr;
   ResolvePinFn resolveAndPin=nullptr;
   ReleasePinFn releasePin=nullptr;
+  VerifyOriginalUidFn verifyOriginalUid=nullptr;
 };
 // PinnedResource lifetime: the resolver's CPU ref survives through synchronous
 // DXVK consume and is released by S1 after apply completes (or preflight fails).
