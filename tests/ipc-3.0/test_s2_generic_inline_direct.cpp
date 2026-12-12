@@ -228,6 +228,30 @@ static void failClosedAfterMutation() {
   "S2 GI1 failed publish cannot fall back and replay");
   require(failSink.ordinary(forced,x,sink)==Result::FaultNoReplay,
           "S2 GI1 failed sink allowed a second original submission");
+  // A valid earlier command may already be published when a later direct
+  // codec fails. Never publish/replay the faulty UID or duplicate the first.
+  Writer prior;Frame visible;
+  const auto receipt=[&](const uint8_t* p,uint32_t n,uint32_t r){
+    return visible.sink(p,n,r);
+  };
+  const Command first{34,1,7,32,Kind::ShaderI,true,31};
+  require(prior.direct(first,[&](uint8_t* dst,uint32_t n){
+    std::memset(dst,0x22,n);return n;
+  },receipt)==Result::Committed &&
+          visible.blockRecords.size()==1&&visible.blockRecords[0]==1,
+          "S2 GI1 earlier successful record was not published");
+  const auto alreadyVisible=visible.bytes;
+  const Command later{35,1,7,32,Kind::ShaderI,true,32};
+  require(prior.direct(later,[&](uint8_t* dst,uint32_t n){
+    dst[0]=0x44;return n-4;
+  },receipt)==Result::FaultNoReplay &&
+          prior.faulted() &&
+          visible.bytes==alreadyVisible &&
+          prior.counters().publishedRecords==1,
+          "S2 GI1 later failing direct codec corrupted prior committed block");
+  require(prior.ordinary(later,x,receipt)==Result::FaultNoReplay,
+          "S2 GI1 prior success must not allow replay of faulty later UID");
+  std::cout<<"S2_GI1_PRIOR_COMMIT_THEN_PARTIAL_FAULT_NO_DUPLICATE_PASS\\n";
   std::cout<<"S2_GI1_PARTIAL_ENCODER_AND_FAILED_CREDIT_NO_REPLAY_PASS\n";
 }
 int main() {
