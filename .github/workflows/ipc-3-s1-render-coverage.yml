@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'scripts/s1_prepare_dxvk_shader_v5.py'
+      - 'scripts/s1_review_local_dxvk_cost.py'
       - 'experiments/ipc-3.0/dxvk-direct/s1_*'
       - 'experiments/ipc-3.0/dxvk-direct/c61_*'
       - 'tests/ipc-3.0/dxvk-direct/test_c61_*'
