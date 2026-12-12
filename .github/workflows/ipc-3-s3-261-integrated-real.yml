@@ -14,6 +14,7 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
       - 'scripts/prepare_s3_dxvk261_global_staging.py'
       - 'scripts/prepare_s3_dxvk261_per_draw_up.py'
+      - 'scripts/prepare_s3_dxvk261_integrated_identity.py'
       - 'experiments/ipc-3.0/dxvk261/**'
       - 'scripts/run_s3_dxvk261_*.py'
       - 'tests/ipc-3.0/dxvk261/**'
@@ -100,6 +101,8 @@ jobs:
           if (!$v8.composed_after_attested_s1_c62_m79 -or $v8.default_enabled -or $v9.default_enabled) {
             throw 'S3 matching component identity or default-OFF contract failure'
           }
+          python ldb/scripts/prepare_s3_dxvk261_integrated_identity.py --dxvk dxvk-s1 --c62 s1-c62.json --m79 s1-m79.json --v8 s3-integrated-v8.json --v9 s3-integrated-v9.json --manifest s3-integrated-identity.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 versioned combined build identity/export source attestation fails'}
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
