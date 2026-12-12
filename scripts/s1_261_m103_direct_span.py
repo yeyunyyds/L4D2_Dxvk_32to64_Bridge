@@ -27,8 +27,16 @@ def main():
     rev=subprocess.check_output(["git","rev-parse","HEAD"],cwd=dxvk,
            text=True).strip()
     if rev!=PIN:raise RuntimeError("M103 refuses non-official DXVK261")
-    if sha(src/"m100_contract.h")!=M100:
-        raise RuntimeError("M103 requires unique M-approved M100 wire header SHA")
+    raw_header=(src/"m100_contract.h").read_bytes()
+    # Git-for-Windows checkout can make a text header CRLF while the
+    # authoritative GitHub raw blob (and M100's SHA) is canonical LF.
+    # Accept ONLY this one deterministic newline normalization; no edits.
+    canonical_header=raw_header.replace(b"\r\n",b"\n")
+    checkout_sha=hashlib.sha256(raw_header).hexdigest()
+    actual_sha=hashlib.sha256(canonical_header).hexdigest()
+    if actual_sha!=M100:
+        raise RuntimeError("M103 requires unique M-approved M100 wire header SHA; "
+                           "raw="+checkout_sha+" canonical="+actual_sha)
     dest=dxvk/"src/d3d9"
     if not (dest/"s1_v5_shader_receiver.cpp").is_file() or not (
               dest/"c62_dxvk_buffer_upload_receiver.cpp").is_file():
@@ -46,12 +54,16 @@ def main():
                  "m103_dxvk_receiver.cpp"):
         path=src/name
         if not path.is_file():raise RuntimeError("M103 required source absent "+name)
-        shutil.copyfile(path,dest/name)
+        if name=="m100_contract.h":
+            (dest/name).write_bytes(canonical_header)
+        else:
+            shutil.copyfile(path,dest/name)
         changed[name]=sha(dest/name)
     meson.write_text(after,encoding="utf-8",newline="\n")
     changed["meson.build"]=sha(meson)
     receipt={"schema":"ldb.s1.m103.source-lock.v1",
              "official_dxvk":PIN,"m100_header_sha256":M100,
+             "m100_windows_checkout_sha256":checkout_sha,
              "runtime_default_enabled":False,
              "new_wire_opcode_count":0,"m100_abi_modified":False,
              "host_client_modified":False,
