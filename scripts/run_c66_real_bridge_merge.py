@@ -14,6 +14,7 @@ from pathlib import Path
 
 from audit_m73_routes import analyze as audit_m73_routes
 from audit_m75_summary import analyze as audit_m75_summary
+from audit_m78_s3_raw_host import inspect as audit_m78_s3
 
 PIXEL = re.compile(
     r"C64_REAL_BRIDGE_DYNAMIC_UPLOAD_PIXEL_PASS cycle=(\d+) indexed=([01]) uploads=(\d+) "
@@ -50,6 +51,8 @@ def main():
     ap.add_argument("--with-m75",action="store_true",
                     help="Reconcile one actual bounded Host Draw/Reset shutdown receipt "
                          "with M73 real route counts in each x86/x64 mode")
+    ap.add_argument("--with-m78-s3",action="store_true",
+                    help="Require original loaded x64 DXVK S3 readout in same M75 Host session")
     ap.add_argument("--m75-minimal",action="store_true",
                     help="With M75: observer OFF still emits minimal route counts")
     ap.add_argument("--with-m73",action="store_true",
@@ -62,6 +65,8 @@ def main():
         raise RuntimeError("M74 needs stable M71/M72/M73 and C68 baseline modes")
     if args.with_m75 and not (args.with_m71 and args.with_m73 and args.with_c68):
         raise RuntimeError("M75 needs genuine M71/M73 five- or seven-mode route proof")
+    if args.with_m78_s3 and not (args.with_m75 and args.with_m74):
+        raise RuntimeError("M78 S3 needs paired seven-mode actual M74 M75 route")
     if args.m75_minimal and not args.with_m75:
         raise RuntimeError("M75 minimal receipt requires --with-m75")
     files = {key: getattr(args,key).resolve() for key in
@@ -232,6 +237,13 @@ def main():
                       " resets="+str(summary["reset_count"])+
                       " uid_anomalies="+str(summary["duplicate_uid_count"]),
                       flush=True)
+            if args.with_m78_s3:
+                stats=audit_m78_s3(host_text)
+                row["m78_s3_loaded_dxvk"]=stats
+                print("M78_S3_ACTUAL_HOST_DXVK_SAME_SESSION mode="+mode+
+                      " v5_ingress="+str(stats["v5_ingress"])+
+                      " original_discards="+str(stats["discard_calls"])+
+                      " original_fence_waits="+str(stats["fence_wait_calls"]),flush=True)
             m74_pre=host_text.count(
                 "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
             m74_post=host_text.count(
