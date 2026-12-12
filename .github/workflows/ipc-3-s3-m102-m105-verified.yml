@@ -85,6 +85,8 @@ jobs:
           if-no-files-found: error
           path: |
             m102_registry.lib
+            stage/
+            s3/docs/IPC-3.0-S3-M102-M105-PRODUCTION-RESOURCE-HANDOFF.md
             s3/experiments/ipc-3.0/direct-span/m102_registry.h
             s3/experiments/ipc-3.0/direct-span/m102_registry.cpp
             s3/experiments/ipc-3.0/direct-span/m102_verified_device.h
