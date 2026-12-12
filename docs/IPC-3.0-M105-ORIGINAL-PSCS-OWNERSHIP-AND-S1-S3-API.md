@@ -2,6 +2,8 @@
 
 **范围：不改变现有 M100 v1 线协议/304 B 黄金样本；不替换 M90/M99 的任何游戏 DLL 或正式版。** 此文是对 [中央审核 PR #66](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/66#issuecomment-7660399680) 的接口交接。代码是 Host 本地、可链接的 M105 边界适配器，真实旧 PSCS 源码挂接以及官方 DXVK 实际像素由后续 M105/S1–S3 工作承担。
 
+**M105 接口源锁（已实际编译验证）**：[M105-INTEGRATION-INTERFACE-LOCK.json](../experiments/ipc-3.0/direct-span/M105-INTEGRATION-INTERFACE-LOCK.json)：`m105_integration_seam.h` SHA256 `1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0`，`m105_win32_shared_state.h` SHA256 `f42d9054a846ec07e3281dd1afc9d255528a0147796792831cd9165b01e4e05f`。所有副节点应在 S1/S2/S3 的真实接口模块中声明这两个 Host-local 接口来源，不能以单独改字段方式修改 M100 v1 wire。首 64-bit 源指纹 `0x1126135a2ab931b0` 仅为快速兼容判别；真正来源完整性须校验上述完整 SHA256。
+
 ## 唯一底层 ABI 不变
 
 `m100_contract.h` 的 canonical SHA256 **1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff**，golden 304B SHA256 **fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a**。线内 header 80B、6 条记录头96B、负载128B。官方 DXVK 2.6.1，实验 lane6，仅双方能力认证后可进入。
@@ -70,7 +72,7 @@ Query/Get/回读、StateBlock、Lock/Unlock、Present、Reset、资源创建/销
 
 - `m100_fixture.cpp`：原 304B 真 x86/x64 编译样本；同一字节 SHA 不变。
 - `m105_seam_fixture.cpp`：编译的真实 Host-local 模板已包括设备同代次隔离、租约 generation、BlockSeq、LogicalSeq、能力拒绝、同步 Barrier、正确尾损坏 no replay、单次完成回调与资源 Pin/Release 计数。
-- `m105_interprocess_win.cpp`：Windows 真实两个进程 + 原地共享 FileMapping + 实际 Interlocked CAS，两次独立客户端尝试，唯一一次成功执行/ACK；尚未证明混合 x86→x64 旧 PSCS 引擎或真实 DXVK pixels。
+- `m105_interprocess_win.cpp`：Windows 真实两个进程 + 原地共享 FileMapping + 实际 Interlocked CAS，两次独立客户端尝试，唯一一次成功执行/ACK。附加 CI 将已验证 PE Machine 的**真实 x86 程序作为 Producer，x64 程序作为 Consumer**（反向亦测试）；但这种独立映射是测试夹具，仍**不是旧游戏 PSCS writer/正式 x64 Host 的源内插装，也未运行 DXVK 像素**。
 - 计划工作量固定输入：Client 直接写头+payload（304B）与 FNV 检查224B，接收侧一次解码时融合 FNV；**读取224B 哈希输入不等于复制224B**。Host 对字节体零扫描、资源身份 lookup 零次；DXVK 保存 <=64 描述符、每次资源 Pin 后 apply，必须分列描述符、FNV、查找、GPU 引用及线程 CPU。禁止将 Host 局部省时直接预测 FPS。
 
 ## 当前准入状态
