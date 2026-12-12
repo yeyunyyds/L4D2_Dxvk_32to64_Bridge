@@ -12,6 +12,8 @@
 #include <array>
 #include <stdexcept>
 #include <vector>
+#include <string>
+#include "s3_dxvk261_host_collector.h"
 #include "s3_dxvk261_global_staging.h"
 #include "s3_dxvk261_per_draw_up.h"
 
@@ -74,7 +76,28 @@ std::vector<uint32_t> frame(IDirect3DDevice9* d,
   checked(sys->UnlockRect(),"DXVK261 UnlockRect");
   return out;
 }
-void run(HMODULE dll,bool swvp) {
+void hostJson(void* dest,const char* line,size_t bytes) {
+  static_cast<std::string*>(dest)->assign(line,bytes);
+}
+void run(HMODULE dll,bool swvp,const char* exactC62Sha) {
+  ldb_s3_host261::Session host{};
+  const auto attach=ldb_s3_host261::Attach(&host,dll,760001u,0,exactC62Sha);
+  const bool stageEnabled=[](){char v[4]{};return GetEnvironmentVariableA(
+      "LDB_S3_DXVK261_OBSERVER",v,sizeof(v))==1&&v[0]=='1';}();
+  const bool upEnabled=[](){char v[4]{};return GetEnvironmentVariableA(
+      "LDB_S3_DXVK261_UPDRAW",v,sizeof(v))==1&&v[0]=='1';}();
+  require(attach==(stageEnabled||upEnabled?
+      ldb_s3_host261::Result::Ok:ldb_s3_host261::Result::Disabled),
+      "S3 real loaded DXVK identity/Host attach required opt-in mismatch");
+  ldb_s3_host261::Session invalid{};
+  char wrongSha[65]{};
+  std::memset(wrongSha,'0',64);
+  require(ldb_s3_host261::Attach(&invalid,dll,760002u,0,wrongSha)
+      ==ldb_s3_host261::Result::WrongIdentity,
+      "S3 Host must fail closed on a mismatched C62 source SHA");
+  require(ldb_s3_host261::Attach(&invalid,GetModuleHandleW(L"kernel32.dll"),
+      760003u,0,exactC62Sha)==ldb_s3_host261::Result::WrongModule,
+      "S3 Host must reject wrong DLL and not read unrelated exports");
   auto query=reinterpret_cast<Read>(
      GetProcAddress(dll,"LdbDxvkS3StagingV261StatsV1"));
   require(query!=nullptr,"S3 genuine official DXVK261 global export missing");
@@ -281,6 +304,38 @@ void run(HMODULE dll,bool swvp) {
       static_cast<unsigned long long>(fenceQpc),
       static_cast<unsigned long long>(after.frequency),
       colored,static_cast<unsigned long long>(hash));
+    std::string hostLine;
+    const auto logStatus=ldb_s3_host261::Emit(&host,0,hostJson,&hostLine);
+    if(stageEnabled||upEnabled) {
+      require(logStatus==ldb_s3_host261::Result::Ok &&
+              hostLine.find("\"schema\":\"ldb.s3.dxvk261.host.v1\"")!=std::string::npos &&
+              hostLine.find("\"host_session\":760001")!=std::string::npos &&
+              hostLine.find("\"device_epoch\":0")!=std::string::npos,
+              "S3 Host loaded binary fail-closed bounded epoch JSONL missing");
+      ldb_s3_host261::Delta hostDelta{};
+      require(ldb_s3_host261::Capture(&host,0,&hostDelta)==ldb_s3_host261::Result::Ok &&
+              hostDelta.up.original_bound_up_requested_bytes>=upBytes,
+              "S3 Host captured UP accounting differs from actual original DXVK");
+      if(swvp) {
+        require(hostDelta.up.original_bound_up_requested_bytes>=60,
+                "S3 Host actually missed SWVP original UP copy");
+      }
+    }else{
+      require(logStatus==ldb_s3_host261::Result::Disabled && hostLine.empty(),
+              "S3 disabled Host readout must not emit any journal");
+    }
+    require(ldb_s3_host261::Rebase(&host,1)==(stageEnabled||upEnabled?
+      ldb_s3_host261::Result::Ok:ldb_s3_host261::Result::Disabled),
+      "S3 Host cannot rebase after a verified device Reset");
+    ldb_s3_host261::Delta stale{};
+    require(ldb_s3_host261::Capture(&host,0,&stale)
+              ==ldb_s3_host261::Result::WrongEpoch,
+            "S3 Host stale Reset/device epoch must fail closed");
+    ldb_s3_host261::Close(&host);
+    std::printf("S3_DXVK261_HOST_INTEGRATION_RECEIPT enabled=%u swvp=%u "
+        "jsonl_bytes=%u stale_epoch_rejected=1 exact_s1_identity=1\\n",
+        (stageEnabled||upEnabled)?1u:0u,swvp?1u:0u,
+        static_cast<unsigned>(hostLine.size()));
     std::puts("S3_REAL_DXVK261_PUBLIC_D3D9_FULL_PIXEL_PASS");
     checked(dev->SetStreamSource(0,nullptr,0,0),"S3 unbind source");
   }
@@ -292,14 +347,21 @@ int wmain(int argc,wchar_t** argv){
   SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   try{
-    require(argc==3,"S3 actual official DXVK261 DLL and hard|soft VP required");
+    require(argc==4,"S3 composed DXVK DLL, hard|soft VP and original S1 C62 SHA required");
     const bool swvp=wcscmp(argv[2],L"soft")==0;
     require(swvp||wcscmp(argv[2],L"hard")==0,
             "S3 unsupported vertex processing mode");
     HMODULE lib=LoadLibraryExW(argv[1],nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     require(lib!=nullptr,"S3 official x64 DXVK261 DLL loading failed");
-    run(lib,swvp);
+    char sha[65]{};
+    require(wcslen(argv[3])==64,"S3 Host expected SHA must be exactly 64 characters");
+    for(unsigned i=0;i<64;++i) {
+      require(argv[3][i]<128 && argv[3][i]>0,
+              "S3 Host expected original source SHA must be ASCII");
+      sha[i]=static_cast<char>(argv[3][i]);
+    }
+    run(lib,swvp,sha);
     FreeLibrary(lib);
     return 0;
   }catch(const std::exception& e){
