@@ -102,6 +102,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 v5 export probe compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_direct.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_shader_direct_pixels.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 v5 direct shader constant probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_stateblock_reset.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 StateBlock/Reset probe compile failed' }
       - name: Install real software Vulkan ICD for exact DXVK fixture
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
@@ -135,6 +137,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 independent export failure' }
           & ./s1_v5_direct.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 direct VS/PS float constant pixels failure' }
+          & ./s1_v5_stateblock_reset.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 StateBlock Capture/Apply or same-device Reset failed' }
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
