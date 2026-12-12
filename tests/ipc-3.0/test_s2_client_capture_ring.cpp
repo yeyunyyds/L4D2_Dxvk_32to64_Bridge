@@ -167,6 +167,13 @@ static void exactOnlySourceCounters() {
     auto r=make(Op::Texture,i,0,1,0,17);
     r.wireMeasured=(i%7)!=0;
     if(r.wireMeasured)++knownWireCount;
+    ring.originalApi(Op::Texture);
+    // Model ten thousand *already eliminated* calls, distinct from the
+    // 100,000 actual PSCS records that still require processing.
+    if(i%10==0) {
+      ring.originalApi(Op::Texture);
+      ring.existingSkip(Op::Texture);
+    }
     check(ring.record(r),"S2 exact-only must accept every original record");
     if(i%8==0)check(ring.sample(Cost::ClientSubmitCPU,40),
                     "S2 exact-only clock sample rejected");
@@ -179,6 +186,11 @@ static void exactOnlySourceCounters() {
   PublicationAudit consumer;
   check(ring.drain(consumer)==0,"S2 exact-only must never process C49");
   check(exact.published==N && exact.op[size_t(Op::Texture)]==N &&
+        exact.originalApiCalls==110000&&
+        exact.existingClientSkipped==10000&&
+        exact.originalByOp[size_t(Op::Texture)]==110000&&
+        exact.existingSkippedByOp[size_t(Op::Texture)]==10000&&
+        exact.originalByOp[size_t(Op::PSFloat)]==0,
         exact.measuredWireBytes==knownWireCount*16 &&
         exact.wireMeasured==knownWireCount &&
         exact.wireUnknown==N-knownWireCount &&
@@ -194,6 +206,32 @@ static void exactOnlySourceCounters() {
   check(consumer.snapshot().actualPublished==0,
         "S2 exact-only must not invent observed shader/texture overlaps");
   std::cout<<"S2_FR1_100000_EXACT_ONLY_NO_EVENT_NO_HEAP_PASS\\n";
+}
+static void originalApiMultipleThreads() {
+  CaptureRing<2,false> ring;
+  constexpr uint32_t N=30000;
+  std::array<std::thread,4> apiThreads;
+  for(uint32_t i=0;i<4;++i){
+    apiThreads[i]=std::thread([&ring,i](){
+      for(uint32_t n=0;n<N;++n){
+        const Op kind=i&1?Op::Texture:Op::PSFloat;
+        ring.originalApi(kind);
+        if(n%6==0)ring.existingSkip(kind);
+      }
+    });
+  }
+  for(auto& worker:apiThreads)worker.join();
+  const auto exact=ring.exactSnapshot();
+  check(exact.originalApiCalls==4*N&&
+        exact.existingClientSkipped==4*(N/6)&&
+        exact.originalByOp[size_t(Op::Texture)]==2*N&&
+        exact.originalByOp[size_t(Op::PSFloat)]==2*N&&
+        exact.existingSkippedByOp[size_t(Op::Texture)]==2*(N/6)&&
+        exact.existingSkippedByOp[size_t(Op::PSFloat)]==2*(N/6)&&
+        exact.published==0&&
+        ring.concurrentStats().accepted==0,
+        "S2 FR2 concurrent raw-vs-local-dedup by API family counts incorrect");
+  std::cout<<"S2_FR2_120000_MULTITHREAD_RAW_AND_DEDUP_ATOMIC_PASS\\n";
 }
 static void consumerExceptionAndShutdown() {
   CaptureRing<4> ring;
@@ -287,6 +325,7 @@ int main(){
     exactReadbackAndNoProducerHeap();
     failClosedOverflow();
     exactOnlySourceCounters();
+    originalApiMultipleThreads();
     consumerExceptionAndShutdown();
     concurrentSingleWriterReader();
     std::cout<<"S2_FR1_CLIENT_FIXED_CAPACITY_FLIGHT_RECORDER_PASS\n";
