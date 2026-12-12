@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@v4
         with:
-          ref: 8730d84b77c596efdabfad54b7458a8f4a
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
           path: ldb/.deps/ipc-v2-pr6
       - uses: actions/setup-python@v5
         with:
