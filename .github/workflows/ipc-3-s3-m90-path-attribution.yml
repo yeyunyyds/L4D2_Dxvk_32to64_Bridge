@@ -1,0 +1,25 @@
+name: IPC3 S3 P1 M90 read-only path attribution
+on:
+  push:
+    branches: [research/ipc3-s3-m90-path-attribution]
+    paths:
+      - 'scripts/s3_review_m90_paths.py'
+      - 'tests/test_s3_m90_path_attribution.py'
+      - 'docs/IPC-3.0-S3-M90-PATH-ATTRIBUTION.md'
+      - '.github/workflows/ipc-3-s3-m90-path-attribution.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  s3-m90-logs-fail-closed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax and read-only route / S3 observer semantic regressions
+        run: |
+          python -m py_compile scripts/s3_review_m90_paths.py tests/test_s3_m90_path_attribution.py
+          python -m unittest discover -v -s tests -p test_s3_m90_path_attribution.py
