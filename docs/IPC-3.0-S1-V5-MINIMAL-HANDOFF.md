@@ -121,6 +121,40 @@ budget: those are source-side and diagnostic measurements, not a
 per-frame independent critical-path timing. Do not apply 46% source-side
 span share as a predicted S1 v5 FPS improvement.
 
+**First verified local cost decision (not game performance):** the first
+real x64 DXVK static-state 18-sample CI
+[#48908527293](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908527293)
+compares 128 Draws with 1,792 original setter/Draw commands,
+yielding scalar14=56.20 μs, native14=181.00 μs and native112=139.90 μs
+median CPU submit spans. Both native paths are **6/6 worse** than public
+D3D9 in paired comparisons. The higher grouped Direct cost is not a
+Host/Client game regression: it lacks IPC and uses non-multithreaded D3D9
+creation. The pinned public DXVK skips unchanged VS/PS constants when
+`UpdateStateConstants` says no data changed. This original static
+workload repeats exactly the same c5/c2 values. The S1 native path
+still performs full typed resource authentication and reads each
+native record even when state does not change.
+
+An extremely rough *linear timing decomposition*, **not a validated
+CPU stage attribution**, is: eliminating 112 native submissions by
+grouping 8 Draws reduces the measured local CPU span by 41.1 μs,
+or ~0.37 μs per avoided submission under constant load/implementation.
+That leaves 139.9 μs total for 16 grouped submits and 1,792 records;
+it is **not** justified to assume that caching typed QI alone would
+erase the remaining gap, nor to add nested Host/GPU timings.
+
+A subsequent same-CI independent workload alternates two genuine
+same-device texture objects and two distinct VS/PS float4 constant
+values on every Draw. This removes the unchanged shader-constant
+fast-path ambiguity while retaining identical original command counts,
+real pixels and the same Direct routing semantics. Its real DXVK
+result remains pending
+[#48911692869](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48911692869);
+the combined and standalone local MSVC source checks have passed.
+Only **within-workload** comparisons are order-balanced; avoid
+attributing across-run shifts in the static/churn absolute times to
+the algorithm.
+
 Go/no-go after M75/S4 route receipts:
 - If constant/texture barriers frequently interrupt a large share of
   verified real Draws **and** the Host+DXVK matched workload shows
