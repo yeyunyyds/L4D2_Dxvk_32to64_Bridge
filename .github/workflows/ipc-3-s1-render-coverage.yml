@@ -152,8 +152,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 StateBlock Capture/Apply or same-device Reset failed' }
           & ./s1_v5_texture_shader.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 actual DXVK v5 combined texture + nonnull VS/PS + float shader constants failed' }
-          & ./s1_v5_texture_shader.exe $dll.FullName --local-cost
-          if ($LASTEXITCODE -ne 0) { throw 'S1 isolated local DXVK scalar versus native14/native112 matched-pixel cost probe failed' }
+          $costOutput = & ./s1_v5_texture_shader.exe $dll.FullName --local-cost 2>&1
+          $costExit = $LASTEXITCODE
+          $costOutput | Tee-Object -FilePath s1-real-dxvk-local-cost.log
+          if ($costExit -ne 0) { throw 'S1 isolated local DXVK scalar versus native14/native112 matched-pixel cost probe failed' }
+          python ldb/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-local-cost.log --output s1-real-dxvk-local-cost.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 strict 18-sample local DXVK cost/ABBA evidence classification failed' }
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -161,5 +165,6 @@ jobs:
           name: s1-dxvk-v4-v5-proof
           path: |
             s1-*.json
+            s1-real-dxvk-local-cost.log
             dxvk-s1/build-s1/meson-logs/
           if-no-files-found: warn
