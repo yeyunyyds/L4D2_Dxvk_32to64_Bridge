@@ -91,6 +91,40 @@ paired x86 Client / x64 Host consumption **NOT proven**, game performance
    synthetic shares or CPU microbenchmarks **cannot establish
    FPS/frametime improvement**.
 
+## Remote-DXVK 2.0: performance scope and stop/go rule
+
+S1 v5 replaces per-command Host D3D9 `Set*ShaderConstantF` dispatch
+and per-command DXVK frontend lock ingress with a bounded, single-lock
+internal setter+Draw execution. It **does not** erase the original x86
+game's API call, x86 Client shadow/validation, UID allocation, original
+IPC bytes, Host lookups or the actual DXVK shader-constant data update.
+It is therefore not a general CPU-work elimination mechanism; extra
+per-batch preflight and typed COM validation can offset dispatch savings.
+
+The archived C43 high-stress ON-window counters report roughly
+327,945 Host ShaderConstant calls/s and 183k TextureBinding calls/s;
+their combined *instrumented* Client submit spans total approximately
+0.1298 seconds of accumulated CPU span per second (about
+5.65 ms/Present proxy). This **is not** a recoverable downstream DXVK
+budget: those are source-side and diagnostic measurements, not a
+per-frame independent critical-path timing. Do not apply 46% source-side
+span share as a predicted S1 v5 FPS improvement.
+
+Go/no-go after M75/S4 route receipts:
+- If constant/texture barriers frequently interrupt a large share of
+  verified real Draws **and** the Host+DXVK matched workload shows
+  reproducible end-to-end CPU reduction without x86 ordinary-scene
+  regression, S1 may extend only the measured high-cost missing opcode.
+- If direct Draw share improves but complete Host+DXVK CPU time or
+  presented-frame tails do not, **stop expanding this receiver** and
+  investigate duplicated validation, data motion or S2 source-side
+  eliminability before adding opcodes.
+- If most constant records exceed the validated 14-vector bound,
+  treat them as scalar before execution and record their sizes; do
+  **not** silently split commands or report v5 coverage for them.
+- Unknown or absent real-game timing is `null`, not zero. Synthetic
+  DXVK correctness CI cannot resolve game bottlenecks.
+
 ## Rollback / isolation
 
 The entire S1 v5 path is only an independently negotiated
