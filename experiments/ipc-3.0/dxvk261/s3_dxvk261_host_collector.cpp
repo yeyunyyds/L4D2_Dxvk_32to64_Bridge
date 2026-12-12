@@ -98,9 +98,11 @@ bool subtract(const ldb_s3_up261::Snapshot& b,
 } // namespace
 
 Result Attach(Session* session,HMODULE actualDxvk,uint64_t hostSession,
-              uint64_t deviceEpoch,const char* expectedC62DeviceSha) noexcept {
-  if(!session||!actualDxvk||!expectedC62DeviceSha||
-      std::strlen(expectedC62DeviceSha)!=64||!hostSession)
+              uint64_t deviceEpoch,const char* expectedC62DeviceSha,
+              const char* expectedM79ManifestSha) noexcept {
+  if(!session||!actualDxvk||!expectedC62DeviceSha||!expectedM79ManifestSha||
+      std::strlen(expectedC62DeviceSha)!=64||
+      std::strlen(expectedM79ManifestSha)!=64||!hostSession)
     return Result::BadArgument;
   *session={};
   if(!moduleName(actualDxvk))return Result::WrongModule;
@@ -124,7 +126,7 @@ Result Attach(Session* session,HMODULE actualDxvk,uint64_t hostSession,
     return Result::WrongAbi;
   if(std::strcmp(identity.upstream,Pin) ||
      std::strcmp(identity.s1_c62_device_sha256,expectedC62DeviceSha) ||
-     std::strlen(identity.s1_m79_manifest_sha256)!=64)
+     std::strcmp(identity.s1_m79_manifest_sha256,expectedM79ManifestSha))
     return Result::WrongIdentity;
   session->loadedDxvk=actualDxvk;
   session->readBuild=build;
