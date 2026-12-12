@@ -132,3 +132,81 @@ force D3D9 device VP flags, change the 64MiB staging guard,
 skip an original fence, claim a 28FPS gain, or ask for a
 standalone extra game install. Old source results remain
 historical evidence rather than current numerical forecasts.
+
+
+## Completed real official DXVK v2.6.1 image and staging proof
+
+[Authentic x64 MSVC public DXVK v2.6.1 real Vulkan/Lavapipe
+CI #48939509054](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939509054)
+**SUCCESS**; actual tested code SHA
+`3e160c832e188b1cedec86a679df9162806982bd`.
+Custom `d3d9.dll` was compiled from the exactly pinned official
+upstream with the **independent S3 global read-only observer only**:
+no custom C45/C62/v5 receiver, no x86 IPC or Host.
+
+Five fresh same-binary **original public D3D9** processes,
+each with exactly 2 × Lock(D3DLOCK_DISCARD) / memcpy /
+Unlock operations on a 1MiB DEFAULT+DYNAMIC+WRITEONLY VB,
+one original DrawPrimitive, and exact 128×128 D3D9 color
+readback. Every mode drew **4,753** colored pixels and identical
+full-frame FNV hash `68af1b8b6b256d8f`.
+
+| Actual CreateDevice / MapMode / observer | Original effective direct-mapped DISCARD calls | Logical original DISCARD descriptor bytes | Actual original `AllocStagingBuffer` requests | Requested staging bytes | Original `WaitStagingBuffer` checks |
+|---|---:|---:|---:|---:|---:|
+| HWVP + DIRECT / OFF | **0 recorded** | 0 recorded | 0 recorded | 0 recorded | 0 recorded |
+| HWVP + DIRECT / ON | **2** | **2 MiB** | **0** | **0** | **0** |
+| HWVP + BACKED / ON | **0** | **0** | **2** | **2 MiB** | **2**, Buffer path |
+| SWVP + DIRECT / ON | **0** | **0** | **0** | **0** | **0** |
+| HWVP + DIRECT / ON repeated | **2** | **2 MiB** | **0** | **0** | **0** |
+
+These are actual **D3D9 original code-path counts** from DXVK,
+not synthetic counter initialization. Both probe-ON DIRECT sessions
+agree, and the OFF reference produces identical pixels and zero
+recorded counters. Full invalid export pointer/size rejection passed.
+Each route sum reconciles with the original staging Wait count.
+Original HWVP/SWVP CreateDevice BehaviorFlags are read and
+verified, not guessed from external configuration.
+
+**Interpretation**: Under this small fixed workload, direct dynamic
+mapping uses original `DiscardMapSlice` without entering
+`WaitStagingBuffer` at all; forced backed map takes a
+2 × 1MiB staging upload path with `WaitStagingBuffer`
+checks even though the external source wrote only 2 × 60 B.
+SWVP masks the effective DISCARD, so zero logical direct-DISCARD
+counters does not mean no per-Draw vertex copy later.
+These results are local to this pinned upstream, exact D3D9
+flags, forced config test and software Vulkan environment.
+No actual GPU fence wait fired in this small workload.
+Neither 2MiB logical descriptor size nor 2MiB staging request
+means that physical VRAM consumption or CPU copy time is known.
+
+Raw GitHub Actions artifact:
+`s3-OFFICIAL-DXVK261-GLOBAL-STAGING-NOT-GAME-48939509054`
+(artifact ID `16602141467`), including real per-process output,
+overlay source identity and compiled Meson logs.
+
+Fast independent original MSVC C++ compile and receipt
+mutation-negative tests [#48939545368](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939545368)
+**SUCCESS**, source-only original pinned source check
+[#48939338487](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939338487)
+**SUCCESS**. This completes the **standalone S3 global staging
+observation mechanism** on the new official upstream; S1
+receiver port and M Host integration remain distinct future
+gates.
+
+### Another original CPU path outside the staging probe
+
+Inspecting the SAME official v2.6.1 `D3D9DeviceEx::UploadPerDrawData`
+shows software-vertex-processing and selected system-memory VBs
+can copy original bound buffer vertex ranges via
+`AllocUPBuffer(totalUpBufferSize)` into a **separate UP ring**
+before the Draw. This path does **not** necessarily call
+`WaitStagingBuffer` and does not increment the direct
+mapping DISCARD counter. The new independent S3 child
+`research/ipc3-s3-dxvk261-updraw` aims to test that
+original source path with separate read-only counters
+and native D3D9 pixel proof. A zero staging Wait cannot
+exclude this per-Draw CPU copy, GPU driver work, or other
+original DXVK stalls. Do not add both totals as independent
+GPU memory, and do not call any of these displayed-frame
+P99 or a measured speedup.
