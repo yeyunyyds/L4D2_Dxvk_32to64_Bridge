@@ -16,8 +16,18 @@ inline ldb_s2::CaptureRing<2,false>& recorder() noexcept {
 }
 inline void original(Op op) noexcept {recorder().originalApi(op);}
 inline void existingSkip(Op op) noexcept {recorder().existingSkip(op);}
+// Different PSCS writer queues (Device/Module/response) can have *different*
+// original mutexes. Their physical block totals MUST NOT mutate the
+// Device-only recorder's writer-owned non-atomic ExactCounters.
+inline std::atomic<uint64_t>& physicalBlocks() noexcept {
+  static std::atomic<uint64_t> value{0};return value;
+}
+inline std::atomic<uint64_t>& physicalBytes() noexcept {
+  static std::atomic<uint64_t> value{0};return value;
+}
 inline void physical(uint32_t realBlockBytes) noexcept {
-  (void)recorder().publishedBlock(realBlockBytes);
+  physicalBlocks().fetch_add(1,std::memory_order_relaxed);
+  physicalBytes().fetch_add(realBlockBytes,std::memory_order_relaxed);
 }
 // Only called under the original DeviceBridge writer mutex after a complete
 // command finish succeeded; a recorded command is NOT necessarily a published
@@ -31,8 +41,14 @@ inline bool committed(Op op,uint32_t uid,uint32_t object) noexcept {
   return (++committedSinceLog & 0xffffu)==0;
 }
 inline ldb_s2::CaptureRing<2,false>::ExactCounters summary() noexcept {
-  // Invoke under the *original* writer mutex, not from arbitrary API thread.
-  return recorder().exactSnapshot();
+  // Device queued records use Device's original writer lock. The physical
+  // counters are separately atomic because other original PSCS writers may
+  // publish under their own independent mutex. Snapshot may be non-atomic
+  // across all queues; this is NOT a frame boundary.
+  auto counts=recorder().exactSnapshot();
+  counts.actualBlocks=physicalBlocks().load(std::memory_order_relaxed);
+  counts.actualBlockBytes=physicalBytes().load(std::memory_order_relaxed);
+  return counts;
 }
 } // namespace ldb_s2_fr3
 #endif
