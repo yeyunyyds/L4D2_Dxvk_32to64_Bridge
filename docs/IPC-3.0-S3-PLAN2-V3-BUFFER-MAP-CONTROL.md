@@ -88,3 +88,53 @@ whatever M75/M76 + S4 identify. Do not introduce new queue capacity,
 GPU lock bypass, risky shared-pointer lifetime, or v5 ABI.
 Any stage not observed (GPU submit completion, game Present-to-display,
 Host memory copy CPU, per-frame latency) remains **null**.
+
+## Actual pinned public DXVK result — validated
+
+[Real modified x64 DXVK eight-process CI #48906089850](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906089850),
+tested code SHA `5ecc7e9b4ae6e427a1b5bb59b0f601d34b3edd16`: **SUCCESS**
+for pinned public source, C45/C48/C50/C51/C62 overlays, real
+v3/v5 ABI, original C62 pixel parity, both DXVK map modes and exact
+full-frame parity **192 cycles total** (4 processes × 24 cycles × 2
+mapping modes). Test readbacks all matched.
+
+| Per probe-enabled process (24 accepted v5 batches, 72 rejected) | DIRECT (default-compatible) | forced BUFFER |
+|---|---:|---:|
+| Physical v5 updates / Lock and Unlock calls | 456 | 456 |
+| Original v5 CPU memcpy bytes | 2,208 | 2,208 |
+| After-Unlock DXVK FlushBuffer calls | **0** | **456** |
+| Secondary staging CPU memcpy bytes | **0** | **2,208** |
+| Secondary staging allocation calls | **0** | **456** |
+| DXVK buffer-copy `EmitCs` requests | **0** | **456** |
+| Full 128×128 image hashes | equal | equal |
+
+All rejected preflight batches performed zero writes, and ON/OFF
+routing/accepted count remained unchanged. Each mapping mode had
+two probe-enabled and two probe-disabled executions (ABBA).
+Raw `s3-stage-results.json`, `s3-buffer-stage-results.json`,
+`s3-mapping-parity.json` are attached to the CI artifact.
+
+This verifies the **conditional existence** of the secondary
+CPU staging memcpy and the collector's positive control. Under
+DEFAULT+DYNAMIC + default direct mapping it is zero and should not
+be treated as an unconditional v5 bottleneck. On an intentionally
+backed mapping it occurs once per completed Unlock in this synthetic
+workload, with equal original input and pixels.
+
+OFF caller medians were ~0.0567 ms for direct vs ~0.16085 ms for
+forced-buffer over 24 successful calls; ON probe medians ~0.1405
+and ~0.2265 ms, respectively. **DO NOT turn this into a hardware/game
+speedup claim:** the configuration intentionally changes DXVK GPU
+memory/staging implementation, the test uses Lavapipe software
+Vulkan, and the observer itself has significant fixed overhead.
+`EmitCs` is a CPU command-stream enqueue, not a GPU completion
+or timestamp. Real game P99, real game cache modes, Host CPU and
+Vulkan GPU completion remain `null`.
+
+**Disposition:** retain the existing default DXVK mapping, do not
+optimize an absent extra staging copy on the mainstream C62 v5
+path. The next meaningful risk to verify is the separate whole-
+buffer DISCARD counter / DXVK `ThrottleAllocation` and fence
+path (30 MiB per-submit, 90 MiB in-flight x64 thresholds), but
+this is only a source-level hypothesis until bounded activation
+and real game long-frame evidence exist.
