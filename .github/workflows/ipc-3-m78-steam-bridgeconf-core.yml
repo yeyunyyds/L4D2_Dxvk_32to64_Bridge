@@ -1,0 +1,54 @@
+name: IPC3 M78 bridge.conf exact A B C profile pure route unit contract
+on:
+  push:
+    branches: [research/ipc3-m78-conf-profile-steam]
+    paths:
+      - 'experiments/ipc-3.0/core/m78_profile_logic.h'
+      - 'experiments/ipc-3.0/core/m78_field_profile.h'
+      - 'scripts/prepare_m78_conf_profiles.py'
+      - 'scripts/run_c66_real_bridge_merge.py'
+      - 'tests/ipc-3.0/test_m78_profile_logic.cpp'
+      - '.github/workflows/ipc-3-m78-steam-bridgeconf-core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: M78 strict overlay/pairing source Python syntax gate
+        shell: bash
+        run: |
+          python -m py_compile scripts/prepare_m78_conf_profiles.py scripts/run_c66_real_bridge_merge.py
+      - name: M78 native exact A B C and absent-key legacy environment parity on Linux
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I experiments/ipc-3.0/core tests/ipc-3.0/test_m78_profile_logic.cpp -o m78_profile
+          ./m78_profile
+      - name: M78 actual MSVC x64 pure profile branch source gate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw 'M78 MSVC not installed'}
+          $devcmd=Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars=& $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'M78 MSVC env failed'}
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /W4 /WX /std:c++17 /Fe:m78_profile.exe tests/ipc-3.0/test_m78_profile_logic.cpp /I experiments/ipc-3.0/core
+          if ($LASTEXITCODE -ne 0) {throw 'M78 x64 MSVC pure contract compilation failed'}
+          & ./m78_profile.exe
+          if ($LASTEXITCODE -ne 0) {throw 'M78 x64 MSVC A B C contract failed'}
