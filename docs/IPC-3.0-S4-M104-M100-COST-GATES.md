@@ -16,6 +16,21 @@ Compare source-locked baseline A and separately source-locked C+Shader-v5 agains
 
 Per 1000 actual Draws, report Client thread CPU, exclusive Host thread CPU, exclusive DXVK thread CPU and resource lifecycle/register/destroy CPU. Never add nested Host/DXVK inclusive intervals or add wall wait to CPU. Separately report CPU observer cost; true wall latency, wait, queue age, x86 VA, input latency, GPU fence and game screen time. Missing or overlapping CPU fields -> UNKNOWN, not zero. No possible FPS prediction based on Host-only optimization.
 
+### M100 conditional-review supplement (central #29 21:38Z)
+
+M100 original v1 is conditionally accepted, NOT a frozen production interface.
+M alone may revise the device/stream binding, shared signatures, lease epochs,
+capability handshake and original PSCS completion rules. All S4 modules continue
+pinning M100 ABI header SHA256 to avoid drifting independently.
+
+M104 component gate separately records:
+- Client checksum/FNV CPU and bytes processed.
+- Host fixed 80B block-header validation CPU, logical bytes read and one submit per batch; Host must still perform zero opcode walks, snapshots and scalar replay.
+- DXVK FNV payload-check CPU/bytes, temporary descriptor CPU and peak bytes, resource resolution CPU/access counts, and actual state/Draw execution CPU.
+- Resource register/unregister lifetime CPU, total payload bytes copied, and independent game/IPC waiting metrics.
+
+These timings are **subsets** of already reported exclusive Client/Host/DXVK/lifecycle thread CPU. Never add component CPU to actor CPU a second time. Missing component counters are null, not zero; nested measurement spans cannot be declared exclusive. On M105 actual native integration, measure both endpoint FNV and the receiver's descriptor/resource/execute cost as well as Host eliminated scans, then compare the WHOLE critical-path exclusive budget against physically displayed long frames before suggesting gains.
+
 Before candidates, measure exclusive old Host scan/snapshot/duplicate-check cost and critical-path budget with same load; S4 tool budget only gives an **upper bound**, never a guarantee that it all lies on real critical path. With unavailable measurements upper bound is null.
 
 ## M104 mandatory structure gate
