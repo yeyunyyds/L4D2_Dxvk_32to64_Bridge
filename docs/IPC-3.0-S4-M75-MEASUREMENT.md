@@ -20,9 +20,13 @@ counted the scalar Native callback as well as the generic handler.
 
 S4 real pressure one-shot workflow now pins main SHA
 53317c41248d9a318ab1c8bf94661a13152e5d5b, instead of 31ebe6a.
-Its new execution is separate; do not declare genuine pressure parity until
-the corrected exact-build CI succeeds. Never confuse the initial compiler
-failure with a performance regression.
+Its corrected exact-build real 3-mode x86→x64→custom-DXVK CI
+#48901663240 **SUCCEEDED** (4 cycles × 16 Draws, middle Reset, matching
+full-frame hashes and actual Host Direct/Scalar receipts). Its own output
+explicitly said performance=inconclusive. Plan 2.0 now tags all verbose
+S4-pressure timing as route_and_pixel_diagnostic_only regardless of
+apparent QPC ratios. Never confuse either correctness or earlier
+compiler failure with a measured game performance change.
 
 ## M75 measurement must NOT change the route being measured
 
@@ -55,6 +59,9 @@ Standalone independent consumer: scripts/m75_review.py
 Output: machine-readable ldb.m75.review.v1 JSON and one-page Markdown.
 CI: .github/workflows/ipc-3-s4-m75-review.yml.
 Unit-test fixtures are synthetic refusal controls, NOT game data.
+Independently parse original x64 Host log with scripts/m75_host_attest.py
+before treating session route as attested. A manually entered manifest
+counter is insufficient.
 
 Call:
   python scripts/m75_review.py --manifest capture/manifest.json
@@ -78,14 +85,26 @@ Each run receipt requires:
 - samples_csv path relative to the manifest. CSV columns:
   frame_id,section,frame_us. Scene sections must be contiguous in strict
   empty -> off -> on order, frame_id monotonically increasing.
+- Optional host_log path, relative to the manifest, pointing at the exact
+  original single-process x64 Host text log that contains one
+  M75_ROUTE_SESSION JSON shutdown receipt. When provided, the parser
+  independently checks actual backend counts, UID order, Reset generations,
+  duplicate-device flags, Host PID, session GUID and observer mode against
+  all declared fields, plus selected M76 profile if expected_profile is
+  given. No genuine Host log means the review verdict is
+  insufficient_evidence, even with otherwise perfect FPS numbers.
 - sample_loss_reported integer from the actual collector. Any unexplained
   gap in frame_id increases sample loss, never vanishes.
 - package_sha256, conditions_sha256, dxvk_sha256; build_sha; session_id,
   client_pid, host_pid, device_id; same_scene_and_graphics = true.
 - api_wait = false; per_draw_text_log = false. In the route object,
   source = bounded_session_summary, integers direct/native_scalar/
-  generic_scalar/executed_draws/duplicate_uid_count, and reset_epochs=[0,1].
-  Three route counts must sum to executed_draws, duplicate_uid_count=0.
+  generic_scalar/executed_draws/duplicate_uid_count and reset_epochs=[0].
+  A normal game session may have **zero** successful Reset calls; a
+  separate synthetically required Reset session uses [0,1]. All received
+  Reset epochs must be contiguous, start at zero, and match the genuine
+  Host reset_count. Three route counts must sum to executed_draws and
+  duplicate_uid_count=0.
   This receipt is not a substitute for M's independent raw UID proof.
 
 For treatment: 5+ alternating pairs, sorted by pair ID:
