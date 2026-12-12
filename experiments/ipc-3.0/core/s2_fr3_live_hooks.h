@@ -6,7 +6,13 @@
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
 #include "s2_client_capture_ring.h"
 #include <optional> // Only a sampled checkpoint constructs the large snapshot.
-#include <cstdlib>  // Opt-in at process start, never per-call getenv.
+#include <cstdlib>  // Portable fallback tests only.
+#if defined(_WIN32)
+// The actual public Bridge Client config is already loaded before D3D9 calls.
+// Using the same Config option as other real Client toggles avoids Steam
+// environment inheritance ambiguity and permits bridge.conf-only A/A.
+#include "../config/config.h"
+#endif
 
 namespace ldb_s2_fr3 {
 using ldb_s2::Op;
@@ -15,8 +21,19 @@ using ldb_s2::Op;
 // A standard Client installation remains without this compile-time module.
 inline bool enabled() noexcept {
   static const bool active=[]() noexcept {
+#if defined(_WIN32)
+    // Actual game build: one immutable per-process option. Default OFF.
+    // Do not call Config on the hot command path after this first latch.
+    try {
+      return bridge_util::Config::getOption<bool>("client.s2Fr6Counters",false);
+    } catch (...) {
+      return false; // Invalid/missing config cannot enable diagnostics.
+    }
+#else
+    // Independent Linux source fixture uses the strict equivalent env gate.
     const char* v=std::getenv("LDB_S2_CLIENT_COUNTERS");
     return v && v[0]=='1' && v[1]=='\0';
+#endif
   }();
   return active;
 }
