@@ -37,6 +37,10 @@ struct Record {
   // Never infer physical IPC bytes from a command's logical payload.
   // Only true when per-record wireBytes was independently measured.
   bool wireMeasured=false;
+  // Optional returned HRESULT: only when a *real* reply was observed.
+  // Never infer an HRESULT from a successful send or an absent reply.
+  int32_t observedHresult=0;
+  bool hresultMeasured=false;
 };
 struct Metric {
   uint64_t samples=0,totalNs=0,minNs=0,maxNs=0;
