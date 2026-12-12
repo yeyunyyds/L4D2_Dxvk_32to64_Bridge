@@ -246,6 +246,35 @@ branch-scoped concurrency group with `cancel-in-progress`; the newest
 branch code supersedes older jobs *using the same concurrency key*.
 The deterministic existing v3/v4/v5 checks remain part of this CI.
 
+## Complete independent combined-receiver sign-off · 2026-12-11
+
+[**S1 pinned MSVC x64 DXVK+Lavapipe CI #48906685148 — SUCCESS**](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906685148)
+validated exact test/receiver SHA
+`40f128c301b4c342267da193f83780292746285c`.
+This is a real compiled custom DXVK, **not** a simulated renderer,
+paired x86 Client/x64 Host, or actual L4D2 game benchmark.
+
+Verified per four independent live cycles:
+
+| Test | Observed CI signature / results |
+|---|---|
+| v4 independent Stage 0 + Stage 1 textures, StateBlock/null-rebind | `S1_REAL_DXVK_TEXTURE_V4_TWO_STAGE_PIXEL_PARITY_PASS`, 4/4; colored=4753; hash `1730555fb39daa51` |
+| v5 direct two Draws in a **single** native submit with VS/PS constant changes between | `S1_REAL_DXVK_V5_CONTIGUOUS_TWO_DRAW_PARITY_PASS`, 4/4 |
+| Scalar StateBlock Capture/Apply followed by native Draw without re-uploading shader constants | `S1_REAL_DXVK_V5_STATEBLOCK_CAPTURE_APPLY_PARITY_PASS`, 4/4 |
+| True same-device `IDirect3DDevice9::Reset`, after second cycle; resource ID reuse and subsequent renders | `S1_REAL_DXVK_V5_ACTUAL_D3D9_RESET_PASS after_cycle=1` |
+| v5 true UV-sampled texture + nonnull VS/PS + PS/VS constants + typed VB/IB+Draw in **one** native submission | `S1_REAL_DXVK_V5_TEXTURE_SHADER_COMBO_PARITY_PASS`, 4/4, colored=5253; hash `a766cb1e2b3e914d` |
+| Removing the native texture or changing only the native PS float4 | `S1_REAL_DXVK_V5_TEXTURE_SHADER_FLOAT_NEGATIVE_CONTROLS_PASS` |
+| Legacy ABI v3/v4, v4 original texture pixels, v5 14-float4 overlap and invalid preflight | Original real-DXVK probes still pass in **the same** run |
+
+The x64 receiver can now be considered **isolated rendering semantics
+ready for an M-owned feature-gated integration attempt** for the tested
+opcodes and resource kinds. It is **not** proof that a Client-published
+IPC command is decoded in that receiver, that scalar and direct Draw
+routes are exclusive end to end, or that Host+DXVK total work is lower.
+S1 must not extend unmeasured opcodes without new interruption/fallback
+evidence. S4's bounded executed-Draw receipts and actual presented-frame
+timing remain authoritative for acceptance/performance decisions.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
