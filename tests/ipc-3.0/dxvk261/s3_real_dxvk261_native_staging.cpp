@@ -219,7 +219,6 @@ void run(HMODULE dll,bool swvp) {
       colored,static_cast<unsigned long long>(hash));
     std::puts("S3_REAL_DXVK261_PUBLIC_D3D9_FULL_PIXEL_PASS");
     checked(dev->SetStreamSource(0,nullptr,0,0),"S3 unbind source");
-    checked(dev->SetRenderTarget(0,nullptr),"S3 unbind RT");
   }
   DestroyWindow(win);
 }
