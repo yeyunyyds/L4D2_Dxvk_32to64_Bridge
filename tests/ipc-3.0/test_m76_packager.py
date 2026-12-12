@@ -198,7 +198,7 @@ class PackageTests(unittest.TestCase):
                 m76.validate_evidence(sample)
         expect_bad(lambda rows: rows.pop(5),"five-mode or M74 seven-mode")
         expect_bad(lambda rows: rows[6]["m74_texture_v4"].update(
-            post_reset_batches=3),"M74 actual texture v4 receiver")
+            post_reset_batches=3),"actual texture v4 receiver")
         expect_bad(lambda rows: rows[6]["m71_direct_draw"].update(
             pre_reset_batches=4),"wrongly attributed to v3")
         expect_bad(lambda rows: rows[6]["m73_route_audit"]["post_reset"].update(
