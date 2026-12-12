@@ -226,3 +226,44 @@ evidence from M's paired integration and S4's unmodified real-game long-frame
 baseline. If Host-side cost or GPU synchronization dominates, prioritize
 that portion instead. S3 independent work stops at this verified stage
 decomposition rather than indefinitely adding micro-variants.
+
+
+## Candidate higher-leverage dependency: DISCARD allocation throttling (source-level only)
+
+The same pinned, public x64 DXVK `D3D9DeviceEx::LockBuffer` has a
+`D3DLOCK_DISCARD` branch which increments
+`m_discardMemoryCounter += desc.Size`, i.e. **whole dynamic buffer
+storage**, not only the current v5 update's input `length`, before
+calling `ThrottleAllocation()`. This applies to DIRECT mappings or
+buffers requiring readback, not all uploads.
+
+The original `ThrottleAllocation` implementation has a
+`MaxMemoryPerSubmission` of **30 MiB** for x64 processes and
+`MaxMemoryInFlight` of **90 MiB** (3 × that threshold). Under
+appropriate actual allocation/accounting conditions it can request
+`ConsiderFlush(ImplicitSynchronization)`, force `ExecuteFlush(false)`
+and/or block on `m_dxvkDevice->waitForFence`. This is a genuinely
+possible long-latency synchronization path and potentially higher
+leverage than removing a 736-byte Host staging copy in the
+previous synthetic C73 test.
+
+**Not yet established:** whether high-model L4D2 buffers are
+DEFAULT+DYNAMIC + DISCARD at sufficient frequency/size; whether real
+gameplay crosses the thresholds; how much true Host CPU time waits on
+the fence; and whether any stall belongs to this path rather than
+Vulkan driver/GPU/Client or the generic rendering path.
+
+An independently scoped **next evidence probe**, if justified by
+M's actual route/queue-age capture, should record each eligible
+DISCARD buffer's `desc.Size`, peak cumulative allocation, counts
+of `ConsiderFlush`/forced `ExecuteFlush`/fence waits, and QPC
+wait duration, preserving all original backpressure/fence behavior.
+Use a bounded large-buffer positive control to test threshold branch
+detection and pixel equivalence, then real M75/M76+S4 session routing.
+The probe must not remove an essential GPU fence, change allocation
+limits, or infer presented-frame performance from upload timings.
+
+Read-only **hypothesis**, not an optimization result. This
+distinction is crucial: the v3 direct-vs-buffer map experiment is
+testing whether *secondary CPU staging copy* occurs at all; the
+DISCARD throttle path is a different synchronization mechanism.
