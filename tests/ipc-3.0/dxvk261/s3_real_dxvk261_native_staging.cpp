@@ -333,7 +333,7 @@ void run(HMODULE dll,bool swvp,const char* exactC62Sha) {
             "S3 Host stale Reset/device epoch must fail closed");
     ldb_s3_host261::Close(&host);
     std::printf("S3_DXVK261_HOST_INTEGRATION_RECEIPT enabled=%u swvp=%u "
-        "jsonl_bytes=%u stale_epoch_rejected=1 exact_s1_identity=1\\n",
+        "jsonl_bytes=%u stale_epoch_rejected=1 exact_s1_identity=1\n",
         (stageEnabled||upEnabled)?1u:0u,swvp?1u:0u,
         static_cast<unsigned>(hostLine.size()));
     std::puts("S3_REAL_DXVK261_PUBLIC_D3D9_FULL_PIXEL_PASS");
