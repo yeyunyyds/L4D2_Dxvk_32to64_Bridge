@@ -59,7 +59,7 @@ class DiscardScope {
 public:
   explicit DiscardScope(uint64_t resourceSize,bool actuallyCounts) noexcept
     :prior_(currentlyScopedBucket()) {
-    if(!actuallyCounts)return;
+    if(!actuallyCounts) {currentlyScopedBucket()=-1;return;}
     const auto index=bucket(resourceSize);
     counters().discard_calls[index].fetch_add(1,std::memory_order_relaxed);
     counters().discard_resource_bytes[index].fetch_add(
