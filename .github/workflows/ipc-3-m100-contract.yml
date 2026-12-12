@@ -80,3 +80,44 @@ jobs:
           name: M100-msvc-${{ matrix.arch }}-original-golden
           path: m100-windows.bin
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M105-msvc-${{ matrix.arch }}-actual-process
+          path: m105-ipc.exe
+          if-no-files-found: error
+
+  cross-architecture-shared-memory-x86-x64:
+    needs: real-msvc-x86-x64-same-wire
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-msvc-x86-actual-process
+          path: m105-x86
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-msvc-x64-actual-process
+          path: m105-x64
+      - name: Check real x86 and x64 PE machine and interprocess borrowed span
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import pathlib, struct
+          for name,machine in [('m105-x86/m105-ipc.exe',0x14c),('m105-x64/m105-ipc.exe',0x8664)]:
+              b=pathlib.Path(name).read_bytes()
+              pos=struct.unpack_from('<I',b,0x3c)[0]
+              assert b[pos:pos+4]==b'PE\\x00\\x00'.replace(b'\\\\',b'\\')
+              assert struct.unpack_from('<H',b,pos+4)[0]==machine
+              print('M105_REAL_PE_MACHINE_PASS',name,hex(machine))
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real producer/consumer PE architecture mismatch' }
+          $peer64 = (Resolve-Path '.\\m105-x64\\m105-ipc.exe').Path
+          $peer32 = (Resolve-Path '.\\m105-x86\\m105-ipc.exe').Path
+          & $peer32 --peer $peer64
+          if ($LASTEXITCODE -ne 0) { throw 'M105 x86->x64 original shared-span mapping failed' }
+          & $peer64 --peer $peer32
+          if ($LASTEXITCODE -ne 0) { throw 'M105 x64->x86 original shared-span mapping failed' }
+          Write-Host 'M105_TRUE_X86_X64_INTERPROCESS_LEASE_PASS'
