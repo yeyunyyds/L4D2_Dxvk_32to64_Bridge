@@ -64,11 +64,11 @@ int main(int argc,char** argv) {
             w.counters().payloadRescanBytes==0 && w.counters().copiedFromTemporary==128,
             "cost accounting");
     // Fail closed before effects: no publish on malformed / over-capacity.
-    Writer small;Grant s=g;s.capacity=303;
-    require(small.begin(s),"small lease");
-    require(small.append(Opcode::BindVB,500,&vb,sizeof(vb)),"small first");
-    require(!small.append(Opcode::BindIB,502,&ib,sizeof(ib)),"UID gap refused");
-    require(small.cancel([](const Grant&){return true;}),"cancel");
+    Writer shortLease;Grant s=g;s.capacity=303;
+    require(shortLease.begin(s),"small lease");
+    require(shortLease.append(Opcode::BindVB,500,&vb,sizeof(vb)),"small first");
+    require(!shortLease.append(Opcode::BindIB,502,&ib,sizeof(ib)),"UID gap refused");
+    require(shortLease.cancel([](const Grant&){return true;}),"cancel");
     Writer wrong;require(wrong.begin(g),"epoch test begin");
     BindVB invalid=vb;invalid.resource.deviceEpoch=3;
     require(!wrong.append(Opcode::BindVB,500,&invalid,sizeof(invalid)),"wrong epoch rejected");
