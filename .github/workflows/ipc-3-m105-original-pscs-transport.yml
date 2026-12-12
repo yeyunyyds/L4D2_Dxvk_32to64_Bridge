@@ -7,6 +7,9 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp'
       - 'scripts/prepare_pscs_m105_original_upload_transport.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_bridge_client_methods.inl'
+      - 'tests/ipc-3.0/m105_original_bridge_x86_x64_queue.h'
+      - 'scripts/prepare_m105_original_pscs_process_fixture.py'
+      - 'scripts/run_m105_original_pscs_process_fixture.py'
       - '.github/workflows/ipc-3-m105-original-pscs-transport.yml'
   workflow_dispatch:
 permissions:
@@ -104,6 +107,21 @@ jobs:
             }
           } finally { Pop-Location }
           Write-Host 'M105_REAL_PREPARED_QUEUE_X86_X64_OPT_IN_SOURCE_COMPILE_PASS'
+      - name: ACTUAL x86 DeviceBridge UID -> original shared UploadPool/FIFO -> x64 DeviceBridge reader
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:CL='/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1'
+          python scripts/prepare_m105_original_pscs_process_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 extracted actual source fixture drift' }
+          foreach ($role in @('client32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "M105 original $role actual source compile failed" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original cross-arch Client/Host PE mismatch' }
+          python scripts/run_m105_original_pscs_process_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual original DeviceBridge producer/Host original FIFO failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -111,5 +129,7 @@ jobs:
           path: |
             work/m105-original-pscs-transport-overlay.json
             work/m105-pretransport-original-audit.json
+            work/ipc-full-native/m105-original-production-fixture.json
+            work/ipc-full-native/m105-original-real-queue-result.json
             .deps/dxvk-remix/bridge/_m105_*/meson-logs/
           if-no-files-found: warn
