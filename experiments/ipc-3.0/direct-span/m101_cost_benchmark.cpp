@@ -146,7 +146,7 @@ static Measurement runCore(unsigned batch,bool churn,unsigned iterations,
 }
 static Measurement run(HashPolicy policy,unsigned batch,bool churn,
                        unsigned iterations,bool checkEveryBlock=false) {
-  if(policy==HashPolicy::FusedSourceCopy)
+  if(policy==HashPolicy::CopyThenSourceHash)
     return runCore<true>(batch,churn,iterations,checkEveryBlock);
   return runCore<false>(batch,churn,iterations,checkEveryBlock);
 }
@@ -159,13 +159,13 @@ static double median(std::vector<double> d) {
 static void workload(unsigned batch,bool churn,unsigned iterations) {
   // Full physical-atom fidelity: compare A and B for identical per-run inputs.
   const auto a=run(HashPolicy::ReadbackAfterCopy,batch,churn,48,true);
-  const auto b=run(HashPolicy::FusedSourceCopy,batch,churn,48,true);
+  const auto b=run(HashPolicy::CopyThenSourceHash,batch,churn,48,true);
   check(a.first==b.first && a.firstTotal==b.firstTotal &&
         a.parityDigest==b.parityDigest,
         "B2 source-hash differs from original bytes");
   // Run once for warm-up, exclude it from all timing/noise figures.
   run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations);
-  run(HashPolicy::FusedSourceCopy,batch,churn,iterations);
+  run(HashPolicy::CopyThenSourceHash,batch,churn,iterations);
   std::vector<double> aa,ab,valuesA,valuesB;
   // Two A/A balanced control trials: guard against time drift.
   for(unsigned trial=0;trial<2;++trial) {
@@ -178,8 +178,8 @@ static void workload(unsigned batch,bool churn,unsigned iterations) {
   // Six pre-registered ABBA pairs; no optimization chosen from one lucky run.
   for(unsigned trial=0;trial<6;++trial) {
     const auto a1=run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations);
-    const auto b1=run(HashPolicy::FusedSourceCopy,batch,churn,iterations);
-    const auto b2=run(HashPolicy::FusedSourceCopy,batch,churn,iterations);
+    const auto b1=run(HashPolicy::CopyThenSourceHash,batch,churn,iterations);
+    const auto b2=run(HashPolicy::CopyThenSourceHash,batch,churn,iterations);
     const auto a2=run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations);
     const double ca=(perK(a1)+perK(a2))*0.5;
     const double cb=(perK(b1)+perK(b2))*0.5;
