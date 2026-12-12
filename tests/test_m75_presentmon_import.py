@@ -208,6 +208,48 @@ class StrictRealCSVOnly(unittest.TestCase):
             self.convert()
         self.assertEqual("important",self.result.read_text(encoding="utf-8"))
 
+    def source_run(self):
+        return {"capture_tool":"PresentMon","client_pid":111,
+                "presentmon_raw_csv":self.raw.name,
+                "presentmon_provenance":self.receipt.name,
+                "samples_csv":self.result.name,
+                "sample_loss_reported":0}
+
+    def test_independent_review_binds_original_and_derived_sha(self):
+        receipt=self.convert()
+        proof=m.verify_against_original(self.source_run(),self.raw.parent)
+        self.assertEqual(receipt["input_original_sha256"],proof["raw_source_sha256"])
+        self.assertEqual(receipt["output_m75_csv_sha256"],
+                         proof["derived_display_sha256"])
+        self.assertTrue(proof["actual_collector_etw_zero_loss_verified"])
+
+    def test_modified_original_presentmon_bytes_fail_provenance(self):
+        self.convert()
+        self.raw.write_text(self.raw.read_text(encoding="utf-8")+"falsified",encoding="utf-8")
+        with self.assertRaisesRegex(m.InvalidCapture,"SHA mismatch"):
+            m.verify_against_original(self.source_run(),self.raw.parent)
+
+    def test_modified_derived_frametime_bytes_fail_provenance(self):
+        self.convert()
+        self.result.write_text(self.result.read_text(encoding="utf-8")
+                               .replace("16667","20000",1),encoding="utf-8")
+        with self.assertRaisesRegex(m.InvalidCapture,"SHA mismatch"):
+            m.verify_against_original(self.source_run(),self.raw.parent)
+
+    def test_wrong_host_client_pid_fails_provenance(self):
+        self.convert()
+        run=self.source_run()
+        run["client_pid"]=666
+        with self.assertRaisesRegex(m.InvalidCapture,"metadata"):
+            m.verify_against_original(run,self.raw.parent)
+
+    def test_collector_dropped_count_must_match_manifest(self):
+        self.convert()
+        run=self.source_run()
+        run["sample_loss_reported"]=2
+        with self.assertRaisesRegex(m.InvalidCapture,"loss report"):
+            m.verify_against_original(run,self.raw.parent)
+
     def test_unrealistic_display_duration_rejected(self):
         idx=self.headers.index("DisplayedTime")
         self.rows[4][idx]="0"
