@@ -8,6 +8,8 @@ binary, config, and M79 collector remain unchanged. All reviews are file-only.
 import argparse
 import hashlib
 import json
+import re
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -101,7 +103,7 @@ def postgame(field_zip,out,wer=None,original_presentmon=None,
                "reset_epochs":r["reset_epochs"],
                "sha256":digest(candidate_host_logs[0][1]),
                "per_draw_text_proof_in_source_log":bool(
-                   __import__("re").search(r"\bM73_(?:SCALAR_ROUTE|DIRECT_ROUTE)_",text))}
+                   re.search(r"\bM73_(?:SCALAR_ROUTE|DIRECT_ROUTE)_",text))}
     inspected.pop("_logs",None)
     outputs={}
     wer_result=None
@@ -114,9 +116,6 @@ def postgame(field_zip,out,wer=None,original_presentmon=None,
                              local_log_date,utc_offset_minutes)
         outputs["s4-wer-review.json"]=jbytes(wer_result)
     display_result=None
-    if original_presentmon is not None:
-        # Convert inside staging; never modify original raw input.
-        pass
     metadata={
         "schema":REPORT_SCHEMA,
         "original_field_zip_sha256":digest(data),
@@ -137,18 +136,24 @@ def postgame(field_zip,out,wer=None,original_presentmon=None,
             "M75 Direct count cannot distinguish actual v3 versus v4 execution",
         ],
     }
-    output.mkdir(parents=True)
-    if original_presentmon is not None:
-        display_result=m75_presentmon_import.convert(
-            original_presentmon,scenes,output/"s4-displayed-frames.csv",
-            output/"s4-original-display-provenance.json",game_pid,
-            swapchain=swapchain)
-        metadata["display_provenance"]=display_result
-    outputs["s4-source-review.json"]=jbytes(metadata)
-    for name,value in outputs.items():
-        dest=output/name
-        demand(not dest.exists(),"refuse to overwrite review output")
-        dest.write_bytes(value)
+    output.parent.mkdir(parents=True,exist_ok=True)
+    # Review output is atomic. An invalid original CSV, Host receipt
+    # or WER never leaves a misleading half-finished evidence folder.
+    with tempfile.TemporaryDirectory(prefix=".s4-field-stage-",
+                                     dir=str(output.parent)) as scratch:
+        staged=Path(scratch)/"evidence"
+        staged.mkdir()
+        if original_presentmon is not None:
+            display_result=m75_presentmon_import.convert(
+                original_presentmon,scenes,staged/"s4-displayed-frames.csv",
+                staged/"s4-original-display-provenance.json",game_pid,
+                swapchain=swapchain)
+            metadata["display_provenance"]=display_result
+        outputs["s4-source-review.json"]=jbytes(metadata)
+        for name,value in outputs.items():
+            (staged/name).write_bytes(value)
+        demand(not output.exists(),"refuse output created concurrently")
+        staged.rename(output)
     print("S4_FIELD_POSTGAME_ORIGINAL_RAW_EVIDENCE_ARCHIVED",
           "host_route="+("attested" if route else "unavailable"),
           "wer="+("parsed" if wer_result else "not_provided"),
