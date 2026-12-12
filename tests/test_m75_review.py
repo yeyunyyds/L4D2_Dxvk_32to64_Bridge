@@ -73,6 +73,48 @@ class ReviewCases(unittest.TestCase):
         self.assertTrue(r["run_receipts"][0]["sha256"])
         self.assertIn("independent measurement adjudication",m75.one_page(r))
 
+    def test_missing_original_display_collector_blocks_positive_review(self):
+        r=self.report()
+        self.assertTrue(any("original display-tracked collector" in
+                            reason for reason in r["reasons"]))
+
+    def test_original_presentmon_provenance_enters_m75_review(self):
+        import sys
+        spec2=importlib.util.spec_from_file_location(
+            "m75_presentmon_import",S.with_name("m75_presentmon_import.py"))
+        capture=importlib.util.module_from_spec(spec2)
+        spec2.loader.exec_module(capture)
+        raw=self.root/"real_format_original_presentmon.csv"
+        marks=self.root/"real_scene_boundaries.json"
+        derived=self.root/"derived_presentmon.csv"
+        receipt=self.root/"original_presentmon_provenance.json"
+        raw.write_text(
+            "Application,ProcessID,SwapChainAddress,TimeInSeconds,"
+            "DisplayedTime,MsBetweenPresents,EtwEventsLost,EtwBuffersLost,"
+            "OverflowedPresents,FrameType\n"
+            + "".join(
+                "left4dead2.exe,111,0x123,"+str(time)+",80.0,1.0,0,0,0,Application\n"
+                for time in (0,1,2,70,71,72,140,141,142)),encoding="utf-8")
+        marks.write_text(json.dumps({
+            "empty_start_s":0,"off_start_s":70,"on_start_s":140,"end_s":210}),
+            encoding="utf-8")
+        capture.convert(raw,marks,derived,receipt,111)
+        run=self.manifest["runs"][0]
+        run["capture_tool"]="PresentMon"
+        run["samples_csv"]=derived.name
+        run["presentmon_raw_csv"]=raw.name
+        run["presentmon_provenance"]=receipt.name
+        report=self.report()
+        bound=next(x["display_provenance"] for x in report["run_receipts"]
+                   if x["id"]==run["id"])
+        self.assertEqual(111,bound["captured_game_pid"])
+        self.assertTrue(bound["actual_collector_etw_zero_loss_verified"])
+        self.assertEqual("DisplayedTime",bound["display_metric"])
+        raw.write_text(raw.read_text(encoding="utf-8").replace(
+            ",80.0,",",85.0,",1),encoding="utf-8")
+        with self.assertRaisesRegex(m75.InvalidEvidence,"provenance invalid"):
+            self.report()
+
     def test_reject_api_wait_and_per_draw_logging(self):
         for flag in ("api_wait","per_draw_text_log"):
             with self.subTest(flag=flag):
