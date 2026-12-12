@@ -22,7 +22,7 @@ FILES={
   "measurement/s2_source/analyze_s2_fr3_client_log.py":
      ROOT/"scripts/analyze_s2_fr3_client_log.py",
   "measurement/s2_source/README.md":
-     ROOT/"docs/IPC-3.0-S2-M90-SOURCE-REDUCTION.md",
+     ROOT/"docs/IPC-3.0-S2-M90-MODULE-README.md",
 }
 def sha(data:bytes)->str:
     return hashlib.sha256(data).hexdigest()
