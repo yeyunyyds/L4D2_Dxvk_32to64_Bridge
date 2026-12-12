@@ -34,8 +34,11 @@ def integer(v):
     return type(v) is int and -(1<<31)<=v<(1<<31)
 
 def load(text,role):
-    lines=[(i,json.loads(line)) for i,line in enumerate(text.splitlines(),1)
-           if line.strip()]
+    try:
+        lines=[(i,json.loads(line)) for i,line in enumerate(text.splitlines(),1)
+               if line.strip()]
+    except json.JSONDecodeError as exc:
+        raise ValueError("S2 M93 provenance FAIL CLOSED: no source events with exact JSONL schema") from exc
     require(len(lines)>1,"no source events")
     head=lines[0][1]
     require(isinstance(head,dict) and set(head)=={
