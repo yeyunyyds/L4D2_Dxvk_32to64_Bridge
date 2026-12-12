@@ -79,9 +79,9 @@ std::vector<uint32_t> frame(IDirect3DDevice9* d,
 void hostJson(void* dest,const char* line,size_t bytes) {
   static_cast<std::string*>(dest)->assign(line,bytes);
 }
-void run(HMODULE dll,bool swvp,const char* exactC62Sha) {
+void run(HMODULE dll,bool swvp,const char* exactC62Sha,const char* exactM79Sha) {
   ldb_s3_host261::Session host{};
-  const auto attach=ldb_s3_host261::Attach(&host,dll,760001u,0,exactC62Sha);
+  const auto attach=ldb_s3_host261::Attach(&host,dll,760001u,0,exactC62Sha,exactM79Sha);
   const bool stageEnabled=[](){char v[4]{};return GetEnvironmentVariableA(
       "LDB_S3_DXVK261_OBSERVER",v,sizeof(v))==1&&v[0]=='1';}();
   const bool upEnabled=[](){char v[4]{};return GetEnvironmentVariableA(
@@ -92,11 +92,14 @@ void run(HMODULE dll,bool swvp,const char* exactC62Sha) {
   ldb_s3_host261::Session invalid{};
   char wrongSha[65]{};
   std::memset(wrongSha,'0',64);
-  require(ldb_s3_host261::Attach(&invalid,dll,760002u,0,wrongSha)
+  require(ldb_s3_host261::Attach(&invalid,dll,760002u,0,wrongSha,exactM79Sha)
       ==ldb_s3_host261::Result::WrongIdentity,
       "S3 Host must fail closed on a mismatched C62 source SHA");
+  require(ldb_s3_host261::Attach(&invalid,dll,760004u,0,exactC62Sha,wrongSha)
+      ==ldb_s3_host261::Result::WrongIdentity,
+      "S3 Host must fail closed on a mismatched M79 manifest SHA");
   require(ldb_s3_host261::Attach(&invalid,GetModuleHandleW(L"kernel32.dll"),
-      760003u,0,exactC62Sha)==ldb_s3_host261::Result::WrongModule,
+      760003u,0,exactC62Sha,exactM79Sha)==ldb_s3_host261::Result::WrongModule,
       "S3 Host must reject wrong DLL and not read unrelated exports");
   auto query=reinterpret_cast<Read>(
      GetProcAddress(dll,"LdbDxvkS3StagingV261StatsV1"));
@@ -333,7 +336,7 @@ void run(HMODULE dll,bool swvp,const char* exactC62Sha) {
             "S3 Host stale Reset/device epoch must fail closed");
     ldb_s3_host261::Close(&host);
     std::printf("S3_DXVK261_HOST_INTEGRATION_RECEIPT enabled=%u swvp=%u "
-        "jsonl_bytes=%u stale_epoch_rejected=1 exact_s1_identity=1\n",
+        "jsonl_bytes=%u stale_epoch_rejected=1 exact_s1_identity=1 exact_m79_identity=1\n",
         (stageEnabled||upEnabled)?1u:0u,swvp?1u:0u,
         static_cast<unsigned>(hostLine.size()));
     std::puts("S3_REAL_DXVK261_PUBLIC_D3D9_FULL_PIXEL_PASS");
@@ -347,7 +350,7 @@ int wmain(int argc,wchar_t** argv){
   SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   try{
-    require(argc==4,"S3 composed DXVK DLL, hard|soft VP and original S1 C62 SHA required");
+    require(argc==5,"S3 composed DXVK DLL, hard|soft VP and both original S1 C62/M79 SHA required");
     const bool swvp=wcscmp(argv[2],L"soft")==0;
     require(swvp||wcscmp(argv[2],L"hard")==0,
             "S3 unsupported vertex processing mode");
@@ -361,7 +364,14 @@ int wmain(int argc,wchar_t** argv){
               "S3 Host expected original source SHA must be ASCII");
       sha[i]=static_cast<char>(argv[3][i]);
     }
-    run(lib,swvp,sha);
+    char m79Sha[65]{};
+    require(wcslen(argv[4])==64,"S3 Host M79 manifest SHA must be 64 characters");
+    for(unsigned i=0;i<64;++i) {
+      require(argv[4][i]<128 && argv[4][i]>0,
+              "S3 M79 source SHA must be ASCII");
+      m79Sha[i]=static_cast<char>(argv[4][i]);
+    }
+    run(lib,swvp,sha,m79Sha);
     FreeLibrary(lib);
     return 0;
   }catch(const std::exception& e){
