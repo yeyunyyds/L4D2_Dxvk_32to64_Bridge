@@ -24,9 +24,16 @@ jobs:
       - name: Verify M-owned original Host-local seam SHA256
         run: |
           printf '%s  %s\n' '1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0' m105/experiments/ipc-3.0/direct-span/m105_integration_seam.h | sha256sum --check
-      - name: Compile genuine pinned M105 ResourceApi with S3 new adapter
+      - name: Compile genuine pinned M105 ResourceApi with one physical M100 header
         run: |
-          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic -I s3/experiments/ipc-3.0/direct-span -I m105/experiments/ipc-3.0/direct-span s3/experiments/ipc-3.0/direct-span/m102_registry.cpp s3/experiments/ipc-3.0/direct-span/m102_m105_verified_fixture.cpp -o m102_m105_verified_fixture
+          printf '%s  %s\n' '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff' s3/experiments/ipc-3.0/direct-span/m100_contract.h | sha256sum --check
+          printf '%s  %s\n' '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff' m105/experiments/ipc-3.0/direct-span/m100_contract.h | sha256sum --check
+          mkdir stage
+          cp s3/experiments/ipc-3.0/direct-span/m102_* stage/
+          cp s3/experiments/ipc-3.0/direct-span/m100_contract.h stage/
+          cp m105/experiments/ipc-3.0/direct-span/m100_host_handoff.h stage/
+          cp m105/experiments/ipc-3.0/direct-span/m105_integration_seam.h stage/
+          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic stage/m102_registry.cpp stage/m102_m105_verified_fixture.cpp -o m102_m105_verified_fixture
           ./m102_m105_verified_fixture
   actual-m105-api-windows:
     runs-on: windows-2022
@@ -51,11 +58,19 @@ jobs:
           if ($hash -ne "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0") { throw "M105 HOST SEAM SOURCE PIN CHANGED" }
           $s3="s3/experiments/ipc-3.0/direct-span"
           $m105="m105/experiments/ipc-3.0/direct-span"
-          cl /nologo /EHsc /std:c++17 /W4 /WX /I $s3 /I $m105 /c "$s3/m102_registry.cpp" /Fo:m102_registry.obj
+          $m100hash=(Get-FileHash -Algorithm SHA256 "$s3/m100_contract.h").Hash.ToLowerInvariant()
+          $m100orig=(Get-FileHash -Algorithm SHA256 "$m105/m100_contract.h").Hash.ToLowerInvariant()
+          if ($m100hash -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff" -or $m100hash -ne $m100orig) { throw "M100 ABI source mismatch" }
+          New-Item -ItemType Directory -Path stage -Force | Out-Null
+          Copy-Item "$s3/m102_*" stage/
+          Copy-Item "$s3/m100_contract.h" stage/
+          Copy-Item "$m105/m100_host_handoff.h" stage/
+          Copy-Item "$m105/m105_integration_seam.h" stage/
+          cl /nologo /EHsc /std:c++17 /W4 /WX /I stage /c stage/m102_registry.cpp /Fo:m102_registry.obj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           lib /nologo /OUT:m102_registry.lib m102_registry.obj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cl /nologo /EHsc /std:c++17 /W4 /WX /I $s3 /I $m105 "$s3/m102_m105_verified_fixture.cpp" m102_registry.lib /Fe:m102_m105_verified_fixture.exe
+          cl /nologo /EHsc /std:c++17 /W4 /WX /I stage stage/m102_m105_verified_fixture.cpp m102_registry.lib /Fe:m102_m105_verified_fixture.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./m102_m105_verified_fixture.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
