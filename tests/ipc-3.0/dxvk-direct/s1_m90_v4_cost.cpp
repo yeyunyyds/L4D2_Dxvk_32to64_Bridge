@@ -248,6 +248,15 @@ void render(HMODULE module){
         auto micros=[&](LONGLONG a,LONGLONG b) {
           return double(b-a)*1.0e6/double(fq.QuadPart);
         };
+        auto threadCpuTicks=[]() {
+          FILETIME created{},exited{},kernel{},user{};
+          require(GetThreadTimes(GetCurrentThread(),&created,&exited,&kernel,&user)!=0,
+                  "v4 thread CPU time unavailable");
+          ULARGE_INTEGER k{},u{};
+          k.LowPart=kernel.dwLowDateTime;k.HighPart=kernel.dwHighDateTime;
+          u.LowPart=user.dwLowDateTime;u.HighPart=user.dwHighDateTime;
+          return k.QuadPart+u.QuadPart; // 100 ns units, not QPC wall time
+        };
         const char* workloadName[2]={"static","churn"};
         const char* modeName[3]={"scalar10","v4direct10","v4direct80"};
         std::array<ldb_c61::PerRecordResult,128> batchResults{};
@@ -292,6 +301,7 @@ void render(HMODULE module){
               auto totalStart=ticks();
               checked(d->BeginScene(),"v4 cost scene begin");
               auto submitStart=ticks();
+              auto cpuStart=threadCpuTicks();
               if(mode==0) {
                 for(uint32_t k=0;k<Draws;++k) {
                   auto* chosen=workload&&(k&1)?alt.p:texture.p;
@@ -336,6 +346,7 @@ void render(HMODULE module){
                       "v4 direct80 result UID/HRESULT mismatch");
                 }
               }
+              auto cpuEnd=threadCpuTicks();
               auto submitEnd=ticks();
               checked(d->EndScene(),"v4 cost scene end");
               const auto pix=pixels(d.p,rt.p,sys.p);
@@ -344,9 +355,10 @@ void render(HMODULE module){
               if(reference.empty())reference=pix;
               else require(pix==reference,"v4 cost full-frame pixel mismatch");
               std::printf(
-                "S1_V4_COST workload=%s pair=%d mode=%s draw=128 records=1280 batches=%u refs=4 submit_us=%.3f wall_us=%.3f pixel_equal=1\n",
+                "S1_V4_COST workload=%s pair=%d mode=%s draw=128 records=1280 batches=%u refs=4 thread_cpu_us=%.3f submit_us=%.3f wall_us=%.3f pixel_equal=1\n",
                 workloadName[workload],pair,modeName[mode],
                 mode==0?128u:mode==1?128u:16u,
+                double(cpuEnd-cpuStart)/10.0,
                 micros(submitStart,submitEnd),micros(totalStart,totalEnd));
             }
           }
