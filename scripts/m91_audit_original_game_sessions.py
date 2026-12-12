@@ -100,7 +100,7 @@ def inspect_session(z,relative,index):
             need(re.search(r"module="+re.escape(module)+r"\b[^\r\n]*module_offset="+
                 re.escape(offset)+r"\b",err) is not None,
                  "missing expected module+offset in best-effort fault stack "+frame)
-    return {"session_id":sid,"series":index["series"],"mode":index["profile"],
+    return {"session_id":sid,"series":index["series"],"profile":index["profile"],
             "shader_v5":index["shader_v5"],"build_id":index["build_id"],
             "direct_draws":m75["direct"],"generic_scalar_draws":m75["generic_scalar"],
             "native_scalar_draws":m75["native_scalar"],
