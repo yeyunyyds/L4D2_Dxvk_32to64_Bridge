@@ -5,6 +5,7 @@ Fails if post-Reset Draw uses only the old Host replay fallback.
 Full-frame hash parity across ordinary, C63 batch and C66 merged Host.
 """
 import argparse
+from audit_m78_s3_raw_host import inspect as audit_m78_s3
 import json
 import os
 import re
@@ -50,6 +51,8 @@ def main():
     ap.add_argument("--with-m75",action="store_true",
                     help="Reconcile one actual bounded Host Draw/Reset shutdown receipt "
                          "with M73 real route counts in each x86/x64 mode")
+    ap.add_argument("--with-m78-s3",action="store_true",
+                    help="Require original loaded x64 DXVK S3 readout in same M75 Host session")
     ap.add_argument("--m78-conf-profiles",action="store_true",
                     help="Run three real x86/x64 A/B/C modes with intentionally conflicting LDB environment")
     ap.add_argument("--m75-minimal",action="store_true",
@@ -64,6 +67,8 @@ def main():
         raise RuntimeError("M74 needs stable M71/M72/M73 and C68 baseline modes")
     if args.with_m75 and not (args.with_m71 and args.with_m73 and args.with_c68):
         raise RuntimeError("M75 needs genuine M71/M73 five- or seven-mode route proof")
+    if args.with_m78_s3 and not (args.with_m75 and args.with_m74):
+        raise RuntimeError("M78 S3 needs paired seven-mode actual M74 M75 route")
     if args.m78_conf_profiles and not (args.with_m74 and args.with_m75 and args.with_m73):
         raise RuntimeError("M78 A/B/C config test requires M74 M75 and M73 route validation")
     if args.m75_minimal and not args.with_m75:
@@ -223,6 +228,13 @@ def main():
                       " post_direct="+str(route["post_reset"]["direct_v3_resource_draws"])+
                       " post_scalar="+str(route["post_reset"]["scalar_draw_handlers"]),
                       flush=True)
+            if args.with_m78_s3:
+                stats=audit_m78_s3(host_text)
+                row["m78_s3_loaded_dxvk"]=stats
+                print("M78_S3_ACTUAL_HOST_DXVK_SAME_SESSION mode="+mode+
+                      " v5_ingress="+str(stats["v5_ingress"])+
+                      " original_discards="+str(stats["discard_calls"])+
+                      " original_fence_waits="+str(stats["fence_wait_calls"]),flush=True)
             if args.with_m75:
                 summary = audit_m75_summary(host_text,
                     expected_direct=native_draw_route,
