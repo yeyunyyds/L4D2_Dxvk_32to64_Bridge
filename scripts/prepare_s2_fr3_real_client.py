@@ -111,8 +111,7 @@ def install():
         "DECL_COMMAND_FUNC(, ~Command) {\n"
         "#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT\n"
         "  bool fr3ActuallyFinished=false;\n"
-        "  bool fr4SummaryPending=false;\n"
-        "  ldb_s2::CaptureRing<2,false>::ExactCounters fr4Snapshot{};\n"
+        "  std::optional<ldb_s2::CaptureRing<2,false>::ExactCounters> fr4Snapshot;\n"
         "  ldb_s2_fr3::Checkpoint fr4Checkpoint{};\n"
         "  uint32_t fr4CheckpointUid=0, fr4CheckpointDevice=0;\n#endif")
     text=once(text,"    finish();\n    if (m_status != Result::Success) {",
