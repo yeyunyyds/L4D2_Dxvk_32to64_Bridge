@@ -157,3 +157,72 @@ and 4-process OFF/ON/ON/OFF **24-cycle-per-process** full
 **Decision:** no performance optimization selected from v1; do not
 estimate real L4D2 time savings or stage percentages from these
 unmatched or probe-distorted durations.
+
+## S3 stage receipt v2 — corrected denominator and actual pixel parity
+
+**PASS** real x64 DXVK [CI #48903069873](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48903069873).
+Tested source SHA `ef1a467bedd66086141c12ea007438b11c505251`
+(the source commit that launched the passing CI), 24 full-pixel
+128×128 resource cycles per mode, OFF/ON/ON/OFF, single identical built
+DXVK DLL across four fresh processes. Real Vulkan/Lavapipe runtime and
+C62 v3/v5 ABI and existing pixel tests passed. All four modes produced
+matching full frames and validated 19 physical writes per successful
+batch. The ON sets show **24 successful batches**, **72 preflight rejects**,
+456 actual LockBuffer/memcpy/UnlockBuffer operations, 2,208 copied bytes;
+rejected batches executed *zero* writes. The 72 rejected requests each
+supplied 19 descriptor candidates: exactly 1,368 rejected attempts,
+separately from 456 success descriptors.
+
+### Correctly paired durations (24 successful calls only; ms)
+
+| Metric | OFF round 0 | ON round 1 | ON round 2 | OFF round 3 |
+|---|---:|---:|---:|---:|
+| External successful v5 call wall | 0.0904 | 0.2250 | 0.2381 | 0.1109 |
+| DXVK successful v5 receiver (nested, ON only) | null | 0.1981 | 0.2112 | null |
+| Successful COM preflight (nested, ON only) | null | 0.0273 | 0.0281 | null |
+| DXVK apply / LockBuffer-to-UnlockBody (nested, ON only) | null | 0.1043 | 0.1044 | null |
+| LockDevice acquisition wait (nested, ON only) | null | 0.0014 | 0.0014 | null |
+| DXVK LockBuffer phase (nested, ON only) | null | 0.0238 | 0.0235 | null |
+| Caller-to-mapped memcpy phase (nested, ON only) | null | 0.0210 | 0.0203 | null |
+| DXVK UnlockBuffer phase (nested, ON only) | null | 0.0123 | 0.0128 | null |
+
+- Median OFF successful caller **0.10065 ms**; median ON successful
+  caller **0.23155 ms**. The instrumentation adds substantial overhead
+  to this tiny workload; this **does not** demonstrate an algorithm
+  slowdown, since runtime behavior is unchanged and probe does work.
+- Median **successful** DXVK receiver **0.20465 ms**, which is contained
+  within corresponding measured successful caller wall and does not
+  include the rejected preflight submissions.
+- Median successful preflight **0.02770 ms**, apply **0.10435 ms**,
+  LockDevice acquisition wait **0.00140 ms**. All are probe-influenced,
+  and the latter phases are nested. Stage sums and stage percentages
+  are not a valid causal attribution without independent overhead
+  calibration and matching complete Host + DXVK timing.
+- The separate **72 rejected** v5 ingress calls consumed
+  **0.1833 / 0.1773 ms** receiver wall (ON rounds respectively)
+  and **0.0905 / 0.0881 ms** preflight wall. They are NOT added to the
+  valid-only caller denominator and may not resemble game traffic.
+- `GetThreadTimes` delta was zero in every ~microsecond call; it is
+  **null (timer resolution insufficient)**, not 0 ms measured CPU.
+  GPU, queue submission/completion, Present, Host lookup/copy and
+  game P99 all remain `null`.
+
+Raw per-round JSON remains in the Actions artifact
+`s3-ACTUAL-DXVK-V5-STAGE-PROFILE-NOT-GAME-48903069873`.
+
+### Decision against speculative downstream expansion
+
+This test establishes correct executable profiling and detects a
+substantial cost of **profiling**; it does not show a dominant intrinsic
+COM, CPU copy or device-lock bottleneck. Lock acquisition specifically
+showed no substantial wait on this synthetic single-threaded workload,
+but high-stress multithreaded game conditions may differ.
+
+**Hold S3/C72 vs S2/C73 cache selection**, and do not stack caches.
+No S3/C73 borrowed-input optimization should be integrated while actual
+paired-process receipts are absent. A further downstream algorithm
+prototype would require genuine Host+DXVK combined CPU cost/queue-age
+evidence from M's paired integration and S4's unmodified real-game long-frame
+baseline. If Host-side cost or GPU synchronization dominates, prioritize
+that portion instead. S3 independent work stops at this verified stage
+decomposition rather than indefinitely adding micro-variants.
