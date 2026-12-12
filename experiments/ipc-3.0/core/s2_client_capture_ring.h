@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+// S2-FR1: bounded, single-publisher/single-consumer read-only Client events.
+// The producer must be under the ORIGINAL Bridge writer mutex. NO additional
+// lock, heap allocation, spin, raw source pointer, wire modification or UID
+// allocation is performed here. Consumer can analyze off the game thread.
+#pragma once
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+#include "s2_client_publication_audit.h"
+
+namespace ldb_s2 {
+enum class CaptureKind : uint8_t {
+  Published, Failed, PhysicalBlock, Forced, CostSample, LocalBarrier, Count
+};
+struct CaptureEvent {
+  CaptureKind kind=CaptureKind::Published;
+  uint64_t sequence=0;
+  Record record{};
+  uint64_t value=0; // physical bytes, sampled nanoseconds, else zero
+  uint8_t subtype=0; // Cost, ForceReason or Fence, never an IPC opcode
+};
+
+// Single-producer, single-consumer: one original publication mutex owner at
+// a time; one independent observer drain thread. Other Client API threads
+// use PublicationAudit's separate atomic raw/skip counters, not this ring.
+// Power-of-two capacity; no heap, blocking, waiting or malloc in tryPush.
+// All source identities remain x86-local scalar copies. Never capture data
+// payload pointers or COM interfaces in these events.
+template<size_t Capacity=2048>
+class CaptureRing {
+  static_assert(Capacity>=2 && (Capacity&(Capacity-1))==0,
+                "S2 ring capacity must be power-of-two and at least two");
+  static_assert(std::is_trivially_copyable<CaptureEvent>::value,
+                "S2 event must be safely copied as a value");
+  std::array<CaptureEvent,Capacity> slots_{};
+  alignas(64) std::atomic<uint64_t> write_{0};
+  alignas(64) std::atomic<uint64_t> read_{0};
+  // Only writer touches serial_. It advances even when ring overflows so
+  // downstream sees a hole before the next accepted event.
+  uint64_t serial_=0;
+  std::atomic<uint64_t> dropped_{0};
+  std::atomic<uint64_t> highWater_{0};
+  // Only the independent observer thread touches these fields.
+  uint64_t consumerSequence_=0,seenDropped_=0;
+  bool haveConsumerSequence_=false;
+
+  bool push(CaptureEvent event) noexcept {
+    event.sequence=serial_++;
+    const uint64_t head=write_.load(std::memory_order_relaxed);
+    const uint64_t tail=read_.load(std::memory_order_acquire);
+    const uint64_t used=head-tail;
+    if(used>=Capacity) {
+      dropped_.fetch_add(1,std::memory_order_release);
+      return false;
+    }
+    // Release makes every field in this slot visible before publication.
+    slots_[static_cast<size_t>(head)&(Capacity-1)]=event;
+    write_.store(head+1,std::memory_order_release);
+    const auto occupied=used+1;
+    auto peak=highWater_.load(std::memory_order_relaxed);
+    while(occupied>peak &&
+          !highWater_.compare_exchange_weak(
+              peak,occupied,std::memory_order_relaxed)) {}
+    return true;
+  }
+  static void apply(const CaptureEvent& e,PublicationAudit& model) {
+    switch(e.kind) {
+    case CaptureKind::Published: model.published(e.record);break;
+    case CaptureKind::Failed: model.attemptFailed();break;
+    case CaptureKind::PhysicalBlock:
+      model.physicalPublish(static_cast<uint32_t>(e.value));break;
+    case CaptureKind::Forced:
+      model.forced(static_cast<ForceReason>(e.subtype));break;
+    case CaptureKind::CostSample:
+      model.cost(static_cast<Cost>(e.subtype),e.value);break;
+    case CaptureKind::LocalBarrier:
+      model.localBarrier(static_cast<Fence>(e.subtype));break;
+    default: model.localBarrier(Fence::Unknown);break;
+    }
+  }
+public:
+  CaptureRing()=default;
+  CaptureRing(const CaptureRing&)=delete;
+  CaptureRing& operator=(const CaptureRing&)=delete;
+
+  bool record(const Record& r) noexcept {
+    CaptureEvent event{};
+    event.kind=CaptureKind::Published;
+    event.record=r;
+    return push(event);
+  }
+  bool failed() noexcept {
+    CaptureEvent e{};e.kind=CaptureKind::Failed;return push(e);
+  }
+  bool publishedBlock(uint32_t bytes) noexcept {
+    CaptureEvent e{};e.kind=CaptureKind::PhysicalBlock;e.value=bytes;
+    return push(e);
+  }
+  bool force(ForceReason why) noexcept {
+    CaptureEvent e{};e.kind=CaptureKind::Forced;
+    e.subtype=static_cast<uint8_t>(why);return push(e);
+  }
+  bool sample(Cost kind,uint64_t nanoseconds) noexcept {
+    CaptureEvent e{};e.kind=CaptureKind::CostSample;e.value=nanoseconds;
+    e.subtype=static_cast<uint8_t>(kind);return push(e);
+  }
+  bool barrier(Fence why) noexcept {
+    CaptureEvent e{};e.kind=CaptureKind::LocalBarrier;
+    e.subtype=static_cast<uint8_t>(why);return push(e);
+  }
+  struct Statistics {
+    uint64_t offered=0,accepted=0,dropped=0,backlog=0,highWater=0;
+    uint64_t capacity=Capacity;
+  };
+  Statistics stats() const noexcept {
+    const uint64_t offered=serial_; // only valid under publisher mutex!
+    const uint64_t head=write_.load(std::memory_order_acquire);
+    const uint64_t tail=read_.load(std::memory_order_acquire);
+    return {offered,head,dropped_.load(std::memory_order_acquire),
+            head-tail,highWater_.load(std::memory_order_relaxed),Capacity};
+  }
+  // Reader-thread-safe version: omit offered because serial_ is writable.
+  Statistics concurrentStats() const noexcept {
+    const uint64_t head=write_.load(std::memory_order_acquire);
+    const uint64_t tail=read_.load(std::memory_order_acquire);
+    const uint64_t lost=dropped_.load(std::memory_order_acquire);
+    return {head+lost,head,lost,head-tail,
+            highWater_.load(std::memory_order_relaxed),Capacity};
+  }
+
+  // Bounded consumer work: take at most budget accepted events. A full ring
+  // never pauses the producer. Lost events ALWAYS invalidate C49 and texture
+  // candidate windows, even if the missing event was the final one.
+  // Consumer must drain (or explicitly flush losses) before reporting output.
+  size_t drain(PublicationAudit& model,size_t budget=Capacity) {
+    const uint64_t observed=dropped_.load(std::memory_order_acquire);
+    if(observed!=seenDropped_) {
+      model.localBarrier(Fence::Capacity);
+      seenDropped_=observed;
+    }
+    size_t count=0;
+    while(count<budget) {
+      const uint64_t tail=read_.load(std::memory_order_relaxed);
+      const uint64_t head=write_.load(std::memory_order_acquire);
+      if(tail==head)break;
+      // Writer cannot reuse this element until the read_ release below.
+      const CaptureEvent event=slots_[static_cast<size_t>(tail)&(Capacity-1)];
+      if(haveConsumerSequence_&&event.sequence!=consumerSequence_+1)
+        model.localBarrier(Fence::Capacity);
+      if(!haveConsumerSequence_&&event.sequence!=0)
+        model.localBarrier(Fence::Capacity);
+      consumerSequence_=event.sequence;
+      haveConsumerSequence_=true;
+      apply(event,model);
+      read_.store(tail+1,std::memory_order_release);
+      ++count;
+    }
+    // A trailing drop with no later successful record also invalidates
+    // the current observation, not only a hypothetical next drain.
+    const uint64_t latest=dropped_.load(std::memory_order_acquire);
+    if(latest!=seenDropped_) {
+      model.localBarrier(Fence::Capacity);
+      seenDropped_=latest;
+    }
+    return count;
+  }
+};
+} // namespace ldb_s2
