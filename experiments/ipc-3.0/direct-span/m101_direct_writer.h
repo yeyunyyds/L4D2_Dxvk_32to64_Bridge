@@ -27,7 +27,6 @@ class Writer {
   bool begin(const Grant& g) {
     reset();
     if (!g.mappedBytes || g.capacity<sizeof(BlockHeader)+sizeof(RecordHeader) ||
-        g.capacity>std::numeric_limits<uint32_t>::max() ||
         g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
         (g.capabilities&SupportedCapabilities)!=SupportedCapabilities) return reject();
     grant_=g; live_=true; return true;
@@ -38,9 +37,12 @@ class Writer {
        (count_ && uid!=lastUid_+1u) ||
        (!count_ && uid==UINT32_MAX) ||
        lastUid_==UINT32_MAX) return reject();
-    if(used_>MaxPayload-sizeof(RecordHeader) ||\n       size>MaxPayload-used_-sizeof(RecordHeader) ||
+    if(used_>MaxPayload-sizeof(RecordHeader) ||
+       size>MaxPayload-used_-sizeof(RecordHeader) ||
        sizeof(BlockHeader)+used_+sizeof(RecordHeader)+size>grant_.capacity) return reject();
-    if(!valid(op,data,size)) return reject();\n    if((op==Opcode::BindVB || op==Opcode::BindIB || op==Opcode::BindTexture) &&\n       resourceEpoch(data)!=grant_.deviceEpoch)return reject();
+    if(!valid(op,data,size)) return reject();
+    if((op==Opcode::BindVB || op==Opcode::BindIB || op==Opcode::BindTexture) &&
+       resourceEpoch(data)!=grant_.deviceEpoch)return reject();
     RecordHeader r{uint16_t(op),Lane,uid,size,0};
     uint8_t* target=grant_.mappedBytes+sizeof(BlockHeader)+used_;
     // Direct writes into leased shared storage; no packet staging/vector.
@@ -88,7 +90,10 @@ class Writer {
   bool published()const{return !live_ && sealed_;}
   const Counters& counters()const{return stats_;}
  private:
-  static uint32_t resourceEpoch(const void* data) {\n    ResourceToken t{};std::memcpy(&t,data,sizeof(t));return t.deviceEpoch;\n  }\n  static bool valid(Opcode op,const void* data,uint32_t bytes) {
+  static uint32_t resourceEpoch(const void* data) {
+    ResourceToken t{};std::memcpy(&t,data,sizeof(t));return t.deviceEpoch;
+  }
+  static bool valid(Opcode op,const void* data,uint32_t bytes) {
     if(!data)return false;
     switch(op) {
       case Opcode::BindVB: {
