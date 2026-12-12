@@ -1,0 +1,73 @@
+name: IPC3 S4 independent actual M79 research package provenance / OOM source
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m79_original_package_audit.py'
+      - 'tests/test_s4_m79_original_package_audit.py'
+      - '.github/workflows/ipc-3-s4-m79-package-audit.yml'
+      - 'docs/IPC-3.0-S4-M79-PACKAGE-AUDIT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verified-actual-research-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download original real M79 seven-mode Host/Client/DXVK CI
+        uses: actions/download-artifact@v4
+        with:
+          name: M79-OOM-GUARD-EVIDENCE-48927239469
+          run-id: 48927239469
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-ci
+      - name: Download separate original M79 game-candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: M79-OOM-GUARD-S1-S4-RESEARCH-48927239469
+          run-id: 48927239469
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-candidate
+      - name: Independently audit matched original game source, PE hashes, seven routes and incomplete file list
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          for origin,dest in (("original-ci","s4-real-m79-ci.zip"),
+                              ("original-candidate","s4-real-m79-package.zip")):
+              folder=Path(origin)
+              assert folder.is_dir()
+              with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED) as z:
+                  for p in sorted(folder.rglob("*")):
+                      if p.is_file():z.write(p,p.relative_to(folder).as_posix())
+          PY
+          python -m py_compile scripts/s4_m79_original_package_audit.py tests/test_s4_m79_original_package_audit.py
+          python scripts/s4_m79_original_package_audit.py --evidence s4-real-m79-ci.zip --package s4-real-m79-package.zip --output s4-m79-real-raw-source-and-payload-audit.json
+          S4_M79_ORIGINAL_CI_SOURCE=s4-real-m79-ci.zip S4_M79_ORIGINAL_PACKAGE=s4-real-m79-package.zip python -m unittest discover -s tests -p "test_s4_m79_original_package_audit.py" -v
+          python - <<'PY'
+          import json
+          d=json.load(open("s4-m79-real-raw-source-and-payload-audit.json"))
+          assert d["genuine_x86_to_x64_to_dxvk_seven_modes_pass"]
+          assert d["verified_original_game_candidate_binary_hash_subset"]
+          assert [x["direct"] for x in d["actual_modes"]]==[0,0,0,0,8,0,8]
+          assert d["package"]["ci_run"]=="48927239469"
+          assert len(d["package"]["untracked_payload_files"])==7
+          assert len(d["package"]["untracked_executable_or_measurement_scripts"])==5
+          assert d["full_package_source_integrity_attested"] is False
+          assert d["field_client_apphang_recovery_proven"] is False
+          assert d["game_presented_p99_ms"] is None
+          print("S4_M79_REAL_PE_AND_HOST_PROOF_CHECKED_UNTRACKED_MEASUREMENT_SCRIPTS_FLAGGED")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-m79-original-real-evidence-and-incomplete-payload-manifest
+          path: s4-m79-real-raw-source-and-payload-audit.json
+          if-no-files-found: error
