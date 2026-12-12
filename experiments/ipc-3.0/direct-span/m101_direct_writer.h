@@ -27,22 +27,24 @@ class Writer {
   bool begin(const Grant& g) {
     reset();
     if (!g.mappedBytes || g.capacity<sizeof(BlockHeader)+sizeof(RecordHeader) ||
-        g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
-        (g.capabilities&SupportedCapabilities)!=SupportedCapabilities) return reject();
+        g.capacity>MaxBlockBytes || g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
+        g.capabilities!=SupportedCapabilities || g.firstSequence==UINT64_MAX) return reject();
     grant_=g; live_=true; return true;
   }
   bool append(Opcode op,uint32_t uid,const void* data,uint32_t size) {
     if(!live_ || sealed_ || count_>=MaxRecords ||
        (size && !data) || size>MaxPayload ||
-       (count_ && uid!=lastUid_+1u) ||
-       (!count_ && uid==UINT32_MAX) ||
-       lastUid_==UINT32_MAX) return reject();
+       (count_ && uid<=lastUid_) ||
+       uid==UINT32_MAX) return reject();
     if(used_>MaxPayload-sizeof(RecordHeader) ||
        size>MaxPayload-used_-sizeof(RecordHeader) ||
        sizeof(BlockHeader)+used_+sizeof(RecordHeader)+size>grant_.capacity) return reject();
     if(!valid(op,data,size)) return reject();
     if((op==Opcode::BindVB || op==Opcode::BindIB || op==Opcode::BindTexture) &&
        resourceEpoch(data)!=grant_.deviceEpoch)return reject();
+    // UID can have gaps after original filtering; original ordinal is NOT UID.
+    // A caller MUST verify (firstSequence+count_,uid) against the original
+    // ordered source oracle before append. We only reject local regression.
     RecordHeader r{uint16_t(op),Lane,uid,size,0};
     uint8_t* target=grant_.mappedBytes+sizeof(BlockHeader)+used_;
     // Direct writes into leased shared storage; no packet staging/vector.
@@ -87,6 +89,8 @@ class Writer {
     return ok;
   }
   bool active()const{return live_;}
+  uint32_t recordCount()const{return count_;}
+  uint32_t payloadBytes()const{return used_;}
   bool published()const{return published_;}
   const Counters& counters()const{return stats_;}
  private:
