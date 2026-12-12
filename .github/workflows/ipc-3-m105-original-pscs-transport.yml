@@ -94,19 +94,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==6; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
-      - name: Compile original prepared C53 Bridge with experimental M105 source ON, no game package
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          Push-Location '.deps/dxvk-remix/bridge'
-          try {
-            foreach ($arch in @('x86','x64')) {
-              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _m105_{0}_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _m105_{0}_proof; & meson compile -C _m105_{0}_proof; exit $LASTEXITCODE' -f $arch
-              & powershell.exe -NoProfile -Command $cmd
-              if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
-            }
-          } finally { Pop-Location }
-          Write-Host 'M105_REAL_PREPARED_QUEUE_X86_X64_OPT_IN_SOURCE_COMPILE_PASS'
       - name: ACTUAL x86 DeviceBridge UID -> original shared UploadPool/FIFO -> x64 DeviceBridge reader
         shell: pwsh
         run: |
@@ -122,6 +109,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 original cross-arch Client/Host PE mismatch' }
           python scripts/run_m105_original_pscs_process_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual original DeviceBridge producer/Host original FIFO failed' }
+      - name: Compile original prepared C53 Bridge with experimental M105 source ON, no game package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            foreach ($arch in @('x86','x64')) {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _m105_{0}_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _m105_{0}_proof; & meson compile -C _m105_{0}_proof; exit $LASTEXITCODE' -f $arch
+              & powershell.exe -NoProfile -Command $cmd
+              if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
+            }
+          } finally { Pop-Location }
+          Write-Host 'M105_REAL_PREPARED_QUEUE_X86_X64_OPT_IN_SOURCE_COMPILE_PASS'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
