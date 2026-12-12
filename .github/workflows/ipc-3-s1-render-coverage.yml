@@ -96,6 +96,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 pixel probe compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_stateblock.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v4_texture_stateblock.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_multitexture.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v4_multitexture_stage.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v4 multi-stage texture probe compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_shader_constants.exe ldb/tests/ipc-3.0/dxvk-direct/s1_shader_constant_pixels.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 shader constants probe compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_exports.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
@@ -131,6 +133,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK texture-to-Draw parity failed' }
           & ./s1_stateblock.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock barrier, null rebind or malformed preflight failed' }
+          & ./s1_v4_multitexture.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v4 two-stage texture pixels or StateBlock lifetime failed' }
           & ./s1_shader_constants.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 actual VS/PS constant pixel sensitivity failed' }
           & ./s1_v5_exports.exe $dll.FullName
