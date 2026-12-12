@@ -134,6 +134,11 @@ def main():
                      "texture-v4-upload-v5":"C"}[mode]
             with (hostpath/"bridge.conf").open("a",encoding="utf-8") as stream:
                 stream.write("\nexperimental.m78Profile = "+profile+"\n")
+        elif m80_shader:
+            profile="C"
+            with (hostpath/"bridge.conf").open("a",encoding="utf-8") as stream:
+                stream.write("\nexperimental.m78Profile = C\n"
+                             "experimental.m80ShaderV5 = True\n")
         else:
             profile=None
         env = dict(os.environ,
@@ -144,7 +149,8 @@ def main():
                    LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
                    LDB_M75_SUMMARY="0" if profile else ("0" if args.m75_minimal else ("1" if args.with_m75 else "0")),
                    LDB_M74_TEXTURE_TEST="1" if m74_texture else "0",
-                    LDB_M80_SHADER_V5="1" if m80_shader else "0",
+                    # Prove bridge.conf overrides intentionally contradictory env=0.
+                    LDB_M80_SHADER_V5="0",
                     LDB_M80_SHADER_TEST="1" if m80_pixel_test else "0",
                    LDB_M74_TEXTURE_V4="0" if profile else ("1" if m74_v4 else "0"),
                    LDB_C63_BUFFER_UPLOAD_V5="0" if profile else ("1" if enabled else "0"),
@@ -299,6 +305,10 @@ def main():
                 "native_route_excludes_host_scalar_draw":
                     bool(m74_v4 and args.with_m73)}
             if m80_shader:
+                if ("M78_CONFIG_SELECTED profile=C" not in host_text or
+                    "M81_SHADER_CONFIG_SESSION source=bridge.conf enabled=1 invalid=0"
+                      not in host_text):
+                    raise RuntimeError("M81 genuine Host missing C+v5 config proof over env=0")
                 if (m74_pre,m74_post)!=(0,0):
                     raise RuntimeError("M80 v5 misattributed as v4")
                 match=re.search(
@@ -311,6 +321,8 @@ def main():
                     "constant_records":int(match.group(2)),
                     "actual_dxvk_v5_draws":int(match.group(3))}
                 print("M80_ACTUAL_CLIENT_HOST_DXVK_SHADER_V5_RESET_PASS",row["m80_live_v5"],flush=True)
+                print("M81_REAL_X86_CLIENT_X64_HOST_SHADER_V5_FROM_BRIDGECONF_OVER_ENV_ZERO_PASS",
+                      flush=True)
             elif m74_v4:
                 if (m74_pre,m74_post)!=(4,4):
                     raise RuntimeError("M74 v4 missing four real Host nonnull "
