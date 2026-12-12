@@ -84,10 +84,14 @@ bool preflight(const uint8_t* raw,uint32_t length,uint32_t records,uint32_t devi
     if(h.lane!=ldb_c45::NativeLane || h.object!=deviceId ||
        h.bytes>length-cursor || !payloadValid(h.opcode,raw+cursor,h.bytes))
       return false;
-    uint32_t data[64]{};
-    std::memcpy(data,raw+cursor,h.bytes);
+    // All command bytes/lengths are fully checked by payloadValid above.
+    // ShaderConstantF can carry 232 bytes but never references a resource;
+    // do not zero/copy a 256-byte temporary for each native record.
     const auto type=resourceKind(h.opcode);
     if(type) {
+      uint32_t data[6]{};
+      if(h.bytes>sizeof(data))return false;
+      std::memcpy(data,raw+cursor,h.bytes);
       const uint32_t id=resourceId(h.opcode,data);
       if(id) {
         bool found=false;
