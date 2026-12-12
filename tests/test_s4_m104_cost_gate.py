@@ -275,7 +275,7 @@ class M104StrictSourceAndCost(unittest.TestCase):
             row["resource_register_destroy_ns"]=80
             row["client_fnv_bytes"]=224
             row["dxvk_fnv_bytes"]=224
-            row["host_header_bytes"]=80
+            row["host_header_bytes"]=80*(row["draws"]//row["batch_draws"])
             row["temp_descriptor_peak_bytes"]=96
             row["resource_resolve_calls"]=3
             row["host_block_submit_count"]=2
