@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s1-render-coverage]
     paths:
       - 'scripts/s1_direct_coverage.py'
+      - 'scripts/s1_review_local_dxvk_cost.py'
+      - 'tests/ipc-3.0/dxvk-direct/s1_local_cost_review.py'
       - 'tests/ipc-3.0/dxvk-direct/s1_coverage_probe.py'
       - '.github/workflows/ipc-3-s1-coverage.yml'
   workflow_dispatch:
@@ -20,6 +22,8 @@ jobs:
           python-version: '3.11'
       - name: Validate S1 opcode-continuity and missing-data invariants
         run: python tests/ipc-3.0/dxvk-direct/s1_coverage_probe.py
+      - name: Validate strict isolated x64 local cost receipts (synthetic parser tests)
+        run: python tests/ipc-3.0/dxvk-direct/s1_local_cost_review.py
       - name: Exercise offline CLI and preserve sample report, not game data
         shell: bash
         run: |
