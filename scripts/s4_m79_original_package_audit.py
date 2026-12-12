@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 
 RUN_ID="48927239469"
+EXPECTED_RUN_SOURCE_SHA="ca34f220120cc8c730fb900c020c362e3fbebf08"
 DXVK_OLD_UPSTREAM="167f9de161a4f1b71a5e53f6202ac3d241952ae1"
 DXVK_NEW_UPSTREAM="2b1a284f8453baa2bd193709b67e5183074c74ba"
 MODES=("ordinary-host","upload-v5","merged-v5","inplace-v5",
@@ -226,8 +227,7 @@ def review_package(z,real,patch,build,details):
         info=as_json(inner,"BUILD-INFO.json")
         env=as_json(inner,"M76-MODES.json")
         routes=as_json(inner,"M77-ROUTE-ATTESTATION.json")
-        need(info.get("source_sha") and
-             re.fullmatch("[0-9a-f]{40}",info.get("source_sha","")) and
+        need(info.get("source_sha")==EXPECTED_RUN_SOURCE_SHA and
              info.get("ci_run")==RUN_ID and
              info.get("build_id")==build and
              info.get("seven_mode_evidence_sha256")==sha(real),
