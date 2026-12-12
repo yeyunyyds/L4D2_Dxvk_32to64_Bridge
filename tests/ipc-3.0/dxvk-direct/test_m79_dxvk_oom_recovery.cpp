@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <cstdio>
+#include <initializer_list>
 #include <stdexcept>
 template<class T>struct Com {
   T* p=nullptr;
