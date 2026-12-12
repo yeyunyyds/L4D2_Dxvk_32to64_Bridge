@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <vector>
 #include "s3_dxvk261_global_staging.h"
+#include "s3_dxvk261_per_draw_up.h"
 
 namespace {
 template<class T> struct Com {
@@ -44,6 +45,14 @@ const Vertex Triangle[3]={
   {64.5f,111.5f,.5f,1.f,0xff45cc38}
 };
 using Read=uint32_t(__cdecl*)(ldb_s3_261::Snapshot*,uint32_t);
+using ReadUP=uint32_t(__cdecl*)(ldb_s3_up261::Snapshot*,uint32_t);
+ldb_s3_up261::Snapshot upSnap(ReadUP read) {
+  ldb_s3_up261::Snapshot x{};
+  require(read(&x,sizeof(x))==1u &&
+          x.size==sizeof(x) && x.version==ldb_s3_up261::Schema,
+          "S3 original official DXVK261 UP snapshot export invalid");
+  return x;
+}
 ldb_s3_261::Snapshot snap(Read read) {
   ldb_s3_261::Snapshot x{};
   require(read(&x,sizeof(x))==1u && x.size==sizeof(x) &&
@@ -69,6 +78,14 @@ void run(HMODULE dll,bool swvp) {
   auto query=reinterpret_cast<Read>(
      GetProcAddress(dll,"LdbDxvkS3StagingV261StatsV1"));
   require(query!=nullptr,"S3 genuine official DXVK261 global export missing");
+  auto readUp=reinterpret_cast<ReadUP>(
+     GetProcAddress(dll,"LdbDxvkS3UPPerDraw261StatsV1"));
+  require(readUp!=nullptr,"S3 genuine official DXVK261 UP per-Draw export missing");
+  require(readUp(nullptr,sizeof(ldb_s3_up261::Snapshot))==0u,
+          "S3 UP export wrongly accepted NULL");
+  ldb_s3_up261::Snapshot badUP{};
+  require(readUp(&badUP,sizeof(badUP)-8)==0u,
+          "S3 UP export wrongly accepted wrong size");
   require(query(nullptr,sizeof(ldb_s3_261::Snapshot))==0u,
           "S3 DXVK261 invalid NULL diagnostic output accepted");
   ldb_s3_261::Snapshot wrong{};
@@ -134,6 +151,7 @@ void run(HMODULE dll,bool swvp) {
     const auto after=snap(query);
     require(after.frequency==before.frequency,
             "S3 original QPC frequency changed");
+    const auto beforeUP=upSnap(readUp);
     checked(dev->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.0f,0),
             "S3 Clear");
     checked(dev->BeginScene(),"S3 BeginScene");
@@ -142,6 +160,7 @@ void run(HMODULE dll,bool swvp) {
     checked(dev->DrawPrimitive(D3DPT_TRIANGLELIST,0,1),
             "S3 true DrawPrimitive");
     checked(dev->EndScene(),"S3 EndScene");
+    const auto afterUP=upSnap(readUp);
     auto picture=frame(dev.p,rt.p,sys.p);
     uint64_t hash=14695981039346656037ull;
     unsigned colored=0;
@@ -197,6 +216,51 @@ void run(HMODULE dll,bool swvp) {
       require(discard<=2 && discardBytes==discard*size,
               "S3 original DXVK261 logical mapping DISCARD counters corrupted");
     }
+    const auto upDraws=afterUP.original_bound_up_draws-
+                       beforeUP.original_bound_up_draws;
+    const auto upBytes=afterUP.original_bound_up_requested_bytes-
+                       beforeUP.original_bound_up_requested_bytes;
+    const auto upVB=afterUP.original_bound_vb_requested_bytes-
+                    beforeUP.original_bound_vb_requested_bytes;
+    const auto upIB=afterUP.original_bound_ib_requested_bytes-
+                    beforeUP.original_bound_ib_requested_bytes;
+    const auto upSW=afterUP.original_swvp_bound_up_draws-
+                    beforeUP.original_swvp_bound_up_draws;
+    const auto upVBpresent=afterUP.original_vb_present_up_draws-
+                           beforeUP.original_vb_present_up_draws;
+    const auto upIBpresent=afterUP.original_ib_present_up_draws-
+                           beforeUP.original_ib_present_up_draws;
+    const bool upEnabled=[](){
+      char v[4]{};
+      return GetEnvironmentVariableA("LDB_S3_DXVK261_UPDRAW",v,sizeof(v))
+        ==1 && v[0]=='1';
+    }();
+    require(upBytes==upVB+upIB,"S3 actual UP byte conservation failed");
+    if(!upEnabled){
+      require(upDraws==0 && upBytes==0 && upSW==0,
+              "S3 UP counter enabled while default-OFF");
+    }else if(swvp) {
+      require(upDraws==1 && upBytes==sizeof(Triangle) &&
+              upVB==sizeof(Triangle) && upIB==0 &&
+              upSW==1 && upVBpresent==1 && upIBpresent==0,
+              "S3 actual SWVP one Draw should copy exact bound VB vertices once");
+    }else {
+      require(upDraws==0 && upBytes==0 && upSW==0 &&
+              upVBpresent==0 && upIBpresent==0,
+              "S3 HWVP original bound dynamic VB unexpectedly re-uploaded per Draw");
+    }
+    std::printf("S3_REAL_DXVK261_UP_PER_DRAW_RECEIPT "
+        "enabled=%u swvp=%u up_draws=%llu up_bytes=%llu "
+        "vb_bytes=%llu ib_bytes=%llu swvp_up_draws=%llu "
+        "vb_up_draws=%llu ib_up_draws=%llu\n",
+        upEnabled?1u:0u,swvp?1u:0u,
+        static_cast<unsigned long long>(upDraws),
+        static_cast<unsigned long long>(upBytes),
+        static_cast<unsigned long long>(upVB),
+        static_cast<unsigned long long>(upIB),
+        static_cast<unsigned long long>(upSW),
+        static_cast<unsigned long long>(upVBpresent),
+        static_cast<unsigned long long>(upIBpresent));
     std::printf("S3_REAL_DXVK261_PUBLIC_D3D9_RECEIPT "
       "enabled=%u swvp=%u behavior_flags=%lu "
       "vb_bytes=%u writes=2 effective_discard=%llu logical_discard_bytes=%llu "

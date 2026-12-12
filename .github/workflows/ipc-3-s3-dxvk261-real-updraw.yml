@@ -1,0 +1,130 @@
+name: IPC3 S3 official 2.6.1 genuine DXVK original per-Draw SWVP UP upload
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk261-updraw]
+    paths:
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_global_staging.h'
+      - 'scripts/prepare_s3_dxvk261_global_staging.py'
+      - 'scripts/run_s3_dxvk261_native_staging.py'
+      - 'tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp'
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_per_draw_up.h'
+      - 'scripts/prepare_s3_dxvk261_per_draw_up.py'
+      - 'scripts/run_s3_dxvk261_per_draw_up.py'
+      - '.github/workflows/ipc-3-s3-dxvk261-real-updraw.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipc3-s3-official-261-updraw-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  same-source-public-d3d9:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk261
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install actual public DXVK Windows MSVC build tools
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          if ($LASTEXITCODE -ne 0) {throw 'S3 official 2.6.1 Meson/Ninja unavailable'}
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Apply clean official v2.6.1 original D3D9 all-path read-only observer
+        shell: pwsh
+        run: |
+          python -m py_compile ldb/scripts/prepare_s3_dxvk261_global_staging.py ldb/scripts/run_s3_dxvk261_native_staging.py
+          if ($LASTEXITCODE -ne 0) {throw 'S3 native 2.6.1 source/runner invalid'}
+          python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --manifest s3-dxvk261-overlay.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual upstream official 2.6.1 original staging anchor changed'}
+      - name: Source-locked actual original official 2.6.1 bound-UP per Draw instrumentation
+        shell: pwsh
+        run: |
+          python -m py_compile ldb/scripts/prepare_s3_dxvk261_per_draw_up.py ldb/scripts/run_s3_dxvk261_per_draw_up.py
+          if ($LASTEXITCODE -ne 0) {throw 'S3 per-Draw UP source and runner syntax failure'}
+          python ldb/scripts/prepare_s3_dxvk261_per_draw_up.py --dxvk dxvk261 --manifest s3-dxvk261-updraw-overlay.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual original official 2.6.1 UploadPerDrawData source drift'}
+      - name: Prepare original upstream legacy D3D8 SDK definitions
+        shell: pwsh
+        working-directory: dxvk261
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build authentic pinned official DXVK v2.6.1 x64 D3D9 with optional observer
+        shell: pwsh
+        working-directory: dxvk261
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw 'S3 official 2.6.1 Windows MSVC unavailable'}
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC toolchain bootstrap failed'}
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          meson setup build-s3 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) {throw 'S3 pinned real DXVK261 Meson configure failed'}
+          meson compile -C build-s3 d3d9
+          if ($LASTEXITCODE -ne 0) {throw 'S3 pinned real DXVK261 x64 actual d3d9 compile failed'}
+      - name: Vulkan SDK and real Lavapipe for actual public D3D9 draw pixel parity
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+      - name: Real official DXVK261 original SWVP UP per-bound-Draw vs HWVP direct/backed full pixels
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw 'S3 authentic 261 test MSVC unavailable'}
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'S3 genuine D3D9 C++ bootstrap failed'}
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) {throw 'S3 actual DXVK261 Vulkan ICD not installed'}
+          $env:VK_DRIVER_FILES=$icd
+          $env:VK_ICD_FILENAMES=$icd
+          $loader=Join-Path $env:VULKAN_SDK 'runtime\x64'
+          $env:PATH=$loader+[IO.Path]::PathSeparator+$env:PATH
+          $dll=Get-ChildItem ./dxvk261/build-s3 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) {throw 'S3 original official DXVK261 x64 DLL missing'}
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_dxvk261_real.exe ldb/tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp /I ldb/experiments/ipc-3.0/dxvk261 /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual DXVK261 D3D9 native test MSVC compile failed'}
+          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_dxvk261_real.exe --dxvk $dll.FullName --out s3-dxvk261-updraw-real.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual official DXVK261 original bound-SWVP UP drawing, distinct staging and exact 128x128 pixels failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s3-OFFICIAL-DXVK261-UP-PER-DRAW-NOT-GAME-${{ github.run_id }}
+          path: |
+            s3-dxvk261-overlay.json
+            s3-dxvk261-updraw-overlay.json
+            s3-dxvk261-updraw-real.json
+            dxvk261/build-s3/meson-logs/
+          if-no-files-found: warn
