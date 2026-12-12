@@ -84,6 +84,10 @@ def main():
     uint32_t reserved=0;
     bool active=false;
   };
+  // Original StreamWriter frontier: NEVER a separately minted M105 index.
+  uint64_t m105WriterQueueSequence() const {
+    return m_writerSide && m_writer?uint64_t(m_writer->publications()):UINT64_MAX;
+  }
   bool m105ReserveOriginal(uint32_t totalReserved,M105OriginalSpan& out) {
     out={};
     if(!m_writerSide || m_building || m_external || !healthy() ||
@@ -162,11 +166,23 @@ def main():
 '''
     source=once(source,anchor,fragment+anchor)
     update(p,source)
+    # The experimental original DeviceBridge entry uses the original writer
+    # mutex, s_cmdUID/s_cmdCounter, and the actual M101 final-span C++ writer.
+    # It does NOT modify any production gameplay callsite.
+    p=CLIENT
+    old=p.read_text(encoding="utf-8")
+    snippet=(M105/"m105_original_bridge_client_methods.inl").read_text(encoding="utf-8")
+    diagnostic='#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\\n#include "ipc_full/m101_direct_writer.h"\\n#endif\\n'
+    source=diagnostic+old
+    source=once(source,"  static void apiEntry();",
+                "  static void apiEntry();\\n"+snippet)
+    update(p,source)
     # Existing queue files are the only transformed production sources.
     # Original source UIDs/Host gameplay hooks are left untouched and the
     # new methods are excluded unless a later independently reviewed build
     # explicitly defines LDB_M105_EXPERIMENTAL_QUEUE_HOOK=1.
-    for h in ("m100_contract.h","m105_pscs_original_uid_receipt.h"):
+    for h in ("m100_contract.h","m105_pscs_original_uid_receipt.h",
+              "m101_direct_writer.h"):
         target=DEST/h
         if target.exists():raise RuntimeError("M105 source already installed "+str(target))
         raw=(M105/h).read_bytes()
@@ -174,7 +190,8 @@ def main():
         changes[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(raw)}
     if (QUEUE.read_text(encoding="utf-8").count("m105PublishOriginal(")!=1 or
         QUEUE.read_text(encoding="utf-8").count("m105BorrowOriginal(")!=1 or
-        POOL.read_text(encoding="utf-8").count("m105GrantedBytes(")!=1):
+        POOL.read_text(encoding="utf-8").count("m105GrantedBytes(")!=1 or
+        CLIENT.read_text(encoding="utf-8").count("m105SubmitOriginalDirect(")!=1):
         raise RuntimeError("M105 source method duplication")
     LOG.parent.mkdir(parents=True,exist_ok=True)
     LOG.write_text(json.dumps({
@@ -186,7 +203,9 @@ def main():
       "m100_on_wire_abi_unchanged":True,
       "runtime_hook_compiled_by_default":False,
       "gameplay_callsites_connected":False,
-      "original_source_uid_issuance_connected":False,
+      "original_source_uid_issuance_connected":True,
+      "original_writer_only_experimental_entry":True,
+      "original_writer_new_gameplay_callsite":False,
       "host_dispatch_connected":False,
       "source_sha":changes
     },indent=2)+"\n",encoding="utf-8")
