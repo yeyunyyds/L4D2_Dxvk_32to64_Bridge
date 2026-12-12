@@ -152,6 +152,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 StateBlock Capture/Apply or same-device Reset failed' }
           & ./s1_v5_texture_shader.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 actual DXVK v5 combined texture + nonnull VS/PS + float shader constants failed' }
+          & ./s1_v5_texture_shader.exe $dll.FullName --local-cost
+          if ($LASTEXITCODE -ne 0) { throw 'S1 isolated local DXVK scalar versus native14/native112 matched-pixel cost probe failed' }
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
