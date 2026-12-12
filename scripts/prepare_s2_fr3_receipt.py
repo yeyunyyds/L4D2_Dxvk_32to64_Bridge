@@ -55,7 +55,7 @@ def main():
         raise RuntimeError("FR5 original Command destructor source identity drift")
     destructor=bridge.split("DECL_COMMAND_FUNC(, ~Command) {",1)[1]
     markers=(
-        "fr4Snapshot=ldb_s2_fr3::summary();",
+        "fr4Snapshot.emplace(ldb_s2_fr3::summary());",
         "++s_cmdUID;",
         "s_pWriterChannel->m_mutex.unlock();",
         "++s_cmdCounter;",
