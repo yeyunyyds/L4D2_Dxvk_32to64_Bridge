@@ -306,7 +306,7 @@ void run(HMODULE dll){
       "discard_buffer_bytes=%llu throttle_calls=%llu soft_flush=%llu "
       "hard_flush=%llu fence_wait=%llu peak_alloc=%llu "
       "forced_flush_qpc=%llu fence_wait_qpc=%llu "
-      "caller_qpc=%llu frequency=%llu\\n",
+      "caller_qpc=%llu frequency=%llu\n",
       observed?1u:0u,
       static_cast<unsigned long long>(before.v5_ingress),
       static_cast<unsigned long long>(after.v5_ingress),
