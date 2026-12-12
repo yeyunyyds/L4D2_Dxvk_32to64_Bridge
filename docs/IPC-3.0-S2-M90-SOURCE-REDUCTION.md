@@ -63,7 +63,9 @@ python scripts/s2_m90_source_reduction.py --source-events source-events.jsonl \
 ```
 
 第一条需包含 Client PID、`ldb-pscs-c53-host+` 构建身份、
-`official-dxvk-2.6.1` 源后端与准确 `ldb.s2.m90.source-events.v1` schema。
+`official-dxvk-2.6.1` 源后端、与 M87 完全一致的
+`dxvk_sha256=21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86`
+及准确 `ldb.s2.m90.source-events.v1` schema。
 其余必须具有连续原始序号、实际 UID、dispatch 及
 Device/Reset epoch。仅 `vsF` 的两种原始 skip branch 允许计为
 `existing_client_filtered`；失败/未知不允许虚构 UID。
