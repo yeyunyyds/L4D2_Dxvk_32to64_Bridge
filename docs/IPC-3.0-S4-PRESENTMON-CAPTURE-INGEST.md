@@ -163,3 +163,18 @@ or new raw-file gate. Use the S4 branch tools independently when
 auditing real capture and do not represent the prior ZIP as
 already updated. M alone may include this checked source in a
 future matched candidate, after validating its source identity.
+
+
+## Matched-run display metric and collector version consistency
+
+An M75 A/B trial must compare the **same actual display metric** in
+all treatment, observer-calibration and same-version-noise runs.
+DisplayedTime (screen residency) and MsBetweenDisplayChange (display
+change interval) are different quantities and may not be pooled,
+even though both refer to displayed frames. The version of the
+PresentMon collector must also remain the same across the whole
+adjudication. The S4 analyzer now checks both original collector
+metrics and collector_version in all supplied runs; mixed types or
+versions return insufficient_evidence even if the A/B numerical
+reduction exceeds the performance target. This avoids an A/B
+illusion caused purely by choosing different display-time semantics.
