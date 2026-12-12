@@ -31,7 +31,7 @@ on:
       - 'scripts/run_c66_real_bridge_merge.py'
       - 'scripts/compare_c70_real_host_cost.py'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
-      - '.github/workflows/ipc-3-c66-real-bridge-merge.yml'
+      - '.github/workflows/ipc-3-m78-s2fr3-paired-real.yml'
   workflow_dispatch:
     inputs:
       c70_three_rounds:
