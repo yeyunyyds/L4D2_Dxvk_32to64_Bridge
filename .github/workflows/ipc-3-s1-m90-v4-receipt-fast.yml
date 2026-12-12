@@ -1,0 +1,42 @@
+name: S1 M90 re-review original DXVK261 v4 cost logs without recompiling DLL
+on:
+  push:
+    branches: [research/ipc3-s1-m90-v4-cost]
+    paths:
+      - 'scripts/s1_m90_review_v4_cost.py'
+      - '.github/workflows/ipc-3-s1-m90-v4-receipt-fast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline-original-receipt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-m90-v4-cost-and-full-existing-receipts
+          run-id: 48965294122
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: evidence
+      - name: Re-review original 42 physical DXVK261 v4 samples; reject fake CPU percent
+        run: |
+          set -euo pipefail
+          python3 scripts/s1_m90_review_v4_cost.py --input evidence/s1-m90-v4-cost.log --output s1-m90-v4-cost.json
+          python3 - <<'PY'
+          import json
+          x=json.load(open('s1-m90-v4-cost.json', encoding='utf-8'))
+          for workload in ('static','churn'):
+              obj=x['workloads'][workload]
+              for mode in ('v4direct10','v4direct80'):
+                  assert obj['thread_cpu_us'][mode]['resolution_insufficient']
+                  assert obj['thread_cpu_us'][mode]['paired_median_saving_pct'] is None
+                  assert obj['submit_us'][mode]['wins_of_6']==0
+                  assert obj['submit_us'][mode]['paired_median_saving_pct']<0
+          print('S1_M90_REAL_V4_LOG_REVIEW_PASS: 42 samples, no CPU-time fabrication')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1-m90-v4-original-cost-rereview
+          path: s1-m90-v4-cost.json
