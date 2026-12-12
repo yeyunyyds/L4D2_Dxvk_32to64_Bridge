@@ -164,6 +164,19 @@ class GenuineM90Audit(unittest.TestCase):
         self.assertTrue(out["original_game_log_clean_for_time_comparison"])
         self.assertEqual(0,out["M74_per_Draw_log_count"])
 
+    def test_C_v4_diagnostic_rejects_host_shader_v5_config_confusion(self):
+        with zipfile.ZipFile(io.BytesIO(self.m88)) as z:
+            name=next(n for n in z.namelist() if
+                      n.endswith("bridge-host-x64.log") and
+                      "c-texture-v4-261" in n)
+            original=z.read(name)
+        modified=original.replace(
+            b"M81_SHADER_CONFIG_SESSION source=bridge.conf enabled=0 invalid=0",
+            b"M81_SHADER_CONFIG_SESSION source=bridge.conf enabled=1 invalid=0")
+        self.assertNotEqual(original,modified)
+        with self.assertRaisesRegex(s4.InvalidM90,"Shader v5 config"):
+            s4.inspect_game_host(modified,"C-v4-evidence")
+
     def test_single_original_log_with_m74_injection_is_invalid(self):
         with zipfile.ZipFile(io.BytesIO(self.m88)) as z:
             name=next(n for n in z.namelist() if
