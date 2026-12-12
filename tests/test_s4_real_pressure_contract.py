@@ -128,7 +128,7 @@ class ProxyRunnerTests(unittest.TestCase):
                          "percentiles":s4.summaries(frames,2),
                          "host":{"host_counters":{"host_batches":6}}})
         result=s4.compare_results(rows,s4.BASE,2,1)
-        self.assertEqual("inconclusive",result["status"])
+        self.assertEqual("route_and_pixel_diagnostic_only",result["status"])
         self.assertTrue(result["no_fps_claim"])
         rows[2]["frames"][1]["hash"]="ffffffffffffffff"
         with self.assertRaisesRegex(s4.EvidenceError,"pixel mismatch"):
@@ -150,8 +150,10 @@ class ProxyRunnerTests(unittest.TestCase):
     def test_three_rounds_compare_identical_upload_work_only(self):
         rows=self.sample_three_rounds()
         result=s4.compare_results(rows,s4.BASE,2,3)
-        self.assertEqual('candidate_signal',result['status'])
-        self.assertAlmostEqual(.75,result['ratios'][0]['wall_p95_direct_over_upload'])
+        self.assertEqual('route_and_pixel_diagnostic_only',result['status'])
+        self.assertAlmostEqual(.75,result['ratios_diagnostic_only'][0]['wall_p95_direct_over_upload'])
+        self.assertTrue(result['would_have_passed_old_timing_heuristic'])
+        self.assertFalse(result['timing_valid_for_performance'])
         self.assertFalse(result['no_fps_claim'] is False)
 
     def test_three_round_reverse_order_bias_declines_false_gain(self):
@@ -160,7 +162,7 @@ class ProxyRunnerTests(unittest.TestCase):
             if row['round']==2 and row['mode']=='direct-draw-upload-v5':
                 row['percentiles']={'wall_us':{'p95':350.}}
         result=s4.compare_results(rows,s4.BASE,2,3)
-        self.assertEqual('inconclusive',result['status'])
+        self.assertEqual('route_and_pixel_diagnostic_only',result['status'])
         self.assertGreater(result['reverse_order_bias']['direct-draw-upload-v5'],1.25)
 
     def test_three_round_batch_fragmentation_declines_signal(self):
@@ -169,7 +171,7 @@ class ProxyRunnerTests(unittest.TestCase):
             if row['round']==2 and row['mode']=='direct-draw-upload-v5':
                 row['host']={'host_counters':{'host_batches':7}}
         result=s4.compare_results(rows,s4.BASE,2,3)
-        self.assertEqual('inconclusive',result['status'])
+        self.assertEqual('route_and_pixel_diagnostic_only',result['status'])
         self.assertFalse(result['batch_counts_stable'])
 
     def test_compare_ordinary_baseline_is_context_not_speedup_gate(self):
@@ -178,9 +180,9 @@ class ProxyRunnerTests(unittest.TestCase):
             if row['mode']=='direct-draw-upload-v5':
                 row['percentiles']={'wall_us':{'p95':105.}}
         result=s4.compare_results(rows,s4.BASE,2,3)
-        self.assertEqual('inconclusive',result['status'])
+        self.assertEqual('route_and_pixel_diagnostic_only',result['status'])
         self.assertTrue(all(p['wall_p95_direct_over_ordinary_context_only']<.9
-                            for p in result['ratios']))
+                            for p in result['ratios_diagnostic_only']))
 
     def test_percentile_linear_interpolation(self):
         self.assertEqual(14.,s4.percentile([10,20],40))
