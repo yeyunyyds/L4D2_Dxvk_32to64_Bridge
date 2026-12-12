@@ -304,6 +304,10 @@ def analyze(manifest,root):
         reasons.append("need >=60 seconds AFTER warmup per scene in each run")
     if len(calibration)<3 or any(abs(x["on_p99_overhead_percent"])>3 for x in calibration):
         reasons.append("observer overhead unknown or exceeds 3%")
+    if actual["A"]==actual["B"]:
+        reasons.append("A/B have the same coarse executed Host route class; "
+                       "v3 versus texture-v4 (or other same-route feature) "
+                       "needs independently executed feature-specific Host receipt")
     if len(noise)<3: reasons.append("need >=3 same-version A/A noise pairs")
     if any(route_variation[variant][stage]["spread"]>.05
            for variant in ("A","B")
