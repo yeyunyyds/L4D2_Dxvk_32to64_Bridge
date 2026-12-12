@@ -6,6 +6,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h'
       - 'experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp'
       - 'scripts/prepare_pscs_m105_original_upload_transport.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_bridge_client_methods.inl'
       - '.github/workflows/ipc-3-m105-original-pscs-transport.yml'
   workflow_dispatch:
 permissions:
@@ -88,7 +89,7 @@ jobs:
         run: |
           python scripts/prepare_pscs_m105_original_upload_transport.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
-          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==4; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==6; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
       - name: Compile original prepared C53 Bridge with experimental M105 source ON, no game package
         shell: pwsh
