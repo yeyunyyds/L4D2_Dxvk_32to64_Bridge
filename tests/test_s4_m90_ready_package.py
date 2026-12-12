@@ -144,6 +144,43 @@ class ReadyRealM90Deliverable(unittest.TestCase):
             self.assertEqual(2,run.returncode)
             self.assertFalse(result.exists())
 
+    def test_direct_M91_game_pilot_matrix_and_M97_plan_are_source_locked(self):
+        game=audit.checked_zip(self.full.read_bytes())
+        module=audit.checked_zip(self.module.read_bytes())
+        for name in (builder.M91_RUN,builder.M91_ORIGINAL,
+                     builder.M91_MATRIX,builder.M97_PLAN):
+            self.assertIn(name,game)
+            self.assertEqual(module[name],game[name])
+        original=json.loads(game[builder.M91_ORIGINAL])
+        matrix=json.loads(game[builder.M91_MATRIX])
+        plan=json.loads(game[builder.M97_PLAN])
+        self.assertEqual(2,len(original["observations"]))
+        self.assertIsNone(matrix["rows"][0]["confirmed_typed_v4_game_draws"])
+        self.assertIsNone(matrix["rows"][1]["real_display_P99_ms"])
+        self.assertFalse(matrix["valid_A_C_Cv5_paired_performance_claim"])
+        self.assertEqual(["A","A"],plan["order"][0]["positions"])
+        self.assertEqual(["A","C+Shader-v5"],plan["order"][1]["positions"])
+        self.assertTrue(plan["no_extra_independent_S4_install_or_game_test"])
+
+    def test_direct_M91_CI_summary_can_execute_in_unpacked_real_game_ZIP(self):
+        contents=audit.checked_zip(self.full.read_bytes())
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td)/"measurement"
+            home.mkdir()
+            for name in (builder.M91_RUN,builder.M91_ORIGINAL,
+                         builder.FIELD_SCRIPT):
+                (home/Path(name).name).write_bytes(contents[name])
+            script=home/"s4_m91.py"
+            index=home/"S4-M91-EXISTING-ISSUE53-OBSERVATIONS.json"
+            for cmd in ("matrix","preregister"):
+                out=home/(cmd+".json")
+                p=subprocess.run([sys.executable,str(script),cmd,
+                    "--index",str(index),"--out",str(out)],
+                    capture_output=True,text=True,timeout=15)
+                self.assertEqual(0,p.returncode,p.stderr)
+                data=json.loads(out.read_text(encoding="utf-8"))
+                self.assertFalse(data.get("valid_A_C_Cv5_paired_performance_claim",False))
+
     def test_reinstall_same_original_output_refused(self):
         with tempfile.TemporaryDirectory() as t:
             base=Path(t)
