@@ -111,7 +111,12 @@ int main(int argc,char**argv) {
          Delivery::PreflightRejectedNoEffects);
   assert(invokes==1 && slot.state==uint32_t(SlotState::Poisoned));
   if(argc==2) {
-    FILE* fp=std::fopen(argv[1],"wb");if(!fp)return 2;
+    FILE* fp=nullptr;
+#ifdef _MSC_VER
+    if(fopen_s(&fp,argv[1],"wb")!=0 || !fp)return 2;
+#else
+    fp=std::fopen(argv[1],"wb");if(!fp)return 2;
+#endif
     const size_t n=std::fwrite(v.data(),1,v.size(),fp);
     if(std::fclose(fp)!=0||n!=v.size())return 3;
   }
