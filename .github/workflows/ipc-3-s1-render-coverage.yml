@@ -11,6 +11,11 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
       - '.github/workflows/ipc-3-s1-render-coverage.yml'
   workflow_dispatch:
+# S1 test assets are source-locked and expensive to compile. Only the
+# latest push on this isolated branch needs the full live-DXVK gate.
+concurrency:
+  group: ipc3-s1-real-dxvk-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
