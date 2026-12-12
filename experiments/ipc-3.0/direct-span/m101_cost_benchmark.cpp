@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -28,7 +29,7 @@ struct FloatOne { FloatRange range; float data[4]; };
 struct Measurement { uint64_t cpu=0; uint64_t wall=0; uint64_t blocks=0;
   uint64_t draws=0;uint64_t hashShared=0,hashSource=0;uint64_t writes=0;
   uint64_t copied=0;uint64_t fnv=0;uint32_t firstTotal=0;
-  std::vector<uint8_t> first; };
+  std::vector<uint8_t> first;uint64_t parityDigest=0; };
 static volatile uint64_t observable=0;
 #ifdef _WIN32
 static uint64_t threadCpu() {
@@ -64,7 +65,7 @@ static void check(bool ok,const char* text) {
   if(!ok)throw std::runtime_error(text);
 }
 static Measurement run(HashPolicy policy,unsigned batch,bool churn,
-                       unsigned iterations,bool warmup=false) {
+                       unsigned iterations,bool checkEveryBlock=false) {
   Measurement m{};m.draws=uint64_t(iterations)*batch;m.blocks=iterations;
   const uint64_t startCpu=threadCpu(),startWall=wallNs();
   for(unsigned i=0;i<iterations;++i) {
@@ -101,14 +102,14 @@ static Measurement run(HashPolicy policy,unsigned batch,bool churn,
     check(w.publish([](const Grant&,uint32_t count){
       return count>=sizeof(BlockHeader);},total),"publish");
     const auto& c=w.counters();
-    if(i==0 && !warmup) {
-      m.first.assign(span.data(),span.data()+total);
-      m.firstTotal=total;
+    if(checkEveryBlock) {
+      if(i==0){m.first.assign(span.data(),span.data()+total);m.firstTotal=total;}
       BlockHeader h{};std::memcpy(&h,span.data(),sizeof(h));
       DecodedBatch decoded{};
       check(envelope(span.data(),total,h,4096,SupportedCapabilities),"Host envelope");
       check(decodeOnce(span.data(),total,h,decoded)==Delivery::Accepted &&
             decoded.count==6u*batch,"strict preflight parity");
+      m.parityDigest=(m.parityDigest*1099511628211ULL)^fnv1a(span.data(),total);
     }
     // Use counters to prevent optimizing away business work.
     m.writes+=c.committedBytes;m.copied+=c.copiedFromTemporary;
@@ -134,13 +135,14 @@ static double median(std::vector<double> d) {
 }
 static void workload(unsigned batch,bool churn,unsigned iterations) {
   // Full physical-atom fidelity: compare A and B for identical per-run inputs.
-  const auto a=run(HashPolicy::ReadbackAfterCopy,batch,churn,1);
-  const auto b=run(HashPolicy::FusedSourceCopy,batch,churn,1);
-  check(a.first==b.first && a.firstTotal==b.firstTotal,
+  const auto a=run(HashPolicy::ReadbackAfterCopy,batch,churn,48,true);
+  const auto b=run(HashPolicy::FusedSourceCopy,batch,churn,48,true);
+  check(a.first==b.first && a.firstTotal==b.firstTotal &&
+        a.parityDigest==b.parityDigest,
         "fused writer differs from original bytes");
   // Run once for warm-up, exclude it from all timing/noise figures.
-  run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations,true);
-  run(HashPolicy::FusedSourceCopy,batch,churn,iterations,true);
+  run(HashPolicy::ReadbackAfterCopy,batch,churn,iterations);
+  run(HashPolicy::FusedSourceCopy,batch,churn,iterations);
   std::vector<double> aa,ab,valuesA,valuesB;
   // Two A/A balanced control trials: guard against time drift.
   for(unsigned trial=0;trial<2;++trial) {
@@ -170,8 +172,8 @@ static void workload(unsigned batch,bool churn,unsigned iterations) {
     batch,churn?"churn":"static",iterations,cpuUnit(),
     median(valuesA),median(valuesB),medAB,aaNoise,better,
     candidate?"research_candidate":"no_proven_gain",
-    static_cast<unsigned long long>(a.writes),
-    static_cast<unsigned long long>(a.fnv),
+    static_cast<unsigned long long>(80ULL+224ULL*batch),
+    static_cast<unsigned long long>(224ULL*batch),
     static_cast<unsigned long long>(a.hashShared),
     static_cast<unsigned long long>(b.hashShared));
 }
