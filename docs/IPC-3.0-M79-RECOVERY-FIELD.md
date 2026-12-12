@@ -44,3 +44,13 @@ attributed configurations; do not claim any speedup from synthetic CI.
 Do not time with LDB_M73_ROUTE_PROOF=1 or other per-draw verbose debug flags.
 S3 debug option LDB_S3_DXVK_DISCARD_THROTTLE=1 requires process inheritance;
 absence of real receipt means unavailable, not zero.
+
+## Hard acceptance gates
+
+The CI package is eligible for a first limited field run only after the real
+Windows x64 DXVK Vulkan-device fault test demonstrates **both** one-shot
+failure paths, typed D3D9 HRESULT, normal resource recovery, and the unchanged
+invalid DXT1 rejection, followed by the actual x86 Client/x64 Host v3/v4/v5
+paired seven-mode and three bridge.conf profiles. A source compile alone is
+insufficient. This gate does NOT claim the original real-game allocations
+can succeed or that the separate Client-side KERNELBASE crash is fixed.
