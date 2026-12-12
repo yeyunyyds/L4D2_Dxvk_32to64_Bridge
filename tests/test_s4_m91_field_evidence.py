@@ -72,11 +72,11 @@ class OriginalM91FieldIndex(unittest.TestCase):
     def test_pre_registration_A_A_then_ABBA_then_v5_increment(self):
         p=m.preregister(self.doc)
         self.assertEqual("ldb.s4.m97.pre-registered-same-source-game-protocol.v1",p["schema"])
-        self.assertEqual(["noise","single-variable-M92","main","separate-v5-increment"],
+        self.assertEqual(["noise","main","separate-v5-increment"],
                          [x["phase"] for x in p["order"]])
         self.assertEqual(["A","A"],p["order"][0]["positions"])
-        self.assertEqual(["C+Shader-v5-unchanged","C+Shader-v5-only-M89"],p["order"][1]["positions"])
-        self.assertEqual(["A","C+Shader-v5"],p["order"][2]["positions"])
+        self.assertEqual(["A","C+Shader-v5"],p["order"][1]["positions"])
+        self.assertEqual(["C","C+Shader-v5"],p["order"][2]["positions"])
         self.assertFalse(p["original_presented_frame_data_exists_for_current_M90_pilot"])
         self.assertTrue(p["no_extra_independent_S4_install_or_game_test"])
 
@@ -107,7 +107,8 @@ class OriginalM91FieldIndex(unittest.TestCase):
 
     def test_M89_performance_not_included_in_M90_receipt(self):
         p=m.preregister(self.doc)
-        self.assertIn("M89",p["order"][1]["positions"][-1])
+        self.assertTrue(p["do_not_build_or_test_M89_M93_M94_in_current_M97"])
+        self.assertNotIn("single-variable-M92",[x["phase"] for x in p["order"]])
         self.assertNotIn("M89",p["already_observed_M90_pilots"])
         self.assertEqual("insufficient_evidence",p["current_user_game_perf_verdict"])
 
