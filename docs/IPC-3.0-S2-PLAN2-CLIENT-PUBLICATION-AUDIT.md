@@ -324,3 +324,24 @@ Shader and Texture op families, including known early skips. Both
 are verified with actual x86 compiler/runner gate before declaring
 FR2 independently complete. This is still no game-captured redundancy
 percentage.
+
+
+### FR2 native x86/x64 regression result
+
+**PASS**: [CI #48909152222](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48909152222),
+source/compiler SHA `2fabc1fa61d7e3d20eab2d6548d7b496fd757593`.
+Linux strict GCC, native Windows MSVC x64 and **actual x86** executables
+all passed. The raw/dedup counters are independent and atomic by
+opcode; 110,000 raw Texture API entries, 10,000 genuine earlier Client
+skips and 100,000 successful PSCS publications were independently
+verified with **zero detailed telemetry**. A separate four-thread
+120,000-call F/Texture aggregate passed:
+`S2_FR2_120000_MULTITHREAD_RAW_AND_DEDUP_ATOMIC_PASS`.
+The original 80k bounded overflow, UID/reply, real physical bytes,
+consumer-throw and source no-heap tests remain green.
+
+A prior test-only CI attempt was corrected from one boolean list typo
+and a missing MSVC capture of a local `constexpr` bound; neither
+change weakened any assertion. The final independent code passed all
+three CPU architectures. **There is still no in-game Client/Host
+integration and no measured real source-call skip frequency or FPS.**
