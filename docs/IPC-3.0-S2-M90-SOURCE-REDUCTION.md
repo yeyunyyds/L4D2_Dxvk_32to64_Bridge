@@ -127,3 +127,71 @@ M90/S4 的同游戏场景 A/C 与 OFF/ON 采集自扰动仍是终点。
 不是「没有未来空间」；能确认的只有现有真实过滤次数。
 源端进一步减少必须由这项结构候选 → 原始流程语义
 → 双端相同命令及结果 → 实机场景净收益逐级证明。
+
+
+## 新增：真正 M87 x86 Client 原始数据重放（M90 P1 独立验证）
+
+完整 [S2 CI #48966107174](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48966107174) **四个 Job 全绿**：
+严格格式/语义对照、同一源钩子 OFF/ON CPU 成本、
+可直接导入的完整模块打包、及**下载真正先前 M87 绿色
+Windows 跨进程产物后重放其中的 x86 Client 原始 FR6.log**。
+这不是 synthetic fake log；真正原始证据输入来自
+[M87 #48954535034](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48954535034)
+完整配对的 `bridge-client.log`、Build receipt 和完全一致的
+官方 DXVK261 `d3d9.dll` SHA。重放使用
+`scripts/s2_m90_replay_original_m87.py`。
+同时验证 FR6 关闭的另外三个 Client session **没有日志**。
+
+真正 M87 **A+FR6** 小型真实跨进程渲染 fixture 的最后累计计数如下。
+注意**不是高压游戏调用分布**，也不是一个完整逐帧同步审计：
+
+| 源端方法 | 原始 API raw | 原有实际过滤 | Generic `finish()` 已排队 | Native / 按方法真实物理发送 | 新增可证明安全省略 |
+| --- | ---: | ---: | ---: | --- | ---: |
+| VS Float (vsF) | 8 | 0 | 8 | unknown | 0 |
+| VS Int / Bool (vsI / vsB) | 0 / 0 | 0 / 0 | 0 / 0 | unknown | 0 |
+| PS Float (psF) | 8 | 0 | 8 | unknown | 0 |
+| PS Int / Bool (psI / psB) | 0 / 0 | 0 / 0 | 0 / 0 | unknown | 0 |
+| Texture (tex) | 24 | 0 | 24 | unknown | 0 |
+| **总计** | **40** | **0** | **40** | **不能按方法求和** | **0（尚未证明）** |
+
+本 fixture 在 Profile A 下的 Texture 是 Generic 成功排队：
+**绝不代表 C 模式 Native v4 Texture 调用分布或成本**。
+Client PSCS `physical_blocks` 的跨队列结果
+(M87 原始验收时为 191) 不可视为 191 个 Texture/Shader 物理记录。
+进一步比较需要来自同一 M/C session 的 Native 执行/实际发送 UID 和
+完整成功/失败 HRESULT，而不是把 40 条状态命令硬删。
+
+独立实际源钩子 Linux OFF/ON CPU 六对 AB/BA 运行数据写入
+artifact `S2-M90-original-fr6-observer-cpu-only`，完整 `elapsed_ns`
+均保留，**不设伪 FPS 门槛，也不下结论是对实际游戏有利/不利**。
+该工作仅用于记录观察器自身成本的方向与差异；真正 Windows x86
+Client 命令锁、Host v4 净成本与屏幕帧 P99 仍必须以 M/S4 实机为准。
+
+### 直接交付 M 的独立单模块
+
+[同一全绿 CI 的 Artifacts](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48966107174)：
+
+- **S2-M90-OFFICIAL261-DROP-IN-SOURCE-ANALYSIS**
+  (artifact ID `16613029359`)：
+  `S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip`，
+  exact SHA256
+  `8ea7f25c19ba80144f94bf3e1b0033100eed407b476656216589a58f6990fb20`。
+  自包含 `measurement/s2_source/` 的分类器、真实 FR6 parser
+  和这份说明；文件逐一 SHA256 锁定，已由 CI 验证
+  实际解包 → 原始格式 FR6 解析 → 篡改/插入/遗漏拒绝。
+  **没有任何 LDB Client/Host/DXVK 二进制**；
+  将整个 `measurement/s2_source/` 复制到 M
+  的统一测量包即可，不需要改变 M90 游戏文件，也不需要额外实机。
+- **S2-M90-ORIGINAL-M87-TRUE-CLIENT-SOURCE-COUNTS**
+  (artifact ID `16613396695`)：来自原始 M87 真正 Client
+  日志重放的全七方法 JSON；
+  `source_build_id=ldb-pscs-c53-host+533f4412f90eedb3`。
+- **S2-M90-original-fr6-observer-cpu-only**
+  (artifact ID `16613396666`)：
+  6 对 Linux 源钩子 OFF/ON 原始耗时，**不是游戏数据**。
+
+**重要 M90 版本分界：** M90 当前冻结的 quiet field 包仍是
+`FR3 matched`，并未默认引入 M87 的 FR6 Client 开关。
+不能在 M90 未加入 FR6 的情况下把其缺失源计数视为 0。
+可以将上述模块用于**先前已经存在的 M87 FR6 真实日志**或未来
+M 明确签认的同源场景，不应阻塞当前 M90 A/C 的发包/复测。
