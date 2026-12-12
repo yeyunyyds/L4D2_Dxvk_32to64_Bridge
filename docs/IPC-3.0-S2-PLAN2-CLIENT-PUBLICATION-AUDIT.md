@@ -244,3 +244,37 @@ accepted event, then checks consumer-fault counting, no throw back to
 game-side code, explicit `close()` state, dropped post-close diagnostic
 and final fail-closed barrier. Native x86 compile is separately required;
 a green x64 test alone does not prove x86 interoperability.
+
+## FR1 actual standalone CI result · 2026-12-11 Pacific
+
+**PASS**: [Actions #48906780879](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906780879),
+S2 tested source and workflow SHA
+`6a45cea8a592e7c48bdf37bc298393c08b156190`.
+The Linux GCC strict, Windows MSVC native x64 and **actual MSVC x86**
+compiler/executable stages passed. CI log includes:
+
+- `S2_FR1_100000_EXACT_ONLY_NO_EVENT_NO_HEAP_PASS`: 100,000
+  source records, with mixed known/unknown wire-size markers and
+  independent physical-block and CPU sample counters. No detailed
+  telemetry event, queue loss or allocation was introduced.
+- `S2_FR1_PRODUCER_ZERO_HEAP_UID_HRESULT_CONTEXT_PARITY_PASS`:
+  source UID rollover, a separately measured HRESULT, frame/session/
+  Reset tagging, exact recorded blocks and owner resource generation.
+- `S2_FR1_BOUNDED_OVERFLOW_NO_BLOCK_AND_FAIL_CLOSED_PASS`,
+  `S2_FR1_CONSUMER_EXCEPTION_SAFE_CLOSE_AND_JOIN_CONTRACT_PASS`:
+  original messages are unaffected by a full diagnostic ring, a
+  missing Draw/Reset, C49 exception or recorder shutdown.
+- `S2_FR1_80000_SPSC_CORRECT_ORDER_ACCEPTED_..._DROPPED_..._PASS`:
+  80,000 concurrent offered telemetry events, with exact accepted+lost
+  accounting and order preservation for accepted values. This test
+  intentionally saturates a small queue and **is not a game trace or
+  an FPS benchmark**; drop percentages depend heavily on CI scheduling.
+
+An earlier x86 Actions attempt failed solely from a PowerShell CI
+regex quote, not from a C++ atomics/API failure; the corrected
+x86 execution in the above run passed. No Client binary implementing
+the opt-in hook has yet been assembled, so this does **not** establish
+low overhead inside L4D2. M owns real Client installation; S4 owns
+in-game observer perturbation checks. The S2 standalone component is
+ready for that independent integration decision, not authorized
+for a release or automatic merge.
