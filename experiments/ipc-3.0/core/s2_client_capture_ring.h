@@ -47,6 +47,8 @@ class CaptureRing {
   uint32_t frame_=0,resetEpoch_=0;
   std::atomic<uint64_t> dropped_{0};
   std::atomic<uint64_t> highWater_{0};
+  std::atomic<uint64_t> consumerFailures_{0};
+  std::atomic<bool> closed_{false};
   // Writer-owned counters are updated BEFORE lossy diagnostic enqueue.
   // The original writer mutex is the only synchronization mechanism.
   // They therefore remain exact even if the detailed event ring is full.
@@ -68,6 +70,10 @@ private:
 
   bool push(CaptureEvent event) noexcept {
     event.sequence=serial_++;
+    if(closed_.load(std::memory_order_acquire)) {
+      dropped_.fetch_add(1,std::memory_order_release);
+      return false;
+    }
     event.sessionTag=sessionTag_;event.frame=frame_;
     event.resetEpoch=resetEpoch_;
     const uint64_t head=write_.load(std::memory_order_relaxed);
@@ -105,6 +111,13 @@ public:
   CaptureRing()=default;
   CaptureRing(const CaptureRing&)=delete;
   CaptureRing& operator=(const CaptureRing&)=delete;
+  // Teardown: M closes the original writer side, drains, joins the optional
+  // observer thread, and ONLY THEN destroys the fixed-lifetime object.
+  // close() does not alter the real Client command path.
+  void close() noexcept {closed_.store(true,std::memory_order_release);}
+  bool closed() const noexcept {
+    return closed_.load(std::memory_order_acquire);
+  }
   // Original writer-mutex owner sets context before publishing events.
   // Do not guess Present means a presented frame; M/S4 supply frame ID.
   void context(uint64_t session,uint32_t frame,uint32_t epoch) noexcept {
@@ -174,13 +187,17 @@ public:
     uint64_t offered=0,accepted=0,dropped=0,backlog=0,highWater=0;
     uint64_t capacity=Capacity;
     bool detailEnabled=Detailed;
+    uint64_t consumerFailures=0;
+    bool closed=false;
   };
   Statistics stats() const noexcept {
     const uint64_t offered=serial_; // only valid under publisher mutex!
     const uint64_t head=write_.load(std::memory_order_acquire);
     const uint64_t tail=read_.load(std::memory_order_acquire);
     return {offered,head,dropped_.load(std::memory_order_acquire),
-            head-tail,highWater_.load(std::memory_order_relaxed),Capacity};
+            head-tail,highWater_.load(std::memory_order_relaxed),Capacity,
+            Detailed,consumerFailures_.load(std::memory_order_relaxed),
+            closed()};
   }
   // Reader-thread-safe version: omit offered because serial_ is writable.
   Statistics concurrentStats() const noexcept {
@@ -188,7 +205,9 @@ public:
     const uint64_t tail=read_.load(std::memory_order_acquire);
     const uint64_t lost=dropped_.load(std::memory_order_acquire);
     return {head+lost,head,lost,head-tail,
-            highWater_.load(std::memory_order_relaxed),Capacity};
+            highWater_.load(std::memory_order_relaxed),Capacity,
+            Detailed,consumerFailures_.load(std::memory_order_relaxed),
+            closed()};
   }
 
   // Bounded consumer work: take at most budget accepted events. A full ring
@@ -220,8 +239,15 @@ public:
       // Release storage as soon as the complete value is copied. Consumer
       // analysis may allocate, but it can never block the game-side producer.
       read_.store(tail+1,std::memory_order_release);
-      observe(event); // callback only on consumer, never in x86 hot path
-      apply(event,model);
+      try {
+        observe(event); // callback only on consumer, never in x86 hot path
+        apply(event,model);
+      }catch(...) {
+        // E.g. C49 map allocation failed. Never terminate the process from
+        // an optional observer thread or pretend this interval is complete.
+        consumerFailures_.fetch_add(1,std::memory_order_relaxed);
+        model.localBarrier(Fence::Failed);
+      }
       ++count;
     }
     // A trailing drop with no later successful record also invalidates
