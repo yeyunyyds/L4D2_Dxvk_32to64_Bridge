@@ -115,11 +115,6 @@ jobs:
         run: |
           python ldb/scripts/prepare_c62_dxvk_buffer_uploads.py --dxvk dxvk-c45 --manifest c62-overlay.json
           if ($LASTEXITCODE -ne 0) { throw 'C62 pinned real DXVK lock/Unlock source drift' }
-      - name: C62 isolate original DXVK LockBuffer/UnlockBuffer under one device lock
-        shell: pwsh
-        run: |
-          python ldb/scripts/prepare_c62_dxvk_buffer_uploads.py --dxvk dxvk-c45 --manifest c62-overlay.json
-          if ($LASTEXITCODE -ne 0) { throw 'C62 pinned real DXVK lock/Unlock source drift' }
           python ldb/scripts/prepare_s3_dxvk_discard_throttle.py --dxvk dxvk-c45 --manifest m78-combined-s3-throttle-overlay.json
           if ($LASTEXITCODE -ne 0) { throw 'M78 S3 exact C72-free original C62 v5 source changed' }
           python ldb/scripts/prepare_s3_dxvk_discard_size_histogram.py --dxvk dxvk-c45 --manifest m78-combined-s3-hist-overlay.json
@@ -212,6 +207,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C62 actual DXVK upload pixel probe compile failed' }
           & ./c62_buffer_upload.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'C62 genuine dynamic VB/IB upload batch parity or resource preflight failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_exports.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 independent shader export test compilation failed' }
+          & ./s1_v5_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 independent Shader v5 ABI coexistence failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_texture_shader.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_texture_shader_combo.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 same-binary texture shader test compilation failed' }
+          & ./s1_v5_texture_shader.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 isolated actual same-DLL shader texture pixel parity failed' }
       - name: C65 actual custom DXVK 19-to-2 VB/IB DISCARD coalescer full pixel equivalence
         shell: pwsh
         run: |
@@ -381,11 +384,19 @@ jobs:
           [IO.File]::WriteAllText($config, $text + "`nexperimental.m78Profile = A`n")
           python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config $config --m73-evidence ./c66-process-evidence/c66-results.json --out ./m77-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID --require-m75
           if ($LASTEXITCODE -ne 0) { throw 'M77 exact x86/x64 source, seven-mode v4+v5 pixels and authentic M75 route provenance missing' }
+          # This internal checkpoint is not a validated all-node gameplay package.
+          Copy-Item ldb/docs/IPC-3.0-M78-UNIFIED-ALL-NODES.md ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/analyze_s2_fr3_client_log.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/audit_m78_s3_raw_host.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m75_presentmon_import.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m78_field_suite.py ./m77-verified-game-candidate/measurement/
+          # Repack as explicitly internal-only so standalone ZIP retains the limitations.
+          Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m78-unified-partial-NOT-GAME-READY.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: M78-UNIFIED-PARTIAL-NOT-GAME-READY-${{ github.run_id }}
           path: |
-            m77-verified-game-candidate.zip
+            m78-unified-partial-NOT-GAME-READY.zip
             m77-verified-game-candidate/BUILD-INFO.json
             m77-verified-game-candidate/M76-MODES.json
             m77-verified-game-candidate/M77-ROUTE-ATTESTATION.json
