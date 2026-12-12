@@ -78,6 +78,10 @@ jobs:
           if($LASTEXITCODE -eq 0){throw 'M86 falsely accepted mutated original game experimental config'}
           Write-Host 'M86_MODIFIED_GAME_CONFIG_SHA_NEGATIVE_CONTROL_PASS'
           Remove-Item ./M86-PROBE-INVALID -Recurse -Force
+          # A deliberately rejected Python process leaves LASTEXITCODE=1,
+          # which pwsh propagates to GitHub Actions even after the negative
+          # gate itself succeeded. Clear it ONLY after confirming rejection.
+          $global:LASTEXITCODE=0
       - name: Preserve exact package and complete manifest
         uses: actions/upload-artifact@v4
         if: success()
