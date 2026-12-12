@@ -137,3 +137,37 @@ artifacts have been received at the time of this handoff. Current S4 CI
 demonstrates the analyzer and negative controls only. M must provide the
 instrumented paired experimental package; S4 then reviews and compares
 the genuine capture before an M76 long-frame conclusion is possible.
+
+
+## Additional independent mechanism audit: overlapping time spans
+
+scripts/m75_timeline.py consumes externally supplied
+ldb.m75.timeline.input.v1 JSON frames with:
+- session, device, integer frame/epoch, nullable uid_start/uid_end;
+- spans (stage = client_publish, host_consume, dxvk_submit or gpu_execution;
+  begin_us, end_us, clock);
+- milestones client_published, host_consumed, gpu_completed and displayed,
+  each optional as {time_us, clock};
+- calibration map of non-QPC clocks with {to:"qpc",scale,offset_us,
+  verified:true} ONLY when the external measurement has real proof.
+  A manually asserted flag without calibration evidence is not proof.
+
+Use:
+  python scripts/m75_timeline.py --in-json actual-timeline.json
+    --out-json audited-timeline.json
+
+The output separately records per-clock interval UNION, true temporal
+overlap, exclusive interval time, raw nonadditive stage totals and available
+milestone-to-milestone latency. It never adds overlapping Client/Host/GPU
+spans to infer speedup. Without a proven common clock for GPU and display,
+those latencies are JSON null. It checks unique frame IDs within each
+session/device/reset epoch and nondecreasing reset generations.
+
+This trace-domain tool is mechanism evidence only. It is NOT a substitute
+for the physically presented-frame A/B reviewer above, and S4 has not
+installed a timestamp collector into the game or the Host.
+
+The M75 CI validates 12 displayed-frame/adjudicator cases and 12 distinct
+clock-domain/interval/UID/Reset cases, all using synthetic rejection
+fixtures. Both tools wait for real, provenance-backed input from M; no
+unmeasured stage cost is inferred or labelled zero.
