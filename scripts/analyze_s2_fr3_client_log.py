@@ -12,10 +12,15 @@ import re
 from pathlib import Path
 
 FAMILIES=("vsF","vsI","vsB","psF","psI","psB","tex")
-FIELDS=tuple(f"{p}_{family}" for family in FAMILIES
+COUNTER_FIELDS=tuple(f"{p}_{family}" for family in FAMILIES
              for p in ("raw","skipped","queued"))+(
   "physical_blocks","physical_bytes","wire_records_unknown"
 )
+META_FIELDS=("checkpoint_reason","checkpoint_uid","checkpoint_device",
+             "client_pid","reset_commands_queued","present_commands_queued")
+FIELDS=COUNTER_FIELDS+META_FIELDS
+REASONS={1:"volume",2:"first_queued_present",3:"periodic_queued_present",
+         4:"reset_command_queued",5:"destroy_command_queued"}
 MARKER="LDB S2 FR3 counts "
 TOKEN=re.compile(r"^([a-zA-Z][a-zA-Z0-9_]*)=([0-9]+)$")
 U64=(1<<64)-1
@@ -38,12 +43,25 @@ def parse(text):
             fields[key]=value
         if set(fields)!=set(FIELDS):
             raise ValueError(f"FR3 missing/extra summary fields line {number}: {sorted(set(FIELDS)-set(fields))}")
+        reason=fields["checkpoint_reason"]
+        if reason not in REASONS or fields["client_pid"]==0:
+            raise ValueError(f"FR4 invalid checkpoint reason/pid line {number}")
+        if reason==2 and fields["present_commands_queued"]!=1:
+            raise ValueError(f"FR4 impossible first queued Present line {number}")
+        if reason==3 and (fields["present_commands_queued"]==0 or
+                           fields["present_commands_queued"]%256!=0):
+            raise ValueError(f"FR4 invalid periodic queued Present line {number}")
+        if reason==4 and fields["reset_commands_queued"]==0:
+            raise ValueError(f"FR4 queued Reset epoch is zero line {number}")
         if samples:
             previous=samples[-1]["counts"]
-            regressed=[key for key in FIELDS if fields[key]<previous[key]]
+            regressed=[key for key in COUNTER_FIELDS+(
+                "reset_commands_queued","present_commands_queued")
+                if fields[key]<previous[key]]
             if regressed:
-                # May be a process/session Reset: DO NOT concatenate.
-                raise ValueError(f"FR3 source counter rollback line {number}: {regressed}")
+                raise ValueError(f"FR4 source counter rollback line {number}: {regressed}")
+            if fields["client_pid"]!=previous["client_pid"]:
+                raise ValueError(f"FR4 cannot merge different x86 Client PID at line {number}")
         samples.append({"line":number,"counts":fields})
     if not samples:raise ValueError("FR3 no complete bounded Client summary")
     return samples
@@ -52,7 +70,15 @@ def parse(text):
 def analyze(text,receipt=None):
     samples=parse(text)
     first,last=samples[0]["counts"],samples[-1]["counts"]
-    delta={k:last[k]-first[k] for k in FIELDS} if len(samples)>1 else None
+    delta={k:last[k]-first[k] for k in COUNTER_FIELDS} if len(samples)>1 else None
+    checkpoint={
+        "reason":REASONS[last["checkpoint_reason"]],
+        "uid":last["checkpoint_uid"],
+        "device":last["checkpoint_device"],
+        "client_pid":last["client_pid"],
+        "reset_commands_queued":last["reset_commands_queued"],
+        "present_commands_queued":last["present_commands_queued"],
+    }
     label="unattested" if receipt is None else "receipt-present-not-log-session-matched"
     if receipt is not None:
         if (receipt.get("variant")!="pscs-native-s2-fr3-readonly"
@@ -68,6 +94,16 @@ def analyze(text,receipt=None):
       "first_line":samples[0]["line"],
       "last_line":samples[-1]["line"],
       "last_cumulative":last,
+      "last_checkpoint":checkpoint,
+      "checkpoints":[{
+          "line":sample["line"],
+          "reason":REASONS[sample["counts"]["checkpoint_reason"]],
+          "checkpoint_uid":sample["counts"]["checkpoint_uid"],
+          "device":sample["counts"]["checkpoint_device"],
+          "client_pid":sample["counts"]["client_pid"],
+          "queued_reset_epoch":sample["counts"]["reset_commands_queued"],
+          "queued_present_count":sample["counts"]["present_commands_queued"],
+      } for sample in samples],
       "delta_between_first_and_last":delta,
       "source_op":{k:{
         "raw":last["raw_"+k],"existingSkipped":last["skipped_"+k],
@@ -79,6 +115,9 @@ def analyze(text,receipt=None):
       "source_build_id":receipt.get("build_id") if receipt else None,
       "physical_bytes_scope":"all x86 Client PSCS writer queues, NOT only 7 source APIs",
       "counters_are_concurrent_not_synchronized_per_frame":True,
+      "uid_may_wrap":True,
+      "queued_presents_are_not_displayed_frames":True,
+      "reset_epoch_counts_queued_commands_not_host_success":True,
       "observed_frame_times":None,
       "game_fps":None,
       "source_elision_performance_benefit":None,
