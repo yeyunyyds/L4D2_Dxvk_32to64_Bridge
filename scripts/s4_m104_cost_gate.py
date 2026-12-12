@@ -31,6 +31,12 @@ SCENES=("empty","off","on")
 BASELINES=("A","C-v5")
 SUBSYSTEMS=("client","host_exclusive","dxvk_exclusive","lifecycle")
 OPTIONAL=("wall_ns","wait_ns","queue_age_ns","input_latency_ns","x86_va_min_bytes")
+COMPONENT_CPU=("client_fnv_ns","host_header_check_ns","dxvk_fnv_ns",
+               "dxvk_temp_descriptor_ns","dxvk_resource_resolve_ns",
+               "dxvk_execute_ns","resource_register_destroy_ns")
+COMPONENT_COUNTS=("client_fnv_bytes","dxvk_fnv_bytes","host_header_bytes",
+                  "temp_descriptor_peak_bytes","resource_resolve_calls",
+                  "host_block_submit_count","copied_payload_bytes")
 SAFE="experimental_default_off"
 class InvalidM104(ValueError):pass
 def insist(ok,why):
@@ -121,6 +127,9 @@ def preregistration():
           "record input hash, game state and effect-equivalence result"],
       "required_three_variant_evidence":"source-locked A, C-v5 and M100; independent same-stratum pairs, no cross-build user FPS",
       "cpu":"per 1000 actual Draw, original x86 Client plus exclusive Host + exclusive DXVK plus lifecycle; never sum overlapping intervals; actual cpu not QPC wall",
+      "component_exclusive_costs":"separate measured Client FNV; Host header check; DXVK FNV, temporary descriptor, resource lookup, execution and resource lifecycle ns. Values are SUBSETS of actor CPU, NOT additive to three-end total",
+      "component_quantity_counters":"separate original Client/DXVK FNV bytes, Host fixed-header bytes, decoder temp descriptor peak bytes, resources resolved, Host block submissions and copied payload bytes",
+      "component_unmeasured_stays_null":True,
       "other_metrics":["wall time","wait","queue age","input latency",
                        "x86 virtual address minimum and largest free range",
                        "resident memory","actual 1/2/4/8+ Draw counts by scene",
@@ -208,6 +217,23 @@ def load_records(data):
         for name in OPTIONAL:
             insist(row.get(name) is None or finite_nonnegative(row[name]),
                    "invalid wall/wait/queue/latency/VA")
+        for name in COMPONENT_CPU+COMPONENT_COUNTS:
+            insist(row.get(name) is None or finite_nonnegative(row[name]),
+                   "invalid source-measured component CPU/access/copy count")
+        # Component durations are independently named subregions already
+        # included in the actor CPU. Do NOT add them again to total three-end.
+        if row.get("component_regions_disjoint") is False:
+            insist(not any(row.get(name) is not None for name in COMPONENT_CPU),
+                   "nested component timings cannot claim exclusive CPU")
+        if kind=="comparison" and row["role"]=="candidate":
+            logical_blocks=row["draws"]//batch
+            if row.get("host_block_submit_count") is not None:
+                insist(row["host_block_submit_count"]==logical_blocks,
+                       "M100 Host must submit one logical block per batch")
+            if row.get("host_header_bytes") is not None:
+                insist(row["host_header_bytes"]>=80*logical_blocks,
+                       "M100 Host fixed block-header was not accounted")
+
         insist(row.get("position") in (1,2),"order slot missing")
         insist(k not in out or len(out[k])<2,"oversubscribed original paired ID")
         out.setdefault(k,[]).append(row)
@@ -249,6 +275,16 @@ def evaluate(rows,distribution=None):
              original.get(name) is not None and optimized.get(name) is not None
              else None)
              for name in OPTIONAL}
+        component_deltas={
+            name:((original[name]-optimized[name])*norm
+                  if original.get(name) is not None and
+                     optimized.get(name) is not None else None)
+            for name in COMPONENT_CPU}
+        component_quantities={
+            name:((original[name],optimized[name])
+                  if original.get(name) is not None and
+                     optimized.get(name) is not None else None)
+            for name in COMPONENT_COUNTS}
         sections[(kind,base,batch,work)].append({
            "pair_id":original["pair_id"],
            "baseline_first":original["position"]==1,
@@ -262,6 +298,9 @@ def evaluate(rows,distribution=None):
            "wall_wait_queue_input_va_baseline_minus_candidate":ext,
            "probe_source":original["probe_source"] if
               original["probe_source"]==optimized["probe_source"] else "unknown",
+           "component_exclusive_cpu_delta_ns_per_1000_draw":component_deltas,
+           "component_counter_before_after":component_quantities,
+           "component_CPU_is_a_subset_not_extra_thread_cost":True,
         })
     result={}
     for (kind,base,batch,work),pairs in sorted(sections.items()):
@@ -291,6 +330,16 @@ def evaluate(rows,distribution=None):
               part:(median([p["per_end_exclusive_cpu_saved_ns_per_1k_draw"][part]
                              for p in pairs]) if known else None)
               for part in SUBSYSTEMS},
+          "component_median_exclusive_cpu_saved_ns_per_1000_draw":{
+            name:(median([p["component_exclusive_cpu_delta_ns_per_1000_draw"][name]
+                          for p in pairs]) if all(
+                    p["component_exclusive_cpu_delta_ns_per_1000_draw"][name]
+                    is not None for p in pairs) else None)
+            for name in COMPONENT_CPU},
+          "component_original_access_copy_counts_reported_not_imputed":{
+            name:(all(p["component_counter_before_after"][name] is not None
+                      for p in pairs)) for name in COMPONENT_COUNTS},
+          "component_durations_not_double_counted_in_thread_CPU":True,
           "median_wall_wait_queue_input_va_deltas":{
               x: (median([p["wall_wait_queue_input_va_baseline_minus_candidate"][x]
                           for p in pairs])
