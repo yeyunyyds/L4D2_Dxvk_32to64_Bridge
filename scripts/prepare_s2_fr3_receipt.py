@@ -66,8 +66,11 @@ def main():
         raise RuntimeError("FR5 Client log must occur only after native UID, unlock and counter updates")
     if destructor.count('Logger::info(format_string("LDB S2 FR3 counts ')!=1:
         raise RuntimeError("FR5 Client summary must log only once per checkpoint")
-    if "if (fr4SummaryPending)" not in destructor:
-        raise RuntimeError("FR5 Client original-mutex-free logging guard missing")
+    if ("if (fr4Snapshot.has_value())" not in destructor or
+        "fr4Snapshot.emplace(ldb_s2_fr3::summary());" not in destructor):
+        raise RuntimeError("FR5 non-allocating, sparse log snapshot guard missing")
+    if "ExactCounters fr4Snapshot{}" in destructor:
+        raise RuntimeError("FR5 forbids large per-command zeroed stack snapshot")
 
     fingerprint=hashlib.sha256(json.dumps(hashes,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     receipt.update(
