@@ -47,6 +47,35 @@ def verify():
         or "ldb_s2_fr3::committed(" not in command
         or "ldb_s2_fr3::physical(used);" not in stream):
         raise RuntimeError("M78 S2 actual 7 API, 2 skip, queue and publish hooks missing")
+    # S2 FR6 is a complete attached module: its source order and game
+    # runtime toggle must be attested in the *combined* M79 C53 build,
+    # not merely by a green isolated Client experiment.
+    header=(UTIL/"ipc_full/s2_fr3_live_hooks.h").read_text(encoding="utf-8")
+    if (not ("../config/config.h" in header
+        and 'bridge_util::Config::getOption<bool>("client.s2Fr6Counters",false)' in header)
+        or "if(!enabled())return;" not in header):
+        raise RuntimeError("S2 FR6 game Client bridge.conf-latched OFF-by-default module absent")
+    markers=(
+        "fr4Snapshot.emplace(ldb_s2_fr3::summary());",
+        "++s_cmdUID;",
+        "s_pWriterChannel->m_mutex.unlock();",
+        "++s_cmdCounter;",
+        'Logger::info(format_string("LDB S2 FR3 counts '
+    )
+    positions=[command.find(key) for key in markers]
+    if any(k<0 for k in positions) or positions!=sorted(positions):
+        raise RuntimeError("S2 FR6 source lock-order contract: log must follow UID/owner/unlock")
+    if command.count('Logger::info(format_string("LDB S2 FR3 counts ')!=1:
+        raise RuntimeError("S2 FR6 one bounded post-unlock receipt required")
+    if "fr4Snapshot.has_value()" not in command or "ldb_s2_fr3::enabled()" not in command:
+        raise RuntimeError("S2 FR6 sparse runtime gating missing")
+    obj["s2_fr6_ready_source_locked"]=True
+    obj["s2_fr6_client_bridge_conf_key"]="client.s2Fr6Counters"
+    obj["s2_fr6_client_runtime_default_on"]=False
+    obj["s2_fr6_client_log_post_unlock"]=True
+    obj["s2_fr6_client_source_sha256"]=hashlib.sha256(
+        ((UTIL/"ipc_full/s2_fr3_live_hooks.h").read_bytes()+
+         (UTIL/"util_bridgecommand.cpp").read_bytes())).hexdigest()
     obj["m78_s2_fr3_x86_client_only"]=True
     obj["m78_s2_fr3_compiled_flag"]=FLAG
     obj["m78_s2_fr3_read_only"]=True
