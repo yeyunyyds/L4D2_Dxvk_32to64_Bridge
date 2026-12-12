@@ -15,5 +15,6 @@ void m105_compiler_contract(ldb_m105::M102DeviceBinding* binding) {
   auto api=ldb_m105::m102ResourceApi(binding);
   const ldb_m105::Receiver receiver=host.originalReceiver(api);
   (void)receiver;
-  (void)ldb_m105::Win32SharedSlotOps::cas;
+  auto* sharedStateCas=&ldb_m105::Win32SharedSlotOps::cas;
+  (void)sharedStateCas;
 }
