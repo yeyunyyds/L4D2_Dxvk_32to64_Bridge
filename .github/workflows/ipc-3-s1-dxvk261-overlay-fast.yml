@@ -1,0 +1,75 @@
+name: IPC3 S1 DXVK 2.6.1 fast source-overlay contract
+on:
+  push:
+    branches: [research/ipc3-s1-dxvk261-port]
+    paths:
+      - 'scripts/s1_261_*.py'
+      - 'scripts/s1_verify_official_dxvk261.py'
+      - '.github/workflows/ipc-3-s1-dxvk261-overlay-fast.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  actual-official-source-overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk261
+      - name: Prepare exact pinned public opcode enum
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h \
+            -o bridge_commands_c45.h
+          python3 ldb/scripts/s1_verify_official_dxvk261.py --dxvk dxvk261 --out official-source.json
+      - name: Perform complete old-compatible C45 C48 C50 C51 C61 v4 S1 shader v5 source transformations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ldb/scripts/s1_261_c45.py --dxvk dxvk261 --bridge-commands bridge_commands_c45.h --manifest m45.json
+          python3 ldb/scripts/s1_261_c48.py --dxvk dxvk261 --manifest m48.json
+          python3 ldb/scripts/s1_261_c50.py --dxvk dxvk261 --manifest m50.json
+          python3 ldb/scripts/s1_261_c51.py --dxvk dxvk261 --manifest m51.json
+          python3 ldb/scripts/s1_261_texture_v4.py --dxvk dxvk261 --manifest m61.json
+          python3 ldb/scripts/s1_261_shader_v5.py --dxvk dxvk261 --bridge-commands bridge_commands_c45.h --manifest mS1v5.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root=Path("dxvk261/src/d3d9")
+          src=(root/"d3d9_device.cpp").read_text(encoding="utf-8")
+          assert src.count("C48ApplyScalarPrefix(")==1
+          assert src.count("C50ApplyNativeDrawBatch(")==1
+          assert src.count("C51ApplyNativeResourceDrawBatch(")==1
+          assert src.count("C61ApplyNativeTextureDrawBatch(")==1
+          assert src.count("S1ApplyNativeShaderTextureDrawBatch(")==1
+          for name in ("c45_dxvk_receiver.cpp","c50_dxvk_draw_receiver.cpp",
+                       "c51_dxvk_resource_receiver.cpp","c61_dxvk_texture_receiver.cpp",
+                       "s1_v5_shader_receiver.cpp"):
+            assert (root/name).is_file(),name
+          for path in ("m45.json","m48.json","m50.json","m51.json","m61.json","mS1v5.json"):
+            assert json.loads(Path(path).read_text(encoding="utf-8"))
+          print("S1_DXVK261_FULL_SOURCE_OVERLAY_PASS compiles=false pixels=false perf=false")
+          PY
+      - name: Upload official 2.6.1 transform manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s1-dxvk261-fast-overlay-manifests
+          path: |
+            official-source.json
+            m45.json
+            m48.json
+            m50.json
+            m51.json
+            m61.json
+            mS1v5.json
+          if-no-files-found: ignore
