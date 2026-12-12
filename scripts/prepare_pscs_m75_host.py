@@ -88,13 +88,16 @@ static const bool gM75ExpandedSummary=[] {
         end=s.find("      case ",start+len(begin))
         if end<0: raise RuntimeError("M75 generic Draw switch end drift: "+opcode)
         section=s[start:end]
-        anchor="        GET_RES(pD3DDevice, gpD3DDevices);"
-        section=replace_one(section,anchor,anchor+"""
-#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+        # Count only *after* the real D3D9 Draw call has completed.
+        # Counting immediately after GET_RES would misclassify a future
+        # failed input pull or malformed user-pointer DrawUP as executed.
+        anchor="        SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);"
+        section=replace_one(section,anchor,"""#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
         gM75Routes.draw(ldb_m75::Route::GenericScalar,
           static_cast<uint32_t>(currentUID),
           reinterpret_cast<uint64_t>(pD3DDevice));
-#endif""")
+#endif
+"""+anchor)
         s=s[:start]+section+s[end:]
 
     # This is the same successful actual D3D9 Reset event already used by
