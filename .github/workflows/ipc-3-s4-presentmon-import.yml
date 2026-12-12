@@ -1,0 +1,28 @@
+name: IPC3 S4 M75 raw PresentMon displayed-frame data ingestion safety
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/m75_presentmon_import.py'
+      - 'tests/test_m75_presentmon_import.py'
+      - '.github/workflows/ipc-3-s4-presentmon-import.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-csv-parser-windows-and-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax and original display-only PresentMon import refusal controls
+        run: |
+          python -m py_compile scripts/m75_presentmon_import.py tests/test_m75_presentmon_import.py
+          python -m unittest discover -s tests -p "test_m75_presentmon_import.py" -v
