@@ -128,7 +128,9 @@ def install():
             "raw_psI","skipped_psI","queued_psI",
             "raw_psB","skipped_psB","queued_psB",
             "raw_tex","skipped_tex","queued_tex",
-            "physical_blocks","physical_bytes","wire_records_unknown"])
+            "physical_blocks","physical_bytes","wire_records_unknown",
+            "checkpoint_reason","checkpoint_uid","checkpoint_device",
+            "client_pid","reset_commands_queued","present_commands_queued"])
     args=[]
     for op in methods.values():
         for category in ("originalByOp","existingSkippedByOp","op"):
@@ -137,7 +139,13 @@ def install():
     args.extend([
         "static_cast<unsigned long long>(snap.actualBlocks)",
         "static_cast<unsigned long long>(snap.actualBlockBytes)",
-        "static_cast<unsigned long long>(snap.wireUnknown)"
+        "static_cast<unsigned long long>(snap.wireUnknown)",
+        "static_cast<unsigned long long>(static_cast<uint32_t>(checkpoint.reason))",
+        "static_cast<unsigned long long>(static_cast<uint32_t>(s_cmdUID))",
+        "static_cast<unsigned long long>(static_cast<uint32_t>(m_handle))",
+        "static_cast<unsigned long long>(ldb_ipc_v2::processId())",
+        "static_cast<unsigned long long>(checkpoint.queuedResetEpoch)",
+        "static_cast<unsigned long long>(checkpoint.queuedPresentCount)"
     ])
     hook="""#ifdef REMIX_BRIDGE_CLIENT
 #if defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
@@ -148,16 +156,29 @@ def install():
 """+cases+"""
       default: break;
       }
-      if(op!=ldb_s2::Op::Unknown) {
-        const bool summaryDue=ldb_s2_fr3::committed(op,
+      bool volumeDue=false;
+      if(op!=ldb_s2::Op::Unknown)
+        volumeDue=ldb_s2_fr3::committed(op,
           static_cast<uint32_t>(s_cmdUID),static_cast<uint32_t>(m_handle));
-        if(summaryDue) {
+      // Checkpoint only at queued Present, queued Reset/ResetEx, or Destroy.
+      // A queued Present is NOT a screen-displayed frame, nor evidence
+      // that Reset has completed successfully on the host.
+      const bool present=
+        m_command==Commands::IDirect3DDevice9Ex_Present ||
+        m_command==Commands::IDirect3DSwapChain9_Present;
+      const bool reset=
+        m_command==Commands::IDirect3DDevice9Ex_Reset ||
+        m_command==Commands::IDirect3DDevice9Ex_ResetEx;
+      const bool destroy=
+        m_command==Commands::IDirect3DDevice9Ex_Destroy;
+      const auto checkpoint=ldb_s2_fr3::checkpoint(
+        present,reset,destroy,volumeDue);
+      if(checkpoint.reason!=ldb_s2_fr3::CheckpointReason::None) {
           try {
             const auto snap=ldb_s2_fr3::summary();
             Logger::info(format_string("LDB S2 FR3 counts """+summary+"""",
               """+",\n              ".join(args)+"""));
           }catch(...) { /* Observability must never alter game submission. */ }
-        }
       }
     }
   }
