@@ -41,27 +41,67 @@ int main() {
   }
   ctx.trustedHostDevice=device;
   IDirect3DVertexBuffer9* vb=nullptr;
-  hr=device->CreateVertexBuffer(96,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&vb,nullptr);
-  if(SUCCEEDED(hr)&&vb){
-    assert(verifyD3D9StaticIdentity(&ctx,vertex,vb,key));
-    assert(!verifyD3D9StaticIdentity(&ctx,vertex,vb,wrong));
-    Token ib=vertex;ib.kind=uint16_t(Kind::IndexBuffer);
-    assert(!verifyD3D9StaticIdentity(&ctx,ib,vb,key));
-    VerifiedDeviceRegistry registry(key,Refs{add,sub});
-    assert(registry.registerVerified(key,vertex,vb,
-                       &verifyD3D9StaticIdentity,&ctx)==Status::Ok);
-    Pin held;assert(registry.acquire(key,vertex,held)==Status::Ok);
-    assert(held.get()==vb);
-    assert(registry.retire(key,vertex)==Status::Ok);
-    assert(registry.reset(key,HostDeviceIdentity{77,3,3,101})==Status::Busy);
-    held.release();
-    assert(registry.reset(key,HostDeviceIdentity{77,3,3,101})==Status::Ok);
-    std::puts("M102_REAL_D3D9_COM_CANONICAL_OWNER_KIND_AND_PIN_PASS");
-    vb->Release();
-  }else{
+  IDirect3DIndexBuffer9* ib=nullptr;
+  IDirect3DTexture9* texture=nullptr;
+  const HRESULT vbhr=device->CreateVertexBuffer(96,0,D3DFVF_XYZ,
+                       D3DPOOL_MANAGED,&vb,nullptr);
+  const HRESULT ibhr=device->CreateIndexBuffer(6,0,D3DFMT_INDEX16,
+                       D3DPOOL_MANAGED,&ib,nullptr);
+  const HRESULT txhr=device->CreateTexture(8,8,1,0,D3DFMT_A8R8G8B8,
+                       D3DPOOL_MANAGED,&texture,nullptr);
+  if(FAILED(vbhr)||FAILED(ibhr)||FAILED(txhr)||!vb||!ib||!texture){
     if(vb)vb->Release();
-    std::puts("M102_D3D9_RESOURCE_UNAVAILABLE_NOT_A_POSITIVE_TEST");
+    if(ib)ib->Release();
+    if(texture)texture->Release();
+    device->Release();d3d->Release();DestroyWindow(hwnd);
+    std::puts("M102_REAL_D3D9_RESOURCE_TRIPLE_UNAVAILABLE_NOT_A_FULL_POSITIVE_TEST");
+    return 0;
   }
+  const Token indexed{8,2,2,uint16_t(Kind::IndexBuffer),0};
+  const Token tex{9,5,2,uint16_t(Kind::Texture2D),0};
+  assert(verifyD3D9StaticIdentity(&ctx,vertex,vb,key));
+  assert(verifyD3D9StaticIdentity(&ctx,indexed,ib,key));
+  assert(verifyD3D9StaticIdentity(&ctx,tex,texture,key));
+  assert(!verifyD3D9StaticIdentity(&ctx,vertex,vb,wrong));
+  assert(!verifyD3D9StaticIdentity(&ctx,indexed,vb,key));
+  assert(!verifyD3D9StaticIdentity(&ctx,tex,ib,key));
+
+  IDirect3DDevice9* another=nullptr;
+  const HRESULT secondhr=d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,
+        hwnd,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&another);
+  if(SUCCEEDED(secondhr)&&another){
+    D3D9StaticIdentityContext alien{key,another};
+    assert(!verifyD3D9StaticIdentity(&alien,vertex,vb,key));
+    assert(!verifyD3D9StaticIdentity(&alien,indexed,ib,key));
+    assert(!verifyD3D9StaticIdentity(&alien,tex,texture,key));
+    another->Release();
+    std::puts("M102_REAL_D3D9_DIFFERENT_CANONICAL_DEVICE_REJECT_PASS");
+  } else {
+    if(another)another->Release();
+    std::puts("M102_D3D9_SECOND_DEVICE_UNAVAILABLE_CROSS_DEVICE_COM_TEST_UNKNOWN");
+  }
+
+  VerifiedDeviceRegistry registry(key,Refs{add,sub});
+  assert(registry.registerVerified(key,vertex,vb,
+                     &verifyD3D9StaticIdentity,&ctx)==Status::Ok);
+  assert(registry.registerVerified(key,indexed,ib,
+                     &verifyD3D9StaticIdentity,&ctx)==Status::Ok);
+  assert(registry.registerVerified(key,tex,texture,
+                     &verifyD3D9StaticIdentity,&ctx)==Status::Ok);
+  Pin vbPin,ibPin,txPin;
+  assert(registry.acquire(key,vertex,vbPin)==Status::Ok);
+  assert(registry.acquire(key,indexed,ibPin)==Status::Ok);
+  assert(registry.acquire(key,tex,txPin)==Status::Ok);
+  assert(vbPin.get()==vb && ibPin.get()==ib && txPin.get()==texture);
+  assert(registry.retire(key,vertex)==Status::Ok);
+  assert(registry.retire(key,indexed)==Status::Ok);
+  assert(registry.retire(key,tex)==Status::Ok);
+  assert(registry.reset(key,HostDeviceIdentity{77,3,3,101})==Status::Busy);
+  vbPin.release();ibPin.release();txPin.release();
+  assert(registry.reset(key,HostDeviceIdentity{77,3,3,101})==Status::Ok);
+  assert(registry.registryCounters().outstandingPins==0);
+  std::puts("M102_REAL_D3D9_VB_IB_TEXTURE_CANONICAL_OWNER_AND_PIN_PASS");
+  vb->Release();ib->Release();texture->Release();
   device->Release();d3d->Release();DestroyWindow(hwnd);
   return 0;
 }
