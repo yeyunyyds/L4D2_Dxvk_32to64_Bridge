@@ -20,7 +20,7 @@ SAMPLE=re.compile(
     r" pair=(\d+) draws=(\d+)"
     r" submit_us=([0-9]+(?:\.[0-9]+)?)"
     r" complete_us=([0-9]+(?:\.[0-9]+)?)"
-    r" scope=x64_local_only"
+    r" scope=x64_local_only(?P<workload> workload=churn)?$"
 )
 MEDIANS=re.compile(r"S1_LOCAL_DXVK_COST_MEDIANS "
     r"samples=(\d+) draws_per_sample=(\d+) "
@@ -28,7 +28,7 @@ MEDIANS=re.compile(r"S1_LOCAL_DXVK_COST_MEDIANS "
     r"native112_submit_us=([0-9.]+) "
     r"scalar_complete_us=([0-9.]+) native14_complete_us=([0-9.]+) "
     r"native112_complete_us=([0-9.]+) "
-    r"scope=x64_only_no_game_fps_no_ipc"
+    r"scope=x64_only_no_game_fps_no_ipc(?P<workload> workload=churn)?$"
 )
 SCOPE="isolated x64 DXVK local API/receiver+full-readback, no Client/Host IPC"
 
@@ -36,14 +36,17 @@ def require(condition,message):
     if not condition:
         raise ValueError(message)
 
-def audit(log):
+def audit(log,workload="static"):
+    require(workload in ("static","churn"),"unknown local workload")
     records={}
     order={}
     for line_number,line in enumerate(log.splitlines(),1):
         match=SAMPLE.search(line)
         if not match:
             continue
-        mode,pair_text,draw_text,submit_text,complete_text=match.groups()
+        mode,pair_text,draw_text,submit_text,complete_text,workload_tag=match.groups()
+        require(bool(workload_tag)==(workload=="churn"),
+                f"line {line_number}: mixed or mislabeled static/churn sample")
         pair=int(pair_text)
         draws=int(draw_text)
         submit=float(submit_text)
@@ -67,6 +70,8 @@ def audit(log):
     summaries=MEDIANS.findall(log)
     require(len(summaries)==1,"exactly one compiled-benchmark median required")
     summary=summaries[0]
+    require(bool(summary[-1])==(workload=="churn"),
+            "compiled median workload label mismatch")
     require(int(summary[0])==6 and int(summary[1])==128,
             "compiled cost probe sample count mismatch")
     centers={}
@@ -112,13 +117,15 @@ def audit(log):
     return {
         "schema":"s1.dxvk.local-cost.review.v1",
         "scope":SCOPE,
+        "workload_kind":workload,
         "source":"real machine output REQUIRED; synthetic tests prove parser only",
         "workload":{"draws_per_trial":128,"commands_per_draw":14,
                     "grouped_direct_batch_records":112,
                     "warmup_trial_pairs":1,
                     "measured_pairs":6,
                     "ab_ba_order":True,
-                    "identical_full_frame_pixels_checked_by_runner":True},
+                    "identical_full_frame_pixels_checked_by_runner":True,
+                    "every_other_draw_changes_texture_vs_ps":workload=="churn"},
         "samples":[{"pair":pair,"mode":mode,**records[(pair,mode)]}
                    for pair in range(6) for mode in
                    (MODES if pair%2==0 else tuple(reversed(MODES)))],
@@ -135,6 +142,8 @@ def audit(log):
             "GPU work is software Vulkan and may overlap CPU call submission.",
             "Full readback is included only in complete_us; real Present is not measured.",
             "Six same-run samples do not independently establish normal-scene game improvement.",
+            "Static-state case may benefit from public D3D9 no-op state fast paths.",
+            "Churn case uses two distinct same-device textures and alternating VS/PS float constants.",
             "Do not sum CPU submit and complete values: the intervals overlap.",
             "A small local signal is not a release, integration, or gameplay performance verdict."
         ]
@@ -144,12 +153,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--workload",choices=("static","churn"),default="static")
     args=p.parse_args()
     try:
-        result=audit(args.input.read_text(encoding="utf-8"))
+        result=audit(args.input.read_text(encoding="utf-8"),workload=args.workload)
         args.output.write_text(json.dumps(result,indent=2,ensure_ascii=False,
                     sort_keys=True)+"\n",encoding="utf-8")
         print("S1_DXVK_LOCAL_COST_REVIEW_PASS samples=18 "
+              "workload="+args.workload+" "
               "game_fps_claim=false "
               "native14="+result["local_directional_hints"]["native14"]+
               " native112="+result["local_directional_hints"]["native112"])
