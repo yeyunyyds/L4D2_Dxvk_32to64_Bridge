@@ -1,0 +1,63 @@
+name: IPC3 S4 independent raw real-pressure artifact audit
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_pressure_archive_audit.py'
+      - '.github/workflows/ipc-3-s4-raw-pressure-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit-original-actual-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch genuine real x86/x64/custom-DXVK CI artifact, no build repeat
+        uses: actions/download-artifact@v4
+        with:
+          name: s4-real-mixed-x86-host-dxvk-pressure
+          run-id: 48901663240
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-artifact
+      - name: Re-audit raw process logs, exact SHA and Draw+Reset/pixel semantics
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          src=Path("original-artifact")
+          assert (src/"s4-pressure-evidence"/"s4-pressure-evidence.json").is_file()
+          with zipfile.ZipFile("actual-ci-archive.zip","w",zipfile.ZIP_DEFLATED) as out:
+              for p in sorted(src.rglob("*")):
+                  if p.is_file():
+                      out.write(p,p.relative_to(src).as_posix())
+          PY
+          python scripts/s4_pressure_archive_audit.py --archive actual-ci-archive.zip --out-json s4-independent-audit.json
+          python - <<'PY'
+          import json
+          data=json.load(open("s4-independent-audit.json"))
+          assert data["verified_real_modes"]==3
+          assert data["verified_real_rounds"]==1
+          assert data["verified_draws_per_mode"]==64
+          assert data["verified_v5_unlocks_per_mode"]==1216
+          assert data["verified_v5_source_bytes_per_mode"]==5888
+          assert data["batch_counts_differ"] is True
+          assert data["performance_result"].startswith("not_admissible")
+          routes={r["mode"]:(r["direct_draws"],r["scalar_draws"],r["host_batches"]) for r in data["rows"]}
+          assert routes=={
+            "ordinary-host":(0,64,None),
+            "upload-v5":(0,64,125),
+            "direct-draw-upload-v5":(64,0,124)}
+          print("S4_TRUE_RAW_X86_HOST_DXVK_ROUTE_AND_PIXEL_REAUDIT_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-independent-original-pressure-audit
+          path: s4-independent-audit.json
+          if-no-files-found: error
