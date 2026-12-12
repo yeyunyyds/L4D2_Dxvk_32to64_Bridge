@@ -1,0 +1,104 @@
+name: Publish verified v1.3.8 draft from CI 48922343877
+on:
+  push:
+    branches: [release/v1.3.8-final]
+    paths: ['.github/workflows/v138-official-publish-resume.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ldb-official-release-v138
+  cancel-in-progress: false
+jobs:
+  publish-verified-draft:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: '939bf4f102d5339fca0360f2f55a7267a64e2091'
+      SOURCE_RUN: '48922343877'
+      SOURCE_ARTIFACT: 'ldb-v138-official-packages-48922343877'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reacquire the already-passed native v1.3.8 patch/full ZIPs
+        shell: bash
+        run: |
+          mkdir -p recovered
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$SOURCE_ARTIFACT" --dir recovered
+      - name: Independently verify SHA256, official source commit, triplet and DXVK
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib,json,zipfile,os
+          from pathlib import Path
+          root=Path("recovered")
+          files={name:list(root.rglob(name)) for name in ("l4d2-bridge-patch-v1.3.8.zip","l4d2-bridge-v1.3.8.zip","SHA256SUMS.txt","BUILD-INFO.json")}
+          for name,matches in files.items():
+              assert len(matches)==1,(name,matches)
+          p={n:v[0] for n,v in files.items()}
+          m=json.loads(p["BUILD-INFO.json"].read_text(encoding="utf-8"))
+          assert m["source_commit"]==os.environ["SOURCE_SHA"]
+          assert m["release_version"]=="1.3.8" and m["distribution"]=="release"
+          assert m["variant"]=="pscs-native-v138-official"
+          assert m["c19_native_unchanged"] and not m["verified_gameplay_gain"]
+          assert len(m["files"])==3
+          hashes={}
+          for line in p["SHA256SUMS.txt"].read_text().splitlines():
+              digest,filename=line.split()
+              hashes[filename]=digest
+          assert len(hashes)==2
+          for filename in ("l4d2-bridge-patch-v1.3.8.zip","l4d2-bridge-v1.3.8.zip"):
+              assert hashlib.sha256(p[filename].read_bytes()).hexdigest()==hashes[filename]
+              with zipfile.ZipFile(p[filename]) as z:
+                  assert z.read("VERSION").strip()==b"1.3.8"
+                  assert json.loads(z.read("BUILD-INFO.json"))["build_id"]==m["build_id"]
+                  for rel,digest in m["files"].items():
+                      assert hashlib.sha256(z.read(rel)).hexdigest()==digest
+          with zipfile.ZipFile(p["l4d2-bridge-v1.3.8.zip"]) as z:
+              assert z.read("bin/.l4d2bridge/d3d9vk_x64.dll")
+              assert z.read("bin/.l4d2bridge/d3d9vk_x86.dll")
+          with zipfile.ZipFile(p["l4d2-bridge-patch-v1.3.8.zip"]) as z:
+              assert not any(x.endswith(("d3d9vk_x64.dll","d3d9vk_x86.dll","bridge.conf")) for x in z.namelist())
+          print("V138_VERIFIED_CI_ARTIFACT_RECOVERED",m["build_id"])
+          PY
+      - name: Confirm draft contains the three correct-sized assets from exact commit
+        shell: bash
+        run: |
+          gh release view v1.3.8 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,targetCommitish > recovered/draft.json
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=json.loads(Path("recovered/draft.json").read_text())
+          assert d["isDraft"],"Release already public: refusing unreviewed rewrite"
+          assert d["targetCommitish"]==os.environ["SOURCE_SHA"],(d["targetCommitish"],os.environ["SOURCE_SHA"])
+          files={p.name:p for p in Path("recovered").rglob("*") if p.is_file()}
+          expected=("l4d2-bridge-patch-v1.3.8.zip","l4d2-bridge-v1.3.8.zip","SHA256SUMS.txt")
+          assets={a["name"]:a for a in d["assets"]}
+          assert set(assets)==set(expected),(set(assets),set(expected))
+          for name in expected:
+              assert assets[name]["size"]==files[name].stat().st_size,(name,assets[name]["size"],files[name].stat().st_size)
+          print("V138_GITHUB_DRAFT_MATCHED_ALL_VERIFIED_ASSETS")
+          PY
+      - name: Create exact source tag before publishing draft
+        shell: bash
+        run: |
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.3.8" --jq '.object.sha' 2>/dev/null); then
+            test "$tag_sha" = "$SOURCE_SHA" || (echo "Wrong existing tag; abort" >&2; exit 1)
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref='refs/tags/v1.3.8' -f sha="$SOURCE_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.3.8" --jq '.object.sha')" = "$SOURCE_SHA"
+      - name: Publish the validated GitHub Release and verify public tag
+        shell: bash
+        run: |
+          gh release edit v1.3.8 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v1.3.8 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,targetCommitish,url > recovered/public.json
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=json.loads(Path("recovered/public.json").read_text())
+          assert d["isDraft"] is False
+          assert d["targetCommitish"]==os.environ["SOURCE_SHA"]
+          assert {x["name"] for x in d["assets"]}=={"l4d2-bridge-patch-v1.3.8.zip","l4d2-bridge-v1.3.8.zip","SHA256SUMS.txt"}
+          print("V138_OFFICIAL_GITHUB_RELEASE_PUBLISHED",d["url"])
+          PY
