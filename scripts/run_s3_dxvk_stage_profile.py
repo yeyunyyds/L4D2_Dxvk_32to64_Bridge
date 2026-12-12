@@ -17,7 +17,10 @@ PATTERN=re.compile(r'^S3_DXVK_STAGE_STATS (.+)$',re.MULTILINE)
 PIXELS=re.compile(r"S3_REAL_DXVK_DYNAMIC_VB_IB_SINGLE_LOCK_PIXEL_PARITY_PASS "
                   r"cycle=(\d+) updates=(\d+) colored=(\d+) hash=([0-9a-f]{16})")
 FIELDS=("enabled","batches","rejected","updates","bytes",
-        "caller_qpc","receiver_qpc","thread_cpu_100ns","marker_qpc",
+        "caller_qpc","receiver_qpc","success_receiver_qpc",
+        "reject_receiver_qpc","success_preflight_qpc",
+        "reject_preflight_qpc","success_updates","reject_update_attempts",
+        "thread_cpu_100ns","marker_qpc",
         "preflight_qpc","apply_qpc","wait_qpc","held_qpc",
         "lock_qpc","copy_qpc","unlock_qpc","lock_calls","copy_bytes",
         "unlocks","frequency")
@@ -55,7 +58,11 @@ def main():
             raise RuntimeError("S3 environment/counter state mismatch")
         if enabled:
             if (stats["batches"]!=24 or stats["rejected"]!=72 or
-                stats["updates"]!=24*4*19 or stats["lock_calls"]!=24*19 or
+                stats["updates"]!=24*4*19 or
+                stats["success_updates"]!=24*19 or
+                stats["reject_update_attempts"]!=72*19 or
+                stats["success_receiver_qpc"]>stats["caller_qpc"] or
+                stats["lock_calls"]!=24*19 or
                 stats["unlocks"]!=24*19 or
                 stats["bytes"]!=stats["copy_bytes"] or
                 stats["apply_qpc"]<=0 or stats["preflight_qpc"]<=0):
@@ -84,7 +91,12 @@ def main():
             for k in ("receiver","marker","preflight","apply","wait",
                       "held","lock","copy","unlock"):
                 row[k+"_ms"]=1000*stats[k+"_qpc"]/stats["frequency"]
-            row["thread_cpu_ms"]=stats["thread_cpu_100ns"]/10000
+            row["thread_cpu_ms"]=(stats["thread_cpu_100ns"]/10000
+                                  if stats["thread_cpu_100ns"] else None)
+            row["success_receiver_ms"]=1000*stats["success_receiver_qpc"]/stats["frequency"]
+            row["reject_receiver_ms"]=1000*stats["reject_receiver_qpc"]/stats["frequency"]
+            row["success_preflight_ms"]=1000*stats["success_preflight_qpc"]/stats["frequency"]
+            row["reject_preflight_ms"]=1000*stats["reject_preflight_qpc"]/stats["frequency"]
         else:
             row["thread_cpu_ms"]=None
         rounds.append(row)
@@ -106,9 +118,18 @@ def main():
              "all_24_frames_identical":True,
              "median_disabled_caller_ms":statistics.median(off),
              "median_enabled_caller_ms":statistics.median(on),
-             "median_on_receiver_ms":statistics.median(
+             "median_on_success_receiver_ms":statistics.median(
+                 r["success_receiver_ms"] for r in rounds if r["enabled"]),
+             "median_on_success_preflight_ms":statistics.median(
+                 r["success_preflight_ms"] for r in rounds if r["enabled"]),
+             "median_on_apply_ms":statistics.median(
+                 r["apply_ms"] for r in rounds if r["enabled"]),
+             "median_all_ingress_ms_including_72_rejects":statistics.median(
                  r["receiver_ms"] for r in rounds if r["enabled"]),
-             "note":"QPC is wall elapsed; thread CPU from GetThreadTimes. "
+             "note":"QPC is wall elapsed; thread CPU from GetThreadTimes and null if " 
+                    "too coarse to register. Success-only receiver is compared " 
+                    "to the 24 successful external submit calls; rejected " 
+                    "preflights are separated and not summed into them. "
                     "Device-held encompasses nested Lock/memcpy/Unlock. "
                     "GPU/queue/Present and Host remain null. Probe overhead "
                     "makes ON/OFF speed comparison diagnostic only.",
