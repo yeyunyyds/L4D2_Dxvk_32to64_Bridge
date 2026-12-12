@@ -36,7 +36,8 @@ jobs:
             'tests/ipc-3.0/dxvk-direct/s1_shader_constant_pixels.cpp',
             'tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp',
             'tests/ipc-3.0/dxvk-direct/s1_v5_shader_direct_pixels.cpp',
-            'tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp')) {
+            'tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_v5_texture_shader_combo.cpp')) {
             cl /nologo /EHsc /std:c++17 /Zs /I $includes $source
             if ($LASTEXITCODE -ne 0) { throw ('S1 syntax compile failed: '+$source) }
           }
