@@ -134,6 +134,69 @@ class ReviewCases(unittest.TestCase):
         r=self.report()
         self.assertTrue(any("observer overhead" in x for x in r["reasons"]))
 
+    def write_variant_frames(self,pair,variant,us):
+        run=next(x for x in self.manifest["runs"] if
+                 x["pair"]==pair and x["variant"]==variant and
+                 x["purpose"]=="treatment")
+        path=self.root/run["samples_csv"]
+        lines=path.read_text(encoding="utf-8").splitlines()
+        cells=[line.split(",") for line in lines]
+        for row in cells[1:]:
+            row[2]=str(us)
+        path.write_text("\n".join(",".join(row) for row in cells)+"\n",encoding="utf-8")
+
+    def test_exact_four_of_five_improved_is_eighty_percent(self):
+        self.write_variant_frames("p5","B",90000)
+        r=self.report()
+        self.assertFalse(any("direction is unstable" in x for x in r["reasons"]))
+        self.assertEqual(.8,r["minimum_improvement_direction_fraction"])
+        self.assertEqual("insufficient_evidence",r["verdict"])
+
+    def test_three_of_five_improved_fails_eighty_percent(self):
+        self.write_variant_frames("p5","B",90000)
+        self.write_variant_frames("p4","B",90000)
+        r=self.report()
+        self.assertTrue(any("direction is unstable" in x for x in r["reasons"]))
+
+    def test_direct_route_fraction_drift_is_not_fair_comparison(self):
+        run=next(x for x in self.manifest["runs"] if
+                 x["purpose"]=="treatment" and x["variant"]=="B")
+        run["route"]["direct"]=24
+        run["route"]["native_scalar"]=24
+        r=self.report()
+        self.assertTrue(any("fractions drift" in x for x in r["reasons"]))
+        self.assertGreater(r["within_mode_route_proportions"]["B"]["direct"]["spread"],.05)
+
+    def test_m75_raw_host_log_corroborates_original_backend(self):
+        run=self.manifest["runs"][0]
+        host={"schema":"ldb.m75.host-route.v1",
+              "source":"bounded_session_summary",
+              "observer_mode":"summary",
+              "session_id":run["session_id"],"host_pid":run["host_pid"],
+              "device_id":run["device_id"],"direct":run["route"]["direct"],
+              "native_scalar":run["route"]["native_scalar"],
+              "generic_scalar":0,"executed_draws":48,
+              "duplicate_uid_count":0,"different_device_draws":0,
+              "reset_count":1,"reset_epochs":[0,1],
+              "reset_overflow":False,
+              "first_draw_uid":2,"last_draw_uid":105}
+        logfile=self.root/"one_real_host_fixture.log"
+        logfile.write_text("M75_ROUTE_SESSION "+json.dumps(host)+"\n",encoding="utf-8")
+        run["host_log"]=logfile.name
+        r=self.report()
+        receipt=next(x["host_attestation"] for x in r["run_receipts"] if x["id"]==run["id"])
+        self.assertEqual(48,receipt["executed_draws"])
+        self.assertEqual("raw_m75_host_log",receipt["source"])
+        host["direct"]+=1
+        logfile.write_text("M75_ROUTE_SESSION "+json.dumps(host)+"\n",encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"totals"):
+            self.report()
+
+    def test_game_capture_without_reset_can_be_semantically_valid(self):
+        self.manifest["runs"][0]["route"]["reset_epochs"]=[0]
+        r=self.report()
+        self.assertEqual([0],r["run_receipts"][0]["route"]["reset_epochs"])
+
     def test_no_long_frame_baseline_is_not_30_percent_improvement(self):
         values=[16000.]*1000
         s=m75.summarize_phase(values)
