@@ -64,13 +64,14 @@ inline Origin& currentOrigin() noexcept {
   static thread_local Origin s=Other;return s;
 }
 class ScopedOrigin {
-  Origin previous_;
+  bool active_=false;
+  Origin previous_=Other;
 public:
-  explicit ScopedOrigin(Origin value) noexcept :previous_(currentOrigin()) {
-    // Labels are scoped to original staging call sites, not new routes.
-    currentOrigin()=value;
+  explicit ScopedOrigin(Origin value) noexcept :active_(enabled()) {
+    // The original game path remains unchanged if the diagnostic is OFF.
+    if(active_){ previous_=currentOrigin();currentOrigin()=value; }
   }
-  ~ScopedOrigin() noexcept {currentOrigin()=previous_;}
+  ~ScopedOrigin() noexcept {if(active_)currentOrigin()=previous_;}
   ScopedOrigin(const ScopedOrigin&)=delete;
   ScopedOrigin& operator=(const ScopedOrigin&)=delete;
 };
