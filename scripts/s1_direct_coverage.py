@@ -18,6 +18,10 @@ TEXTURE=113
 SAMPLER=117
 DRAW=129
 DRAW_INDEXED=130
+DRAW_UP=131
+DRAW_INDEXED_UP=132
+DRAW_RECT_PATCH=163
+DRAW_TRI_PATCH=164
 VS=140
 VS_CONST_F=142
 STREAM=148
@@ -25,7 +29,11 @@ INDICES=152
 PS=155
 PS_CONST_F=157
 MAX_NATIVE_RECORDS=128
-DRAW_OPS={DRAW,DRAW_INDEXED}
+# Direct receiver supports only 129/130. The denominator must count
+# unsupported D3D9 DrawUP/Patch too, or route share can be inflated.
+DIRECT_DRAW_OPS={DRAW,DRAW_INDEXED}
+DRAW_OPS=DIRECT_DRAW_OPS|{DRAW_UP,DRAW_INDEXED_UP,
+                         DRAW_RECT_PATCH,DRAW_TRI_PATCH}
 PROFILES={
     "v3":{RENDER,SAMPLER,DRAW,DRAW_INDEXED,STREAM,INDICES,VS,PS},
     "v4":{RENDER,TEXTURE,SAMPLER,DRAW,DRAW_INDEXED,STREAM,INDICES,VS,PS},
@@ -38,6 +46,10 @@ OP_NAMES={
     SAMPLER:"SetSamplerState",
     DRAW:"DrawPrimitive",
     DRAW_INDEXED:"DrawIndexedPrimitive",
+    DRAW_UP:"DrawPrimitiveUP",
+    DRAW_INDEXED_UP:"DrawIndexedPrimitiveUP",
+    DRAW_RECT_PATCH:"DrawRectPatch",
+    DRAW_TRI_PATCH:"DrawTriPatch",
     VS:"SetVertexShader",
     VS_CONST_F:"SetVertexShaderConstantF",
     STREAM:"SetStreamSource",
@@ -116,7 +128,9 @@ class Profile:
             "total_records":self.total,
             "opcode_eligible_record_share":
                 round(self.candidate/self.total,6) if self.total else None,
-            "total_draws":self.draws,
+            "total_d3d9_draw_calls":self.draws,
+            "supported_direct_draw_opcode_calls":
+                sum(self.draws_per_run),
             "runs_with_draw":len(self.runs),
             "run_record_length":{
                 "median":percentile(self.runs,50),
@@ -277,6 +291,7 @@ def analyze(lines,source=None):
             "Missing routes/timing remain null; never turn missing timing into zero.",
             "Wall samples are not summed: Host, Client and GPU work can overlap.",
             "128-record length flags indicate batch-boundary risk, not guaranteed fallback.",
+            "Actual Draw denominator includes unsupported D3D9 DrawUP and Patch opcodes 131/132/163/164.",
             "Input is an offline capture; no per-Draw profiling is enabled by this tool."
         ]
     }
