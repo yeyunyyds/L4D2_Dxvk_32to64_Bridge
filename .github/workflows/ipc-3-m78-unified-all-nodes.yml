@@ -448,7 +448,11 @@ jobs:
           $config=Join-Path $pwd 'm78-profile-game.conf'
           $text=[IO.File]::ReadAllText((Resolve-Path 'ldb/config/bridge.conf'))
           [IO.File]::WriteAllText($config, $text + "`nexperimental.m78Profile = A`n")
-          python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config $config --m73-evidence ./c66-process-evidence/c66-results.json --out ./m77-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID --require-m75
+          python -m unittest discover -v -s ldb/tests/ipc-3.0 -p test_m80_evidence_projection.py
+          if ($LASTEXITCODE -ne 0) { throw 'M80 nine-to-seven negative controls failed' }
+          python ldb/scripts/split_m80_verified_receipts.py --input ./c66-process-evidence/c66-results.json --seven-out ./m77-original-seven-mode-evidence.json --attestation-out ./m80-nine-mode-attestation.json
+          if ($LASTEXITCODE -ne 0) { throw 'M80 nine real-mode shader-v5 and strict original M77 seven failed' }
+          python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config $config --m73-evidence ./m77-original-seven-mode-evidence.json --out ./m77-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID --require-m75
           if ($LASTEXITCODE -ne 0) { throw 'M77 exact x86/x64 source, seven-mode v4+v5 pixels and authentic M75 route provenance missing' }
           # This internal checkpoint is not a validated all-node gameplay package.
           Copy-Item ldb/docs/IPC-3.0-M78-UNIFIED-ALL-NODES.md ./m77-verified-game-candidate/measurement/
@@ -458,6 +462,10 @@ jobs:
           Copy-Item ldb/scripts/m78_field_suite.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/scripts/m79_collect_field.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/docs/IPC-3.0-M79-RECOVERY-FIELD.md ./m77-verified-game-candidate/measurement/
+          Copy-Item ./c66-process-evidence/c66-results.json ./m77-verified-game-candidate/measurement/M80-NINE-REAL-SESSIONS.json
+          Copy-Item ./m77-original-seven-mode-evidence.json ./m77-verified-game-candidate/measurement/M77-SEVEN-REAL-SESSIONS.json
+          Copy-Item ./m80-nine-mode-attestation.json ./m77-verified-game-candidate/measurement/M80-NINE-TO-SEVEN-ATTESTATION.json
+          Copy-Item ldb/docs/IPC-3.0-M80-FAST-VERIFICATION.md ./m77-verified-game-candidate/measurement/
           # Repack as explicitly internal-only so standalone ZIP retains the limitations.
           Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
       - uses: actions/upload-artifact@v4
@@ -479,6 +487,8 @@ jobs:
           name: M80-S1-V5-LIVE-HOST-EVIDENCE-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
+            m77-original-seven-mode-evidence.json
+            m80-nine-mode-attestation.json
             m78-conf-three-process-evidence/c66-results.json
             ldb/work/m78-config-profiles/overlay-manifest.json
             ldb/work/pscs-m74-host/overlay-manifest.json
