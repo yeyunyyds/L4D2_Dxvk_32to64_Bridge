@@ -263,6 +263,57 @@ class M104StrictSourceAndCost(unittest.TestCase):
         with self.assertRaisesRegex(m.InvalidM104,"must not exceed"):
             m.budget(cost)
 
+    def test_M100_component_accounting_is_a_subset_of_actual_thread_cpu(self):
+        data=input_rows()
+        for row in data["rows"]:
+            row["client_fnv_ns"]=80
+            row["host_header_check_ns"]=30
+            row["dxvk_fnv_ns"]=90
+            row["dxvk_temp_descriptor_ns"]=10
+            row["dxvk_resource_resolve_ns"]=40
+            row["dxvk_execute_ns"]=200
+            row["resource_register_destroy_ns"]=80
+            row["client_fnv_bytes"]=224
+            row["dxvk_fnv_bytes"]=224
+            row["host_header_bytes"]=80
+            row["temp_descriptor_peak_bytes"]=96
+            row["resource_resolve_calls"]=3
+            row["host_block_submit_count"]=2
+            row["copied_payload_bytes"]=0
+            row["component_regions_disjoint"]=True
+        o=m.evaluate(data)["batched_input_cases"]["comparison:C-v5:1:static"]
+        self.assertEqual(0,o["component_median_exclusive_cpu_saved_ns_per_1000_draw"]["client_fnv_ns"])
+        self.assertEqual(400*500,o["median_exclusive_cpu_saved_ns_per_1000_draw"])
+        self.assertTrue(o["component_durations_not_double_counted_in_thread_CPU"])
+        self.assertTrue(o["component_original_access_copy_counts_reported_not_imputed"]["dxvk_fnv_bytes"])
+
+    def test_M100_missing_component_cost_stays_null_not_zero(self):
+        o=m.evaluate(input_rows())["batched_input_cases"]["comparison:C-v5:1:static"]
+        self.assertIsNone(o["component_median_exclusive_cpu_saved_ns_per_1000_draw"]["dxvk_fnv_ns"])
+        self.assertFalse(o["component_original_access_copy_counts_reported_not_imputed"]["resource_resolve_calls"])
+
+    def test_M100_host_header_and_block_submit_accounting_fail_closed(self):
+        for field,value in (("host_header_bytes",0),("host_block_submit_count",0)):
+            data=input_rows()
+            for row in data["rows"]:
+                if row["kind"]=="comparison" and row["role"]=="candidate":
+                    row[field]=value
+            with self.subTest(field=field),self.assertRaisesRegex(m.InvalidM104,"M100 Host"):
+                m.evaluate(data)
+
+    def test_nested_component_cpu_and_negative_access_refused(self):
+        for field,value in (("client_fnv_ns",-2),("dxvk_fnv_bytes",-3),
+                            ("dxvk_temp_descriptor_ns",-1)):
+            data=input_rows()
+            data["rows"][0][field]=value
+            with self.subTest(field=field),self.assertRaisesRegex(m.InvalidM104,"component CPU"):
+                m.evaluate(data)
+        data=input_rows()
+        data["rows"][0]["component_regions_disjoint"]=False
+        data["rows"][0]["dxvk_fnv_ns"]=20
+        with self.assertRaisesRegex(m.InvalidM104,"nested component"):
+            m.evaluate(data)
+
     def test_cli_preregister_and_m100_actual_source_verify(self):
         with tempfile.TemporaryDirectory() as tmp:
             output=Path(tmp)/"plan.json"
