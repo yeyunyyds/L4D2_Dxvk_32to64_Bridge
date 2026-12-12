@@ -1,0 +1,64 @@
+name: IPC3 S4 independent M74 genuine seven-mode texture and Reset evidence
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m74_texture_audit.py'
+      - 'tests/test_s4_m74_texture_audit.py'
+      - '.github/workflows/ipc-3-s4-m74-raw-texture-audit.yml'
+      - 'docs/IPC-3.0-S4-M74-M75-REAL-ACCEPTANCE.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-real-seven-modes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve ONLY main's successful original real seven-mode source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: c66-ACTUAL-152-TO-16-VB-IB-DXVK-RESET-48903422921
+          run-id: 48903422921
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: m74-original
+      - name: Audit raw genuine x86/x64/custom-DXVK texture v4 and v3/scalar receipts
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          root=Path("m74-original")
+          assert (root/"c66-process-evidence"/"c66-results.json").is_file()
+          with zipfile.ZipFile("m74-original.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.rglob("*")):
+                  if path.is_file():
+                      z.write(path,path.relative_to(root).as_posix())
+          PY
+          python -m py_compile scripts/s4_m74_texture_audit.py tests/test_s4_m74_texture_audit.py
+          python scripts/s4_m74_texture_audit.py --archive m74-original.zip --out-json s4-m74-independent-real.json
+          S4_M74_REAL_ARTIFACT=m74-original.zip python -m unittest discover -s tests -p 'test_s4_m74_texture_audit.py' -v
+          python - <<'PY'
+          import json
+          r=json.load(open("s4-m74-independent-real.json"))
+          assert r["genuine_modes"]==7
+          assert r["real_draws_per_mode"]==8
+          assert r["texture_scalar_vs_v4_full_pixel_parity"]
+          assert r["nontextured_vs_textured_pixels_different"]
+          assert r["v3_v4_receiver_receipts_not_conflated"]
+          assert [x["direct_draws"] for x in r["mode_evidence"]]==[0,0,0,0,8,0,8]
+          assert [x["v4_receiver_consumed_draws"] for x in r["mode_evidence"]]==[0,0,0,0,0,0,8]
+          assert [x["v3_receiver_consumed_draws"] for x in r["mode_evidence"]]==[0,0,0,0,8,0,0]
+          assert r["actual_game_fps"] is None and not r["performance_admissible"]
+          print("S4_TRUE_REAL_TEXTURE_V4_SEVEN_MODE_ROUTE_PIXEL_REAUDIT_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-independent-real-M74-seven-texture-modes
+          path: s4-m74-independent-real.json
+          if-no-files-found: error
