@@ -32,6 +32,7 @@ jobs:
           $includes = 'experiments/ipc-3.0/dxvk-direct'
           foreach ($source in @(
             'tests/ipc-3.0/dxvk-direct/s1_v4_texture_stateblock.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_v4_multitexture_stage.cpp',
             'tests/ipc-3.0/dxvk-direct/s1_shader_constant_pixels.cpp',
             'tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp',
             'tests/ipc-3.0/dxvk-direct/s1_v5_shader_direct_pixels.cpp',
