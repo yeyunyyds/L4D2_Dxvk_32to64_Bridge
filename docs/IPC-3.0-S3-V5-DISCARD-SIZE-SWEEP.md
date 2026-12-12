@@ -95,3 +95,32 @@ the fence branch pressure, archive the allocator hypothesis.
 If actual v5 Host GPU waits correlate with high-pressure long frames,
 S3 can propose one bounded, safe algorithm change with explicit
 VA/peak-mapped-resources and lifetime rollback testing.
+
+
+## Follow-on instrumentation contract (not yet connected to DXVK)
+
+Because true presented-frame timing is M/S4-owned, S3 additionally
+prepared `s3_dxvk_discard_size_bins.h`, a **pure independent**
+zero-heap C++17 helper that groups actual *resource descriptor size*
+into eight fixed slots: ≤64 KiB, ≤256 KiB, ≤1 MiB, ≤4 MiB, ≤8 MiB,
+≤16 MiB, ≤32 MiB, and >32 MiB. It preserves counts, full-buffer byte
+sums, max resource size, and scoped actual fence-call/wait-QPC sums.
+A thread-local scoped bucket restores nesting and does not attribute
+fence waits outside the original active DISCARD.
+
+[Standalone Linux GCC + x64 MSVC contract CI #48912039573](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48912039573)
+**SUCCESS** at SHA `92ac31eb2295628190314071a6eae8469418d79b`,
+covering exact size boundaries, nested ignored-DISCARD, atomic
+cross-thread accumulation and parent restoration. This CI does
+**not** exercise real DXVK or game code; it proves the helper only.
+The existing v4 actual-DXVK export ABI and runtime are unchanged.
+
+Potential M-owned installation after real runtime needs are shown:
+within the original DXVK DISCARD branch, record the *actual*
+`desc.Size` rather than a raw v5 flag; wrap that original
+`ThrottleAllocation` invocation in a scoped bucket; count any
+original fence wait in the same scope. Aggregate one bounded
+end-of-session read-only receipt and correlate externally with
+M77 Host route and S4 genuine presented-frame long frames.
+Reject any observer that changes routing or adds per-Draw logs.
+Do not mistake synthetic histogram CI for real game throughput.
