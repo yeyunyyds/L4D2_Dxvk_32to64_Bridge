@@ -305,19 +305,27 @@ def compare_results(records, modes, cycles, rounds):
         list(direction_bias.values()) + list(forward_drift.values())))
     gain = rounds == 3 and all(x["wall_p95_direct_over_upload"] < .9
                               for x in details)
-    # Even a signal is NOT a verified speedup, and especially not game FPS.
+    # Plan 2.0 M75: this runner ENABLES C54/C63/M71/M73 detailed route
+    # proofs and log lines per Draw. It may also alter Host batching/route.
+    # Therefore even perfect 3-round QPC ratios cannot be a performance
+    # signal. Only separate low-overhead calibrated M75 captures may qualify.
     return {
-        "status": ("candidate_signal" if
-                   batch_matched and batch_stable and order_stable and gain
-                   else "inconclusive"),
-        "ratios": details, "no_fps_claim": True,
+        "status": "route_and_pixel_diagnostic_only",
+        "timing_valid_for_performance": False,
+        "ratios_diagnostic_only": details, "no_fps_claim": True,
+        "would_have_passed_old_timing_heuristic": (
+            batch_matched and batch_stable and order_stable and gain),
         "batch_counts_stable": batch_stable,
         "reverse_order_bias": direction_bias,
         "forward_run_drift": forward_drift,
+        "diagnostic_flags": [
+            "LDB_C63_HOST_PROOF", "LDB_C66_HOST_PROOF",
+            "LDB_M71_HOST_PROOF", "LDB_M73_ROUTE_PROOF"],
         "reason": (
-           "Three matched upload-v5 vs direct-v3+v5 rounds with matching Host "
-           "batch counts, stable F/R/F order and >=10% consistent wall-p95 "
-           "reduction are required; synthetic QPC is never game FPS."
+            "Plan 2.0 M75: per-Draw Host text route diagnostics may change "
+            "the path and timing. This is a correctness/route test ONLY, "
+            "not an admissible synthetic or gameplay speedup. Use the "
+            "independent low-overhead calibrated M75 capture instead."
         )
     }
 
