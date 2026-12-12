@@ -12,8 +12,12 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 
+# Resolve the adjacent existing M87/FR6 parser even when unit-test runners
+# load this file with importlib rather than invoking it as a direct script.
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import analyze_s2_fr3_client_log as fr6
 
 SCHEMA = "ldb.s2.m90.source-reduction.v1"
