@@ -1,0 +1,50 @@
+name: IPC3 S3 fixed DISCARD size/fence histogram isolated contract
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk-staging]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/s3_dxvk_discard_size_bins.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_s3_discard_size_bins.cpp'
+      - '.github/workflows/ipc-3-s3-discard-histogram-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipc3-s3-size-histogram-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux-pure-cxx17:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: GCC C++17 actual histogram boundary and scoped fence tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -O2 \
+            -I experiments/ipc-3.0/dxvk-direct \
+            tests/ipc-3.0/dxvk-direct/test_s3_discard_size_bins.cpp \
+            -o s3_size_bins
+          ./s3_size_bins
+  windows-msvc-pure-cxx17:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: MSVC C++17 true 8-bin original-resource counters and nested scopes
+        shell: pwsh
+        run: |
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) {throw 'S3 MSVC unavailable'}
+          $devcmd=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          $envlines=& $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC bootstrap failure'}
+          foreach ($line in $envlines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /std:c++17 /EHsc /O2 /Fe:s3_size_bins.exe tests/ipc-3.0/dxvk-direct/test_s3_discard_size_bins.cpp /I experiments/ipc-3.0/dxvk-direct
+          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC native histogram contract compile failed'}
+          & ./s3_size_bins.exe
+          if ($LASTEXITCODE -ne 0) {throw 'S3 MSVC native histogram contract behavior failed'}
