@@ -257,7 +257,7 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
                 and receipt.get("s2_fr6_client_bridge_conf_key") == "client.s2Fr6Counters",
                 "S2 FR6 actual source module must be post-unlock and config OFF")
         matches = re.findall(
-            r"(?mi)^\\s*client\\.s2Fr6Counters\\s*=\\s*(\\w+)\\s*(?:#.*)?$",
+            r"(?mi)^\s*client\.s2Fr6Counters\s*=\s*(\w+)\s*(?:#.*)?$",
             config.read_text("utf-8"))
         require(matches == ["False"],
                 "S2 FR6 integrated game package baseline must be OFF by default")
