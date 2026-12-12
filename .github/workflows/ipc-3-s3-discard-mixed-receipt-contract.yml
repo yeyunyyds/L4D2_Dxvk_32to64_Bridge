@@ -1,0 +1,24 @@
+name: IPC3 S3 mixed three-bin original fence receipt strict gates
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk-staging]
+    paths:
+      - 'scripts/run_s3_dxvk_discard_mixed_bins.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_s3_mixed_bins_receipt.py'
+      - '.github/workflows/ipc-3-s3-discard-mixed-receipt-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-parser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S3 mixed-sizes original QPC conservation and negative receipts
+        run: |
+          python -m py_compile scripts/run_s3_dxvk_discard_mixed_bins.py tests/ipc-3.0/dxvk-direct/test_s3_mixed_bins_receipt.py
+          python tests/ipc-3.0/dxvk-direct/test_s3_mixed_bins_receipt.py
