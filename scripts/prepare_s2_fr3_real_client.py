@@ -183,7 +183,7 @@ def install():
         fr4Checkpoint=checkpoint;
         fr4CheckpointUid=static_cast<uint32_t>(s_cmdUID);
         fr4CheckpointDevice=static_cast<uint32_t>(m_handle);
-        fr4SummaryPending=true;
+        // std::optional remains disengaged on all non-checkpoint commands.
       }
     }
   }
