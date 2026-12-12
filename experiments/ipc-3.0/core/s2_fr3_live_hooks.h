@@ -40,6 +40,35 @@ inline bool committed(Op op,uint32_t uid,uint32_t object) noexcept {
   static uint32_t committedSinceLog=0; // existing writer mutex only
   return (++committedSinceLog & 0xffffu)==0;
 }
+// FR4: bounded source-command checkpoints. These are *queued* Reset and
+// Present commands, NEVER proof of completed Reset or displayed frames.
+// Caller holds the same original Device writer mutex as committed().
+enum class CheckpointReason : uint32_t {
+  None=0,Volume=1,FirstPresent=2,PeriodicPresent=3,ResetQueued=4,
+  DestroyQueued=5
+};
+struct Checkpoint {
+  CheckpointReason reason=CheckpointReason::None;
+  uint32_t queuedResetEpoch=0;
+  uint32_t queuedPresentCount=0;
+};
+inline Checkpoint checkpoint(bool present,bool reset,bool destroy,
+                             bool volume) noexcept {
+  static uint32_t resets=0, presents=0; // Device writer mutex only
+  Checkpoint result{};
+  if(reset) ++resets;
+  if(present) ++presents;
+  result.queuedResetEpoch=resets;
+  result.queuedPresentCount=presents;
+  // Give teardown and queued Reset priority over a coincident volume tick.
+  if(destroy) result.reason=CheckpointReason::DestroyQueued;
+  else if(reset) result.reason=CheckpointReason::ResetQueued;
+  else if(present && presents==1) result.reason=CheckpointReason::FirstPresent;
+  else if(present && ((presents&255u)==0))
+    result.reason=CheckpointReason::PeriodicPresent;
+  else if(volume)result.reason=CheckpointReason::Volume;
+  return result;
+}
 inline ldb_s2::CaptureRing<2,false>::ExactCounters summary() noexcept {
   // Device queued records use Device's original writer lock. The physical
   // counters are separately atomic because other original PSCS writers may
