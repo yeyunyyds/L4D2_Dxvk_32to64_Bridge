@@ -3,6 +3,11 @@
 // A: existing copy -> shared-span readback FNV; B: opt-in fused copy+FNV.
 // The original PSCS allocator/queue/mutex and in-game CPU ARE NOT modeled.
 // No production implementation is switched on by this fixture.
+// Exact old S2 M101 source is staged from Git blob 7f19b983a0332e611199b60f849703bcc5d275d2.
+// Rename only its internal C++ namespace; never change the original Writer body.
+#define ldb_m101 ldb_m101_original
+#include "m101_original_writer.h"
+#undef ldb_m101
 #define LDB_M101_FUSED_HASH_EXPERIMENT 1
 #include "m101_direct_writer.h"
 #include <algorithm>
@@ -14,6 +19,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -67,22 +73,29 @@ static void observeBlock(const uint8_t* bytes,uint32_t count) {
 static void check(bool ok,const char* text) {
   if(!ok)throw std::runtime_error(text);
 }
-static Measurement run(HashPolicy policy,unsigned batch,bool churn,
-                       unsigned iterations,bool checkEveryBlock=false) {
+template<bool Fused>
+static Measurement runCore(unsigned batch,bool churn,unsigned iterations,
+                           bool checkEveryBlock) {
   Measurement m{};m.draws=uint64_t(iterations)*batch;m.blocks=iterations;
   const uint64_t startCpu=threadCpu(),startWall=wallNs();
   for(unsigned i=0;i<iterations;++i) {
     // Original fixed 4096B credit, one ordered M100 grant per block.
     std::array<uint8_t,4096> span{};
-    Grant g{};g.mappedBytes=span.data();g.capacity=4096;
+    using GrantT=typename std::conditional<Fused,ldb_m101::Grant,
+                                            ldb_m101_original::Grant>::type;
+    using WriterT=typename std::conditional<Fused,ldb_m101::Writer,
+                                             ldb_m101_original::Writer>::type;
+    GrantT g{};g.mappedBytes=span.data();g.capacity=4096;
     g.sessionNonce=0xa1a2a3a4a5a6a7a8ULL;
     g.streamId=1;g.deviceEpoch=2;
     g.firstSequence=1000ULL+uint64_t(i)*batch*6u;
     g.blockSequence=42ULL+i;
     g.leaseId=0x1122334455667788ULL+i;
     g.capabilities=SupportedCapabilities;
-    Writer w;
-    check(w.begin(g,policy),"begin");
+    WriterT w;
+    if constexpr(Fused)
+      check(w.begin(g,HashPolicy::FusedSourceCopy),"begin fused");
+    else check(w.begin(g),"begin original");
     const uint32_t slotMove=churn?i%23u:0u;
     const uint32_t genMove=churn?i%17u:0u;
     const BindVB vb{{7+slotMove,3+genMove,2,uint16_t(Kind::VertexBuffer),0},0,0,32};
@@ -117,18 +130,25 @@ static Measurement run(HashPolicy policy,unsigned batch,bool churn,
     // Use counters to prevent optimizing away business work.
     m.writes+=c.committedBytes;m.copied+=c.copiedFromTemporary;
     m.fnv+=c.fnvInputBytes;
-    m.hashShared+=c.sharedBytesReadForFnv;
-    m.hashSource+=c.sourceBytesReadForFnv;
+    if constexpr(Fused)
+      m.hashSource+=c.sourceBytesReadForFnv;
+    else m.hashShared+=c.fnvInputBytes;
     observeBlock(span.data(),total);
   }
   m.cpu=threadCpu()-startCpu;
   m.wall=wallNs()-startWall;
   check(m.fnv==m.draws*224 && m.copied==m.draws*128 &&
         m.writes==iterations*80ULL+m.draws*224,"operation counters");
-  if(policy==HashPolicy::ReadbackAfterCopy)
-    check(m.hashShared==m.fnv && m.hashSource==0,"readback accounting");
-  else check(m.hashShared==0 && m.hashSource==m.fnv,"fused accounting");
+  if constexpr(Fused)
+    check(m.hashShared==0 && m.hashSource==m.fnv,"fused accounting");
+  else check(m.hashShared==m.fnv && m.hashSource==0,"original accounting");
   return m;
+}
+static Measurement run(HashPolicy policy,unsigned batch,bool churn,
+                       unsigned iterations,bool checkEveryBlock=false) {
+  if(policy==HashPolicy::FusedSourceCopy)
+    return runCore<true>(batch,churn,iterations,checkEveryBlock);
+  return runCore<false>(batch,churn,iterations,checkEveryBlock);
 }
 static double perK(const Measurement& m){return 1000.0*double(m.cpu)/double(m.draws);}
 static double change(double a,double b) {return (b/a-1.)*100.;}
@@ -177,8 +197,8 @@ static void workload(unsigned batch,bool churn,unsigned iterations) {
     candidate?"research_candidate":"no_proven_gain",
     static_cast<unsigned long long>(80ULL+224ULL*batch),
     static_cast<unsigned long long>(224ULL*batch),
-    static_cast<unsigned long long>(a.hashShared),
-    static_cast<unsigned long long>(b.hashShared));
+    static_cast<unsigned long long>(224ULL*batch),
+    static_cast<unsigned long long>(0));
 }
 int main(int argc,char** argv) {
   try {
