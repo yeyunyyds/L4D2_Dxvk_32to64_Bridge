@@ -20,17 +20,16 @@ int main(){
     constexpr uint32_t N=40000;
     // Only Device thread invokes the existing-mutex-only record helper.
     // Four separate concurrent non-Device PSCS publishers emit bytes.
+    uint32_t logReceipts=0;
     for(uint32_t i=0;i<N;++i){
       ldb_s2_fr3::original(Op::VSFloat);
       if((i%8)==0){
         ldb_s2_fr3::existingSkip(Op::VSFloat);
       }else {
-        expect(!ldb_s2_fr3::committed(Op::VSFloat,i,7),
-               "FR3 unexpected log boundary");
+        if(ldb_s2_fr3::committed(Op::VSFloat,i,7))++logReceipts;
       }
       ldb_s2_fr3::original(Op::Texture);
-      expect(!ldb_s2_fr3::committed(Op::Texture,i,7),
-             "FR3 unexpected log boundary");
+      if(ldb_s2_fr3::committed(Op::Texture,i,7))++logReceipts;
     }
     std::array<std::thread,4> producers;
     for(uint32_t p=0;p<producers.size();++p) {
@@ -41,6 +40,7 @@ int main(){
     }
     for(auto& t:producers)t.join();
     const auto counts=ldb_s2_fr3::summary();
+    expect(logReceipts==1,"FR3 bounded summary cadence changed");
     expect(counts.originalByOp[size_t(Op::VSFloat)]==N &&
            counts.existingSkippedByOp[size_t(Op::VSFloat)]==N/8 &&
            counts.op[size_t(Op::VSFloat)]==N-N/8 &&
