@@ -57,6 +57,15 @@ class Writer {
     uint8_t* target=grant_.mappedBytes+sizeof(BlockHeader)+used_;
     // Direct writes into leased shared storage; no packet staging/vector.
     const uint32_t appended=uint32_t(sizeof(r))+size;
+#ifdef LDB_M101_STATIC_SOURCE_HASH_EXPERIMENT
+    // B3: compile-time only, NO per-append branch or runtime mode state.
+    // Original Writer is still built separately from the exact pinned blob.
+    std::memcpy(target,&r,sizeof(r));
+    if(size)std::memcpy(target+sizeof(r),data,size);
+    sourceHash(reinterpret_cast<const uint8_t*>(&r),sizeof(r));
+    if(size)sourceHash(static_cast<const uint8_t*>(data),size);
+    stats_.sourceBytesReadForFnv+=appended;
+#else
 #ifdef LDB_M101_FUSED_HASH_EXPERIMENT
     if(policy_==HashPolicy::FusedSourceCopy){
       // A/B EXPERIMENT ONLY: hash the bytes in CPU registers as they are
@@ -83,6 +92,7 @@ class Writer {
       for(uint32_t i=0;i<appended;++i){fnv_^=target[i];fnv_*=16777619u;}
       stats_.sharedBytesReadForFnv+=appended;
     }
+#endif // LDB_M101_STATIC_SOURCE_HASH_EXPERIMENT
     used_+=appended; count_++; lastUid_=uid;
     stats_.payloadWritten+=appended;
     stats_.copiedFromTemporary+=size; // source payload -> final shared span
