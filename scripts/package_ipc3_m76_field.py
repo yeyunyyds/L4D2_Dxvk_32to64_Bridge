@@ -251,6 +251,16 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
                 receipt.get("m75_minimal_receipt_always_on") is True,
                 "M77 real Host bounded observer not included in compiler-verified build ID")
     validate_config(config.read_text("utf-8"))
+    if receipt.get("s2_fr6_ready_source_locked") is True:
+        require(receipt.get("s2_fr6_client_log_post_unlock") is True
+                and receipt.get("s2_fr6_client_runtime_default_on") is False
+                and receipt.get("s2_fr6_client_bridge_conf_key") == "client.s2Fr6Counters",
+                "S2 FR6 actual source module must be post-unlock and config OFF")
+        matches = re.findall(
+            r"(?mi)^\s*client\.s2Fr6Counters\s*=\s*(\w+)\s*(?:#.*)?$",
+            config.read_text("utf-8"))
+        require(matches == ["False"],
+                "S2 FR6 integrated game package baseline must be OFF by default")
     dxvk_bytes = dxvk.read_bytes()
     require(machine(dxvk_bytes) == 0x8664, "M76 custom DXVK not x64")
     for export in (b"LdbDxvkQueryResourceDrawBatchV3",
@@ -301,6 +311,15 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         "timed_runs_m73_per_draw_logging_enabled": False,
         "files_sha256": {k: sha256(v) for k, v in sorted(inputs.items())},
     }
+    if receipt.get("s2_fr6_ready_source_locked") is True:
+        info["s2_fr6_game_client_module"] = {
+            "compiled_into_matched_x86_client": True,
+            "paired_client_source_sha256": receipt["s2_fr6_client_source_sha256"],
+            "runtime_default_on": False,
+            "runtime_bridge_conf_key": "client.s2Fr6Counters",
+            "logging_after_original_writer_unlock": True,
+            "actual_gameplay_validated": False,
+        }
     actual_modes = dict(MODES)
     if modes["m74_texture_v4_paired_receiver_verified"]:
         actual_modes["texture-v4-v5"] = {

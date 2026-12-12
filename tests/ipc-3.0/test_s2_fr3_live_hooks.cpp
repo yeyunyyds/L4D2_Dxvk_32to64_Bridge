@@ -8,16 +8,45 @@
 #include <iostream>
 #include <thread>
 #include <stdexcept>
+#include <cstring>
 static void expect(bool ok,const char* why) {
   if(!ok)throw std::runtime_error(why);
 }
-int main(){
+int main(int argc,char** argv){
 #if !(defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT)
 #error S2 FR3 test must compile actual Client-only active source
 #endif
   try {
     using ldb_s2::Op;
     constexpr uint32_t N=40000;
+    if(argc!=2 || (std::strcmp(argv[1],"on")!=0 &&
+                   std::strcmp(argv[1],"off")!=0))
+      throw std::runtime_error("S2 FR6 requires on|off expectation");
+    const bool expectOn=std::strcmp(argv[1],"on")==0;
+    expect(ldb_s2_fr3::enabled()==expectOn,
+           "S2 FR6 runtime switch does not match this process opt-in");
+    if(!expectOn){
+      for(uint32_t i=0;i<N;++i){
+        ldb_s2_fr3::original(Op::VSFloat);
+        ldb_s2_fr3::original(Op::Texture);
+        ldb_s2_fr3::existingSkip(Op::VSFloat);
+        ldb_s2_fr3::physical(96);
+        expect(!ldb_s2_fr3::committed(Op::Texture,i,7),
+               "S2 FR6 OFF emitted an active queued command");
+        expect(ldb_s2_fr3::checkpoint(true,false,false,true).reason==
+               ldb_s2_fr3::CheckpointReason::None,
+               "S2 FR6 OFF emitted an active checkpoint");
+      }
+      const auto frozen=ldb_s2_fr3::summary();
+      expect(frozen.originalApiCalls==0&&frozen.existingClientSkipped==0&&
+             frozen.published==0&&frozen.actualBlocks==0&&
+             frozen.actualBlockBytes==0,
+             "S2 FR6 OFF counters changed or allocated source records");
+      expect(ldb_s2_fr3::recorder().concurrentStats().accepted==0,
+             "S2 FR6 OFF created detailed records");
+      std::cout<<"S2_FR6_SAME_BINARY_DEFAULT_OFF_NO_COUNTERS_PASS\\n";
+      return 0;
+    }
     // Only Device thread invokes the existing-mutex-only record helper.
     // Four separate concurrent non-Device PSCS publishers emit bytes.
     uint32_t logReceipts=0;
