@@ -208,7 +208,8 @@ static void failClosedAfterMutation() {
   };
   const Command c{30,0,1,64,Kind::ShaderF,false,27};
   require(w.direct(c,[](uint8_t* dst,uint32_t capacity){
-    if(capacity)dst[0]=0x55;return capacity-4;
+    if(capacity)dst[0]=0x55;
+    return capacity-4;
   },sink)==Result::FaultNoReplay,
   "S2 GI1 malformed/partial encoder may not commit a packet");
   require(w.faulted()&&w.pendingRecords()==0&&
