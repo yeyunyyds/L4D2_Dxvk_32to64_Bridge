@@ -107,7 +107,10 @@ def main():
   bool m105PublishOriginal(M105OriginalSpan& span,
       const ldb_m105_provenance::Envelope& declared) {
     if(!span.active || !span.bytes || !healthy() || !m_writerSide ||
-       m_building || m_external)return false;
+       m_building || m_external || m_pending ||
+       declared.blockSequence!=m_writer->publications() ||
+       declared.leaseId!=ldb_m105_provenance::originalLeaseId(
+          span.upload.slot,span.upload.generation))return false;
     const uint32_t prefix=ldb_m105_provenance::prefixBytes(declared.uidCount);
     if(!prefix || declared.blockBytes>span.reserved-prefix ||
        declared.blockBytes<sizeof(ldb_m100::BlockHeader))return false;
@@ -141,7 +144,9 @@ def main():
   bool m105BorrowOriginal(uint64_t session,uint32_t stream,uint32_t epoch,
       uint64_t lease,uint64_t block,
       ldb_m105_provenance::Borrowed& view) {
-    if(!m105Ready())return false;
+    if(!m105Ready() || block!=uint64_t(m_sequence) ||
+       lease!=ldb_m105_provenance::originalLeaseId(
+         m_readLease.slot,m_readLease.generation))return false;
     return ldb_m105_provenance::borrow(m_read,m_readBytes,
       m_pool.m105GrantedBytes(m_readLease),
       session,stream,epoch,lease,block,view);
