@@ -43,6 +43,7 @@ M80_FILES=("src/util/ipc_full/m80_native_shader_wire.h",
 M81_FILES=("src/util/ipc_full/m81_config_policy.h",
            "src/util/ipc_full/m81_shader_runtime_config.h",)
 M85_FILES=("src/util/ipc_full/m85_native_route_version.h",)
+M89_FILES=("src/util/ipc_full/m89_v5_prefix_gate.h",)
 M84_HOST_S3_FILES=(
     "src/util/ipc_full/s3_dxvk261_host_collector.cpp",
     "src/util/ipc_full/s3_dxvk261_host_collector.h",
@@ -83,6 +84,7 @@ def main():
     extra+=tuple(x for x in M81_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M84_HOST_S3_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M85_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in M89_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M78_PROFILE_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M78_S2_FR3_FILES+M78_S3_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
@@ -140,6 +142,9 @@ def main():
     receipt["m74_texture_v4_receiver"]="LdbDxvkQueryTextureDrawBatchV4" if receipt["m74_texture_v4_source_locked"] else None
     receipt["m80_shader_v5_source_locked"]=all((BRIDGE/x).is_file() for x in M80_FILES)
     receipt["m81_shader_game_config_source_locked"]=all((BRIDGE/x).is_file() for x in M81_FILES)
+    receipt["m89_v5_map_free_native_prefix_gate_compiled"]=all(
+        (BRIDGE/x).is_file() for x in M89_FILES)
+    receipt["m89_game_speedup_verified"]=False
     receipt["m85_exact_executed_dxvk_v345_route_source_locked"]=all(
         (BRIDGE/x).is_file() for x in M85_FILES)
     receipt["m85_exact_native_route_audit_default_enabled"]=False
