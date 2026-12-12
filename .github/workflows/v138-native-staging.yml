@@ -1,0 +1,129 @@
+name: LDB v1.3.8 Native patch staging - no release
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/v1.3.8-staging]
+    paths:
+      - 'scripts/prepare_v138_native_staging.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'scripts/prepare_pscs_native_hotpath.py'
+      - 'docs/RELEASE-V1.3.8-NATIVE-STAGING.md'
+      - '.github/workflows/v138-native-staging.yml'
+permissions:
+  contents: read
+jobs:
+  staging-triplet:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Guard exact C19 runtime and production patch
+        shell: pwsh
+        run: |
+          git diff --exit-code e0136471155648ae5ed7a67fdf39a3c4f8366f4c HEAD -- VERSION patches/l4d2-bridge.patch scripts/prepare_pscs_bridge_adapter.py scripts/prepare_pscs_native_hotpath.py scripts/prepare_pscs_native_build.py scripts/package_ipc_full.py experiments/ipc-3.0/core/stream.h
+          if ($LASTEXITCODE -ne 0) { throw 'Staging is not a C19-equivalent source' }
+          python scripts/analyze_v138_native_field.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Field decision tool self-test' }
+      - name: Prepare exact native Client/Host and distinct staging build identity
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge prepare' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned IPC support' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'C19 hotpath overlay' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native source identity' }
+          python scripts/prepare_v138_native_staging.py
+          if ($LASTEXITCODE -ne 0) { throw 'Staging protocol identity' }
+      - name: Cross-process role, startup, inline native, generic, upload, reply regressions
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_native_hotpath.py interleave
+          if ($LASTEXITCODE -ne 0) { throw 'Native regression extraction' }
+          foreach ($role in @('client32','host32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "Fixture compile $role" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'Host/Client PE role' }
+          python scripts/run_pscs_native_startup.py
+          if ($LASTEXITCODE -ne 0) { throw '32 startup pairs' }
+          python scripts/run_ipc_full_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'Full native IPC regressions' }
+      - name: Build matched production Release binaries and staged patch
+        shell: powershell
+        run: ./scripts/build_ipc_full.ps1
+      - name: Audit complete ZIP, PE types, build IDs, source SHA and release safety
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          @'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          from scripts.package_release import machine
+          output=Path("dist/pscs-native-v138-staging")
+          info=json.loads((output/"BUILD-INFO.json").read_text(encoding="utf-8"))
+          assert info["source_commit"]==os.environ["EXPECTED_SHA"]
+          assert info["release_version"]=="1.3.8"
+          assert info["package_suffix"]=="-native-staging"
+          assert info["release_candidate"] and info["release_gate"]=="MANUAL_RELEASE_APPROVAL"
+          assert info["distribution"]=="prerelease"
+          assert not info["gameplay_validated"] and not info["verified_gameplay_gain"]
+          assert info["c19_native_unchanged"]
+          assert info["default_batch"]==8
+          assert info["host_receive_spins"]==512 and info["client_receive_spins"]==128
+          assert info["build_id"].startswith("l4d2-1.3.8-staging+")
+          assert len(info["native_commands"])==8 and len(info["files"])==3
+          for name,digest in info["files"].items():
+              p=output/name
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==digest,name
+              assert info["build_id"].encode() in p.read_bytes(),name
+              assert machine(p)==(0x8664 if name.endswith("Bridge64.exe") else 0x14c),name
+          assert (output/"VERSION").read_text().strip()=="1.3.8"
+          zip_path=Path("dist/l4d2-bridge-patch-v1.3.8-native-staging.zip")
+          checksums=Path("dist/SHA256SUMS.txt").read_text().strip().split()
+          assert checksums==[hashlib.sha256(zip_path.read_bytes()).hexdigest(),zip_path.name]
+          with zipfile.ZipFile(zip_path) as z:
+              names=set(z.namelist())
+              assert set(info["files"]).issubset(names)
+              assert "BUILD-INFO.json" in names and "VERSION" in names
+              for name,digest in info["files"].items():
+                  assert hashlib.sha256(z.read(name)).hexdigest()==digest
+              assert not any(x.endswith(("d3d9vk_x64.dll","d3d9vk_x86.dll","bridge.conf")) for x in names)
+          print("V138_NATIVE_STAGING_PACKAGE_PASS",info["build_id"])
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Staging verification failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ldb-v138-native-staging-${{ github.run_id }}
+          path: |
+            dist/l4d2-bridge-patch-v1.3.8-native-staging.zip
+            dist/SHA256SUMS.txt
+            dist/pscs-native-v138-staging/BUILD-INFO.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ldb-v138-native-staging-evidence-${{ github.run_id }}
+          path: |
+            work/pscs-native-hotpath/
+            work/pscs-bridge-adapter/
+            work/ipc-full-build.json
+            work/ipc-full-native/*manifest.json
+            work/ipc-full-native/*results.json
+            .deps/dxvk-remix/bridge/_ipcFull_*/meson-logs/
+          if-no-files-found: warn
