@@ -5,6 +5,7 @@
 #pragma once
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
 #include "s2_client_capture_ring.h"
+#include <optional> // Only a sampled checkpoint constructs the large snapshot.
 
 namespace ldb_s2_fr3 {
 using ldb_s2::Op;
