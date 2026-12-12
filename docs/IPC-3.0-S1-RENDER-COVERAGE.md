@@ -280,7 +280,7 @@ timing remain authoritative for acceptance/performance decisions.
 After passing *correctness*, the S1 branch now tests the **actual source
 of possible downstream savings**, without extending the receiver's
 opcode list. The opt-in real-DXVK probe
-`s1_v5_texture_shader_combo.cpp <custom-dxvk-d3d9.dll> --local-cost`
+`s1_v5_texture_shader.exe <custom-dxvk-d3d9.dll> --local-cost`
 compares three ways to execute **identical** 14-command/Draw workloads:
 
 | Label | Real x64 DXVK code path | 128 Draw trial |
@@ -289,7 +289,7 @@ compares three ways to execute **identical** 14-command/Draw workloads:
 | `native14` | Experimental S1 receiver, 14 records + one Draw per submission | 128 direct calls, same 1792 records |
 | `native112` | Experimental S1 receiver, eight Draws/112 records per submit | 16 direct calls, same 1792 records |
 
-It warms up all three, then runs **six A/B/A order-balanced trial sets**
+It warms up all three, then runs **six alternating forward/reverse three-mode trial sets**
 under the same actual resource objects, shaders, texture contents, draw
 geometry, presentation parameters and pinned software Vulkan runtime.
 Every trial starts with the same clear and must reproduce **the same
