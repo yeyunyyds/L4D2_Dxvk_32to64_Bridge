@@ -1,8 +1,12 @@
-name: IPC3 M80 actual shader constants Native v5 Host through DXVK
+name: IPC3 M81 game bridge.conf Shader v5 real paired Client Host DXVK
 on:
   push:
-    branches: [research/ipc3-m80-s1-v5-live-host]
+    branches: [research/ipc3-m81-shader-v5-config-field]
     paths:
+      - 'scripts/prepare_m81_shader_config.py'
+      - 'experiments/ipc-3.0/core/m81_config_policy.h'
+      - 'experiments/ipc-3.0/core/m81_shader_runtime_config.h'
+      - 'tests/ipc-3.0/test_m81_config_policy.cpp'
       - 'scripts/prepare_m80_s1_native_wire.py'
       - 'scripts/prepare_m80_s1_host_v5.py'
       - 'experiments/ipc-3.0/core/m80_native_shader_wire.h'
@@ -48,7 +52,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - '.github/workflows/ipc-3-m78-steam-bridgeconf-real.yml'
   pull_request:
-    branches: [research/ipc3-m79-oom-recovery-field]
+    branches: [research/ipc3-m80-s1-v5-live-host]
   workflow_dispatch:
     inputs:
       c70_three_rounds:
@@ -67,7 +71,7 @@ permissions:
 # M80 Host/Client code changes MUST NOT recompile unchanged DXVK every run.
 # Exact previously compiled M79 DLL is SHA-verified; full rebuild is opt-in.
 concurrency:
-  group: ipc3-m78-bridgeconf-real-${{ github.ref }}
+  group: ipc3-m81-shader-conf-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   actual-paired-x86-x64-host-buffer-upload:
@@ -339,6 +343,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M80 real native variable-length Float4 client wire + scalar fallback source identity failed' }
           python ldb/scripts/prepare_m80_s1_host_v5.py
           if ($LASTEXITCODE -ne 0) { throw 'M80 genuine x64 Host V5 resource-ID snapshot and receiver route source identity failed' }
+          python ldb/scripts/prepare_m81_shader_config.py
+          if ($LASTEXITCODE -ne 0) { throw 'M81 source locked game bridge.conf shader v5 Client and Host opt in failed' }
           python ldb/scripts/prepare_s2_fr3_real_client.py
           if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 Client source overlay failed' }
           python ldb/scripts/prepare_m78_s3_host_readout.py
@@ -374,6 +380,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M80 strict variable-size wire negative controls fail compile' }
           & ./m80_native_wire.exe
           if ($LASTEXITCODE -ne 0) { throw 'M80 truncated/overflowed shader constant wire accepted' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m81_config_policy.exe ldb/tests/ipc-3.0/test_m81_config_policy.cpp
+          if ($LASTEXITCODE -ne 0) { throw 'M81 portable config policy compiler failed' }
+          & ./m81_config_policy.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M81 contradictory environment precedence negative controls failed' }
           python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py ldb/scripts/compare_c70_real_host_cost.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
@@ -466,11 +476,12 @@ jobs:
           Copy-Item ./m77-original-seven-mode-evidence.json ./m77-verified-game-candidate/measurement/M77-SEVEN-REAL-SESSIONS.json
           Copy-Item ./m80-nine-mode-attestation.json ./m77-verified-game-candidate/measurement/M80-NINE-TO-SEVEN-ATTESTATION.json
           Copy-Item ldb/docs/IPC-3.0-M80-FAST-VERIFICATION.md ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/docs/IPC-3.0-M81-CONFIGURED-SHADER-V5-FIELD.md ./m77-verified-game-candidate/measurement/
           # Repack as explicitly internal-only so standalone ZIP retains the limitations.
           Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M80-S1-V5-LIVE-HOST-RESEARCH-${{ github.run_id }}
+          name: M81-SHADER-V5-CONFIG-FIELD-RESEARCH-${{ github.run_id }}
           path: |
             m79-oom-guard-unified-RESEARCH.zip
             m77-verified-game-candidate/BUILD-INFO.json
@@ -484,7 +495,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: M80-S1-V5-LIVE-HOST-EVIDENCE-${{ github.run_id }}
+          name: M81-SHADER-V5-CONFIG-FIELD-EVIDENCE-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
             m77-original-seven-mode-evidence.json
