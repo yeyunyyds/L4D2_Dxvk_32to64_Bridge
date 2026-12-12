@@ -129,7 +129,7 @@ larger queue or extra batched-write scheme is nominated.
 
 [Real pinned-DXVK CI #48902031225](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48902031225)
 **PASS** for full DXVK compile, original C62 pixel test, stage overlay,
-and 4-process OFF/ON/ON/OFF eight? **24-cycle per process** full
+and 4-process OFF/ON/ON/OFF **24-cycle-per-process** full
 128x128 pixel parity. Raw artifact:
 `s3-ACTUAL-DXVK-V5-STAGE-PROFILE-NOT-GAME-48902031225`.
 
