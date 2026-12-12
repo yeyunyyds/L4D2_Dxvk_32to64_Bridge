@@ -233,6 +233,61 @@ def convert(original_csv,marker_json,out_csv,out_receipt,process_id,
     receipt.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
     return payload
 
+
+def verify_against_original(run,root):
+    """Bind a proposed M75 run to original raw CSV, display metric and digest."""
+    if run.get("capture_tool")!="PresentMon":
+        raise InvalidCapture("unsupported original collector provenance format")
+    for key in ("presentmon_raw_csv","presentmon_provenance","samples_csv"):
+        require(isinstance(run.get(key),str) and run[key].strip(),
+                "missing original display capture source: "+key)
+        part=Path(run[key])
+        require(not part.is_absolute() and ".." not in part.parts,
+                "untrusted capture source path: "+key)
+    raw=root/Path(run["presentmon_raw_csv"])
+    receipt=root/Path(run["presentmon_provenance"])
+    samples=root/Path(run["samples_csv"])
+    require(all(p.is_file() and p.stat().st_size>0
+                for p in (raw,receipt,samples)),
+            "missing original PresentMon CSV / receipt / converted display samples")
+    require(raw.stat().st_size<200_000_000 and
+            samples.stat().st_size<70_000_000 and
+            receipt.stat().st_size<50_000,
+            "unbounded actual original capture source")
+    obj=json.loads(receipt.read_text(encoding="utf-8"))
+    require(obj.get("schema")=="ldb.m75.presentmon-import.v1" and
+            obj.get("source_kind")=="original_presentmon_csv" and
+            obj.get("NOT_present_api_interval") is True and
+            obj.get("capture_source")=="presented_frame" and
+            obj.get("process_name")=="left4dead2.exe" and
+            obj.get("process_id")==run.get("client_pid") and
+            obj.get("capture_tool")=="PresentMon",
+            "not verified real-game display collector metadata")
+    require(obj.get("frame_metric") in FRAME_FIELDS and
+            obj.get("metric_semantics") in (
+                "displayed_screen_residency","display_change_interval"),
+            "PresentMon source is not a displayed interval")
+    require(obj.get("input_original_sha256")==sha(raw.read_bytes()) and
+            obj.get("output_m75_csv_sha256")==sha(samples.read_bytes()),
+            "raw collector or derived frame CSV SHA mismatch")
+    require(obj.get("sample_loss_reported_for_m75")==
+            run.get("sample_loss_reported"),
+            "collector loss report differs from M75 declared sample loss")
+    require(obj.get("etw_overflow_proven_zero") in (False,True),
+            "unknown ETW event-loss status")
+    return {
+        "raw_source_sha256":obj["input_original_sha256"],
+        "derived_display_sha256":obj["output_m75_csv_sha256"],
+        "captured_game_pid":obj["process_id"],
+        "display_metric":obj["frame_metric"],
+        "display_swapchain":obj["swapchain"],
+        "actual_collector_etw_zero_loss_verified":
+            obj["etw_overflow_proven_zero"],
+        "native_frame_id_nonmonotonic_events":
+            obj["native_frame_id_nonmonotonic_events"],
+        "undisplayed_original_rows":obj["known_undisplayed_rows"]
+    }
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--presentmon-csv",type=Path,required=True)
