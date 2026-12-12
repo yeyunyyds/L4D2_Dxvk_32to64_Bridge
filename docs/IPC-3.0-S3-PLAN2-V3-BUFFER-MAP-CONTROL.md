@@ -66,8 +66,7 @@ control ensures missing timestamps do not mean the probe never ran.
 `s3-buffer-stage-results.json`, `s3-mapping-parity.json`
 attached to the
 [S3 v3 actual DXVK workflow](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/workflows/ipc-3-s3-dxvk-stage-profile.yml).
-Status: **source implementation and CI submitted; actual dual-mode run not
-yet confirmed at this document version**.
+Status: **genuine public-DXVK dual-mode CI #48906089850 SUCCESS**. See verified results below.
 
 ## Interpretation and constraints
 
