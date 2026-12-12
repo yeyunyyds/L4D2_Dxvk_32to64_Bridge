@@ -86,7 +86,7 @@ uint32_t __cdecl LdbDxvkS3ReadStageStats(
     ldb_s3_stage::Snapshot* output,uint32_t outputBytes) {
   if(!output || outputBytes!=sizeof(ldb_s3_stage::Snapshot))return 0;
   *output=ldb_s3_stage::snapshot();
-  return output->version==2?1u:0u;
+  return output->version==3?1u:0u;
 }
 """
     d=once(original_dev,
@@ -144,6 +144,56 @@ uint32_t __cdecl LdbDxvkS3ReadStageStats(
   }
 
   HRESULT STDMETHODCALLTYPE D3D9DeviceEx::DrawPrimitive(""")
+    # Count real DXVK resource map modes, not guessed follow-up uploads.
+    # C62 wrapped C62UnlockBufferUnlocked reuses the public source body;
+    # the counters are within that body and only when a v5 Scope is active.
+    d=once(d,
+      """    if (pResource->DecrementLockCount() != 0)
+      return D3D_OK;
+
+    // Nothing else to do for directly mapped buffers.""",
+      """    if (pResource->DecrementLockCount() != 0)
+      return D3D_OK;
+
+    // S3 v3: original DXVK map-mode branch, no behavior change.
+    if(auto* s3=ldb_s3_stage::current()) {
+      if(pResource->GetMapMode()==D3D9_COMMON_BUFFER_MAP_MODE_BUFFER)
+        ++s3->buffer_mode_unlocks;
+      else
+        ++s3->nonbuffer_mode_unlocks;
+    }
+    // Nothing else to do for directly mapped buffers.""")
+    d=once(d,
+      """  HRESULT D3D9DeviceEx::FlushBuffer(
+        D3D9CommonBuffer*       pResource) {
+    // Wait until the amount of used staging memory""",
+      """  HRESULT D3D9DeviceEx::FlushBuffer(
+        D3D9CommonBuffer*       pResource) {
+    if(auto* s3=ldb_s3_stage::current())
+      ++s3->flush_buffer_calls;
+    // Wait until the amount of used staging memory""")
+    d=once(d,
+      """    D3D9BufferSlice slice = AllocStagingBuffer(range.max - range.min);
+    void* srcData = reinterpret_cast<uint8_t*>(srcSlice->mapPtr()) + range.min;
+    memcpy(slice.mapPtr, srcData, range.max - range.min);""",
+      """    D3D9BufferSlice slice = AllocStagingBuffer(range.max - range.min);
+    if(auto* s3=ldb_s3_stage::current()) {
+      ++s3->staging_alloc_calls;
+      s3->staging_alloc_bytes+=range.max-range.min;
+    }
+    void* srcData = reinterpret_cast<uint8_t*>(srcSlice->mapPtr()) + range.min;
+    memcpy(slice.mapPtr, srcData, range.max - range.min);
+    if(auto* s3=ldb_s3_stage::current()) {
+      ++s3->staging_copy_calls;
+      s3->staging_copy_bytes+=range.max-range.min;
+    }""")
+    d=once(d,
+      """    pResource->DirtyRange().Clear();
+    TrackBufferMappingBufferSequenceNumber(pResource);""",
+      """    if(auto* s3=ldb_s3_stage::current())
+      ++s3->staging_emit_cs_calls;
+    pResource->DirtyRange().Clear();
+    TrackBufferMappingBufferSequenceNumber(pResource);""")
     header=base/"s3_dxvk_stage_probe.h"
     if header.exists():raise RuntimeError("S3 repeated stage header overlay")
     shutil.copyfile(SRC/header.name,header)
