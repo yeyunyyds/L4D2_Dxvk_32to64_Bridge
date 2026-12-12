@@ -5,8 +5,9 @@
 `research/ipc3-s3-dxvk-staging`.
 **Scope:** independent genuine pinned public x64 DXVK + Lavapipe only.
 **Integration:** none; no shared Host/Client/protocol/v5 ABI changes.
-**State:** submitted to real CI, not yet accepted until all 14 size
-tests pass; retain original v4 ABBA proof as immutable baseline.
+**State:** all 14 real x64 DXVK/Lavapipe size sessions **PASS**
+[#48911593372](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48911593372),
+actual tested source SHA `f3b43ff3ced318ca585a29571c78513f475a3c7c`.
 
 ## What v4 established — and did not establish
 
@@ -124,3 +125,76 @@ end-of-session read-only receipt and correlate externally with
 M77 Host route and S4 genuine presented-frame long frames.
 Reject any observer that changes routing or adds per-Draw logs.
 Do not mistake synthetic histogram CI for real game throughput.
+
+
+## Completed actual-source DXVK v5 results · same bytes, variable VB size
+
+[Full pinned genuine x64 DXVK CI #48911593372](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48911593372)
+**SUCCESS** on tested SHA
+`f3b43ff3ced318ca585a29571c78513f475a3c7c`.
+It passed real MSVC compilation, original C62 v3/v5 compatibility and
+Vulkan pixel regression, original 48-MiB OFF/ON/ON/OFF ABBA
+correctness, then **14 fresh full 128×128 pixel sessions** (one
+ascending and one descending sequence). All original VB/IB pixels and
+the large dynamic vertex triangle had exact hash
+`68af1b8b6b256d8f`. No forced `ExecuteFlush(false)` occurred.
+No GPU fence was skipped or any allocation threshold changed.
+
+| Actual VB capacity (MiB) | Accounted 4×DISCARD (MiB) | Soft `ConsiderFlush` both orders | `waitForFence` both orders | Median actual fence-wait wall (ms) |
+|---:|---:|---:|---:|---:|
+| 1 | 4 | 0 / 0 | 0 / 0 | 0 |
+| 4 | 16 | 0 / 0 | 0 / 0 | 0 |
+| 8 | 32 | 1 / 1 | 0 / 0 | 0 |
+| 16 | 64 | 2 / 2 | 0 / 0 | 0 |
+| 24 | 96 | 2 / 2 | **1 / 1** | **0.0481** |
+| 32 | 128 | 4 / 4 | **2 / 2** | **0.0696** |
+| 48 | 192 | 4 / 4 | **3 / 3** | **0.11395** |
+
+**Primary result:** the same **240 input bytes** across four original
+v5 DISCARD calls caused a reproducible *change in original downstream
+synchronization behavior* when buffer capacity changed. The first
+measured soft flush occurred at **8 MiB × 4 = 32 MiB** of whole-buffer
+accounting, and the first measured GPU fence wait occurred at
+**24 MiB × 4 = 96 MiB**, consistent with the pinned original x64
+DXVK's 30-MiB / 90-MiB throttling guards.
+
+**Strict scope:** these are the first observed events for **this
+fixed four-DISCARD, fresh-process, software-Vulkan test**, not
+universal per-buffer-size thresholds. Actual branches depend on
+`m_stagingMemorySignaled`, already submitted GPU work and driver
+scheduling. The 48-MiB condition's two observed aggregate fence waits
+were about 0.1022/0.1257 ms; compare these as actual CPU-visible
+waitForFence QPC on Lavapipe, not completed GPU execution or game
+presented-frame P99. Even a 48-MiB buffer and three fence calls
+represent only about **0.114 ms** cumulative waiting here. We cannot
+derive the in-game 28-FPS bottleneck from this result.
+
+Unmeasured remain: actual game VB/IB DESC sizes and DISCARD rates,
+the fraction that uses C62 v5, the Host consumer queue delay,
+Vulkan fence waits on the user's hardware GPU, presented frames,
+P99, 50-ms long-frame count, and x86 VA. **All null.**
+
+Raw CI artifact: `s3-REAL-DXVK-DISCARD-FENCE-NOT-GAME-48911593372`;
+contains actual `s3-discard-size-sweep.json`,
+`s3-discard-throttle-results.json` and overlay manifest.
+
+### Decision and M/S4 handoff
+
+Maintain original allocation budgets and waits. This is a
+**positive mechanism test, not a performance optimization**.
+The next admissible real-game evidence is a bounded
+end-of-session histogram of **original x64 DXVK effective
+DEFAULT+DYNAMIC+D3DLOCK_DISCARD buffer `desc.Size`**
+under the exact M77 host route, with the existing real
+`waitForFence` calls and QPC durations attributed to those
+size buckets, while S4 collects hardware-presented frame
+times on the same tested matched package.
+
+The S3 independent eight-bin C++ helper is separately
+contract-tested; it is not itself proof of integrated real
+DXVK or gameplay telemetry. M owns any shared Host/game
+instrumentation; source-only S3 alternatives remain default OFF.
+If game data show no large dynamic DISCARD pressure, archive
+this path; if they show correlated waits and long frames, propose
+one safe bounded mitigation and retest ordinary-scene x86 VA,
+timing, Reset and original pixel behavior.
