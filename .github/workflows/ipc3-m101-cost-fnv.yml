@@ -17,6 +17,12 @@ jobs:
         arch: [x86, x64]
     steps:
       - uses: actions/checkout@v4
+      - name: Source-lock canonical old Writer directly from M-approved S2 source
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin 44d7356d98e5e92e24b372b8bfe3e10f67bd67c3
+          git show 44d7356d98e5e92e24b372b8bfe3e10f67bd67c3:experiments/ipc-3.0/direct-span/m101_direct_writer.h > experiments/ipc-3.0/direct-span/m101_original_writer.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m101_original_writer.h)" = "7f19b983a0332e611199b60f849703bcc5d275d2"
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
@@ -43,6 +49,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Source-lock canonical old Writer directly from M-approved S2 source
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin 44d7356d98e5e92e24b372b8bfe3e10f67bd67c3
+          git show 44d7356d98e5e92e24b372b8bfe3e10f67bd67c3:experiments/ipc-3.0/direct-span/m101_direct_writer.h > experiments/ipc-3.0/direct-span/m101_original_writer.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m101_original_writer.h)" = "7f19b983a0332e611199b60f849703bcc5d275d2"
       - name: Build strict x64 GCC
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
