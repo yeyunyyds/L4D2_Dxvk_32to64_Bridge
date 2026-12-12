@@ -39,6 +39,13 @@ M74_FILES=("src/util/ipc_full/c61_bridge_receiver_contract.h",
 M75_FILES=("src/util/ipc_full/m75_host_route_counters.h",)
 M78_PROFILE_FILES=("src/util/ipc_full/m78_profile_logic.h",
                    "src/util/ipc_full/m78_field_profile.h",)
+M78_S2_FR3_FILES=("src/util/ipc_full/c49_shader_overlap.h",
+                 "src/util/ipc_full/s2_client_publication_audit.h",
+                 "src/util/ipc_full/s2_client_capture_ring.h",
+                 "src/util/ipc_full/s2_fr3_live_hooks.h",)
+M78_S3_FILES=("src/util/ipc_full/m78_s3_host_readout.h",
+              "src/util/ipc_full/s3_dxvk_discard_throttle_probe.h",
+              "src/util/ipc_full/s3_dxvk_discard_size_bins.h",)
 # C63 is opt-in, source-shared upload queue and versioned v5 Host-only ABI.
 C63_FILES=("src/util/ipc_full/c62_upload_receiver.h",
            "src/util/ipc_full/c63_host_upload_queue.h",)
@@ -60,6 +67,7 @@ def main():
     extra+=tuple(x for x in M74_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M75_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M78_PROFILE_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in M78_S2_FR3_FILES+M78_S3_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C66_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C68_FILES if (BRIDGE/x).is_file())
@@ -119,6 +127,9 @@ def main():
     receipt["m78_config_mode_source_locked"]=all((BRIDGE/x).is_file() for x in M78_PROFILE_FILES)
     receipt["m78_config_profile_default"]="legacy-env"
     receipt["m78_config_profiles_supported"]=["A","B","C"] if receipt["m78_config_mode_source_locked"] else []
+    receipt["m78_s2_fr3_source_headers_present"]=all((BRIDGE/x).is_file() for x in M78_S2_FR3_FILES)
+    receipt["m78_s2_fr3_x86_only_compile_required"]=receipt["m78_s2_fr3_source_headers_present"]
+    receipt["m78_s3_host_source_headers_present"]=all((BRIDGE/x).is_file() for x in M78_S3_FILES)
     out=ROOT/"work/ipc-full-build.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
