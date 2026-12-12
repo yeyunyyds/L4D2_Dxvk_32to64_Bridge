@@ -190,7 +190,7 @@ static void exactOnlySourceCounters() {
         exact.existingClientSkipped==10000&&
         exact.originalByOp[size_t(Op::Texture)]==110000&&
         exact.existingSkippedByOp[size_t(Op::Texture)]==10000&&
-        exact.originalByOp[size_t(Op::PSFloat)]==0,
+        exact.originalByOp[size_t(Op::PSFloat)]==0 &&
         exact.measuredWireBytes==knownWireCount*16 &&
         exact.wireMeasured==knownWireCount &&
         exact.wireUnknown==N-knownWireCount &&
