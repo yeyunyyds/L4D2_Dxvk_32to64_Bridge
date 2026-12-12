@@ -31,7 +31,7 @@ def main():
         raise RuntimeError("M103 requires unique M-approved M100 wire header SHA")
     dest=dxvk/"src/d3d9"
     if not (dest/"s1_v5_shader_receiver.cpp").is_file() or not (
-              dest/"c62_dxvk_buffer_uploads.cpp").is_file():
+              dest/"c62_dxvk_buffer_upload_receiver.cpp").is_file():
         raise RuntimeError("M103 requires S1 verified original v5+C62 overlay")
     if (dest/"m103_dxvk_receiver.cpp").exists():
         raise RuntimeError("M103 duplicate overlay not allowed")
