@@ -1,0 +1,47 @@
+name: IPC3 S1 2.0 offline continuity evidence
+on:
+  push:
+    branches: [research/ipc3-s1-render-coverage]
+    paths:
+      - 'scripts/s1_direct_coverage.py'
+      - 'scripts/s1_review_local_dxvk_cost.py'
+      - 'tests/ipc-3.0/dxvk-direct/s1_local_cost_review.py'
+      - 'tests/ipc-3.0/dxvk-direct/s1_coverage_probe.py'
+      - '.github/workflows/ipc-3-s1-coverage.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  s1-continuity-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate S1 opcode-continuity and missing-data invariants
+        run: python tests/ipc-3.0/dxvk-direct/s1_coverage_probe.py
+      - name: Validate strict isolated x64 local cost receipts (synthetic parser tests)
+        run: python tests/ipc-3.0/dxvk-direct/s1_local_cost_review.py
+      - name: Exercise offline CLI and preserve sample report, not game data
+        shell: bash
+        run: |
+          printf '%s\n' '{"seq":1,"frame":0,"device":"fixture","opcode":113}' '{"seq":2,"frame":0,"device":"fixture","opcode":142}' '{"seq":3,"frame":0,"device":"fixture","opcode":157}' '{"seq":4,"frame":0,"device":"fixture","opcode":130}' > s1-synthetic-trace.jsonl
+          python scripts/s1_direct_coverage.py --input s1-synthetic-trace.jsonl --output s1-synthetic-coverage.json
+          python - <<'PY'
+          import json
+          with open("s1-synthetic-coverage.json",encoding="utf-8") as f:
+              report=json.load(f)
+          assert report["profiles"]["s1-v5"]["run_record_length"]["max"]==4
+          assert report["profiles"]["v4"]["opcode_eligible_records"]==2
+          assert report["observed_draw_route_coverage"]["direct_draw_share"] is None
+          assert report["profiles"]["s1-v5"]["measured_frametime_saved_ns"] is None
+          print("S1_V2_OFFLINE_COVERAGE_CLI_NULL_SAFE_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1-continuity-synthetic-fixture-not-game-evidence
+          path: |
+            s1-synthetic-trace.jsonl
+            s1-synthetic-coverage.json
