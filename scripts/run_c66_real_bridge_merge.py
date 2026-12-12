@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from audit_m73_routes import analyze as audit_m73_routes
+from audit_m75_summary import analyze as audit_m75_summary
 
 PIXEL = re.compile(
     r"C64_REAL_BRIDGE_DYNAMIC_UPLOAD_PIXEL_PASS cycle=(\d+) indexed=([01]) uploads=(\d+) "
@@ -43,12 +44,22 @@ def main():
     ap.add_argument("--with-m71",action="store_true",
                     help="Add one real x86/x64 v3 resource Draw plus v5 buffer upload "
                          "mode in the SAME Host session, with strict pre/post Reset proof")
+    ap.add_argument("--with-m75",action="store_true",
+                    help="Require one real bounded Host shutdown Draw/Reset summary "
+                         "and exact eight route-record counts per five-mode fixture")
+    ap.add_argument("--m75-minimal",action="store_true",
+                    help="With --with-m75: observer off still emits minimal route "
+                         "counters with no expanded UID fields")
     ap.add_argument("--with-m73",action="store_true",
                     help="Audit exact real x64 Host scalar Draw handler vs completed "
                          "resource-bound v3 receiver routing on both sides of Reset")
     ap.add_argument("--reverse-order",action="store_true",
                     help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
+    if args.with_m75 and not (args.with_m71 and args.with_m73 and args.with_c68):
+        raise RuntimeError("M75 requires actual M71/M72/M73 paired five-mode proof")
+    if args.m75_minimal and not args.with_m75:
+        raise RuntimeError("M75 minimal off requires --with-m75")
     files = {key: getattr(args,key).resolve() for key in
              ("client", "bridge", "host", "dxvk", "config")}
     if not all(p.is_file() for p in files.values()):
@@ -96,6 +107,7 @@ def main():
                    LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
                    LDB_M71_HOST_PROOF="1" if direct_draw else "0",
                    LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
+                   LDB_M75_SUMMARY="0" if args.m75_minimal else ("1" if args.with_m75 else "0"),
                    LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
@@ -186,6 +198,27 @@ def main():
                       " pre_scalar="+str(route["pre_reset"]["scalar_draw_handlers"])+
                       " post_direct="+str(route["post_reset"]["direct_v3_resource_draws"])+
                       " post_scalar="+str(route["post_reset"]["scalar_draw_handlers"]),
+                      flush=True)
+            if args.with_m75:
+                summary = audit_m75_summary(
+                    host_text,direct_expected=direct_draw,
+                    expanded=not args.m75_minimal)
+                row["m75_host_summary"] = summary
+                if args.with_m73:
+                    direct_count=(route["pre_reset"]["direct_v3_resource_draws"]+
+                                  route["post_reset"]["direct_v3_resource_draws"])
+                    scalar_count=(route["pre_reset"]["scalar_draw_handlers"]+
+                                  route["post_reset"]["scalar_draw_handlers"])
+                    if (summary["direct"],summary["native_scalar"]+
+                        summary["generic_scalar"]) != (direct_count,scalar_count):
+                        raise RuntimeError("M75 bounded final Host route differs "
+                                           "from independently logged real M73 path")
+                print("M75_ACTUAL_HOST_EXECUTED_DRAW_SESSION mode="+mode+
+                      " direct="+str(summary["direct"])+
+                      " native_scalar="+str(summary["native_scalar"])+
+                      " generic_scalar="+str(summary["generic_scalar"])+
+                      " resets="+str(summary["reset_count"])+
+                      " uid_anomalies="+str(summary["duplicate_uid_count"]),
                       flush=True)
             row["direct_pre_reset"]=DIRECT in host_text
             row["direct_post_reset"]=POST_RESET in host_text
@@ -401,6 +434,9 @@ def main():
               flush=True)
     if args.with_m73:
         print("M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
+              flush=True)
+    if args.with_m75:
+        print("M75_ACTUAL_X86_X64_HOST_BOUNDED_SINGLE_SESSION_DRAW_ROUTE_RESET_PASS",
               flush=True)
     if args.diagnostic_scheduling:
         print("C66_REAL_BRIDGE_SCHEDULER_TOLERANT_UPLOAD_RESET_PARITY_PASS "
