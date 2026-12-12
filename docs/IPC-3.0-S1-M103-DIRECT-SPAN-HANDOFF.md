@@ -17,11 +17,54 @@
 
 ## Actual native receiver handoff
 
-`experiments/ipc-3.0/direct-span/m103_dxvk_receiver.cpp` is compiled into the real customized official DXVK `d3d9.dll`. The original `m100_contract.h::decodeOnce` scans and validates all 6–64 record headers/payloads/checksum exactly once, caches one bounded `DecodedBatch`, then S1 asks the injected **S3 read-only registry** to Resolve+Pin each referred native x64 COM resource. S1 independently checks real COM kind and owning device before any D3D9 setter/Draw; all pins and QI refs are released at synchronous return. No Host record body scan, Host snapshot or Host command-by-command scalar replay is present in this module.
+`experiments/ipc-3.0/direct-span/m103_dxvk_receiver.cpp` is compiled into the real customized official DXVK `d3d9.dll`. The original `m100_contract.h::decodeOnce` scans and validates all 1–64 record headers/payloads/checksum exactly once, caches one bounded `DecodedBatch`, then S1 asks the injected **S3 read-only registry** to Resolve+Pin each referred native x64 COM resource. S1 independently checks real COM kind and owning device before any D3D9 setter/Draw; all pins and QI refs are released at synchronous return. No Host record body scan, Host snapshot or Host command-by-command scalar replay is present in this module.
 
 The DXVK-local apply pass reads cached descriptions and issues state/Draw to the **same actual DXVK device** in wire order. This first implementation still calls DXVK's own D3D9 setters/Draw once per original command; it is **not** a proven one-lock private GPU fastpath or zero front-end work. Do not portray local COM calls as completely eliminated DXVK replay cost. There is no cross-call resource cache, local shadow client state, or hidden v5-to-v4 transcoding.
 
-S3-M102 is the sole owner of the actual persistent token map. Until its source and true lifecycle tests are linked by M105, the fixture uses a deliberately read-only local fake registry callback returning **real** x64 D3D9 objects with one strong AddRef per token. The callback ABI is a DXVK-local adapter, not part of the M100 v1 wire and it cannot serialize pointers to x86. M owns integration and actual Win32 shared slot Interlocked CAS; the fixture does NOT establish cross-process memory ordering, block reuse, GPU retirement, or gameplay safety.
+## M105 verified entry for the ordered consumer
+
+The original V1 Query/Submit remains available for the original standalone test.
+For integration, load the symbol named by `ldb_s1m103::VerifiedExport`
+from the same source-verified x64 DLL. Its type is checked at compile time
+against `ldb_m105::ConsumeBorrowedFn`. Fail negotiation if this export is
+missing. Legacy Submit does not check the queue's UID evidence.
+
+1. Keep the original M105 `deliverHead` gate. Bind a
+   `ldb_s1m103::VerifiedContext` to the authoritative Host device and key.
+   Supply the actual three-party handshake, output storage and record capacity.
+   Keep the context, results and resource callbacks alive for the synchronous
+   call. Do not share mutable output across simultaneous calls.
+2. Set `Receiver.context` to that context and `Receiver.consumeBorrowed`
+   to the verified export. Provide all three read-only ResourceApi callbacks.
+   The returned hostLocalObject must be an IUnknown interface pointer.
+   Preserve its pin cookie until release. M retains grant ownership and ACK.
+3. The verified entry checks the entire device key, fingerprint and exact
+   capability masks. After a single M100 decode it checks each cached UID at
+   `firstSequence + i` using the original queue oracle. A monotone UID cannot
+   substitute for this evidence. No resource lookup runs before all UIDs pass.
+4. Bindings are pinned before apply. The device identity check uses COM
+   identity and the registered Host device ID. Scoped release covers failures,
+   including a successful acquire that returned a mismatched owner.
+
+The imported M105 seam is byte-identical to commit
+`868543e51635a5b862f6840f1847dc9a719edc3f`. The overlay checks both
+M105 and the M100 handoff header against pinned SHA-256 after CRLF normalization.
+The fixture links S3 M102 at `f61d1dba0f1ff328d1d00a67d5309e069dd9ceb3`
+using the original registry and strong COM ownership. It supplies six
+known ordinal–UID pairs locally. The original V1 test still uses its
+standalone callback provider. Neither fixture replaces the actual Host.
+
+### Reading the diagnostic output
+
+Leave `VerifiedContext.costs` null for normal use. The instrumented sample
+reports thread cycles for the decode including FNV, UID checks, M102 pin,
+COM checks, apply and release. These are single-call diagnostic intervals
+with clock overhead. The separate hash-only loop reads the fixture body
+outside the receiver. It cannot isolate the exact in-decoder FNV cost.
+Storage counts are bounded array sizes, not allocated bytes per Draw.
+The preflight reads the original bodies, the pin pass rereads resource tokens,
+and apply rereads parameters and copies each constant range to aligned storage.
+The shader constants are not a second serialization of the block.
 
 ## Exact acceptance and limitations
 
@@ -37,6 +80,6 @@ Any failure before applying record 0 returns `PreflightRejectedNoEffects`. Durin
 - Builds a real modified official 2.6.1 DXVK `d3d9.dll` after the established S1 v3/v4/v5/C62/M79 chain, then adds **only** M103.
 - Generates the native M100 golden and rejects a SHA mismatch before GPU tests.
 - Runs `s1_m103_real.exe <built-dxvk-dll> m100-native-golden.bin` followed by existing independent S1 ABI, raster, Shader-v5 StateBlock/Reset and C62/M79.
-- If this passes, still requires future M103 input-churn, M103 lifecycle/Reset, S3 actual registered/pinned identity and same-binary direct-span CPU baseline/pairs before M105 integration. M105 must further establish original Client-to-Host CAS handoff and 0 Host per-record replay.
+- The verified fixture changes the registered texture, checks changed pixels against scalar output, rejects the old token, and resets the registry. A registry reset does not establish D3D9 device Reset behavior. M103-specific device Reset, StateBlock and paired CPU trials remain separate gates. M105 must further establish original Client-to-Host CAS handoff and 0 Host per-record replay.
 
 **Do not merge to M90/M99/stable/main; no separate user game install.**
