@@ -83,18 +83,24 @@ static const bool gM73RouteProof=[] {
 #endif"""
         updated = once(updated, seam, replacement)
 
-    # C53/M71 emits success-only C54 markers after the typed receiver has
-    # accepted and executed the complete prefix. Count exclusively there.
+    # M79: the DXVK receiver may execute TWO Draws from one Native
+    # prefix. The old marker was once per prefix, hence M73 would falsely
+    # report 3/4 despite M75 confirming all eight Draw UID executions.
+    # Count at the actual post-submit UID acknowledgement for each Draw.
+    # This is still diagnostic-only: M73 logging is OFF in timed captures.
+    marker = """          const auto* body=blockBytes+cursor+sizeof(h);
+          const auto command=static_cast<Commands::D3D9Command>(h.opcode);"""
     updated = once(
-        updated,
-        """      if(c51>0) {
-        // M71:""",
-        """      if(c51>0) {
-        if(gM73RouteProof && c54BoundResources)
-          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
-            ? "M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED"
-            : "M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED");
-        // M71:""",
+        updated, marker,
+        marker + """
+#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+          if(gM73RouteProof && c54BoundResources &&
+             (command==Commands::IDirect3DDevice9Ex_DrawPrimitive ||
+              command==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive))
+            Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+              ? "M73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED"
+              : "M73_DIRECT_ROUTE_PRE_RESET_RESOURCE_DRAW_ACCEPTED");
+#endif""",
     )
 
     target.write_text(updated, encoding="utf-8", newline="\n")

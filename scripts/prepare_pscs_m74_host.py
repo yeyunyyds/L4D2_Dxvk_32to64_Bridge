@@ -190,15 +190,22 @@ def main():
     amend(server,
           "if(c55Receipt && c54BoundResources &&",
           "if(c55Receipt && c54BoundResources && !m74BoundTexture &&")
+    # M79: this is one confirmed Draw record, not a Native batch.
+    # Two texture Draws may legally coalesce into one v4 receiver prefix;
+    # a once-per-prefix marker undercounts executed Draws.
     amend(server,
-          """      if(c51>0) {
-        if(gM73RouteProof""",
-          """      if(c51>0) {
-        if(m74BoundTexture)
-          Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
-            ? "M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED"
-            : "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED");
-        if(gM73RouteProof""")
+          """          const auto* body=blockBytes+cursor+sizeof(h);
+          const auto command=static_cast<Commands::D3D9Command>(h.opcode);""",
+          """          const auto* body=blockBytes+cursor+sizeof(h);
+          const auto command=static_cast<Commands::D3D9Command>(h.opcode);
+#if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
+          if(m74BoundTexture &&
+             (command==Commands::IDirect3DDevice9Ex_DrawPrimitive ||
+              command==Commands::IDirect3DDevice9Ex_DrawIndexedPrimitive))
+            Logger::info(gC55RealHostResetSeen.load(std::memory_order_acquire)
+              ? "M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED"
+              : "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED");
+#endif""")
 
     h=UTIL / "ipc_full/c74_host_texture_snapshot.h"
     contract=UTIL / "ipc_full/c61_bridge_receiver_contract.h"
