@@ -240,10 +240,18 @@ def analyze(lines,source=None):
         frames.add(group)
         opcode=item["opcode"]
         valid,payload_reason,payload_known=payload_status(item)
+        route=item.get("route")
+        # An observed direct receipt cannot belong to a primitive this
+        # receiver never implements, or follow a known failed preflight.
+        # Reject inconsistent real route evidence instead of reporting
+        # an apparently favorable but impossible direct-share statistic.
+        if route=="direct" and (opcode not in DIRECT_DRAW_OPS or valid is False):
+            raise ValueError(
+                f"line {number}: direct route incompatible with "
+                "opcode or known failed preflight")
         for p in profiles.values():
             p.accept(opcode,valid,payload_reason,payload_known)
         seen+=1
-        route=item.get("route")
         if opcode in DRAW_OPS:
             observed_draws+=1
             if route is not None:
@@ -292,6 +300,7 @@ def analyze(lines,source=None):
             "Wall samples are not summed: Host, Client and GPU work can overlap.",
             "128-record length flags indicate batch-boundary risk, not guaranteed fallback.",
             "Actual Draw denominator includes unsupported D3D9 DrawUP and Patch opcodes 131/132/163/164.",
+            "Contradictory direct-route labels on unsupported/failed commands reject the entire report.",
             "Input is an offline capture; no per-Draw profiling is enabled by this tool."
         ]
     }
