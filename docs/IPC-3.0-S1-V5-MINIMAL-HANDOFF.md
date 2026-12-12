@@ -5,7 +5,7 @@
 **Owner:** S1 research branch `research/ipc3-s1-render-coverage`.
 **Status:** isolated live x64 DXVK+Lavapipe semantics **proven**,
 paired x86 Client / x64 Host consumption **NOT proven**, game performance
-**unmeasured**. This is a **review/handoff**, not a merge request or release.
+**unmeasured**. This is a **draft-only review/handoff** in PR #32, not a merge authorization or release.
 
 ## Validated receiver
 
@@ -34,7 +34,10 @@ paired x86 Client / x64 Host consumption **NOT proven**, game performance
   validated before the first native mutation.
 - Preflight rejects the entire batch on malformed record count,
   alignment, payload length/range, object ID, wrong resource kind,
-  duplicates, unknown opcode or stale device. It reports `executed=0`
+  duplicate `(resource ID, type)` sidecars, unknown opcode or stale device.
+  **Important: this receiver does not itself enforce global UID uniqueness
+  or monotonicity across native batches; M must enforce UID/exclusive
+  execution at its shared Host route boundary.** It reports `executed=0`
   when rejecting before any mutation. A partially executed/unknown
   batch must **never be scalar-replayed**. Preserve original UIDs
   and each HRESULT in order. The receiver runs its internal setters and
@@ -56,10 +59,18 @@ paired x86 Client / x64 Host consumption **NOT proven**, game performance
   c5 last-write-wins with c18 preserved in all 4; original v4 texture
   tests remain green. Source SHA `e9174aef0ac0f8b079c8beca6ac96fc01f07ebb7`
   (the tested behavior originated in `505c01c8`).
-- Additional S1 real x64 DXVK `StateBlock Capture/Apply`, same-device
-  Reset, two Draws/one native submit, and multiple simultaneous
-  texture stages are being tested independently.
-  These are **not accepted** solely on source compilation.
+- [S1 exact-head pinned real DXVK #48906685148](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906685148)
+  **SUCCESS**, source `40f128c301b4c342267da193f83780292746285c`:
+  v4 dual Stage0/1 textured raster (4/4 hash `1730555fb39daa51`);
+  v5 two Draws in one native submit with changing shader float constants;
+  StateBlock Capture/Apply then native Draw without resending constants;
+  actual same-device D3D9 Reset with resource-recreated follow-on Draw;
+  v5 single-submit *combined* real UV texture, nonnull VS/PS, VS c5 and
+  PS c2, VB/IB and Draw (4/4 colored=5253,
+  hash `a766cb1e2b3e914d`), including texture/PS constant negative
+  controls. These exact tested x64 semantics are accepted in isolation.
+  They do not establish x86 Client/x64 Host integration, FPS gain or a
+  real device-loss path.
 
 ## Minimal M opt-in and barriers (proposal only)
 
