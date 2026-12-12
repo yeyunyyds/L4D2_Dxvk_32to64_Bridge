@@ -153,7 +153,7 @@ class WindowsM79OfflineEvidence(unittest.TestCase):
     def test_windows_event_wrong_type_refused(self):
         xml=b'''<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
         <System><EventID>2000</EventID></System></Event>'''
-        with self.assertRaisesRegex(m.InvalidHangEvidence,"1000/1001"):
+        with self.assertRaisesRegex(m.InvalidHangEvidence,"crash/hang event"):
             m.triage(make_wer(),event_xml=xml)
 
     def test_valid_original_synthetic_m79_archive_does_not_imply_wer_cause(self):
