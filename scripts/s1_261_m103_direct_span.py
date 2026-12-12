@@ -51,7 +51,7 @@ def main():
     after=original.replace(anchor,anchor+"\n  'm103_dxvk_receiver.cpp',",1)
     changed={}
     for name in ("m100_contract.h","m103_dxvk_receiver.h",
-                 "m103_dxvk_receiver.cpp"):
+                 "m105_dxvk_uid_v2.h","m103_dxvk_receiver.cpp"):
         path=src/name
         if not path.is_file():raise RuntimeError("M103 required source absent "+name)
         if name=="m100_contract.h":
@@ -67,7 +67,8 @@ def main():
              "runtime_default_enabled":False,
              "new_wire_opcode_count":0,"m100_abi_modified":False,
              "host_client_modified":False,
-             "real_dxvk_build_and_pixel_required":True,"files":changed}
+             "real_dxvk_build_and_pixel_required":True,
+             "m105_private_uid_v2_required":True,"files":changed}
     o.manifest.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
     print("S1_M103_OFFICIAL261_M100_PINNED_SOURCE_OVERLAY_PASS")
 
