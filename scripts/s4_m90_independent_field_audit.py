@@ -300,8 +300,17 @@ def inspect_game_host(host_bytes,actual_profile):
     intended="A" if actual_profile=="A" else "C"
     demand(profile.get("config_profile")==intended and
            profile.get("invalid_config") is False and
-           profile.get("requested_from_bridge_conf") is True,
+           profile.get("requested_from_bridge_conf") is True and
+           profile.get("c51_direct")== (intended=="C") and
+           profile.get("m74_texture_v4")== (intended=="C"),
            "real game config intent contradicted by actual Host")
+    shader_rows=re.findall(
+       r"\bM81_SHADER_CONFIG_SESSION\s+source=(\S+)\s+enabled=([01])\s+invalid=([01])",
+       text)
+    demand(len(shader_rows)==1 and shader_rows[0][0]=="bridge.conf" and
+           shader_rows[0][2]=="0" and
+           (shader_rows[0][1]=="1")==(actual_profile=="C-Shader-v5"),
+           "original game Shader v5 config contradicts isolated A/C-v4 experiment")
     direct=m75["direct"]
     scalar=m75["native_scalar"]+m75["generic_scalar"]
     demand((direct==0 if intended=="A" else direct>0),
