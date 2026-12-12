@@ -1,0 +1,40 @@
+name: IPC3 M78 S3 loaded DXVK raw Host shutdown evidence strict contracts
+on:
+  push:
+    branches: [research/ipc3-m78-s3-real-dxvk-hist-paired]
+    paths:
+      - 'scripts/audit_m78_s3_raw_host.py'
+      - 'tests/test_m78_s3_raw_host.py'
+      - 'scripts/prepare_m78_s3_host_readout.py'
+      - 'experiments/ipc-3.0/dxvk-direct/m78_s3_host_readout.h'
+      - '.github/workflows/ipc-3-m78-s3-shutdown-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-parser:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S3 raw Host original M75 identity and real DXVK wait histogram fail closed
+        shell: bash
+        run: |
+          python -m py_compile scripts/prepare_m78_s3_host_readout.py scripts/audit_m78_s3_raw_host.py
+          python -m unittest discover -s tests -v -p 'test_m78_s3_raw_host.py'
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('scripts/prepare_m78_s3_host_readout.py').read_text()
+          h=Path('experiments/ipc-3.0/dxvk-direct/m78_s3_host_readout.h').read_text()
+          assert 'M75_ROUTE_SESSION ' in s and 'M78_S3_DXVK_SESSION ' in s
+          assert 'GetProcAddress(actualLoadedDxvk' in h
+          assert 'return o.str()' in h
+          assert 'LdbDxvkS3DiscardSizeHistogramV1' in h
+          print('M78_S3_SOURCE_LOCKED_ACTUAL_HOST_SHUTDOWN_READOUT_CONTRACT_PASS')
+          PY
