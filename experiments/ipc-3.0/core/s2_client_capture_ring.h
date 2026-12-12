@@ -149,7 +149,8 @@ public:
   size_t drainWith(PublicationAudit& model,Observer&& observe,
                    size_t budget=Capacity) {
     const uint64_t observed=dropped_.load(std::memory_order_acquire);
-    if(observed!=seenDropped_) {
+    const bool newLossAtStart=observed!=seenDropped_;
+    if(newLossAtStart) {
       model.localBarrier(Fence::Capacity);
       seenDropped_=observed;
     }
@@ -179,6 +180,12 @@ public:
     if(latest!=seenDropped_) {
       model.localBarrier(Fence::Capacity);
       seenDropped_=latest;
+    }else if(newLossAtStart && count) {
+      // A full ring may have dropped the *last* Draw/Reset after every
+      // accepted record. Do not leave a pre-drop candidate window live.
+      // This is intentionally conservative; lost samples are not valid
+      // quantitative evidence even when accepted records are replayed.
+      model.localBarrier(Fence::Capacity);
     }
     return count;
   }
