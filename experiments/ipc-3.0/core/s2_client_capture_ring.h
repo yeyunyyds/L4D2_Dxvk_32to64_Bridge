@@ -47,6 +47,21 @@ class CaptureRing {
   uint32_t frame_=0,resetEpoch_=0;
   std::atomic<uint64_t> dropped_{0};
   std::atomic<uint64_t> highWater_{0};
+  // Writer-owned counters are updated BEFORE lossy diagnostic enqueue.
+  // The original writer mutex is the only synchronization mechanism.
+  // They therefore remain exact even if the detailed event ring is full.
+public:
+  struct ExactCounters {
+    uint64_t published=0,failed=0,logicalBytes=0;
+    uint64_t measuredWireBytes=0,wireMeasured=0,wireUnknown=0;
+    uint64_t actualBlocks=0,actualBlockBytes=0;
+    uint64_t observedHresults=0;
+    std::array<uint64_t,static_cast<size_t>(Op::Count)> op{};
+    std::array<uint64_t,static_cast<size_t>(ForceReason::Count)> forced{};
+    std::array<Metric,static_cast<size_t>(Cost::Count)> costs{};
+  };
+private:
+  ExactCounters exact_{};
   // Only the independent observer thread touches these fields.
   uint64_t consumerSequence_=0,seenDropped_=0;
   bool haveConsumerSequence_=false;
@@ -95,25 +110,47 @@ public:
   void context(uint64_t session,uint32_t frame,uint32_t epoch) noexcept {
     sessionTag_=session;frame_=frame;resetEpoch_=epoch;
   }
+  // Call only under original writer mutex or after publisher has stopped.
+  // Snapshot must not race with the producer. This is a measured exact
+  // aggregate regardless of detailed ring event loss.
+  ExactCounters exactSnapshot() const noexcept {return exact_;}
 
   bool record(const Record& r) noexcept {
+    ++exact_.published;
+    exact_.logicalBytes+=r.payloadBytes;
+    if(r.wireMeasured) {
+      ++exact_.wireMeasured;
+      exact_.measuredWireBytes+=r.wireBytes;
+    }else ++exact_.wireUnknown;
+    if(r.hresultMeasured)++exact_.observedHresults;
+    const auto op=static_cast<size_t>(r.op);
+    ++exact_.op[op<static_cast<size_t>(Op::Count)?op:
+                static_cast<size_t>(Op::Unknown)];
     CaptureEvent event{};
     event.kind=CaptureKind::Published;
     event.record=r;
     return push(event);
   }
   bool failed() noexcept {
+    ++exact_.failed;
     CaptureEvent e{};e.kind=CaptureKind::Failed;return push(e);
   }
   bool publishedBlock(uint32_t bytes) noexcept {
+    ++exact_.actualBlocks;exact_.actualBlockBytes+=bytes;
     CaptureEvent e{};e.kind=CaptureKind::PhysicalBlock;e.value=bytes;
     return push(e);
   }
   bool force(ForceReason why) noexcept {
+    const auto k=static_cast<size_t>(why);
+    if(k>=static_cast<size_t>(ForceReason::Count))return false;
+    ++exact_.forced[k];
     CaptureEvent e{};e.kind=CaptureKind::Forced;
     e.subtype=static_cast<uint8_t>(why);return push(e);
   }
   bool sample(Cost kind,uint64_t nanoseconds) noexcept {
+    const auto k=static_cast<size_t>(kind);
+    if(k>=static_cast<size_t>(Cost::Count))return false;
+    exact_.costs[k].add(nanoseconds);
     CaptureEvent e{};e.kind=CaptureKind::CostSample;e.value=nanoseconds;
     e.subtype=static_cast<uint8_t>(kind);return push(e);
   }
