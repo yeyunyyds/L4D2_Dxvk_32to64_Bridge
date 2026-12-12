@@ -1,0 +1,28 @@
+name: IPC3 M98 frozen M90 field preflight
+on:
+  push:
+    branches:
+      - research/ipc3-m98-m90-capture-preflight
+  pull_request:
+    paths:
+      - scripts/m98_field_preflight.py
+      - tests/test_m98_field_preflight.py
+      - .github/workflows/ipc-3-m98-field-preflight.yml
+  workflow_dispatch:
+
+jobs:
+  strict-negative-controls:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile read-only gate
+        run: python -m py_compile scripts/m98_field_preflight.py tests/test_m98_field_preflight.py
+      - name: Verify fail-closed controls
+        run: python -m unittest discover -s tests -p test_m98_field_preflight.py -v
