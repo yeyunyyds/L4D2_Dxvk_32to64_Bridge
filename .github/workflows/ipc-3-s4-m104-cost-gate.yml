@@ -1,0 +1,49 @@
+name: IPC3 S4 M104 M100 source-locked independent CPU cost and noise gate
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m104_cost_gate.py'
+      - 'tests/test_s4_m104_cost_gate.py'
+      - 'docs/IPC-3.0-S4-M104-M100-COST-GATES.md'
+      - 'scripts/s4_m104_ready_package.py'
+      - '.github/workflows/ipc-3-s4-m104-cost-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  immutable-original-m100-and-independent-s4-m104:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      S4_M100_PINNED_CHECKOUT: m100-pinned
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: .
+      - name: Checkout immutable M-owned M100 source, not a copied S4 wire
+        uses: actions/checkout@v4
+        with:
+          ref: 4cfb8ec36ac9bb91763f8bedb5ca6dfd0b9d6234
+          path: m100-pinned
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Original 304B M100 golden and S4 3.0.1 gate tests
+        run: |
+          python -m py_compile scripts/s4_m104_cost_gate.py tests/test_s4_m104_cost_gate.py
+          python -m unittest discover -s tests -p 'test_s4_m104_cost_gate.py' -v
+          python scripts/s4_m104_cost_gate.py verify-source --m100-checkout m100-pinned --out S4-M104-ORIGINAL-M100-CONTRACT-VERIFIED.json
+          python scripts/s4_m104_cost_gate.py preregister --out S4-M104-3.0.1-ORIGINAL-PRE-REGISTERED.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-M104-M100-UNMODIFIED-REAL-GOLDEN-NO-P99-${{ matrix.os }}
+          path: |
+            S4-M104-ORIGINAL-M100-CONTRACT-VERIFIED.json
+            S4-M104-3.0.1-ORIGINAL-PRE-REGISTERED.json
+          if-no-files-found: error
