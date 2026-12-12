@@ -5,6 +5,7 @@ Run *after* the native hotpath overlay and *before* any fixture extraction/build
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -23,8 +24,9 @@ SOURCE_FILES=(
 )
 FROZEN="70bb218ddc62d4ec70d26ee6470884627195e7a5"
 def main():
-    subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
-                    "patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
+    # Official release VERSION=1.3.8 is allowed only behind explicit CI env flag.
+    freeze=["patches/l4d2-bridge.patch"] if os.environ.get("LDB_V138_OFFICIAL_RELEASE")=="1" else ["VERSION","patches/l4d2-bridge.patch"]
+    subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--",*freeze],cwd=ROOT,check=True)
     overlay=json.loads(MANIFEST.read_text(encoding="utf-8"))
     source_hashes={}
     for rel in SOURCE_FILES:
