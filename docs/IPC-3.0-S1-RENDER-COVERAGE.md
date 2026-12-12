@@ -275,6 +275,61 @@ S1 must not extend unmeasured opcodes without new interruption/fallback
 evidence. S4's bounded executed-Draw receipts and actual presented-frame
 timing remain authoritative for acceptance/performance decisions.
 
+## Pinned x64 DXVK local execution-cost screen — pending measurement
+
+After passing *correctness*, the S1 branch now tests the **actual source
+of possible downstream savings**, without extending the receiver's
+opcode list. The opt-in real-DXVK probe
+`s1_v5_texture_shader_combo.cpp <custom-dxvk-d3d9.dll> --local-cost`
+compares three ways to execute **identical** 14-command/Draw workloads:
+
+| Label | Real x64 DXVK code path | 128 Draw trial |
+|---|---|---|
+| `scalar14` | Ordinary `IDirect3DDevice9` public setters and Draw | 128×14 public calls |
+| `native14` | Experimental S1 receiver, 14 records + one Draw per submission | 128 direct calls, same 1792 records |
+| `native112` | Experimental S1 receiver, eight Draws/112 records per submit | 16 direct calls, same 1792 records |
+
+It warms up all three, then runs **six A/B/A order-balanced trial sets**
+under the same actual resource objects, shaders, texture contents, draw
+geometry, presentation parameters and pinned software Vulkan runtime.
+Every trial starts with the same clear and must reproduce **the same
+128×128 full-frame rendered pixels**. The benchmark uses one QPC span for
+the CPU-side API/receiver **submission wall** and another, overlapping
+span from initial clear through `EndScene` and synchronous
+`GetRenderTargetData`. The second is not actual Present/display timing.
+
+The fast source-only MSVC gate
+[CI #48908423207](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908423207)
+is **SUCCESS** for the new probe. Independent strict review
+`scripts/s1_review_local_dxvk_cost.py` ensures exactly 18 measured
+samples, matching compiled medians, ordered six balanced triples,
+nonnegative and noncontradictory time fields, and exact 112-record group
+cap. Python parsing tests (6) passed alongside 14 continuity tests in
+[CI #48908506869](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908506869).
+A built-in local-only directional hint requires positive reductions in
+at least five of six pairs for **both** submission and completion, and
+at least 5% median improvement. Anything else is inconclusive/negative;
+even a hint is not a throughput, game performance, or release gate.
+
+The actual real pinned-DXVK result and artifact are checked in
+[CI #48908527293](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908527293).
+**No cost number is claimed before that CI completes.**
+
+Fundamental limits: the study has no x86 Client, PSCS publishing, x64
+Host scalar route, real GPU driver or physical presented frame; QPC
+wall spans can include deferred GPU queue effects. The source command
+count and visual work are held constant by design, but the ordinary
+D3D9 path and native receiver have different validation sites. The
+two measured spans overlap and MUST NOT be summed. Not all native
+128-record caps are hit; grouped 112 is one conservative option.
+
+If `native112` fails to beat `scalar14` on these full local measures,
+**stop enlarging opcode coverage by inertia**. Request S3 Host-side
+attribution and S2 source-side reducibility evidence before new S1
+execution experiments. Even if `native112` wins in this lab, actual
+M/S4 paired workload, equivalent normal-scene behavior and physical
+presented-frame tails are mandatory to claim user benefit.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
