@@ -1,0 +1,118 @@
+name: IPC3 M99 one-piece actual M90 DXVK261 S1-S4 game field kit
+on:
+  push:
+    branches: [research/ipc3-m99-unified-s1-s4-field]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: m99-field-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-source-locked-full-game-and-all-S-modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Get original S4 matched M90 real game binary plus latest S4 M97
+        uses: actions/download-artifact@v4
+        with:
+          name: S4-M90-OFFICIAL261-READY-ONE-PIECE-AND-MODULE-NOT-GAME-TESTED
+          run-id: 48970502021
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-s4
+      - name: Get independently accepted M96 S2 S3 S4 M91 offline modules
+        uses: actions/download-artifact@v4
+        with:
+          name: M96-ALL-NODES-MEASUREMENT-ONLY-NO-GAME-BINARIES-48968985623
+          run-id: 48968985623
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-m96
+      - name: Get S3 latest source-locked M95 original downstream module
+        uses: actions/download-artifact@v4
+        with:
+          name: s3-m95-downstream-README-and-provenance-windows-2022
+          run-id: 48970638994
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-s3
+      - name: Actual 3 source artifacts, compile and match genuine native M90
+        run: |
+          set -euo pipefail
+          test -f original-s4/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip
+          test -f original-m96/M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip
+          test -f original-s3/s3-m95-downstream-offline-ready.zip
+          python -m py_compile scripts/package_m99_s_field.py scripts/m99_capture.py scripts/m98_field_preflight.py tests/test_m99_onepiece_real_field.py
+          mkdir -p ready
+          python scripts/package_m99_s_field.py build \
+            --s4 original-s4/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip \
+            --m96 original-m96/M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip \
+            --s3 original-s3/s3-m95-downstream-offline-ready.zip \
+            --out ready/M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip \
+            > ready/M99-CI-DELIVERY-LOG.txt
+          python scripts/package_m99_s_field.py verify \
+            --full ready/M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip \
+            > ready/M99-VERIFIED-REPORT.json
+          (cd ready && sha256sum M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip > M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip.sha256)
+          M99_ACTUAL_APPROVED_FULL_ZIP=ready/M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip \
+            python -m unittest discover -s tests -p test_m99_onepiece_real_field.py -v
+          python - <<'PY'
+          import json,zipfile
+          p='ready/M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert z.read('bin/.l4d2bridge/bridge.conf') == z.read('measurement/configs/A.conf')
+              assert b'M99' in z.read('README-M99-FIELD.txt')
+              m=json.loads(z.read('M99-S1-S4-UNIFIED-FIELD.json'))
+              assert m['S2_source_FR6']=='OFFLINE_ONLY_IN_M96; NO_M90_GAME_FR6'
+              assert m['S4_real_display_P99'] is None
+              assert m['M89_M93_M94_runtime_optimizations_included'] is False
+              assert len(m['immutable_files_sha256'])==len(z.namelist())-1
+          print('M99_REAL_FROZEN_M90_ALL_S_MODULES_COMPLETE_PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M99-S1-S4-FULL-M90-OFFICIAL261-GAME-READY-${{ github.run_id }}
+          path: ready/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-native-install-and-one-log-CLI:
+    needs: build-source-locked-full-game-and-all-S-modules
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: M99-S1-S4-FULL-M90-OFFICIAL261-GAME-READY-${{ github.run_id }}
+          path: ready
+      - name: Genuine Windows archive / complete binary+profile+module validation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $file='ready/M99-LDB-S1-S4-OFFICIAL261-ONE-PIECE-GAME-READY.zip'
+          python scripts/package_m99_s_field.py verify --full $file
+          if($LASTEXITCODE -ne 0){throw 'M99 Windows full source-lock failed'}
+          $env:M99_ACTUAL_APPROVED_FULL_ZIP=$file
+          python -m unittest discover -s tests -p test_m99_onepiece_real_field.py -v
+          if($LASTEXITCODE -ne 0){throw 'M99 Windows native install/mode/mutation tests failed'}
+          python -c "import zipfile;zipfile.ZipFile('$file').extractall('ready/native-windows-install')"
+          if($LASTEXITCODE -ne 0){throw 'M99 Windows extract failed'}
+          python ready/native-windows-install/measurement/m99_capture.py verify --root ready/native-windows-install
+          if($LASTEXITCODE -ne 0){throw 'M99 installed Windows native binary verify failed'}
+          python ready/native-windows-install/measurement/m99_capture.py --help
+          if($LASTEXITCODE -ne 0){throw 'M99 original one-log collector unavailable'}
+          python ready/native-windows-install/measurement/s4_m91.py preregister --index ready/native-windows-install/measurement/S4-M91-EXISTING-ISSUE53-OBSERVATIONS.json --out ready/M99-WINDOWS-M97-PROTOCOL.json
+          if($LASTEXITCODE -ne 0){throw 'M99 S4 latest field preregistration broken'}
+          Write-Host 'M99_ONE_INSTALL_MATCHED_NATIVE_S1_S2_S3_S4_WINDOWS_PASS'

@@ -1,0 +1,91 @@
+M99 — LDB Remote-DXVK / SINGLE S1-S4 REAL-GAME FIELD PACKAGE
+=============================================================
+Research only. Frozen M90 x86 Client + x64 Host + official DXVK 2.6.1.
+No stable release, no default gameplay optimization promotion, no VAC guarantee.
+This ONE ZIP already includes genuine matched Windows binaries and S-node
+measurement tools. DO NOT download or mix any other node's game DLL/EXE.
+Original pinned M88 source 19ba6bd261cfdb4b1364b2c1bf1c7a13a6b8345d
+Original pinned DXVK DLL SHA256:
+21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86
+
+ONE-TIME INSTALL (manual, Steam-safe; no game launch script required)
+1. Fully exit Left 4 Dead 2 and both L4D2Bridge Host processes.
+2. Back up the existing bin/dxvk_d3d9.dll, the two Bridge executables,
+   bin/.l4d2bridge/d3d9vk_x64.dll and bin/.l4d2bridge/bridge.conf.
+   Back up your previous matched LDB installation as one whole set.
+3. Extract this WHOLE ZIP into the game installation root, merging bin/ and
+   measurement/. Do NOT extract into bin/, and do NOT copy just one DLL.
+4. In game root run: py -3 measurement/m99_capture.py verify --root .
+   The shipped default original profile is A. Verification checks all
+   unchanged game binaries / measurement scripts and accepted config.
+5. To switch between the included ORIGINAL profiles with the game CLOSED:
+   py -3 measurement/m99_capture.py mode --root . --select A
+   py -3 measurement/m99_capture.py mode --root . --select C
+   py -3 measurement/m99_capture.py mode --root . --select C-Shader-v5
+   py -3 measurement/m99_capture.py mode --root . --select C-v4-evidence
+   Alternatively, copy the ENTIRE approved measurement/configs/*.conf
+   to bin/.l4d2bridge/bridge.conf while the game and both Hosts are closed.
+   Restart the game after EACH profile change. Do not use M78's
+   Steam-unreliable environment launcher. Only change bridge.conf.
+6. For a crash, freeze, missing image, wrong native DLL SHA or unmatched
+   session, STOP. Restore ALL backed-up native files + original bridge.conf.
+
+ONE ORIGINAL DISPLAY + HOST LOG PER RUN
+- Record an original PresentMon CSV for the real left4dead2.exe Client PID,
+  capture the correct original SwapChainAddress/display-change metric.
+  Do NOT use Present API frame cadence, synthetic FPS or screenshots as P99.
+- Record the actual original CSV clock timestamps of empty, horde light OFF,
+  horde light ON, and end in a scene-boundaries.json such as:
+  {"empty_start_s": ACTUAL, "off_start_s": ACTUAL,
+   "on_start_s": ACTUAL, "end_s": ACTUAL}
+  ACTUAL is a placeholder; use observed ORIGINAL time-column seconds.
+  Warmup and stable scenes need >=10s premeasurement, >=60s each for
+  definitive P99, same map, camera, graphics, model/mod and foreground.
+- Save the real Host shutdown log, optional Client/S3 log, session,
+  original PresentMon CSV and actual game PID. After game and Host EXIT,
+  from the game root:
+  py -3 measurement/m99_capture.py collect --root . --run-id AA01 ^
+    --mode A --host-log "PATH_TO_ACTUAL_HOST.log" ^
+    --presentmon "PATH_TO_ACTUAL_PRESENTMON.csv" ^
+    --boundaries "PATH_TO_REAL_SCENE_BOUNDARIES.json" ^
+    --game-pid ACTUAL_CLIENT_PID --out "M99-AA01-RAW.zip"
+  Replace all PATH/ACTUAL and use a new run ID/output for every capture.
+  On cmd.exe use ^ line continuation; on PowerShell use ONE command line,
+  or PowerShell's backtick rather than ^.
+- The collector preserves ORIGINAL evidence in ONE ZIP and attempts S4's
+  unchanged original display CSV importer. No collector success implies
+  valid P99/long-frame benefit; S4 must independently re-check Host source,
+  collector PID, swapchain, lost ETW data, session and paired scene.
+  Unverified ETW zero loss or absent original frame samples = INSUFFICIENT.
+
+CURRENT CENTRAL #29 ORDER (S4 corrected M97 preregistration)
+  P0: Stability separately (first A map entry, C exit execute AV, 1x1 DXT1).
+  P0: Check collector compatibility with one original displayed CSV.
+  P0: Three SAME-BUILD M90 A/A noise pairs.
+  P0: Five alternating AB/BA pairs of M90 A vs C-Shader-v5.
+  Optional: same-build C vs C-Shader-v5 for attribution only.
+  P99 of ON-light horde and >50 ms long frames/min are PRIMARY.
+  OFF-light, empty, 1% Low, mean FPS, sample loss are SECONDARY.
+  Do NOT replay earlier M86 A and M90 C/v5 screenshot-only pilots.
+  Do NOT test or merge no-go M89/M93/M94 optimizations.
+  C-v4-evidence enables M85 diagnostic counters: NEVER mix its frame
+  samples into time-controlled A/C/v5 performance comparisons.
+
+NODE COVERAGE (honest limitations)
+  S1: frozen M90 includes original official261 v3/v4/v5 execution and C62/M79;
+      M94's experimental receiver identity-hoist is NOT in this package.
+  S2: frozen M90 includes FR3, not in-game FR6; bundled S2 FR6 source tools
+      are OFFLINE-only. No UID deletion, no compact codec (M93 no-go).
+  S3: bundled M95 downstream attribution and source-locked review tools.
+      Timed M90 has M84/S3 diagnostic OFF; Host CPU/UP/fence/GPU unknown
+      unless separately measured with approved diagnostic/provenance.
+  S4: latest M97 preregistration, shown-frame raw CSV importer and
+      independent one-run reviewer. It NEVER automatically concludes gain.
+  M: original M90 native identities; M91 evidence archive, M98 source gate,
+     M99 one-package verifier / config / original-log archive tool.
+
+No raw user game logs are committed to GitHub. Upload only the final original
+per-run ZIPs privately for M/S4 evidence review. This is a real game-installable
+experimental package, but no NEW gameplay test has been run by CI.
+
+Sources: GitHub #29 central; #53 frozen M90; M96 #63; S4 #25; S3 #23.
