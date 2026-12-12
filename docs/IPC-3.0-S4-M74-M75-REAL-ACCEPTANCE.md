@@ -95,3 +95,30 @@ are engineering targets, not yet proven results.
 
 S4 branch research/ipc3-s4-evidence-harness, PR #25 remains draft.
 No shared Host, Client, DXVK ABI or release modification by S4.
+
+
+## Independent green does not override the M74 combined-integration failure
+
+The M-owned integration branch's second combined seven-mode
+test [#48906128295](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48906128295)
+failed despite the original standalone M74 seven-mode result being green.
+S4 independently examined that failed job's artifact ID 16586968144;
+original ZIP SHA256
+784fde4a53baa53f4a2de5ce0c237abb7c765583978d0e662d2bd990b0abedf8.
+
+The first c66-process-evidence five-mode series had succeeded in the same
+workflow. Its subsequent c74-process-evidence ordinary-host (the FIRST
+mode of the second series) exited before any Draw or texture command.
+The x64 Host loaded its custom d3d9vk_x64.dll, then took a 0xc0000005
+execution access violation at RIP=0, before the original log emitted
+"D3D9 interface object creation succeeded". The x86 Client reported
+CreateDevice HRESULT 0x88760868. Host's own exception report said
+there was no active Bridge command on the faulting thread.
+
+Consequently, this failed CI is an integrated Host D3D9 bootstrap
+failure, not observed v4 SetTexture/Draw parity failure. There is
+**NO green M74 combined-integration gate** from this run. The root
+cause remains unproven (e.g. later-in-job resource/lifecycle effects
+versus a difference between first-series and second-series startup).
+S4 posted the original-artifact evidence and an isolation plan to M in
+engineering issue #20; M owns all runtime corrections and retries.
