@@ -23,7 +23,10 @@ FIELDS=("enabled","batches","rejected","updates","bytes",
         "thread_cpu_100ns","marker_qpc",
         "preflight_qpc","apply_qpc","wait_qpc","held_qpc",
         "lock_qpc","copy_qpc","unlock_qpc","lock_calls","copy_bytes",
-        "unlocks","frequency")
+        "unlocks","frequency","buffer_mode_unlocks",
+        "nonbuffer_mode_unlocks","flush_buffer_calls","staging_alloc_calls",
+        "staging_alloc_bytes","staging_copy_calls","staging_copy_bytes",
+        "staging_emit_cs_calls")
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--test",type=Path,required=True)
@@ -65,11 +68,19 @@ def main():
                 stats["lock_calls"]!=24*19 or
                 stats["unlocks"]!=24*19 or
                 stats["bytes"]!=stats["copy_bytes"] or
-                stats["apply_qpc"]<=0 or stats["preflight_qpc"]<=0):
+                stats["apply_qpc"]<=0 or stats["preflight_qpc"]<=0 or
+                stats["buffer_mode_unlocks"]+stats["nonbuffer_mode_unlocks"]!=
+                   stats["unlocks"] or
+                stats["flush_buffer_calls"]!=stats["staging_alloc_calls"] or
+                stats["flush_buffer_calls"]!=stats["staging_copy_calls"] or
+                stats["flush_buffer_calls"]!=stats["staging_emit_cs_calls"] or
+                stats["staging_alloc_bytes"]!=stats["staging_copy_bytes"]):
                 raise RuntimeError("S3 measured invalid path / stage accounting")
         else:
             if (stats["batches"] or stats["lock_calls"] or
-                stats["receiver_qpc"] or stats["copy_bytes"]):
+                stats["receiver_qpc"] or stats["copy_bytes"] or
+                stats["buffer_mode_unlocks"] or stats["nonbuffer_mode_unlocks"] or
+                stats["flush_buffer_calls"] or stats["staging_copy_bytes"]):
                 raise RuntimeError("S3 probe disabled but runtime was measured")
         matches=PIXELS.findall(proc.stdout)
         if len(matches)!=24:raise RuntimeError("S3 missing any real 128px readback")
@@ -106,7 +117,9 @@ def main():
               json.dumps({"round":idx,"on":enabled,
                           "caller_ms":row["caller_ms"],
                           "frames":len(frames),
-                          "lock_calls":stats["lock_calls"]}),
+                          "lock_calls":stats["lock_calls"],
+                          "mapped_buffer_mode":stats["buffer_mode_unlocks"],
+                          "dxvk_staging_second_copy_bytes":stats["staging_copy_bytes"]}),
               flush=True)
     off=[r["caller_ms"] for r in rounds if not r["enabled"]]
     on=[r["caller_ms"] for r in rounds if r["enabled"]]
@@ -133,6 +146,12 @@ def main():
                     "Device-held encompasses nested Lock/memcpy/Unlock. "
                     "GPU/queue/Present and Host remain null. Probe overhead "
                     "makes ON/OFF speed comparison diagnostic only.",
+             "mapped_buffer_mode_unlocks_on": [
+                 r["metrics"]["buffer_mode_unlocks"] for r in rounds if r["enabled"]],
+             "additional_dxvk_staging_copy_bytes_on": [
+                 r["metrics"]["staging_copy_bytes"] for r in rounds if r["enabled"]],
+             "additional_dxvk_staging_copy_calls_on": [
+                 r["metrics"]["staging_copy_calls"] for r in rounds if r["enabled"]],
              "host_lookup_ms":None,"host_copy_ms":None,
              "gpu_complete_ms":None,"vulkan_queue_wait_ms":None,
              "present_ms":None}
