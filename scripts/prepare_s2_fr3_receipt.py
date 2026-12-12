@@ -93,6 +93,9 @@ def main():
         fr4_checkpoint_schema_version=2,
         client_log_outside_writer_lock=True,
         client_log_after_original_uid_and_unlock=True,
+        client_counters_runtime_opt_in="LDB_S2_CLIENT_COUNTERS=1",
+        client_counters_runtime_default_enabled=False,
+        client_counters_runtime_latched=True,
         no_direct_detail_events=True,
         game_tested=False,gameplay_validated=False,release_version=None,
         install_document="docs/IPC-3.0-S2-FR3-REAL-CLIENT-INTEGRATION.md"
