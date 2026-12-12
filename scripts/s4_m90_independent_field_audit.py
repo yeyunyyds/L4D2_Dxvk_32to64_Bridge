@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S4 M90 independent original-artifact/real-game A↔C execution+measurement gate.
+"""S4 M90 independent original-artifact/real-game A/C execution+measurement gate.
 
 Read-only. No game launcher, no Host/Client/DXVK mutation. The genuine
 source/CI fixture proves the receiver works, NOT game P99 or its route.
