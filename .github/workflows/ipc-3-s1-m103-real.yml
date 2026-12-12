@@ -1,7 +1,7 @@
 name: IPC3 S1 M103 actual official261 M100 borrowed span receiver
 on:
   push:
-    branches: [research/ipc3-s1-m103-dxvk261-direct-consume]
+    branches: [support/s1-m103-uid-ci]
     paths:
       - 'scripts/s1_261_*.py'
       - 'tests/ipc-3.0/dxvk-direct/test_c62_*.cpp'
