@@ -161,9 +161,9 @@ void run(HMODULE dll){
     pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
     Com<IDirect3DDevice9> d,foreign;
     checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
-       D3DCREATE_SOFTWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,d.out()),"device");
+       D3DCREATE_HARDWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,d.out()),"device");
     checked(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
-       D3DCREATE_SOFTWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,foreign.out()),"foreign device");
+       D3DCREATE_HARDWARE_VERTEXPROCESSING|D3DCREATE_MULTITHREADED,&pp,foreign.out()),"foreign device");
     Com<IDirect3DSurface9> rt,sys;
     checked(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
        D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),"render target");
@@ -248,7 +248,7 @@ void run(HMODULE dll){
         static_cast<unsigned>(changes.size()),colored,
         static_cast<unsigned long long>(hash));
     }
-    // S3 positive control: the ORIGINAL DXVK LockBuffer DISCARD path
+    // S3 positive control deliberately uses HWVP-capable D3D9 devices.\n    // In pinned public DXVK CanOnlySWVP() reinterprets DISCARD as\n    // NOOVERWRITE, which would make this allocation throttle gate invalid.\n    // This is NOT a game configuration change.\n    // S3 positive control: the ORIGINAL DXVK LockBuffer DISCARD path
     // accounts entire 48 MiB resource on every write, though v5 bytes
     // consumed are just 4 x sizeof(Triangle). Fixed work and unchanged ABI.
     ldb_s3_throttle::Snapshot before{};
