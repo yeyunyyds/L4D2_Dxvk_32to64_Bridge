@@ -139,22 +139,60 @@ static void loadCost(){
  FakeCom obj{{1},1};
  Registry reg(2,refs);
  constexpr uint32_t N=20000;
- const auto begin=std::chrono::steady_clock::now();
+ uint64_t regNs=0,lookupNs=0,releaseNs=0,destroyNs=0;
+ const auto time=[]{return std::chrono::steady_clock::now();};
+ const auto ns=[](auto a,auto b){
+  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(b-a).count());
+ };
  for(uint32_t i=1;i<=N;++i){
   auto t=tok(1,i,2,Kind::VertexBuffer);
+  const auto a=time();
   eq(reg.registerExact(t,&obj),Status::Ok);
+  const auto b=time();
   Pin p;eq(reg.acquire(t,p),Status::Ok);
-  assert(p.get()==&obj);p.release();
+  assert(p.get()==&obj);
+  const auto c=time();
+  p.release();
+  const auto d=time();
   eq(reg.unregisterExact(t),Status::Ok);
+  const auto e=time();
+  regNs+=ns(a,b);lookupNs+=ns(b,c);
+  releaseNs+=ns(c,d);destroyNs+=ns(d,e);
  }
- const auto end=std::chrono::steady_clock::now();
- const double ns=double(std::chrono::duration_cast<std::chrono::nanoseconds>(end-begin).count())/(3*N);
  assert(reg.counters().outstandingPins==0 && obj.refs==1);
- std::printf("M102_OFFLINE_3_OP_CHURN_NS_PER_OP %.2f sample_operations=%u (not in-game)\n",ns,3*N);
+ std::printf("M102_OFFLINE_CHURN sample_loops=%u register_ns=%.2f acquire_ns=%.2f pin_release_ns=%.2f unregister_ns=%.2f [clock overhead included; NOT game]\n",
+             N,double(regNs)/N,double(lookupNs)/N,
+             double(releaseNs)/N,double(destroyNs)/N);
 }
+static void concurrentBinding(){
+ FakeCom vbA{{1},1},vbB{{1},2};
+ Registry reg(2,refs);
+ constexpr uint32_t N=2000;
+ std::atomic<uint32_t> published{0};
+ std::thread reader([&]{
+  for(uint32_t i=0;i<N*3;++i){
+   uint32_t gen=published.load(std::memory_order_acquire);
+   if(!gen)continue;
+   Pin p;Status st=reg.acquire(tok(13,gen,2,Kind::VertexBuffer),p);
+   if(st==Status::Ok){
+     assert(p.get()==&vbA || p.get()==&vbB);
+   }else assert(st==Status::StaleGeneration || st==Status::NotFound);
+  }
+ });
+ for(uint32_t i=1;i<=N;++i){
+  eq(reg.registerExact(tok(13,i,2,Kind::VertexBuffer),
+      i&1 ? static_cast<void*>(&vbA):static_cast<void*>(&vbB)),Status::Ok);
+  published.store(i,std::memory_order_release);
+ }
+ reader.join();
+ eq(reg.unregisterExact(tok(13,N,2,Kind::VertexBuffer)),Status::Ok);
+ assert(reg.counters().outstandingPins==0);
+ assert(vbA.refs==1 && vbB.refs==1);
+}
+
 int main(int argc,char** argv){
  if(argc!=2)return 2;
- golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();
+ golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();
  std::puts("M102_GOLDEN_REAL_BINDING_AND_LIFETIME_PASS");
  return 0;
 }
