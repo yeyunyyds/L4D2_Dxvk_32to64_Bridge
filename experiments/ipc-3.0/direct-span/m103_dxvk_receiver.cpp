@@ -2,7 +2,7 @@
 // M103: experimental real DXVK D3D9 receiver consuming original borrowed
 // M100 v1 bytes; 1 structural decoding pass, no Host scalar replay.
 // Must be compiled INSIDE the custom official DXVK 2.6.1 d3d9 DLL.
-#include "m103_dxvk_receiver.h"
+// M105 integration-only MSVC GUID linkage fix: define IID entities in this TU.\n// Prevents LNK2001 on IID_IDirect3DTexture9/VertexBuffer9/IndexBuffer9.\n#include <initguid.h>\n#include "m103_dxvk_receiver.h"
 #include <array>
 #include <cstring>
 #include <limits>
