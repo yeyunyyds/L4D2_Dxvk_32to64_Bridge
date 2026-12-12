@@ -65,6 +65,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 MSVC x86/x64 Host seam compile rejected' }
           .\m105-windows.exe
           if ($LASTEXITCODE -ne 0) { throw 'M105 real native Host grant/borrow failed' }
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m105_interprocess_win.cpp /Fe:m105-ipc.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real Windows interprocess compile failed' }
+          .\m105-ipc.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real shared interprocess CAS / no-replay failed' }
           $env:M100_NATIVE_FIXTURE_FILE = 'm100-windows.bin'
           python -m unittest discover -s tests -p test_m100_contract.py -v
           if ($LASTEXITCODE -ne 0) { throw 'M100 independent original golden mismatch' }
