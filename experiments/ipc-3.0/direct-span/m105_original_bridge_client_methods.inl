@@ -99,3 +99,41 @@
     return Result::Success;
   }
 #endif
+
+// The original x64 DeviceBridge reader remains the only legal queue owner.
+// Called after original waitForCommand() has installed read ownership.
+// The callback is synchronous. It may call official DXVK V2 once after the
+// authentic per-record UID receipt is verified; never retain shared pointers.
+#if !defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  template<class OriginalReceiver>
+  static Result m105ReadOriginalDirect(
+      uint64_t authenticatedSession,uint32_t authenticatedStream,
+      uint32_t authenticatedEpoch,OriginalReceiver&& receive) {
+    auto& q=getReaderChannel().commands;
+    if(!q || !q->m105Ready())return Result::Failure;
+    if(!s_readActive.load(std::memory_order_acquire)) {
+      reportFault("m105-original-host-ownership",0,0);
+      return Result::Failure;
+    }
+    s_readActive.store(false,std::memory_order_release);
+    const uint64_t originalLease=q->m105ReaderLeaseId();
+    const uint64_t originalBlock=q->m105ReaderQueueSequence();
+    ldb_m105_provenance::Borrowed borrowed{};
+    try {
+      if(!originalLease || originalBlock==UINT64_MAX ||
+         !q->m105BorrowOriginal(authenticatedSession,authenticatedStream,
+            authenticatedEpoch,originalLease,originalBlock,borrowed) ||
+         !receive(borrowed)) {
+        q->m105RejectOriginal();
+        reportFault("m105-original-borrow-reject",0,0);
+        return Result::Failure;
+      }
+      q->m105FinishOriginal();
+      return Result::Success;
+    } catch (...) {
+      q->m105RejectOriginal();
+      reportFault("m105-original-host-fault",0,0);
+      return Result::Failure;
+    }
+  }
+#endif
