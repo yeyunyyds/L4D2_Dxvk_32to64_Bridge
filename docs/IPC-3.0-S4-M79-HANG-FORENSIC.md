@@ -137,6 +137,8 @@ Source:
 - tests/test_s4_m79_wer_archive_triage.py
 - .github/workflows/ipc-3-s4-m79-wer-offline.yml
 
+**Independent offline CI accepted:** [Windows + Linux #48939178978](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939178978) SUCCESS. Both OS jobs passed all 24 fictional-WER/schema and counterexample tests; no real-user WER was uploaded to that CI and no game was launched.
+
 The offline audit cannot determine *where* the Client blocked
 without an original suspended/hung Client thread stack or a
 WER memory dump. Because the user has asked for offline progress,
