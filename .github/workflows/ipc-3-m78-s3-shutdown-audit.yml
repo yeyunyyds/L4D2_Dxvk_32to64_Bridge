@@ -50,7 +50,7 @@ jobs:
           $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
           if ($LASTEXITCODE -ne 0) {throw 'M78 S3 x64 MSVC setup failed'}
           foreach ($line in $vars) {
-            if ($line -match '^([^=]+)=(.*)) {
+            if ($line -match '^([^=]+)=(.*)') {
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
