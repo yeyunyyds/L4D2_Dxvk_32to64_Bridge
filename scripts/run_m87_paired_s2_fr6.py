@@ -80,6 +80,10 @@ def main():
     need(n<=1,"ambiguous duplicate original profile keys")
     original,n=re.subn(r"(?m)^\s*experimental\.m80ShaderV5\s*=\s*\S+\s*$","",original)
     need(n<=1,"ambiguous duplicate original Shader opt-in keys")
+    # The genuine S2 FR6 research config ships one explicit False. Strip
+    # that source value before adding each test mode's unique True/False.
+    original,n=re.subn(r"(?m)^\s*client\.s2Fr6Counters\s*=\s*\S+\s*$","",original)
+    need(n==1,"M87 original FR6 config must have one default-off key")
     original,n=re.subn(
         r"(?m)^(\s*client\.targetProcess\s*=\s*)\S+",
         r"\g<1>c64_game_client32.exe",original)
