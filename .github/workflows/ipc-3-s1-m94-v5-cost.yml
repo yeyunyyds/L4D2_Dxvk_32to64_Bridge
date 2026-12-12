@@ -14,6 +14,7 @@ on:
       - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
       - '.github/workflows/ipc-3-s1-m94-v5-cost.yml'
       - 'tests/ipc-3.0/dxvk-direct/s1_m94_v5_common_cost.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/s1_m94_v5_identity_reset.cpp'
       - 'scripts/s1_m94_review_v5_cost.py'
       - 'tests/ipc-3.0/dxvk-direct/s1_m90_v4_cost.cpp'
       - 'scripts/s1_m90_review_v4_cost.py'
@@ -146,6 +147,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C62 export test compilation failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_c62_upload.exe ldb/tests/ipc-3.0/dxvk-direct/test_c62_real_buffer_upload.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C62 live upload test compilation failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m94_reset.exe ldb/tests/ipc-3.0/dxvk-direct/s1_m94_v5_identity_reset.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M94 actual VS/PS StateBlock Reset regression compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m94_v5_cost.exe ldb/tests/ipc-3.0/dxvk-direct/s1_m94_v5_common_cost.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 M94 official261 matched v4/v5 fixture compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m90_v4_cost.exe ldb/tests/ipc-3.0/dxvk-direct/s1_m90_v4_cost.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
@@ -197,6 +200,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 M94 same-input v4/v5/ordinary runtime or pixels rejected' }
           python ldb/scripts/s1_m94_review_v5_cost.py --input s1-m94-v5-common-cost.log --output s1-m94-v5-common-cost.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 M94 genuine 70-sample reviewer rejected' }
+          & ./s1_m94_reset.exe $dll.FullName | Tee-Object -FilePath s1-m94-real-reset.log
+          if ($LASTEXITCODE -ne 0) { throw 'S1 M94 opt-in real v5 Shader/StateBlock/Reset/wrong-kind test failed' }
           & ./s1_m90_v4_cost.exe $dll.FullName | Tee-Object -FilePath s1-m90-v4-cost.log
           if ($LASTEXITCODE -ne 0) { throw 'S1 M90 v4 local cost or full pixel parity failed' }
           python ldb/scripts/s1_m90_review_v4_cost.py --input s1-m90-v4-cost.log --output s1-m90-v4-cost.json
@@ -228,5 +233,6 @@ jobs:
             s1-real-dxvk-churn-cost.log
             s1-m90-v4-cost.log
             s1-m94-v5-common-cost.log
+            s1-m94-real-reset.log
             dxvk-s1/build-s1/meson-logs/
           if-no-files-found: warn
