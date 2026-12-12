@@ -1,0 +1,74 @@
+name: IPC3 S3 official DXVK 2.6.1 all-native source-only staging observer
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk261-global-staging]
+    paths:
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_global_staging.h'
+      - 'scripts/prepare_s3_dxvk261_global_staging.py'
+      - '.github/workflows/ipc-3-s3-dxvk261-source-only.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-official-source-and-negative-lock:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk261
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Real pinned upstream source identity, 2.6.1 no old throttle and distinct two true call paths
+        run: |
+          python -m py_compile ldb/scripts/prepare_s3_dxvk261_global_staging.py
+          python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --check-only --manifest s3-dxvk261-source-only.json
+          python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --manifest s3-dxvk261-overlay.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path("s3-dxvk261-overlay.json").read_text())
+          assert doc["public_upstream_commit"]=="2b1a284f8453baa2bd193709b67e5183074c74ba"
+          assert doc["default_enabled"] is False
+          assert doc["official_261_max_x64_staging_mib"]==64
+          assert doc["logical_discard_not_counted_as_staging"] is True
+          p=Path("dxvk261/src/d3d9/d3d9_device.cpp").read_text()
+          assert p.count("LdbDxvkS3StagingV261StatsV1")==1
+          assert p.count("m_dxvkDevice->waitForFence(")==1
+          assert p.count("WaitStagingBuffer();")==2
+          assert "m_discardMemoryCounter" not in p
+          print("S3_OFFICIAL_DXVK261_ORIGINAL_STAGING_DISCARD_SEPARATION_PASS")
+          PY
+      - name: Reject source re-application and modified original D3D9 device before any overlay
+        run: |
+          if python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --check-only --manifest should-not-exist.json; then
+            echo "ERROR: duplicate already-patched DXVK source was accepted"
+            exit 1
+          fi
+          test ! -e should-not-exist.json
+          git -C dxvk261 checkout -- src/d3d9/d3d9_device.cpp
+          rm dxvk261/src/d3d9/s3_dxvk261_global_staging.h
+          printf '// source drift\n' >> dxvk261/src/d3d9/d3d9_device.cpp
+          if python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --check-only --manifest should-not-exist.json; then
+            echo "ERROR: dirty original DXVK device was accepted"
+            exit 1
+          fi
+          git -C dxvk261 checkout -- src/d3d9/d3d9_device.cpp
+          python ldb/scripts/prepare_s3_dxvk261_global_staging.py --dxvk dxvk261 --check-only --manifest rechecked-original.json
+          echo "S3_OFFICIAL_DXVK261_DUPLICATE_AND_DRIFT_REFUSED_PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s3-DXVK261-SOURCE-LOCK-NOT-COMPILED-${{ github.run_id }}
+          path: |
+            s3-dxvk261-source-only.json
+            s3-dxvk261-overlay.json
+            rechecked-original.json
+          if-no-files-found: warn
