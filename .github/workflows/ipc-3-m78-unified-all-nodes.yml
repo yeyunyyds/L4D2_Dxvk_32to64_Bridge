@@ -56,10 +56,16 @@ on:
         required: false
         type: boolean
         default: false
+      rebuild_dxvk:
+        description: 'Recompile pinned M79 S1 v5 DXVK from source rather than reuse SHA-verified passed DLL'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
-# Keep only the latest full modified-DXVK build for this experiment ref.
-# Short source/CPU-scoped CI remains independent.
+  actions: read
+# M80 Host/Client code changes MUST NOT recompile unchanged DXVK every run.
+# Exact previously compiled M79 DLL is SHA-verified; full rebuild is opt-in.
 concurrency:
   group: ipc3-m78-bridgeconf-real-${{ github.ref }}
   cancel-in-progress: true
@@ -143,13 +149,43 @@ jobs:
           python ldb/scripts/prepare_m79_dxvk_oom_guard.py --dxvk dxvk-c45 --manifest m79-oom-guard-overlay.json
           if ($LASTEXITCODE -ne 0) { throw 'M79 genuine resource implementation patch failed source identity' }
       - name: Prepare legacy D3D8 headers required by upstream DXVK build
+        if: ${{ inputs.rebuild_dxvk == true }}
         shell: pwsh
         working-directory: dxvk-c45
         run: |
           foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
             Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
           }
+      # M79 success #48926084682 already compiled this EXACT upstream DXVK
+      # commit plus C45/C48/C50/C51/C62/S1/M79 overlays. M80 changes only
+      # the Bridge Host/Client and the synthetic client fixture.
+      - name: Download previously validated exact M79 DXVK x64 from same repository
+        if: ${{ inputs.rebuild_dxvk != true }}
+        uses: actions/download-artifact@v4
+        with:
+          name: M79-OOM-GUARD-S1-S4-RESEARCH-48926084682
+          run-id: 48926084682
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ./m80-pinned-m79-dxvk
+      - name: Verify M79 DXVK SHA256 and stage same binary for all actual S1-S4 tests
+        if: ${{ inputs.rebuild_dxvk != true }}
+        shell: pwsh
+        run: |
+          $archive = 'm80-pinned-m79-dxvk/m79-oom-guard-unified-RESEARCH.zip'
+          if (!(Test-Path -LiteralPath $archive)) { throw 'M80 attested M79 source archive unavailable' }
+          Expand-Archive -LiteralPath $archive -DestinationPath m80-pinned-m79-dxvk/extracted -Force
+          $source = 'm80-pinned-m79-dxvk/extracted/bin/.l4d2bridge/d3d9vk_x64.dll'
+          if (!(Test-Path -LiteralPath $source)) { throw 'M80 known prior x64 DXVK DLL absent' }
+          $expected = 'CBD622CB3FE3D54E05CF267DF757DA0B0898EFC0161AB36DE81F26A3B4010121'
+          $actual = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($actual -ne $expected) { throw "M80 attested unchanged DXVK SHA mismatch: $actual" }
+          New-Item -ItemType Directory -Force -Path 'dxvk-c45/build-c45' | Out-Null
+          Copy-Item -LiteralPath $source -Destination 'dxvk-c45/build-c45/d3d9.dll'
+          $staged = (Get-FileHash 'dxvk-c45/build-c45/d3d9.dll' -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($staged -ne $expected) { throw 'M80 staged x64 DXVK changed bytes' }
+          Write-Output "M80_PINNED_M79_V5_DXVK_REUSED_SHA256_PASS $actual"
       - name: Build modified real DXVK d3d9.dll (x64 MSVC)
+        if: ${{ inputs.rebuild_dxvk == true }}
         shell: pwsh
         working-directory: dxvk-c45
         run: |
