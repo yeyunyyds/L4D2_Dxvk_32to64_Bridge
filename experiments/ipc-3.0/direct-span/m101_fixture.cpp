@@ -73,6 +73,25 @@ int main(int argc,char** argv) {
     BindVB invalid=vb;invalid.resource.deviceEpoch=3;
     require(!wrong.append(Opcode::BindVB,500,&invalid,sizeof(invalid)),"wrong epoch rejected");
     require(wrong.cancel([](const Grant&){return true;}),"wrong epoch cancel");
+    // Ordinals and UIDs are distinct: original filter may create an UID gap.
+    Writer gaps;
+    require(gaps.begin(g),"noncontiguous UID begin");
+    require(gaps.append(Opcode::BindVB,600,&vb,sizeof(vb)),"noncontiguous first");
+    require(gaps.append(Opcode::BindIB,602,&ib,sizeof(ib)),"noncontiguous second");
+    uint32_t nGap=0;require(gaps.seal(&nGap),"noncontiguous seal");
+    BlockHeader gh{};std::memcpy(&gh,shared.data(),sizeof(gh));
+    DecodedBatch gd{};
+    require(decodeOnce(shared.data(),nGap,gh,gd)==Delivery::Accepted &&
+            gd.count==2 && gd.records[0].uid==600 && gd.records[1].uid==602,
+            "UID gap preserved without change to original logical count");
+    require(gaps.cancel([](const Grant&){return true;}),"noncontiguous cancel");
+    Writer over;
+    Grant tooLarge=g;tooLarge.capacity=MaxBlockBytes+1;
+    require(!over.begin(tooLarge),"M100 capacity bound");
+    Writer empty;require(empty.begin(g),"empty begin");
+    uint32_t noRecords=0;require(!empty.seal(&noRecords),"empty force publish refused");
+    require(empty.cancel([](const Grant&){return true;}),"empty cancel");
+    require(!w.cancel([](const Grant&){return true;}),"published cannot refund");
 #ifdef _WIN32
     // Real Win32 Interlocked state transition, using a stand-in slot from the
     // existing-allocator interface. This is not a real cross-process lease.
