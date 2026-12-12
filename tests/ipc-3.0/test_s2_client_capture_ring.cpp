@@ -195,6 +195,35 @@ static void exactOnlySourceCounters() {
         "S2 exact-only must not invent observed shader/texture overlaps");
   std::cout<<"S2_FR1_100000_EXACT_ONLY_NO_EVENT_NO_HEAP_PASS\\n";
 }
+static void consumerExceptionAndShutdown() {
+  CaptureRing<4> ring;
+  PublicationAudit model;
+  check(ring.record(make(Op::VSFloat,1,0,1,16)),
+        "S2 FR1 first event absent");
+  check(ring.record(make(Op::VSFloat,2,0,1,16)),
+        "S2 FR1 second event absent");
+  // The callback deliberately throws, as an OOM-heavy C49 consumer might.
+  // The game-side producer must not crash or have to replay its UID.
+  const auto processed=ring.drainWith(model,[&](const CaptureEvent& e){
+    if(e.sequence==1)throw std::runtime_error("synthetic C49 allocation failure");
+  });
+  auto state=ring.concurrentStats();
+  check(processed==2&&state.consumerFailures==1&&
+        state.backlog==0&&
+        model.snapshot().fences[size_t(Fence::Failed)]>=1,
+        "S2 FR1 consumer exception must not unwind onto game Client");
+  ring.close();
+  check(ring.closed()&&ring.concurrentStats().closed,
+        "S2 FR1 bounded telemetry shutdown not announced");
+  check(!ring.record(make(Op::Draw,3)),
+        "S2 FR1 closed diagnostic should reject later event");
+  check(ring.concurrentStats().dropped==1,
+        "S2 FR1 closed diagnostic refusal must be counted");
+  check(ring.drain(model)==0&&
+        model.snapshot().fences[size_t(Fence::Capacity)]>=1,
+        "S2 FR1 closed last dropped event must invalidate candidates");
+  std::cout<<"S2_FR1_CONSUMER_EXCEPTION_SAFE_CLOSE_AND_JOIN_CONTRACT_PASS\\n";
+}
 static void concurrentSingleWriterReader() {
   CaptureRing<256> ring;
   PublicationAudit analysis;
@@ -258,6 +287,7 @@ int main(){
     exactReadbackAndNoProducerHeap();
     failClosedOverflow();
     exactOnlySourceCounters();
+    consumerExceptionAndShutdown();
     concurrentSingleWriterReader();
     std::cout<<"S2_FR1_CLIENT_FIXED_CAPACITY_FLIGHT_RECORDER_PASS\n";
   }catch(const std::exception& e){
