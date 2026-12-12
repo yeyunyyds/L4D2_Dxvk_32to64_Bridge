@@ -1,0 +1,117 @@
+name: IPC3 M83 real x86/x64 integrated official DXVK 2.6.1
+on:
+  push:
+    branches: [research/ipc3-m83-integrate-s1-s4-dxvk261]
+    paths:
+      - 'scripts/run_m83_dxvk261_three_profiles.py'
+      - 'tests/ipc-3.0/test_m83_*.py'
+      - 'docs/IPC-3.0-M83-M-ACTIVE-INTEGRATION.md'
+      - '.github/workflows/ipc-3-m83-dxvk261-real-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipc3-m83-real-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  matched-x86-client-x64-host-dxvk261:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Checkout M-owned integration and original public test code
+        uses: actions/checkout@v4
+        with:
+          path: ldb
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover exact last passed M81 Client and Host, no rebuild of old backend
+        uses: actions/download-artifact@v4
+        with:
+          name: M81-SHADER-V5-CONFIG-FIELD-RESEARCH-48939972635
+          run-id: 48939972635
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-m81
+      - name: Recover exact passed S1+S3 official DXVK 2.6.1 x64 DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: s3-dxvk261-s1-c62-m79-v8-v9-proof
+          run-id: 48945973723
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-s3
+      - name: Decompress immutable nested M81 and S3 paired artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $m81='source-m81/m79-oom-guard-unified-RESEARCH.zip'
+          $s3='source-s3/s3-dxvk261-ready-integration.zip'
+          if (!(Test-Path $m81) -or !(Test-Path $s3)) {
+            throw 'M83 missing exact prior accepted x86/x64 or official 2.6.1 bundle'
+          }
+          Expand-Archive -LiteralPath $m81 -DestinationPath m81-bin -Force
+          Expand-Archive -LiteralPath $s3 -DestinationPath s3-bin -Force
+          $expected='21832074BD12E2CF15D7F795D2F94689D3B70ED3EFB634DFB0025E0DD27AEF86'
+          $real=(Get-FileHash s3-bin/d3d9.dll -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($real -ne $expected) { throw "M83 official 2.6.1 changed SHA: $real" }
+          if (!(Test-Path source-m81/m77-verified-game-candidate/BUILD-INFO.json) -or
+              !(Test-Path s3-bin/s3-integrated-identity.json) -or
+              !(Test-Path s3-bin/s3_host_collector.lib)) {
+            throw 'M83 original M81 BUILD-INFO, S3 identity or Host .lib absent'
+          }
+          Write-Host "M83_REAL_M81_AND_S1_S3_DXVK261_ARTIFACT_SHA_PIN_PASS $real"
+      - name: Build only genuine x86 D3D9 test Client (unchanged fixture)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) {throw 'Missing x86 MSVC'}
+          $cmd=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          $variables=& $env:COMSPEC /s /c ('"' + $cmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'x86 MSVC init failed'}
+          foreach($line in $variables) {
+            if($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'Original actual x86 D3D9 fixture compile failed'}
+          python -m py_compile ldb/scripts/run_m83_dxvk261_three_profiles.py ldb/scripts/run_m82_dxvk261_paired_shader.py
+          if ($LASTEXITCODE -ne 0) {throw 'M83 exact receipt gate Python invalid'}
+      - name: Install real software Vulkan ICD for genuine 2.6.1 D3D9
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+      - name: Run actual pinned x86 Client -> real x64 Host -> S1/S3 DXVK 2.6.1 A/C/Shader v5
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $icd='C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) {throw 'No genuine software Vulkan ICD'}
+          $env:VK_DRIVER_FILES=$icd
+          $env:VK_ICD_FILENAMES=$icd
+          $loader=Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) {throw 'No x64 Vulkan loader'}
+          $env:PATH=$loader+[IO.Path]::PathSeparator+$env:PATH
+          python ldb/scripts/run_m83_dxvk261_three_profiles.py --client ./c64_game_client32.exe --bridge ./m81-bin/bin/dxvk_d3d9.dll --host ./m81-bin/bin/.l4d2bridge/L4D2Bridge64.exe --dxvk ./s3-bin/d3d9.dll --config ./m81-bin/bin/.l4d2bridge/bridge.conf --build-info ./source-m81/m77-verified-game-candidate/BUILD-INFO.json --identity ./s3-bin/s3-integrated-identity.json --dll-hash ./s3-bin/s3-integrated-dll-hash.json --out ./m83-real-evidence
+          if ($LASTEXITCODE -ne 0) {throw 'M83 real x86/x64 M81->S1+S3 official DXVK261 integration gate FAILED'}
+      - name: Upload original paired traces even if integration fails
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M83-DXVK261-REAL-INTEGRATION-EVIDENCE-${{ github.run_id }}
+          path: |
+            m83-real-evidence/
+            s3-bin/s3-integrated-identity.json
+            s3-bin/s3-integrated-dll-hash.json
+            s3-bin/s1-c62.json
+            s3-bin/s1-m79.json
+            source-m81/m77-verified-game-candidate/BUILD-INFO.json
+          if-no-files-found: warn
