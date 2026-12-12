@@ -88,6 +88,8 @@ def analyze(text,receipt=None):
             and receipt.get("audit_read_only") is True
             and receipt.get("audit_default_enabled") is False
             and receipt.get("fr4_checkpoint_schema_version")==2
+            and receipt.get("summary_first_queued_present") is True
+            and receipt.get("summary_every_queued_presents")==256
             and receipt.get("client_counters_runtime_opt_in")=="LDB_S2_CLIENT_COUNTERS=1"
             and receipt.get("client_counters_runtime_default_enabled") is False
         )
