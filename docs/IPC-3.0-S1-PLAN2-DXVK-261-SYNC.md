@@ -45,6 +45,22 @@ Same-process full RT readback is *not* displayed-frame P99 or game FPS.
 - Optional O1 [real DXVK CI #48915779269](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48915779269) **SUCCESS**, both strict reviewers PASS; [MSVC #48915784473](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48915784473) GREEN. Draft [PR #34](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/34) **remains isolated and default OFF**. No credible causally paired O1 net speedup, so it is NOT a migration prerequisite.
 - Main [S1 Shader/Texture v5 Draft PR #32](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/32) is proven only in isolated old-source DXVK. Its ShaderConstF ABI v5 is **distinct** from existing VB/IB Upload v5; never confuse their negotiation/coverage.
 
+## Official DXVK 2.6.1 migration scaffold — FIRST source gate GREEN
+
+S1 has now created the isolated
+[`research/ipc3-s1-dxvk261-port`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/tree/research/ipc3-s1-dxvk261-port).
+The source-only CI
+[#48938833930](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48938833930)
+is **SUCCESS**: genuine GitHub checkout of exact official DXVK v2.6.1,
+commit identity and pristine working tree, three original source files
+with checked D3D9 rendering/locking/shader anchors and a source SHA256
+manifest; deliberate incorrect-repository input is rejected.
+The test explicitly writes `custom_overlay_applied=false`,
+`actual_d3d9_compiled=false`, `graphics_pixel_parity=null`,
+`performance_claim=null`. **This is NOT a v2.6.1 port or
+rendering/computation acceptance**. No compiled official 2.6.1 custom
+v5 receiver or new-version actual pixels are available yet.
+
 ## Updated priorities and exact engineering handoff
 
 **P0 — Upstream version cutover owned by S1, isolated research only.**
