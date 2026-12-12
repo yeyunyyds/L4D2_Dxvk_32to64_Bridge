@@ -1,0 +1,118 @@
+name: IPC3 S4 M90 genuine DXVK261 one-piece field module delivery
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m90_independent_field_audit.py'
+      - 'scripts/s4_m90_ready_package.py'
+      - 'tests/test_s4_m90_independent_field_audit.py'
+      - 'tests/test_s4_m90_ready_package.py'
+      - 'docs/IPC-3.0-S4-M90-DIRECT-FIELD.md'
+      - '.github/workflows/ipc-3-s4-m90-direct-field.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-locked-original-M88-M90-verified-one-piece-261-field:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: M88-QUIET-V4-M85-TYPED-X86-X64-DXVK261-48964009832
+          run-id: 48964009832
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-M88-accepted-CI
+      - uses: actions/download-artifact@v4
+        with:
+          name: M90-SINGLE-MATCHED-OFFICIAL-261-GAME-RESEARCH-NOT-TESTED-48964711709
+          run-id: 48964711709
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-M90-game-zip
+      - name: Restore exact original artifacts as unmodified entry streams
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          for source,dest in [('original-M88-accepted-CI','s4-M88-raw-original.zip'),
+                              ('original-M90-game-zip','s4-M90-raw-original.zip')]:
+              root=Path(source)
+              assert root.is_dir()
+              with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
+                  for p in sorted(root.rglob('*')):
+                      if p.is_file():z.write(p,p.relative_to(root).as_posix())
+          PY
+      - name: Independently check real M88 Host routes and M90 same binaries / logger removal
+        run: |
+          python -m py_compile scripts/s4_m90_independent_field_audit.py scripts/s4_m90_ready_package.py tests/test_s4_m90_independent_field_audit.py tests/test_s4_m90_ready_package.py
+          python scripts/s4_m90_independent_field_audit.py audit-ci --m90-original s4-M90-raw-original.zip --m88-original s4-M88-raw-original.zip --out S4-M90-GENUINE-QUIET-AND-CONFIG-AUDIT.json
+          S4_REAL_M88_ARTIFACT=s4-M88-raw-original.zip S4_REAL_M90_ARTIFACT=s4-M90-raw-original.zip python -m unittest discover -s tests -p 'test_s4_m90_independent_field_audit.py' -v
+      - name: Construct one source-locked M90 full real-game candidate plus independent measurement-only overlay
+        run: |
+          mkdir -p ready
+          python scripts/s4_m90_ready_package.py build \
+            --m90-original s4-M90-raw-original.zip \
+            --m88-original s4-M88-raw-original.zip \
+            --source-sha "$GITHUB_SHA" \
+            --out-full ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip \
+            --out-module ready/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip \
+            > ready/S4-M90-SOURCE-LOCKED-DELIVERY.json
+          python scripts/s4_m90_ready_package.py verify \
+            --full ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip \
+            --module ready/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip \
+            --m90-original s4-M90-raw-original.zip
+          S4_ORIGINAL_M88=s4-M88-raw-original.zip \
+          S4_ORIGINAL_M90=s4-M90-raw-original.zip \
+          S4_MODULE_M90=ready/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip \
+          S4_FULL_M90=ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip \
+          python -m unittest discover -s tests -p 'test_s4_m90_ready_package.py' -v
+          cp S4-M90-GENUINE-QUIET-AND-CONFIG-AUDIT.json ready/
+          python - <<'PY'
+          import json,zipfile
+          path='ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip'
+          with zipfile.ZipFile(path) as z:
+              d=json.loads(z.read('S4-M90-READY-INTEGRATION.json'))
+              assert len(d['all_payload_sha256'])==len(z.namelist())-1
+              assert d['same_M88_M90_x86_x64_DLLs_unmodified']
+              assert not d['actual_game_v4_proven']
+              assert d['gameplay_performance_P99_gain'] is None
+              assert z.testzip() is None
+              assert z.read('bin/.l4d2bridge/bridge.conf') == z.read('measurement/configs/A.conf')
+              assert 'measurement/configs/C-v4-evidence.conf' in z.namelist()
+          print('S4_M90_DIRECT_SOURCE_LOCKED_GAME_AND_MODULE_READY')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-M90-OFFICIAL261-READY-ONE-PIECE-AND-MODULE-NOT-GAME-TESTED
+          path: ready/
+          if-no-files-found: error
+  windows-field-import-and-evidence-cli:
+    needs: source-locked-original-M88-M90-verified-one-piece-261-field
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: S4-M90-OFFICIAL261-READY-ONE-PIECE-AND-MODULE-NOT-GAME-TESTED
+          path: ready
+      - name: Native Windows one-piece ZIP and field script executable correctness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/s4_m90_ready_package.py verify --full ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip --module ready/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip
+          if($LASTEXITCODE -ne 0){throw 'S4 M90 Windows full source integrity fail'}
+          python -c "import zipfile;zipfile.ZipFile('ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip').extractall('ready/win-test')"
+          python ready/win-test/measurement/s4_m90.py --help
+          if($LASTEXITCODE -ne 0){throw 'S4 M90 Windows ready field CLI unavailable'}
+          python -c "from pathlib import Path; import json; p=Path('ready/win-test/S4-M90-READY-INTEGRATION.json');d=json.loads(p.read_text()); assert d['M85_typed_proof_requires_explicit_C_v4_evidence_mode'] and d['M74_hotlog_original_CI_zero'] and d['M75_unisolated_always_on_counts_overhead_unknown']; print('S4_M90_WIN_READY_FIELD_SOURCE_AND_NOISE_BOUNDS_PASS')"
