@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/ipc-3.0/direct-span/**'
       - 'tests/test_m100_contract.py'
+      - 'tests/test_m105_source_lock.py'
       - 'docs/IPC-3.0-M100-SHARED-DIRECT-SPAN-CONTRACT.md'
       - '.github/workflows/ipc-3-m100-contract.yml'
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
           ./m105-linux
           python -c "import hashlib,pathlib; root=pathlib.Path('experiments/ipc-3.0/direct-span'); print('M105_COMMON_SHA256',hashlib.sha256((root/'m105_integration_seam.h').read_bytes()).hexdigest()); print('M105_WIN32_CAS_SHA256',hashlib.sha256((root/'m105_win32_shared_state.h').read_bytes()).hexdigest()); print('M100_ORIGINAL_ABI_SHA256',hashlib.sha256((root/'m100_contract.h').read_bytes()).hexdigest())"
           M100_NATIVE_FIXTURE_FILE=m100-linux.bin \
-            python -m unittest discover -s tests -p test_m100_contract.py -v
+            python -m unittest discover -s tests -p 'test_m10*_*.py' -v
           sha256sum m100-linux.bin
       - uses: actions/upload-artifact@v4
         with:
@@ -71,7 +72,7 @@ jobs:
           .\m105-ipc.exe
           if ($LASTEXITCODE -ne 0) { throw 'M105 real shared interprocess CAS / no-replay failed' }
           $env:M100_NATIVE_FIXTURE_FILE = 'm100-windows.bin'
-          python -m unittest discover -s tests -p test_m100_contract.py -v
+          python -m unittest discover -s tests -p 'test_m10*_*.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'M100 independent original golden mismatch' }
           python -c "import hashlib,pathlib; b=pathlib.Path('m100-windows.bin').read_bytes(); assert len(b)==304 and hashlib.sha256(b).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'; print('M100_MSVC_${{ matrix.arch }}_SAME_WIRE_SHA_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M100 x86/x64 frozen vector drift' }
