@@ -29,7 +29,9 @@ jobs:
             @("$pinned/m105_win32_shared_state.h","f42d9054a846ec07e3281dd1afc9d255528a0147796792831cd9165b01e4e05f")
           )
           foreach($row in $checks) {
-            $actual=(Get-FileHash $row[0] -Algorithm SHA256).Hash.ToLowerInvariant()
+            $bytes=[System.IO.File]::ReadAllBytes($row[0])
+            $normalized=[System.Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n","`n")
+            $actual=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($normalized))).ToLowerInvariant()
             if($actual -ne $row[1]) { throw "Wrong source: $($row[0]) $actual" }
           }
       - name: Stage ONLY M105 headers beside canonical M100 for single include path
