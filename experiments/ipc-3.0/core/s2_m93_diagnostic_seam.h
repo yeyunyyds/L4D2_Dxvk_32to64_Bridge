@@ -117,11 +117,12 @@ inline const char* skip(SkipBranch b) {
   }
   throw std::runtime_error("S2 M93 only two source-confirmed preexisting VSF skips");
 }
-inline bool safeIdentifier(const std::string& value) {
+inline bool safeIdentifier(const std::string& value,bool allowPlus=false) {
   if(value.size()<8||value.size()>128)return false;
   for(char c:value)
     if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
-         (c>='0'&&c<='9')||c=='_'||c=='-'))return false;
+         (c>='0'&&c<='9')||c=='_'||c=='-'||
+         (allowPlus&&c=='+')))return false;
   return true;
 }
 // Call ONLY from an independent post-quiescence evidence exporter.
@@ -130,7 +131,7 @@ inline bool safeIdentifier(const std::string& value) {
 inline std::string header(const std::string& role,
     const std::string& build,const std::string& sha,
     const std::string& session,uint32_t clientPid,uint32_t hostPid) {
-  if((role!="client"&&role!="host")||!safeIdentifier(build)||
+  if((role!="client"&&role!="host")||!safeIdentifier(build,true)||
      !safeIdentifier(sha)||sha.size()!=64||!safeIdentifier(session)||
      !clientPid||!hostPid)
     throw std::runtime_error("S2 M93 incomplete/unsafe provenance identity");
