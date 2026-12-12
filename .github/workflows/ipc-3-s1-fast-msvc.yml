@@ -1,0 +1,42 @@
+name: IPC3 S1 fast MSVC fixture compile
+on:
+  push:
+    branches: [research/ipc3-s1-render-coverage]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
+      - 'experiments/ipc-3.0/dxvk-direct/s1_*.h'
+      - '.github/workflows/ipc-3-s1-fast-msvc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-only-msvc-check:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile all standalone S1 DXVK fixtures with real MSVC (no runtime claim)
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'S1 MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'S1 MSVC bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $includes = 'experiments/ipc-3.0/dxvk-direct'
+          foreach ($source in @(
+            'tests/ipc-3.0/dxvk-direct/s1_v4_texture_stateblock.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_shader_constant_pixels.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_v5_shader_direct_pixels.cpp',
+            'tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp')) {
+            cl /nologo /EHsc /std:c++17 /Zs /I $includes $source
+            if ($LASTEXITCODE -ne 0) { throw ('S1 syntax compile failed: '+$source) }
+          }
+          Write-Host 'S1_FAST_MSVC_ALL_REAL_SOURCE_COMPILE_PASS; runtime evidence is separate'
