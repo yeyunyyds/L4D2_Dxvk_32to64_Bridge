@@ -26,8 +26,9 @@ def preflight(f:dict[str,Path])->dict:
          receipt.get("build_id","").startswith("ldb-pscs-c53-host+") and
          receipt.get("m84_official_dxvk261_s3_host_collector_source_locked") is True and
          receipt.get("m84_official_dxvk261_s3_telemetry_default_enabled") is False and
-         "src/server/main.cpp" in receipt.get("source_hashes",{}),
-         "fresh paired source-locked M84 Host compiled without S3 adapter")
+         re.fullmatch(r"[0-9a-f]{64}", receipt.get("source_hashes",{}).get(
+             ".deps/dxvk-remix/bridge/src/server/main.cpp", "")),
+         "M84 build receipt mismatch: check variant, build ID, S3 flags and Host source SHA")
     need(sha(f["bridge"])!=M81_CLIENT_SHA and sha(f["host"])!=M81_HOST_SHA,
          "M84 paired binaries are an unchanged M81 artifact, not fresh rebuild")
     need(sha(f["dxvk"])==DXVK261_SHA and
