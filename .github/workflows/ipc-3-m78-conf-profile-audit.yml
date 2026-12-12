@@ -1,0 +1,28 @@
+name: IPC3 M78 strict Host bridge.conf profile and actual Draw reconciliation
+on:
+  push:
+    branches: [research/ipc3-m78-conf-profile-audit]
+    paths:
+      - 'scripts/audit_m78_conf_profile.py'
+      - 'tests/test_m78_conf_profile.py'
+      - '.github/workflows/ipc-3-m78-conf-profile-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: M78 real Host profile matching and hostile counter negatives
+        shell: bash
+        run: |
+          python -m py_compile scripts/audit_m78_conf_profile.py
+          python -m unittest discover -s tests -v -p 'test_m78_conf_profile.py'
