@@ -110,7 +110,11 @@ def install():
     text=once(text,"DECL_COMMAND_FUNC(, ~Command) {",
         "DECL_COMMAND_FUNC(, ~Command) {\n"
         "#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT\n"
-        "  bool fr3ActuallyFinished=false;\n#endif")
+        "  bool fr3ActuallyFinished=false;\n"
+        "  bool fr4SummaryPending=false;\n"
+        "  ldb_s2::CaptureRing<2,false>::ExactCounters fr4Snapshot{};\n"
+        "  ldb_s2_fr3::Checkpoint fr4Checkpoint{};\n"
+        "  uint32_t fr4CheckpointUid=0, fr4CheckpointDevice=0;\n#endif")
     text=once(text,"    finish();\n    if (m_status != Result::Success) {",
         "    finish();\n"
         "#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT\n"
@@ -141,8 +145,8 @@ def install():
         "static_cast<unsigned long long>(snap.actualBlockBytes)",
         "static_cast<unsigned long long>(snap.wireUnknown)",
         "static_cast<unsigned long long>(static_cast<uint32_t>(checkpoint.reason))",
-        "static_cast<unsigned long long>(static_cast<uint32_t>(s_cmdUID))",
-        "static_cast<unsigned long long>(static_cast<uint32_t>(m_handle))",
+        "static_cast<unsigned long long>(fr4CheckpointUid)",
+        "static_cast<unsigned long long>(fr4CheckpointDevice)",
         "static_cast<unsigned long long>(ldb_ipc_v2::processId())",
         "static_cast<unsigned long long>(checkpoint.queuedResetEpoch)",
         "static_cast<unsigned long long>(checkpoint.queuedPresentCount)"
@@ -174,11 +178,13 @@ def install():
       const auto checkpoint=ldb_s2_fr3::checkpoint(
         present,reset,destroy,volumeDue);
       if(checkpoint.reason!=ldb_s2_fr3::CheckpointReason::None) {
-          try {
-            const auto snap=ldb_s2_fr3::summary();
-            Logger::info(format_string("LDB S2 FR3 counts """+summary+"""",
-              """+",\n              ".join(args)+"""));
-          }catch(...) { /* Observability must never alter game submission. */ }
+        // Copy a bounded, no-allocation snapshot ONLY under the original
+        // Device writer mutex. Logging and formatting happen after unlock.
+        fr4Snapshot=ldb_s2_fr3::summary();
+        fr4Checkpoint=checkpoint;
+        fr4CheckpointUid=static_cast<uint32_t>(s_cmdUID);
+        fr4CheckpointDevice=static_cast<uint32_t>(m_handle);
+        fr4SummaryPending=true;
       }
     }
   }
@@ -187,6 +193,21 @@ def install():
   s_commandOwned = false;
   if (m_locked) {"""
     text=once(text,"#ifdef REMIX_BRIDGE_CLIENT\n  ++s_cmdUID;\n  s_commandOwned = false;\n  if (m_locked) {",hook)
+    # Never format or call Logger while the original Client command gate is
+    # held. Preserve all original UID increment, owner reset, mutex unlock
+    # and s_cmdCounter updates before any bounded observation I/O.
+    defer="""  ++s_cmdCounter;
+#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
+  if (fr4SummaryPending) {
+    try {
+      const auto& snap=fr4Snapshot;
+      const auto& checkpoint=fr4Checkpoint;
+      Logger::info(format_string("LDB S2 FR3 counts """+summary+"""",
+        """+",\n        ".join(args)+"""));
+    } catch (...) { /* Diagnostics must not alter command result. */ }
+  }
+#endif"""
+    text=once(text,"  ++s_cmdCounter;",defer)
     put(p,text)
 
     # Count REAL committed PSCS shared block bytes. Command commit is NOT
