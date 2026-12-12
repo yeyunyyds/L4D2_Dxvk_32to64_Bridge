@@ -205,8 +205,9 @@ class PackageTests(unittest.TestCase):
             scalar_draw_handlers=1),"routing")
         expect_bad(lambda rows: rows[5]["frames"]["2"].update(
             hash="deadbeefdeadbeef"),"textured scalar and DXVK v4 pixels")
-        expect_bad(lambda rows: rows[5]["frames"]["2"].update(
-            hash=f"{2+16:016x}"),"texture did not change")
+        expect_bad(lambda rows: (rows[5]["frames"]["2"].update(
+            hash=f"{2+16:016x}"),rows[6]["frames"]["2"].update(
+            hash=f"{2+16:016x}")),"texture did not change")
         expect_bad(lambda rows: rows[2]["frames"]["4"].update(
             hash="aaaaaaaaaaaaaaaa"),"paired full pixels")
 
