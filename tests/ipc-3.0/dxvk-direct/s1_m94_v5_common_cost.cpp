@@ -245,7 +245,7 @@ void render(HMODULE module){
           auto* px=reinterpret_cast<uint32_t*>(
               static_cast<uint8_t*>(changed.pBits)+row*changed.Pitch);
           for(unsigned col=0;col<2;++col)
-            px[col]=((row+col)&1)?0xff71df54u:0xffd14caau;
+            px[col]=((row+col)&1)?0xff216de8u:0xffe85d22u;
         }
         checked(alt->UnlockRect(0),"M94 alternate texture unlock");
         ldb_c61::ResourceRef ref4[]{
