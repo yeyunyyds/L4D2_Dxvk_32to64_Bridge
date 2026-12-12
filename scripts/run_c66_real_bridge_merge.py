@@ -201,7 +201,7 @@ def main():
                       flush=True)
             if args.with_m75:
                 summary = audit_m75_summary(
-                    host_text,direct_expected=direct_draw,
+                    host_text,expected_direct=direct_draw,
                     expanded=not args.m75_minimal)
                 row["m75_host_summary"] = summary
                 if args.with_m73:
