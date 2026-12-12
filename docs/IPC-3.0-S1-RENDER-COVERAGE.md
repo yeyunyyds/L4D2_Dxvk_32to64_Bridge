@@ -330,6 +330,51 @@ execution experiments. Even if `native112` wins in this lab, actual
 M/S4 paired workload, equivalent normal-scene behavior and physical
 presented-frame tails are mandatory to claim user benefit.
 
+## First real x64 DXVK downstream cost result — NEGATIVE (2026-12-11)
+
+[**Real x64 DXVK/Lavapipe CI #48908527293 — SUCCESS**](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908527293),
+tested source/workflow SHA `91afc78fb41a8f4e3e379ff3a714227efd362263`.
+The strict reviewer accepted all **18** measured 128-Draw trials, the
+matched pixel hashes in all three paths and the exact compiled
+medians; `native14=inconclusive_or_negative` and
+`native112=inconclusive_or_negative`. The timings below are in
+**microseconds per 128 real Draws**, medians over six forward/reverse
+triplets, and are from a **local x64 DXVK fixture only**.
+
+| Real same-input mode | CPU submit wall median (μs) | Full clear→EndScene→synchronous RT readback median (μs) | Submit relative to public scalar |
+|---|---:|---:|---:|
+| `scalar14` (public D3D9, 14 commands/Draw) | 56.20 | 2,470.95 | baseline |
+| `native14` (v5 14-record submit each Draw) | 181.00 | 2,712.95 | **3.22× slower** |
+| `native112` (v5 112-record submit / 8 Draws) | 139.90 | 2,668.35 | **2.49× slower** |
+
+For true same-pair (not simply median ratios), `native14` is slower
+in **6/6** submission and **6/6** complete trials. `native112`
+is slower in **6/6** submission and **3/6** complete trials. The
+complete-readback medians (about 8–10% higher) have noticeable variation
+and are **not** evidence of a stable displayed-frame regression.
+The submission CPU overhead, however, is consistently adverse in this
+specific static-state synthetic load.
+
+**Reason NOT to extrapolate:** the original workload sets the *same*
+RenderState, same texture, same VS/PS programs, same VS/PS constants
+and unchanged VB/IB on each Draw. Ordinary public DXVK D3D9 setters
+can hit inexpensive same-state paths, while the S1 receiver still
+validates a bounded packet and authenticates typed COM refs per
+`submit`. This is a valid comparison of one exact workload, but
+not an accurate model of frequent real-game state churn or the Host's
+independent preflight. It cannot establish a negative or positive
+game FPS effect. S1 remains default OFF; **adding more opcodes or
+increasing arbitrary batch limits is not justified** by this result.
+
+**Next discriminating experiment:** preserve all 14 original commands
+and visible Draw order but alternate *genuine* texture identity and
+float VS/PS register values each Draw, comparing the same three paths.
+If even this high-churn local x64 test has no stable net win, S1's
+single-lock/direct-coverage approach should be *paused* until S3
+independently quantifies typed COM validation, Host lookups/credits and
+DXVK execution as disjoint phase timings. The real M75/S4 process
+route and physical displayed-frame P99 remain needed for any claim.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
