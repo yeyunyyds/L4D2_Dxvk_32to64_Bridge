@@ -1,8 +1,13 @@
-name: IPC3 M78 unified FR4 S3 S1 receiver and A B C
+name: IPC3 M79 OOM guard and S1-S4 unified game capture
 on:
   push:
-    branches: [research/ipc3-m78-unified-all-nodes]
+    branches: [research/ipc3-m79-oom-recovery-field]
     paths:
+      - 'scripts/prepare_m79_dxvk_oom_guard.py'
+      - 'scripts/m79_collect_field.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp'
+      - 'docs/IPC-3.0-M79-RECOVERY-FIELD.md'
+      - '.github/workflows/ipc-3-m79-oom-recovery-field.yml'
       - 'scripts/prepare_pscs_c66_host.py'
       - 'scripts/prepare_m78_conf_profiles.py'
       - 'scripts/prepare_s2_fr3_real_client.py'
@@ -124,6 +129,11 @@ jobs:
         run: |
           python ldb/scripts/s1_prepare_dxvk_shader_v5.py --dxvk dxvk-c45 --bridge-commands bridge_commands_c45.h --manifest m78-unified-s1-v5-overlay.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 receiver composition failed' }
+      - name: Apply M79 real DXVK Buffer Image allocation-null and constructor lifetime guard
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_m79_dxvk_oom_guard.py --dxvk dxvk-c45 --manifest m79-oom-guard-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M79 genuine resource implementation patch failed source identity' }
       - name: Prepare legacy D3D8 headers required by upstream DXVK build
         shell: pwsh
         working-directory: dxvk-c45
@@ -215,6 +225,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 same-binary texture shader test compilation failed' }
           & ./s1_v5_texture_shader.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 isolated actual same-DLL shader texture pixel parity failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m79_real_oom.exe ldb/tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M79 actual DXVK OOM test MSVC compile failed' }
+          & ./m79_real_oom.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'M79 actual DXVK injected allocation failure or recovery FAILED' }
       - name: C65 actual custom DXVK 19-to-2 VB/IB DISCARD coalescer full pixel equivalence
         shell: pwsh
         run: |
@@ -390,13 +404,15 @@ jobs:
           Copy-Item ldb/scripts/audit_m78_s3_raw_host.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/scripts/m75_presentmon_import.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/scripts/m78_field_suite.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m79_collect_field.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/docs/IPC-3.0-M79-RECOVERY-FIELD.md ./m77-verified-game-candidate/measurement/
           # Repack as explicitly internal-only so standalone ZIP retains the limitations.
-          Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m78-unified-partial-NOT-GAME-READY.zip -Force
+          Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M78-UNIFIED-PARTIAL-NOT-GAME-READY-${{ github.run_id }}
+          name: M79-OOM-GUARD-S1-S4-RESEARCH-${{ github.run_id }}
           path: |
-            m78-unified-partial-NOT-GAME-READY.zip
+            m79-oom-guard-unified-RESEARCH.zip
             m77-verified-game-candidate/BUILD-INFO.json
             m77-verified-game-candidate/M76-MODES.json
             m77-verified-game-candidate/M77-ROUTE-ATTESTATION.json
@@ -408,13 +424,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: M78-UNIFIED-PARTIAL-EVIDENCE-${{ github.run_id }}
+          name: M79-OOM-GUARD-EVIDENCE-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
             m78-conf-three-process-evidence/c66-results.json
             ldb/work/m78-config-profiles/overlay-manifest.json
             ldb/work/pscs-m74-host/overlay-manifest.json
             m74-v4-overlay.json
+            m79-oom-guard-overlay.json
             m78-unified-s1-v5-overlay.json
             m78-combined-s3-throttle-overlay.json
             m78-combined-s3-hist-overlay.json
