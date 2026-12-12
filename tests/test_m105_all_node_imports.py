@@ -16,6 +16,9 @@ ORIGINAL={
  "m102_registry.cpp":"35624af98137a1010fab80278afa2f45aa98db2e",
  "m102_fixture.cpp":"4cc544f5041b14a8f86c45b38fb540f3e2f309bd",
  "m103_dxvk_receiver.h":"1cae7295d3a551df504eb076a234ae7752e69ff6",
+ "m102_verified_device.h":"9aadc56acbeee98ce13ccd72ef4687b2df973cef",
+ "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
+ "m102_m105_verified_adapter.h":"f62cf4f53f53fb82c37b300f38bf69323f57fe8e",
 }
 IID_PREFIX=(b"// M105 integration-only MSVC GUID linkage fix: define IID entities in this TU.\n"
  b"// Prevents LNK2001 on IID_IDirect3DTexture9/VertexBuffer9/IndexBuffer9.\n"
