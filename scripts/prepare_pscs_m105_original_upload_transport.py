@@ -172,10 +172,10 @@ def main():
     p=CLIENT
     old=p.read_text(encoding="utf-8")
     snippet=(M105/"m105_original_bridge_client_methods.inl").read_text(encoding="utf-8")
-    diagnostic='#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\\n#include "ipc_full/m101_direct_writer.h"\\n#endif\\n'
+    diagnostic='#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n#include "ipc_full/m101_direct_writer.h"\n#endif\n'
     source=diagnostic+old
     source=once(source,"  static void apiEntry();",
-                "  static void apiEntry();\\n"+snippet)
+                "  static void apiEntry();\n"+snippet)
     update(p,source)
     # Existing queue files are the only transformed production sources.
     # Original source UIDs/Host gameplay hooks are left untouched and the
