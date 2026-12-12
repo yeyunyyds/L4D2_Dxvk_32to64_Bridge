@@ -1,7 +1,7 @@
 name: IPC3 M84 genuine x86/x64 S3 Host collector official DXVK261
 on:
   push:
-    branches: [research/ipc3-m84-host-s3-261-collector]
+    branches: [support/m84-windows]
     paths:
       - 'scripts/prepare_m84_host_s3_collector.py'
       - 'scripts/prepare_pscs_native_build.py'
