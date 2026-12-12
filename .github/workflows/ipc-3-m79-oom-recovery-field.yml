@@ -1,0 +1,452 @@
+name: IPC3 M79 OOM guard and S1-S4 unified game capture
+on:
+  push:
+    branches: [research/ipc3-m79-oom-recovery-field]
+    paths:
+      - 'scripts/prepare_m79_dxvk_oom_guard.py'
+      - 'scripts/m79_collect_field.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp'
+      - 'docs/IPC-3.0-M79-RECOVERY-FIELD.md'
+      - '.github/workflows/ipc-3-m79-oom-recovery-field.yml'
+      - 'scripts/prepare_pscs_c66_host.py'
+      - 'scripts/prepare_m78_conf_profiles.py'
+      - 'scripts/prepare_s2_fr3_real_client.py'
+      - 'scripts/prepare_m78_s3_host_readout.py'
+      - 'scripts/prepare_s3_dxvk_discard_*.py'
+      - 'scripts/s1_prepare_dxvk_shader_v5.py'
+      - 'experiments/ipc-3.0/**'
+      - 'docs/IPC-3.0-M78-UNIFIED-ALL-NODES.md'
+      - '.github/workflows/ipc-3-m78-unified-all-nodes.yml'
+      - 'experiments/ipc-3.0/core/m78_profile_logic.h'
+      - 'experiments/ipc-3.0/core/m78_field_profile.h'
+      - 'tests/ipc-3.0/test_m78_profile_logic.cpp'
+      - 'scripts/prepare_pscs_m73_host.py'
+      - 'scripts/prepare_pscs_m74_host.py'
+      - 'scripts/prepare_pscs_m75_host.py'
+      - 'scripts/audit_m75_summary.py'
+      - 'experiments/ipc-3.0/dxvk-direct/m75_host_route_counters.h'
+      - 'tests/ipc-3.0/test_m77_packager.py'
+      - 'scripts/s1_prepare_dxvk_texture_v4.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c74_host_texture_snapshot.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_m74_host_texture_snapshot.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp'
+      - 'scripts/audit_m73_routes.py'
+      - 'scripts/package_ipc3_m76_field.py'
+      - 'scripts/prepare_pscs_c68_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c68_host_owned_inplace.h'
+      - 'experiments/ipc-3.0/dxvk-direct/c63_host_upload_queue.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp'
+      - 'scripts/run_c66_real_bridge_merge.py'
+      - 'scripts/compare_c70_real_host_cost.py'
+      - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
+      - '.github/workflows/ipc-3-m78-steam-bridgeconf-real.yml'
+  workflow_dispatch:
+    inputs:
+      c70_three_rounds:
+        description: 'Run optional 3x C70 order-bias study (slow); push CI runs one four-mode round'
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+# Keep only the latest full modified-DXVK build for this experiment ref.
+# Short source/CPU-scoped CI remains independent.
+concurrency:
+  group: ipc3-m78-bridgeconf-real-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  actual-paired-x86-x64-host-buffer-upload:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+          fetch-depth: 0
+      - name: M73 pure-Python route parser negative controls
+        shell: pwsh
+        run: |
+          python ldb/scripts/audit_m73_routes.py
+          if ($LASTEXITCODE -ne 0) { throw 'M73 route parser negative control failed' }
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 167f9de161a4f1b71a5e53f6202ac3d241952ae1
+          path: dxvk-c45
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: ldb/.deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Retrieve frozen public Bridge enum
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Apply independent C45 upstream DXVK receiver overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c45_dxvk.py --dxvk dxvk-c45 --bridge-commands bridge_commands_c45.h --manifest c45-overlay.json
+          if ($LASTEXITCODE -ne 0) {throw "C45 DXVK overlay or opcode contract failed"}
+      - name: Apply C48 extracted lock-safe setter bodies and batch executor
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c48_dxvk_single_lock.py --dxvk dxvk-c45 --manifest c48-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C48 exact DXVK source refactor failed' }
+      - name: Apply C50 internal DXVK DrawPrimitive and DrawIndexed execution overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c50_dxvk_draw.py --dxvk dxvk-c45 --manifest c50-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C50 public DXVK Draw extraction failed' }
+      - name: Apply C51 authentic DXVK Resource-to-Draw internal bind overlay
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c51_dxvk_resource.py --dxvk dxvk-c45 --manifest c51-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C51 pinned DXVK resource-bind extraction failed' }
+          python ldb/scripts/s1_prepare_dxvk_texture_v4.py --dxvk dxvk-c45 --manifest m74-v4-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M74 v4 custom DXVK SetTexture resource receiver source drift' }
+      - name: C62 isolate original DXVK LockBuffer/UnlockBuffer under one device lock
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_c62_dxvk_buffer_uploads.py --dxvk dxvk-c45 --manifest c62-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'C62 pinned real DXVK lock/Unlock source drift' }
+          python ldb/scripts/prepare_s3_dxvk_discard_throttle.py --dxvk dxvk-c45 --manifest m78-combined-s3-throttle-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M78 S3 exact C72-free original C62 v5 source changed' }
+          python ldb/scripts/prepare_s3_dxvk_discard_size_histogram.py --dxvk dxvk-c45 --manifest m78-combined-s3-hist-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M78 original S3 eight-bin DXVK fence histogram source changed' }
+      - name: Compose independent S1 Shader v5 receiver in same DXVK
+        shell: pwsh
+        run: |
+          python ldb/scripts/s1_prepare_dxvk_shader_v5.py --dxvk dxvk-c45 --bridge-commands bridge_commands_c45.h --manifest m78-unified-s1-v5-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 receiver composition failed' }
+      - name: Apply M79 real DXVK Buffer Image allocation-null and constructor lifetime guard
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_m79_dxvk_oom_guard.py --dxvk dxvk-c45 --manifest m79-oom-guard-overlay.json
+          if ($LASTEXITCODE -ne 0) { throw 'M79 genuine resource implementation patch failed source identity' }
+      - name: Prepare legacy D3D8 headers required by upstream DXVK build
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build modified real DXVK d3d9.dll (x64 MSVC)
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) {throw "MSVC not found"}
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c "`"$devcmd`" -arch=x64 -host_arch=x64 -no_logo && set"
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          meson setup build-c45 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) {throw "C45 DXVK Meson configure failed"}
+          meson compile -C build-c45 d3d9
+          if ($LASTEXITCODE -ne 0) {throw "C45 actual DXVK d3d9.dll build failed"}
+      - name: C62 build genuine x64 DXVK v3 and v5 independent export capability
+        shell: pwsh
+        working-directory: dxvk-c45
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C62 MSVC unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C62 MSVC x64 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $dll = Get-ChildItem build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C62 real DXVK x64 DLL missing' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c62_export.exe ..\ldb\tests\ipc-3.0\dxvk-direct\test_c62_v5_exports.cpp /I ..\ldb\experiments\ipc-3.0\dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C62 v5 export probe compile failed' }
+          & ./c62_export.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C62 real DXVK v3/v5 ABI mismatch' }
+      - name: Vulkan SDK and Lavapipe for C62 genuine DXVK buffer upload parity
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+          github_token: ${{ github.token }}
+      - name: C62 live dynamic VB/IB DISCARD/NOOVERWRITE upload CPU and pixel parity
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C62 MSVC unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C62 MSVC x64 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C62 Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C62 Vulkan x64 loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C62 customized DXVK x64 binary missing' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c62_buffer_upload.exe ldb/tests/ipc-3.0/dxvk-direct/test_c62_real_buffer_upload.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C62 actual DXVK upload pixel probe compile failed' }
+          & ./c62_buffer_upload.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C62 genuine dynamic VB/IB upload batch parity or resource preflight failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_exports.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 independent shader export test compilation failed' }
+          & ./s1_v5_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 independent Shader v5 ABI coexistence failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_texture_shader.exe ldb/tests/ipc-3.0/dxvk-direct/s1_v5_texture_shader_combo.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 same-binary texture shader test compilation failed' }
+          & ./s1_v5_texture_shader.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 isolated actual same-DLL shader texture pixel parity failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m79_real_oom.exe ldb/tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M79 actual DXVK OOM test MSVC compile failed' }
+          & ./m79_real_oom.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'M79 actual DXVK injected allocation failure or recovery FAILED' }
+      - name: C65 actual custom DXVK 19-to-2 VB/IB DISCARD coalescer full pixel equivalence
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C65 real DXVK test MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C65 MSVC x64 environment failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C65 actual Vulkan Lavapipe ICD missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C65 Vulkan x64 loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C65 actual v5 DXVK DLL missing' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c65_real_merge.exe ldb/tests/ipc-3.0/dxvk-direct/test_c65_real_dxvk_merge.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK 19-to-2 test MSVC compile failed' }
+          & ./c65_real_merge.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C65 real DXVK merged uploads changed pixels or resource semantics' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c68_owned_arena.exe ldb/tests/ipc-3.0/dxvk-direct/test_c68_owned_inplace.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena CPU contract compile failed' }
+          & ./c68_owned_arena.exe
+          if ($LASTEXITCODE -ne 0) { throw 'C68 owned arena preflight and byte parity failed' }
+      - name: C64 prepare actual matched x86 Client and x64 Host with opt-in C63 upload v5
+        shell: pwsh
+        run: |
+          python ldb/scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 original public Bridge checkout failed' }
+          python ldb/.deps/ipc-v2-pr6/scripts/prepare_bridge.py --source ldb/.deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'C64 pinned C32 transport fixture failed' }
+          python ldb/scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'C64 existing native Client overlay failed' }
+          python ldb/scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 base Host C46 overlay failed' }
+          python ldb/scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 original Host Draw overlay failed' }
+          python ldb/scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 shared Host resource overlay failed' }
+          python ldb/scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 C53 resource map overlay failed' }
+          python ldb/scripts/prepare_pscs_m73_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M73 actual Host exclusive Draw route overlay failed' }
+          python ldb/scripts/prepare_pscs_m74_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M74 opt-in native SetTexture/x64 Host resource snapshot source drift' }
+          python ldb/scripts/prepare_pscs_m75_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M75 single-session bounded x64 Host Draw/Reset route overlay source drift' }
+          python ldb/scripts/prepare_pscs_c63_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C66 C63 actual Host v5 aggregation overlay failed' }
+          python ldb/scripts/prepare_pscs_c66_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C66 source-locked x64 Host 19-to-2 coalescer overlay failed' }
+          python ldb/scripts/prepare_pscs_c68_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'C68 source-locked x64 Host mutable-owned-arena overlay failed' }
+          python ldb/scripts/prepare_m78_conf_profiles.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 real Client/Host bridge.conf A/B/C overlay or source hash drift' }
+          python ldb/scripts/prepare_s2_fr3_real_client.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 Client source overlay failed' }
+          python ldb/scripts/prepare_m78_s3_host_readout.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 S3 Host source overlay failed' }
+          python ldb/scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 actual matched Bridge source identity failed' }
+          python ldb/scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 C53 v3 source compatibility receipt failed' }
+          python ldb/scripts/prepare_m78_s2_paired_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 paired source receipt failed' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./ldb/scripts/build_ipc_full.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'M78 unified genuine Bridge compile failed' }
+          python ldb/scripts/verify_m78_s2_compile.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 unified Client-only compiler identity failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'C64 genuine x64 Host and x86 Client Release binaries failed' }
+      - name: M71-M74 single seven-mode actual paired-process texture v4 and dynamic VB IB Reset parity
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'C64 x86 MSVC unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'C64 x86 MSVC environment failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C64 actual 32-bit synthetic game compile failed' }
+          python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py ldb/scripts/compare_c70_real_host_cost.py
+          if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'C64 Lavapipe Vulkan runtime missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'C64 x64 loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
+          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          $env:LDB_S3_DXVK_DISCARD_THROTTLE = '1'
+          python -m unittest discover -v -s ldb/tests -p test_m78_s3_raw_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 S3 raw evidence parser failed' }
+          python -m unittest discover -v -s ldb/tests -p test_s2_fr3_parser.py
+          if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 parser failed' }
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75 --with-m78-s3
+          if ($LASTEXITCODE -ne 0) { throw 'M74 combined one-pass seven-mode authentic x86/x64/DXVK v3-v4-v5 pixels or Reset routing failed' }
+          # Production of C70 repeated evidence is explicit, not a mandatory
+          # threefold rebuild/runtime tax on every main integration push.
+          if ('${{ inputs.c70_three_rounds }}' -eq 'true') {
+            # C70 MUST retain three comparable four-mode rounds. The M71
+            # correctness gate above adds a fifth direct-Draw mode; using it as
+            # C70 round one would bias warmup and violate strict mode sets.
+            python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-forward-evidence --diagnostic-scheduling --with-c68
+            if ($LASTEXITCODE -ne 0) { throw 'C70 independent four-mode first-round lifecycle/pixels failed' }
+            # C70: identical binaries and load, re-run real x86 Client/x64 Host
+            # in reverse and forward process order to expose cold-start/JIT bias.
+            python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-reverse-evidence --diagnostic-scheduling --with-c68 --reverse-order
+            if ($LASTEXITCODE -ne 0) { throw 'C70 reversed real Host mode lifecycle/pixels failed' }
+            python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c70-forward2-evidence --diagnostic-scheduling --with-c68
+            if ($LASTEXITCODE -ne 0) { throw 'C70 third real Host mode lifecycle/pixels failed' }
+            python ldb/scripts/compare_c70_real_host_cost.py --round ./c70-forward-evidence/c67-performance.json --round ./c70-reverse-evidence/c67-performance.json --round ./c70-forward2-evidence/c67-performance.json --out ./c70-benchmark.json
+            if ($LASTEXITCODE -ne 0) { throw 'C70 three-round Host complete cost data invalid' }
+          } else {
+            Write-Host 'C70_THREE_ROUNDS_NOT_REQUESTED_FAST_MAIN_CI_PASS'
+          }
+      - name: M78 three actual x86 Client x64 Host config A/B/C versus contradictory original environment
+        shell: pwsh
+        run: |
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'M78 actual paired Vulkan ICD missing' }
+          $env:VK_DRIVER_FILES=$icd
+          $env:VK_ICD_FILENAMES=$icd
+          $loader=Join-Path $env:VULKAN_SDK 'runtime\x64'
+          $env:PATH=$loader+[IO.Path]::PathSeparator+$env:PATH
+          $dll=Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) {throw 'M78 actual custom DXVK x64 DLL missing'}
+          $dist='ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
+          $env:LDB_S3_DXVK_DISCARD_THROTTLE='1'
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./m78-conf-three-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75 --m78-conf-profiles --with-m78-s3
+          if ($LASTEXITCODE -ne 0) {throw 'M78 real Client/Host failed to honor A/B/C config over intentionally wrong environment'}
+          $rows = Get-Content './m78-conf-three-process-evidence/c66-results.json' -Raw | ConvertFrom-Json
+          if ($rows.Count -ne 3 -or @($rows | Where-Object { $_.success -ne $true }).Count) {
+            throw 'M78 three actual Host profile sessions invalid'
+          }
+          $profiles = @($rows | ForEach-Object { $_.m78_profile.config_profile } | Sort-Object -Unique)
+          if (($profiles -join ',') -ne 'A,B,C') {throw 'M78 expected three real Host A/B/C receipt profiles'}
+          Write-Host 'M78_THREE_ACTUAL_PAIRED_AB_C_BRIDGECONF_SESSIONS_SOURCE_LOCK_PASS'
+      # M76 only accepts the seven-mode result AFTER the same real Host
+      # successfully completed all original five M73 controls AND both M74
+      # textured modes in ONE run. No second CreateDevice wave or extra Host
+      # session is created merely to reprove an already-verified subset.
+      # This package never modifies the stable v1.3.7 installation. It is never a
+      # release and does not modify the stable v1.3.7 installation.
+      - name: M78 package original seven-mode real M74+M75 attested same-binary candidate
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'M76 actual custom x64 DXVK missing' }
+          $config=Join-Path $pwd 'm78-profile-game.conf'
+          $text=[IO.File]::ReadAllText((Resolve-Path 'ldb/config/bridge.conf'))
+          [IO.File]::WriteAllText($config, $text + "`nexperimental.m78Profile = A`n")
+          python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config $config --m73-evidence ./c66-process-evidence/c66-results.json --out ./m77-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID --require-m75
+          if ($LASTEXITCODE -ne 0) { throw 'M77 exact x86/x64 source, seven-mode v4+v5 pixels and authentic M75 route provenance missing' }
+          # This internal checkpoint is not a validated all-node gameplay package.
+          Copy-Item ldb/docs/IPC-3.0-M78-UNIFIED-ALL-NODES.md ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/analyze_s2_fr3_client_log.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/audit_m78_s3_raw_host.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m75_presentmon_import.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m78_field_suite.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/scripts/m79_collect_field.py ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/docs/IPC-3.0-M79-RECOVERY-FIELD.md ./m77-verified-game-candidate/measurement/
+          # Repack as explicitly internal-only so standalone ZIP retains the limitations.
+          Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M79-OOM-GUARD-S1-S4-RESEARCH-${{ github.run_id }}
+          path: |
+            m79-oom-guard-unified-RESEARCH.zip
+            m77-verified-game-candidate/BUILD-INFO.json
+            m77-verified-game-candidate/M76-MODES.json
+            m77-verified-game-candidate/M77-ROUTE-ATTESTATION.json
+            m77-verified-game-candidate/M76-INSTALL-AND-TEST.md
+            m77-verified-game-candidate/measurement/*.py
+            m77-verified-game-candidate/measurement/*.md
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M79-OOM-GUARD-EVIDENCE-${{ github.run_id }}
+          path: |
+            c66-process-evidence/c66-results.json
+            m78-conf-three-process-evidence/c66-results.json
+            ldb/work/m78-config-profiles/overlay-manifest.json
+            ldb/work/pscs-m74-host/overlay-manifest.json
+            m74-v4-overlay.json
+            m79-oom-guard-overlay.json
+            m78-unified-s1-v5-overlay.json
+            m78-combined-s3-throttle-overlay.json
+            m78-combined-s3-hist-overlay.json
+            ldb/work/m78-s3-host/overlay-manifest.json
+            ldb/work/s2-fr3-real-client/overlay-manifest.json
+            c66-process-evidence/c67-performance.json
+            c70-forward-evidence/c66-results.json
+            c70-forward-evidence/c67-performance.json
+            c70-reverse-evidence/c66-results.json
+            c70-reverse-evidence/c67-performance.json
+            c70-forward2-evidence/c66-results.json
+            c70-forward2-evidence/c67-performance.json
+            c70-benchmark.json
+            c66-process-evidence/c66-hash-mismatch.json
+            c66-process-evidence/**/L4D2BridgeLogs/
+            ldb/work/pscs-c66-host/overlay-manifest.json
+            ldb/work/pscs-c68-host/overlay-manifest.json
+          if-no-files-found: warn
