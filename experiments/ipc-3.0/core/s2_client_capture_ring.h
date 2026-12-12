@@ -60,10 +60,9 @@ class CaptureRing {
     slots_[static_cast<size_t>(head)&(Capacity-1)]=event;
     write_.store(head+1,std::memory_order_release);
     const auto occupied=used+1;
-    auto peak=highWater_.load(std::memory_order_relaxed);
-    while(occupied>peak &&
-          !highWater_.compare_exchange_weak(
-              peak,occupied,std::memory_order_relaxed)) {}
+    // Single publisher owns peak updates, so no retry/CAS loop is needed.
+    if(occupied>highWater_.load(std::memory_order_relaxed))
+      highWater_.store(occupied,std::memory_order_relaxed);
     return true;
   }
   static void apply(const CaptureEvent& e,PublicationAudit& model) {
@@ -135,7 +134,9 @@ public:
   // never pauses the producer. Lost events ALWAYS invalidate C49 and texture
   // candidate windows, even if the missing event was the final one.
   // Consumer must drain (or explicitly flush losses) before reporting output.
-  size_t drain(PublicationAudit& model,size_t budget=Capacity) {
+  template<typename Observer>
+  size_t drainWith(PublicationAudit& model,Observer&& observe,
+                   size_t budget=Capacity) {
     const uint64_t observed=dropped_.load(std::memory_order_acquire);
     if(observed!=seenDropped_) {
       model.localBarrier(Fence::Capacity);
@@ -154,8 +155,11 @@ public:
         model.localBarrier(Fence::Capacity);
       consumerSequence_=event.sequence;
       haveConsumerSequence_=true;
-      apply(event,model);
+      // Release storage as soon as the complete value is copied. Consumer
+      // analysis may allocate, but it can never block the game-side producer.
       read_.store(tail+1,std::memory_order_release);
+      observe(event); // callback only on consumer, never in x86 hot path
+      apply(event,model);
       ++count;
     }
     // A trailing drop with no later successful record also invalidates
@@ -166,6 +170,9 @@ public:
       seenDropped_=latest;
     }
     return count;
+  }
+  size_t drain(PublicationAudit& model,size_t budget=Capacity) {
+    return drainWith(model,[](const CaptureEvent&){},budget);
   }
 };
 } // namespace ldb_s2
