@@ -1,11 +1,11 @@
 name: IPC3 M90 verified official DXVK261 single matched game field candidate
 on:
   push:
-    branches: [research/ipc3-m90-unified-261-field-package]
+    branches: [research/ipc3-m90-quiet-field-261]
     paths:
-      - 'scripts/package_m90_unified_261_field.py'
-      - 'docs/IPC-3.0-M90-UNIFIED-261-FIELD.md'
-      - '.github/workflows/ipc-3-m90-unified-261-field.yml'
+      - 'scripts/package_m90_quiet_261_field.py'
+      - 'docs/IPC-3.0-M88-V4-HOTLOG-REAL-GAME-REGRESSION.md'
+      - '.github/workflows/ipc-3-m90-quiet-field.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
   group: ipc3-m90-one-package-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  immutable-successful-m85-to-one-261-research-bundle:
+  immutable-successful-m88-to-one-261-quiet-research-bundle:
     runs-on: windows-2022
     timeout-minutes: 16
     steps:
@@ -26,7 +26,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Retrieve exact already-successful actual M85 x86/x64/DXVK261 run
+      - name: Retrieve exact already-successful actual M88 quiet Host x86/x64/DXVK261 run
         uses: actions/download-artifact@v4
         with:
           name: M88-QUIET-V4-M85-TYPED-X86-X64-DXVK261-48964009832
@@ -61,11 +61,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          python -m py_compile ldb/scripts/package_m90_unified_261_field.py ldb/scripts/m75_review.py ldb/scripts/m75_host_attest.py ldb/scripts/m75_presentmon_import.py ldb/scripts/m75_timeline.py
+          python -m py_compile ldb/scripts/package_m90_quiet_261_field.py ldb/scripts/m75_review.py ldb/scripts/m75_host_attest.py ldb/scripts/m75_presentmon_import.py ldb/scripts/m75_timeline.py
           if($LASTEXITCODE -ne 0){throw 'M90 and S4 independent static reviewers syntax-invalid'}
-          python ldb/scripts/package_m90_unified_261_field.py --dist accepted-m88/ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk accepted-m88/s3-bin/d3d9.dll --evidence accepted-m88/m84-real-evidence/m83-paired-receipt.json --identity accepted-m88/s3-bin/s3-integrated-identity.json --config ldb/config/bridge.conf --out ./M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY
+          python ldb/scripts/package_m90_quiet_261_field.py --dist accepted-m88/ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk accepted-m88/s3-bin/d3d9.dll --evidence accepted-m88/m84-real-evidence/m83-paired-receipt.json --identity accepted-m88/s3-bin/s3-integrated-identity.json --config ldb/config/bridge.conf --out ./M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY
           if($LASTEXITCODE -ne 0){throw 'M90 genuine evidence-based game candidate validation failed'}
-          python ldb/scripts/package_m90_unified_261_field.py --verify ./M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY
+          python ldb/scripts/package_m90_quiet_261_field.py --verify ./M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY
           if($LASTEXITCODE -ne 0){throw 'M90 full-file manifest validation failed'}
           python -c "import pathlib,zipfile; z=zipfile.ZipFile('M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY.zip'); assert z.testzip() is None; print('M90_RESEARCH_ZIP_ALL_MEMBERS_CRC_PASS',len(z.namelist()))"
           if($LASTEXITCODE -ne 0){throw 'M90 ZIP roundtrip CRC mismatch'}
@@ -74,7 +74,7 @@ jobs:
         run: |
           Copy-Item ./M90-ONE-MATCHED-DXVK261-RESEARCH-ONLY ./M90-PROBE-INVALID -Recurse -Force
           Add-Content ./M90-PROBE-INVALID/measurement/configs/C-Shader-v5.conf -Value '# invalid-binary-manifest-guard'
-          python ldb/scripts/package_m90_unified_261_field.py --verify ./M90-PROBE-INVALID
+          python ldb/scripts/package_m90_quiet_261_field.py --verify ./M90-PROBE-INVALID
           if($LASTEXITCODE -eq 0){throw 'M90 falsely accepted mutated original game experimental config'}
           Write-Host 'M90_MODIFIED_GAME_CONFIG_SHA_NEGATIVE_CONTROL_PASS'
           Remove-Item ./M90-PROBE-INVALID -Recurse -Force
