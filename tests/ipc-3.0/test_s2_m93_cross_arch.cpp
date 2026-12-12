@@ -2,6 +2,7 @@
 // S2 M93 real MSVC x86 encoder + x64 decoder: identical original logical bytes.
 // This is an OFFLINE file-transfer test, never a claim of live Bridge IPC.
 #include "s2_m93_lossless_compact.h"
+#include "s2_m93_diagnostic_seam.h"
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace ldb_s2_m93;
@@ -241,8 +243,104 @@ static void bench(bool reverse) {
              <<" compact_cpu_ns="<<compactNs<<"\n";
   }
 }
+
+static void diagnostic(const std::string& file,bool host) {
+  namespace diag=ldb_s2_m93_diag;
+  diag::Capture<128> collector(true);
+  if(!host) {
+    diag::Event e{};
+    e.kind=diag::Kind::Api;e.family=diag::Family::Texture;
+    e.callId=1;e.device=7;e.epoch=0;
+    check(collector.push(e),"original x86 raw texture missing");
+    e={};e.kind=diag::Kind::Queued;e.callId=1;e.uid=100;
+    e.dispatch=diag::Dispatch::Native;e.device=7;e.epoch=0;
+    e.expectsReply=true;
+    check(collector.push(e),"original x86 true Native publish UID missing");
+    e={};e.kind=diag::Kind::ClientResult;e.uid=100;e.hresult=0;
+    check(collector.push(e),"original x86 reply missing");
+    e={};e.kind=diag::Kind::Api;e.family=diag::Family::VSF;
+    e.callId=2;e.device=7;e.epoch=0;
+    check(collector.push(e),"x86 raw VSF missing");
+    e={};e.kind=diag::Kind::Skipped;e.family=diag::Family::VSF;
+    e.callId=2;e.skip=diag::SkipBranch::VSFloatEarlyA;e.hresult=0;
+    check(collector.push(e),"real VSFloat existing branch missing");
+    e={};e.kind=diag::Kind::Api;e.family=diag::Family::PSF;
+    e.callId=3;e.device=7;e.epoch=0;
+    check(collector.push(e),"x86 raw PSF missing");
+    e={};e.kind=diag::Kind::Queued;e.callId=3;e.uid=101;
+    e.dispatch=diag::Dispatch::Generic;e.device=7;e.epoch=0;
+    e.expectsReply=false;
+    check(collector.push(e),"x86 original Generic UID missing");
+    e={};e.kind=diag::Kind::Api;e.family=diag::Family::VSB;
+    e.callId=4;e.device=7;e.epoch=0;
+    check(collector.push(e),"x86 raw VSB missing");
+    e={};e.kind=diag::Kind::SourceFailed;
+    e.callId=4;e.hresult=-2005530516;
+    check(collector.push(e),"failed original HRESULT missing");
+  }else {
+    diag::Event e{};
+    e.kind=diag::Kind::HostConsumed;e.uid=100;
+    e.dispatch=diag::Dispatch::Native;
+    e.family=diag::Family::Texture;e.device=7;e.epoch=0;
+    e.hresult=0;e.success=true;
+    check(collector.push(e),"x64 Host genuine native mock event missing");
+    e={};e.kind=diag::Kind::HostConsumed;e.uid=101;
+    e.dispatch=diag::Dispatch::Generic;e.family=diag::Family::PSF;
+    e.device=7;e.epoch=0;e.hresult=0;e.success=true;
+    check(collector.push(e),"x64 Host generic event missing");
+  }
+  collector.sealAfterQuiescence();
+  const auto data=diag::writeAfterQuiescence(
+    collector,host,"ldb-pscs-c53-host+533f4412f90eedb3",
+    "21832074bd12e2cf15d7f795d2f94689d3b70ed3efb634dfb0025e0dd27aef86",
+    "originalM93diag0001",901,902);
+  std::ofstream out(file,std::ios::binary|std::ios::trunc);
+  if(!out)throw std::runtime_error("diagnostic output unavailable");
+  out<<data;
+  if(!out)throw std::runtime_error("typed diagnostic JSONL write failure");
+  // Default OFF is fully inert, and overflow makes a report incomplete.
+  diag::Capture<2> off;
+  diag::Event none{};
+  check(!off.push(none),"default-off unexpectedly recorded source");
+  off.sealAfterQuiescence();
+  check(off.copyAfterSeal().empty(),"default-off source snapshot changed");
+  diag::Capture<2> over(true);
+  check(over.push(none)&&over.push(none)&&!over.push(none),
+        "bounded source journal overflow wasn't visible");
+  over.sealAfterQuiescence();
+  bool rejected=false;
+  try{(void)over.copyAfterSeal();}
+  catch(const std::exception&){rejected=true;}
+  check(rejected,"truncated source journal was mistaken for complete data");
+  // Source calls may arrive on multiple threads; the event journal permits
+  // concurrent producer writes without heap, formatting or source locks.
+  diag::Capture<128> parallel(true);
+  auto producer=[&parallel](uint32_t offset) {
+    for(uint32_t k=0;k<20;k++) {
+      diag::Event x{};
+      x.kind=diag::Kind::Api;x.callId=offset+k;
+      x.family=diag::Family::VSF;x.device=7;
+      if(!parallel.push(x))throw std::runtime_error("parallel journal full");
+    }
+  };
+  std::thread p1(producer,1),p2(producer,100);
+  p1.join();p2.join();
+  parallel.sealAfterQuiescence();
+  const auto events=parallel.copyAfterSeal();
+  check(events.size()==40&&parallel.dropped()==0,
+        "concurrent original Client source journal lost event");
+  for(uint32_t i=0;i<events.size();i++)
+    check(events[i].seq==i+1,"cross-thread source event sequence not complete");
+  std::cout<<"S2_M93_REAL_MSVC_TYPED_DIAGNOSTIC_SEAM_DEFAULT_OFF_OVERFLOW_CONCURRENT_PASS"
+           <<" role="<<(host?"x64_host":"x86_client")
+           <<" events="<<(host?2:9)
+           <<" file="<<file<<"\n";
+}
+
 int main(int argc,char** argv) {
   try {
+    if(argc==3&&std::string(argv[1])=="diag-client"){diagnostic(argv[2],false);return 0;}
+    if(argc==3&&std::string(argv[1])=="diag-host"){diagnostic(argv[2],true);return 0;}
     if(argc==2&&std::string(argv[1])=="bench"){bench(false);return 0;}
     if(argc==2&&std::string(argv[1])=="bench-reverse"){bench(true);return 0;}
     if(argc!=3)throw std::runtime_error("usage: encode|decode directoryprefix");
