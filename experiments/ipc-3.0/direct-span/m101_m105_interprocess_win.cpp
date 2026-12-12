@@ -2,9 +2,17 @@
 // Actual Windows x86->x64 or x64->x86 FileMapping:
 // S2 Writer produces the bytes, M105 Host seam consumes them once.
 // Source allocator and DXVK are MOCKS, NOT original PSCS nor real rendering.
+#ifdef _MSC_VER
+#pragma warning(push)
+// M100 main() is valid as an entry point but warns when renamed as a helper.
+#pragma warning(disable:4715)
+#endif
 #define main m100_preserved_main
 #include "m100_fixture.cpp"
 #undef main
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 #include "m101_m105_client_seam.h"
 #include "m105_win32_shared_state.h"
 #include <Windows.h>
