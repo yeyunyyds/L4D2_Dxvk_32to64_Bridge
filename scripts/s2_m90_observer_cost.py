@@ -76,7 +76,10 @@ def main():
     if a.out.exists():raise ValueError("S2 M90 refuse overwrite previous result")
     a.out.write_text(json.dumps(out,indent=2)+"\n",encoding="utf-8")
     print("S2_M90_SAME_BINARY_ORIGINAL_FR6_AA_CPU_ONLY_PASS",
-          out["one_binary_sha256"],out["pairs"])
+          out["one_binary_sha256"],out["pairs"],
+          "off_median_ns="+str(out["off_median_ns"]),
+          "on_median_ns="+str(out["on_median_ns"]),
+          "paired_delta_ns="+json.dumps(out["paired_on_minus_off_ns"]))
 
 if __name__=="__main__":
     main()
