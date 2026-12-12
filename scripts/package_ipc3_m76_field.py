@@ -65,29 +65,40 @@ def machine(data: bytes) -> int:
 
 
 def validate_evidence(rows: list[dict]) -> dict:
-    expected = ("ordinary-host", "upload-v5", "merged-v5",
-                "inplace-v5", "direct-draw-upload-v5")
-    require(isinstance(rows, list) and len(rows) == len(expected),
-            "M76 requires exact M73 five-mode paired-process evidence")
+    """Accept either proven M73 five-mode or M74 seven-mode *real* receipts.
+
+    The seven-mode input is an extension, never a replacement for the five
+    independent M73 controls; texture v4 needs its own non-null real Host
+    receiver proof and separate tinted full-frame image parity.
+    """
+    core = ("ordinary-host", "upload-v5", "merged-v5",
+            "inplace-v5", "direct-draw-upload-v5")
+    textured = ("texture-scalar-upload-v5", "texture-v4-upload-v5")
+    require(isinstance(rows, list) and len(rows) in (len(core), len(core)+len(textured)),
+            "M76 requires exact M73 five-mode or M74 seven-mode real-process evidence")
+    with_m74 = len(rows) == len(core) + len(textured)
+    expected = core + textured if with_m74 else core
     by_mode = {row.get("mode"): row for row in rows if isinstance(row, dict)}
-    require(set(by_mode) == set(expected), "M76 mode set drift")
-    reference = None
+    require(len(by_mode) == len(expected) and set(by_mode) == set(expected),
+            "M76 exact mode set drift")
+    baseline, texture_baseline = None, None
     for name in expected:
         row = by_mode[name]
         require(row.get("success") is True and row.get("exit") == 0,
-                "M76 M73 mode did not complete: " + name)
+                "M76 real x86 Client/Host mode did not complete: " + name)
         routes = row.get("m73_route_audit")
-        require(isinstance(routes, dict), "M76 missing real Host route audit: " + name)
-        is_direct = name == "direct-draw-upload-v5"
+        require(isinstance(routes, dict), "M76 missing actual Host Draw route audit: " + name)
+        direct = name in ("direct-draw-upload-v5", "texture-v4-upload-v5")
         for half in ("pre_reset", "post_reset"):
             proof = routes.get(half, {})
-            wanted = (4, 0) if is_direct else (0, 4)
+            wanted = (4, 0) if direct else (0, 4)
             actual = (proof.get("direct_v3_resource_draws"),
                       proof.get("scalar_draw_handlers"))
             require(actual == wanted, f"M76 {name} {half} routing {actual} != {wanted}")
         frames = row.get("frames", {})
-        require(set(frames) == {str(i) for i in range(8)},
-                "M76 missing real before/after Reset readbacks: " + name)
+        require(isinstance(frames, dict) and
+                set(frames) == {str(i) for i in range(8)},
+                "M76 missing actual pre/post Reset full-frame pixels: " + name)
         hashes = tuple(frames[str(i)].get("hash") for i in range(8))
         require(all(re.fullmatch(r"[0-9a-f]{16}", h or "") for h in hashes) and
                 len(set(hashes)) == 8,
@@ -95,13 +106,47 @@ def validate_evidence(rows: list[dict]) -> dict:
         require(all(frames[str(i)].get("colored") == 4753 and
                     frames[str(i)].get("uploads") == 19 for i in range(8)),
                 "M76 different Draw/Unlock workload: " + name)
-        if reference is None:
-            reference = hashes
+        if name in textured:
+            if texture_baseline is None:
+                texture_baseline = hashes
+            else:
+                require(hashes == texture_baseline,
+                        "M76 real textured scalar and DXVK v4 pixels differ")
+        elif baseline is None:
+            baseline = hashes
         else:
-            require(hashes == reference, "M76 incompatible paired full pixels: " + name)
-    return {"ci_gate": "M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
-            "modes": list(expected), "cycles": 8, "pixels_identical": True,
-            "all_cycle_hashes_distinct": True}
+            require(hashes == baseline, "M76 incompatible paired full pixels: " + name)
+        if with_m74:
+            v4=row.get("m74_texture_v4")
+            require(isinstance(v4,dict), "M76 missing M74 real receiver proof: "+name)
+            if name == "texture-v4-upload-v5":
+                require(v4.get("enabled") is True and
+                        v4.get("pre_reset_batches") == 4 and
+                        v4.get("post_reset_batches") == 4 and
+                        v4.get("native_route_excludes_host_scalar_draw") is True,
+                        "M76 actual texture v4 receiver pre/post Reset proof missing")
+                v3 = row.get("m71_direct_draw", {})
+                require(v3.get("pre_reset_batches")==0 and
+                        v3.get("post_reset_batches")==0,
+                        "M76 v4 wrongly attributed to v3 receiver")
+            else:
+                require(v4.get("enabled") is False and
+                        v4.get("pre_reset_batches")==0 and
+                        v4.get("post_reset_batches")==0,
+                        "M76 texture receiver unexpectedly ran in a control mode")
+    if with_m74:
+        require(baseline is not None and texture_baseline is not None and
+                all(a != b for a,b in zip(baseline,texture_baseline)),
+                "M76 M74 tinted texture did not change all eight real framebuffer hashes")
+    return {
+        "ci_gate": "M74_ACTUAL_X86_X64_HOST_V4_TEXTURE_DRAW_AND_V5_UPLOAD_RESET_FULL_FRAME_PIXEL_PARITY_PASS"
+                   if with_m74 else "M73_ACTUAL_X86_X64_HOST_EXCLUSIVE_DRAW_ROUTING_RESET_PASS",
+        "modes": list(expected), "cycles": 8, "pixels_identical": True,
+        "all_cycle_hashes_distinct": True,
+        "m74_texture_v4_paired_receiver_verified": with_m74,
+        "untextured_frames_verified": 8,
+        "textured_frames_verified": 8 if with_m74 else 0,
+    }
 
 
 def validate_config(text: str) -> None:
@@ -144,6 +189,9 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
     for export in (b"LdbDxvkQueryResourceDrawBatchV3",
                    b"LdbDxvkQueryBufferUploadsV5"):
         require(export in dxvk_bytes, "M76 missing actual DXVK export: "+export.decode())
+    if modes["m74_texture_v4_paired_receiver_verified"]:
+        require(b"LdbDxvkQueryTextureDrawBatchV4" in dxvk_bytes,
+                "M76 M74 real seven-mode proof requires genuine custom DXVK v4 export")
     inputs = {}
     for name, arch in BRIDGE_BINARIES.items():
         data = (bridge_dir / name).read_bytes()
@@ -162,9 +210,17 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         "dxvk_sha256": sha256(dxvk_bytes), "m73_evidence": modes,
         "gameplay_validated": False, "fps_gain_claim": False,
         "m74_texture_v4_enabled": False,
+        "m74_texture_v4_available_when_explicitly_selected":
+            modes["m74_texture_v4_paired_receiver_verified"],
         "timed_runs_m73_per_draw_logging_enabled": False,
         "files_sha256": {k: sha256(v) for k, v in sorted(inputs.items())},
     }
+    actual_modes = dict(MODES)
+    if modes["m74_texture_v4_paired_receiver_verified"]:
+        actual_modes["texture-v4-v5"] = {
+            "LDB_C51_DXVK_RESOURCES": "1",
+            "LDB_C63_BUFFER_UPLOAD_V5": "1",
+            "LDB_M74_TEXTURE_V4": "1"}
     profiles = {
         "version": 1,
         "common_environment": COMMON,
@@ -175,8 +231,10 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
                      "compat": "reference: no v3 Draw receiver and no v5 uploads",
                      "scalar-v5": "matched A: v5 upload, Host scalar Draw",
                      "direct-v3-v5": "matched B: same v5 upload, native DXVK v3 Draw",
+                     "texture-v4-v5": "separate v4-only research: same game and v5 "
+                                      "buffers, opt-in native SetTexture + DXVK v4 Draw",
                    }[name]}
-            for name, settings in MODES.items()
+            for name, settings in actual_modes.items()
         },
     }
     out.mkdir(parents=True)
@@ -206,7 +264,13 @@ M76-MODES.json defines:
 
 For the actual targeted comparison use scalar-v5 (A) vs direct-v3-v5 (B).
 All diagnostic/proof/per-Draw text logging and API Wait instrumentation must
-remain OFF while measuring frametimes. Run the same map, camera, models,
+remain OFF while measuring frametimes. When verified by the genuine M74 seven-
+mode CI, a FOURTH explicit texture-v4-v5 research mode is also available.
+Compare texture-v4-v5 against direct-v3-v5 with the SAME texture-heavy
+game scene and all other modes equal. This isolates only M74_TEXTURE_V4.
+The existing scalar-v5 versus direct-v3-v5 comparison remains the primary
+minimal experiment. NEVER infer game texture correctness from eight
+synthetic texture pixels alone. Run the same map, camera, models,
 resolution, drivers, flashlight, and texture settings, keeping Steam/Host
 startup order consistent. Use matched AB/BA order, separate warmup, record
 x86 VA and actually presented frame P50/P95/P99 and >50ms event rate.
