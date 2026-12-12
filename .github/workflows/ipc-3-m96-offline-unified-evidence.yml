@@ -1,0 +1,95 @@
+name: IPC3 M96 source-locked S2 S3 S4 M91 no-game-binary evidence unifier
+on:
+  push:
+    branches: [research/ipc3-m96-readonly-evidence-unifier]
+    paths:
+      - 'scripts/package_m96_offline_evidence.py'
+      - 'scripts/s3_review_m90_paths.py'
+      - 'scripts/m91_audit_original_game_sessions.py'
+      - 'docs/field-tests/2026-12-12-m91/**'
+      - 'docs/IPC-3.0-M96-READONLY-EVIDENCE-UNIFIER.md'
+      - '.github/workflows/ipc-3-m96-offline-unified-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipc3-m96-evidence-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  exact-S2-S4-original-CI-modules-plus-S3-M91-standalone:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download one exact approved S2 FR6 source-only analysis module
+        uses: actions/download-artifact@v4
+        with:
+          name: S2-M90-OFFICIAL261-DROP-IN-SOURCE-ANALYSIS
+          run-id: 48966300856
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: original-s2
+      - name: Download one exact approved S4 M90 measure-only module
+        uses: actions/download-artifact@v4
+        with:
+          name: S4-M90-OFFICIAL261-READY-ONE-PIECE-AND-MODULE-NOT-GAME-TESTED
+          run-id: 48965954610
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: original-s4
+      - name: Check exact immutable module ZIP SHA256 and no game-binary import
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $s2='original-s2/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip'
+          $s4='original-s4/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip'
+          if (!(Test-Path $s2) -or !(Test-Path $s4)) {
+            Write-Host 'Original S2 original artifact inventory:'
+            Get-ChildItem original-s2 -Recurse | Select-Object FullName,Length
+            Write-Host 'Original S4 original artifact inventory:'
+            Get-ChildItem original-s4 -Recurse | Select-Object FullName,Length
+            throw 'M96 exact original source-only ZIP missing'
+          }
+          $h2=(Get-FileHash $s2 -Algorithm SHA256).Hash.ToLowerInvariant()
+          $h4=(Get-FileHash $s4 -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($h2 -ne 'f55bd1faf17cfd04b1b03f888905c92bb4bedf9a13b9b13db6955343f4562e30' -or
+              $h4 -ne '37fd534f16f47a844eaf0dcaeb931996cc154fd85da1aa05b09126844a1aedb1') {
+            throw 'M96 S2/S4 independently green source-only ZIP identity changed'
+          }
+          Write-Host "M96_EXACT_ORIGINAL_S2_S4_SOURCE_MODULE_SHA_PIN_PASS $h2 $h4"
+      - name: Static tests and exact source-only M96 bundle creation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m py_compile scripts/package_m96_offline_evidence.py scripts/s3_review_m90_paths.py scripts/m91_audit_original_game_sessions.py
+          if($LASTEXITCODE -ne 0){throw 'M96 original source-only Python syntax invalid'}
+          python -m unittest discover -v -s tests -p test_s3_m90_path_attribution.py
+          if($LASTEXITCODE -ne 0){throw 'M96 imported original S3 independent tests failed'}
+          python -m unittest discover -v -s tests/ipc-3.0 -p test_m91_frozen_field_audit.py
+          if($LASTEXITCODE -ne 0){throw 'M96 imported M91 six-session source audit tests failed'}
+          python scripts/package_m96_offline_evidence.py --s2 original-s2/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip --s4 original-s4/S4-M90-DIRECT-IMPORT-MEASUREMENT-ONLY.zip --out ./M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip
+          if($LASTEXITCODE -ne 0){throw 'M96 modules failed original signed source constraints'}
+          python scripts/package_m96_offline_evidence.py --verify ./M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip
+          if($LASTEXITCODE -ne 0){throw 'M96 package all payload SHA verification failed'}
+      - name: Adversarial single-module mutation must be refused
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -c "import zipfile;src='M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip';dst='M96-NEGATIVE-MUTATED.zip';z=zipfile.ZipFile(src);d={n:z.read(n) for n in z.namelist()};z.close();d['measurement/s2_source/README.md']+=b'\n# deliberate tamper\n';o=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED);[o.writestr(n,v) for n,v in d.items()];o.close()"
+          if($LASTEXITCODE -ne 0){throw 'M96 negative-control fixture generation failed'}
+          python scripts/package_m96_offline_evidence.py --verify ./M96-NEGATIVE-MUTATED.zip
+          if($LASTEXITCODE -eq 0){throw 'M96 erroneously accepted an altered S2 source script'}
+          Write-Host 'M96_MUTATED_ONE_FILE_SHA_NEGATIVE_CONTROL_PASS'
+          Remove-Item ./M96-NEGATIVE-MUTATED.zip -Force
+          $global:LASTEXITCODE=0
+      - name: Preserve exact source-only kit and complete manifest digest
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: M96-ALL-NODES-MEASUREMENT-ONLY-NO-GAME-BINARIES-${{ github.run_id }}
+          path: |
+            M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip
+            M96-S2-S3-S4-M91-OFFLINE-EVIDENCE-ONLY.zip.sha256
+          if-no-files-found: error
