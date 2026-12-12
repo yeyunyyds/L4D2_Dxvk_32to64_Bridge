@@ -153,6 +153,48 @@ static void failClosedOverflow() {
         "S2 FR1 drop count accidentally included original game commands");
   std::cout<<"S2_FR1_BOUNDED_OVERFLOW_NO_BLOCK_AND_FAIL_CLOSED_PASS\n";
 }
+static void exactOnlySourceCounters() {
+  // Initial live Client measurement can avoid emitting ANY detailed event.
+  // This also uses only two unused ring slots, so x86 VA remains tiny.
+  static_assert(sizeof(CaptureRing<2,false>)<4096,
+                "S2 source-only counters must remain compact");
+  CaptureRing<2,false> ring;
+  ring.context(812,87,3);
+  constexpr uint32_t N=100000;
+  const uint64_t allocationsBefore=allocations.load(std::memory_order_relaxed);
+  uint64_t knownWireCount=0;
+  for(uint32_t i=0;i<N;++i) {
+    auto r=make(Op::Texture,i,0,1,0,17);
+    r.wireMeasured=(i%7)!=0;
+    if(r.wireMeasured)++knownWireCount;
+    check(ring.record(r),"S2 exact-only must accept every original record");
+    if(i%8==0)check(ring.sample(Cost::ClientSubmitCPU,40),
+                    "S2 exact-only clock sample rejected");
+    if(i%100==0)check(ring.publishedBlock(23),
+                      "S2 exact-only physical IPC byte accounting rejected");
+  }
+  const uint64_t allocationsAfter=allocations.load(std::memory_order_relaxed);
+  const auto exact=ring.exactSnapshot();
+  const auto stats=ring.concurrentStats();
+  PublicationAudit consumer;
+  check(ring.drain(consumer)==0,"S2 exact-only must never process C49");
+  check(exact.published==N && exact.op[size_t(Op::Texture)]==N &&
+        exact.measuredWireBytes==knownWireCount*16 &&
+        exact.wireMeasured==knownWireCount &&
+        exact.wireUnknown==N-knownWireCount &&
+        exact.actualBlocks==1000&&exact.actualBlockBytes==23000 &&
+        exact.costs[size_t(Cost::ClientSubmitCPU)].samples==12500 &&
+        exact.costs[size_t(Cost::ClientSubmitCPU)].totalNs==500000,
+        "S2 exact-only source totals not preserved without event capture");
+  check(stats.accepted==0&&stats.dropped==0&&stats.backlog==0&&
+        !stats.detailEnabled,
+        "S2 exact-only must have no event queue or fictitious drops");
+  check(allocationsBefore==allocationsAfter,
+        "S2 exact-only 100k hot-path events allocated");
+  check(consumer.snapshot().actualPublished==0,
+        "S2 exact-only must not invent observed shader/texture overlaps");
+  std::cout<<"S2_FR1_100000_EXACT_ONLY_NO_EVENT_NO_HEAP_PASS\\n";
+}
 static void concurrentSingleWriterReader() {
   CaptureRing<256> ring;
   PublicationAudit analysis;
@@ -215,6 +257,7 @@ int main(){
   try{
     exactReadbackAndNoProducerHeap();
     failClosedOverflow();
+    exactOnlySourceCounters();
     concurrentSingleWriterReader();
     std::cout<<"S2_FR1_CLIENT_FIXED_CAPACITY_FLIGHT_RECORDER_PASS\n";
   }catch(const std::exception& e){
