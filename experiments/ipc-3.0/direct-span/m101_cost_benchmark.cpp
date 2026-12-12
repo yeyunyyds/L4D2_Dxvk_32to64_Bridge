@@ -115,7 +115,7 @@ static Measurement runCore(unsigned batch,bool churn,unsigned iterations,
     uint32_t total=0;
     check(w.seal(&total),"seal");
     check(total==80u+224u*batch,"expected byte length");
-    check(w.publish([](const Grant&,uint32_t count){
+    check(w.publish([](const auto&,uint32_t count){
       return count>=sizeof(BlockHeader);},total),"publish");
     const auto& c=w.counters();
     if(checkEveryBlock) {
