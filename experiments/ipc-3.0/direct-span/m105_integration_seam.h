@@ -48,7 +48,8 @@ struct Negotiated {
 };
 inline bool v1Ready(const Negotiated& n,uint64_t fingerprint) {
   return n.wireAbi==ldb_m100::Abi && n.reserved==0 &&
-    fingerprint==CanonicalM100V1Fingerprint &&\n    n.sourceFingerprint==CanonicalM100V1Fingerprint &&
+    fingerprint==CanonicalM100V1Fingerprint &&
+    n.sourceFingerprint==CanonicalM100V1Fingerprint &&
     n.clientCaps==FullV1Capabilities &&
     n.hostCaps==FullV1Capabilities &&
     n.receiverCaps==FullV1Capabilities &&
