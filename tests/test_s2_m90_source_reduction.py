@@ -24,8 +24,9 @@ def api(seq,family="tex",outcome="queued",**kwargs):
     base.update(kwargs)
     return base
 def barrier(seq,type="Draw",**kwargs):
-    return dict(kind="barrier",seq=seq,type=type,device=7,
-                reset_epoch=0,**kwargs)
+    data=dict(kind="barrier",seq=seq,type=type,device=7,reset_epoch=0)
+    data.update(kwargs)
+    return data
 def calculate(*events):
     return m.events_mode("\n".join(json.dumps(x) for x in (SOURCE,)+events)+"\n")
 
