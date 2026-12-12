@@ -197,9 +197,9 @@ def install():
     # and s_cmdCounter updates before any bounded observation I/O.
     defer="""  ++s_cmdCounter;
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
-  if (fr4SummaryPending) {
+  if (fr4Snapshot.has_value()) {
     try {
-      const auto& snap=fr4Snapshot;
+      const auto& snap=*fr4Snapshot;
       const auto& checkpoint=fr4Checkpoint;
       Logger::info(format_string("LDB S2 FR3 counts """+summary+"""",
         """+",\n        ".join(args)+"""));
