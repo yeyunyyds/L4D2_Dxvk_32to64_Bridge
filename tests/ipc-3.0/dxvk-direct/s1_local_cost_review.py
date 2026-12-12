@@ -39,10 +39,10 @@ def fixture(drop=None,modify=None):
 
 class ReviewTests(unittest.TestCase):
     def test_churn_workload_is_explicit_and_isolated(self):
-        churn=fixture().replace("scope=x64_local_only\\n",
-            "scope=x64_local_only workload=churn\\n").replace(
-            "scope=x64_only_no_game_fps_no_ipc\\n",
-            "scope=x64_only_no_game_fps_no_ipc workload=churn\\n")
+        churn=fixture().replace("scope=x64_local_only\n",
+            "scope=x64_local_only workload=churn\n").replace(
+            "scope=x64_only_no_game_fps_no_ipc\n",
+            "scope=x64_only_no_game_fps_no_ipc workload=churn\n")
         report=audit(churn,workload="churn")
         self.assertEqual(report["workload_kind"],"churn")
         self.assertTrue(report["workload"]
