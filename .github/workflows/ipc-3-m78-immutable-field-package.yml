@@ -1,0 +1,90 @@
+name: IPC3 M78 immutable M77 binary plus S4 unified field suite package
+on:
+  push:
+    branches: [experimental/ipc-3.0-pscs]
+    paths:
+      - 'scripts/m78_field_suite.py'
+      - 'scripts/m75_presentmon_import.py'
+      - 'scripts/m75_review.py'
+      - 'scripts/m75_host_attest.py'
+      - 'docs/IPC-3.0-M78-UNIFIED-GAME-CAPTURE.md'
+      - '.github/workflows/ipc-3-m78-immutable-field-package.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-locked-real-M77-wrapper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: M78 strict source parser/field package refusal controls
+        run: |
+          python -m unittest discover -v -s tests -p 'test_m78_field_suite.py'
+          python -m unittest discover -v -s tests -p 'test_m75_presentmon_import.py'
+          python -m unittest discover -v -s tests -p 'test_m75_host_attest.py'
+      - name: Download ORIGINAL successful M77 attested genuine Windows candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p m77-origin
+          gh run download 48909229849 --repo '${{ github.repository }}' --name M77-INSTRUMENTED-REMOTE-DXVK-EXPERIMENT-48909229849 --dir m77-origin
+          test -f m77-origin/m77-verified-game-candidate.zip
+      - name: Exact frozen M77 SHA and M78 strict modes source verification
+        run: |
+          echo '3f3adc105781165768b3e11b155abd7e27b06a22180f35380390b6e6b920cf10  m77-origin/m77-verified-game-candidate.zip' | sha256sum -c -
+          python scripts/m78_field_suite.py prepare --candidate m77-origin/m77-verified-game-candidate.zip --out m78-smoke
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          o=json.loads(Path("m78-smoke/suite.json").read_text())
+          assert set(o["modes"])=={"A","B","C"}
+          assert o["s2"]["actual_client_fr3"]=="not_integrated_in_M77"
+          assert o["s3"]["actual_dxvk_stage_timers"]=="not_integrated_in_M77"
+          assert o["actual_scene_capture"] is None
+          print("M78_REAL_FROZEN_M77_BINARIES_AND_EXPLICIT_S2_S3_ABSENCE_PASS")
+          PY
+      - name: Package source-locked M78 offline runner without changing M77 binaries
+        run: |
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          source=Path("m77-origin/m77-verified-game-candidate.zip")
+          names=("scripts/m78_field_suite.py","scripts/m75_presentmon_import.py",
+                 "scripts/m75_host_attest.py","scripts/m75_review.py",
+                 "scripts/m75_timeline.py",
+                 "docs/IPC-3.0-M78-UNIFIED-GAME-CAPTURE.md",
+                 "docs/IPC-3.0-S4-PRESENTMON-CAPTURE-INGEST.md")
+          package=Path("M78-UNIFIED-FIELD-CAPTURE-NOT-GAME-TESTED.zip")
+          with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              z.write(source,"m77-verified-game-candidate.zip")
+              for name in names:z.write(name,name)
+              z.writestr("M78-SOURCE-ATTESTATION.json",json.dumps({
+                  "schema":"ldb.m78.package.v1",
+                  "m77_original_source_run":"48909229849",
+                  "m77_original_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),
+                  "wrapper_commit":"${{ github.sha }}",
+                  "source_sha256":{p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in names},
+                  "s2_client_fr3_integrated":False,
+                  "s3_dxvk_real_timers_integrated":False,
+                  "actual_game_fps":None,
+                  "game_tested":False,
+                  "same_original_binaries_preserved":True,
+              },indent=2)+"\n")
+          with zipfile.ZipFile(package) as z:
+              assert z.read("m77-verified-game-candidate.zip")==source.read_bytes()
+          print("M78_SINGLE_ARCHIVE_VERIFIED_NOT_GAME_TESTED",package,
+                hashlib.sha256(package.read_bytes()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M78-UNIFIED-ORIGINAL-M77-S4-FIELD-SUITE-${{ github.run_id }}
+          path: |
+            M78-UNIFIED-FIELD-CAPTURE-NOT-GAME-TESTED.zip
+            m78-smoke/suite.json
+          if-no-files-found: error
+          retention-days: 30
