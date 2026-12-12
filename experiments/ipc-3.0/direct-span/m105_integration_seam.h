@@ -17,6 +17,11 @@ using ldb_m100::SlotDescriptor;
 using ldb_m100::SlotState;
 constexpr uint32_t FullV1Capabilities=ldb_m100::SupportedCapabilities;
 constexpr uint32_t NoReplyV1=ldb_m100::FlagAsyncNoReply;
+// First 64 bits of canonical M100 header SHA256
+// 1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff.
+// Fast handshake discriminator ONLY; CI and source manifests check full SHA256.
+// Never use the 64-bit value as a security/integrity digest.
+constexpr uint64_t CanonicalM100V1Fingerprint=0x1126135a2ab931b0ULL;
 
 // Host-local identity: hostDeviceId is NOT transmitted or dereferenced as a
 // cross-process pointer. Bind one (session,stream) to ONE actual Host D3D9
@@ -43,7 +48,7 @@ struct Negotiated {
 };
 inline bool v1Ready(const Negotiated& n,uint64_t fingerprint) {
   return n.wireAbi==ldb_m100::Abi && n.reserved==0 &&
-    n.sourceFingerprint!=0 && n.sourceFingerprint==fingerprint &&
+    fingerprint==CanonicalM100V1Fingerprint &&\n    n.sourceFingerprint==CanonicalM100V1Fingerprint &&
     n.clientCaps==FullV1Capabilities &&
     n.hostCaps==FullV1Capabilities &&
     n.receiverCaps==FullV1Capabilities &&
