@@ -36,6 +36,7 @@ same-process graph verdict, and this README.
    observed scene, call **`ldb_s3_host261::Attach`** with that
    HMODULE, session ID, current device epoch and the exact
    **`s1-c62.json.files["d3d9_device.cpp"].after`** SHA
+   plus **`s3-integrated-identity.json.m79_manifest_sha256`**
    from *this same package*. The module fails closed on a
    wrong loaded library name, missing exports, wrong identity
    schema, source SHA, capability set or detached Host state.
@@ -73,7 +74,8 @@ if (bridgeConfig.s3Dxvk261Telemetry) {
 // after the already loaded matching x64 DXVK DLL is acquired:
 auto status = ldb_s3_host261::Attach(
     &s3, loadedDxvkD3D9, hostSessionId, deviceEpoch,
-    exactC62SourceShaFromThisPackage);
+    exactC62SourceShaFromThisPackage,
+    exactM79ManifestShaFromThisPackage);
 if (status != ldb_s3_host261::Result::Ok) {
   // Log a single diagnostic status and continue the original game path.
 }
