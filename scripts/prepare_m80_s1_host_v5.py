@@ -34,7 +34,9 @@ def main():
            '#include "ipc_full/m80_native_shader_wire.h"\n'
            '#include "ipc_full/s1_v5_shader_receiver.h"\n'
            '#include "ipc_full/m80_host_shader_snapshot.h"')
-    s=once(s,'static std::atomic<bool> gC55RealHostResetSeen{false};',
+    s=once(s,"      bool m74BoundTexture=false;",
+           "      bool m80V5Done=false;\n      bool m74BoundTexture=false;")
+    s=once(s,'static std::atomic<bool> gC55RealHostResetSeen{false};' ,
         r"""static std::atomic<bool> gC55RealHostResetSeen{false};
 #if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)
 static std::atomic<uint64_t> gM80V5ConstantRecords{0};
@@ -96,8 +98,10 @@ static std::atomic<uint64_t> gM80V5NativeBatches{0};
             results.data(),results.size(),&executed);""")
     s=once(s,"        if(executed!=count)return -1;",
            r"""        if(executed!=count)return -1;
-        if(m80Selected)
-          gM80V5NativeBatches.fetch_add(1,std::memory_order_relaxed);""")
+        if(m80Selected) {
+          m80V5Done=true;
+          gM80V5NativeBatches.fetch_add(1,std::memory_order_relaxed);
+        }""")
     marker=r"""          const auto* body=blockBytes+cursor+sizeof(h);
           const auto command=static_cast<Commands::D3D9Command>(h.opcode);"""
     s=once(s,marker,marker+r"""
@@ -113,13 +117,13 @@ static std::atomic<uint64_t> gM80V5NativeBatches{0};
     # The v3-only and v4-only receipts must not gain a false positive for
     # a v5 submission; M75's Direct counter DOES count v5 direct Draws.
     s=once(s,"if(m71Receipt && c54BoundResources && !m74BoundTexture)",
-           "if(m71Receipt && c54BoundResources && !m74BoundTexture && !m80Selected)")
+           "if(m71Receipt && c54BoundResources && !m74BoundTexture && !m80V5Done)")
     s=once(s,"if(c54Receipt && c54BoundResources && !m74BoundTexture &&",
-           "if(c54Receipt && c54BoundResources && !m74BoundTexture && !m80Selected &&")
+           "if(c54Receipt && c54BoundResources && !m74BoundTexture && !m80V5Done &&")
     s=once(s,"if(c55Receipt && c54BoundResources && !m74BoundTexture &&",
-           "if(c55Receipt && c54BoundResources && !m74BoundTexture && !m80Selected &&")
+           "if(c55Receipt && c54BoundResources && !m74BoundTexture && !m80V5Done &&")
     s=once(s,"if(m74BoundTexture)",
-           "if(m74BoundTexture && !m80Selected)")
+           "if(m74BoundTexture && !m80V5Done)")
     s=once(s,'  Logger::info(std::string("M75_ROUTE_SESSION ") +',
           r"""  // Independent actual execution proof, NOT a synthetic queue count.
   if(gM80V5NativeBatches.load(std::memory_order_relaxed))
