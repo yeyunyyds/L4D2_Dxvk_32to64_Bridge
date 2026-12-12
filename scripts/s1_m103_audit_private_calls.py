@@ -36,7 +36,9 @@ def audit(root:Path):
     inner={name:body.count(name) for name in PRIVATE}
     if any(sites.values()):
         raise ValueError("M103 private body calls public D3D9 wrapper: "+str(sites))
-    if any(n!=1 for n in inner.values()):
+    expected_inner={name:(2 if name=="SetShaderConstants<" else 1)
+                    for name in PRIVATE}
+    if inner!=expected_inner:
         raise ValueError("M103 private body not using all exact original inner bodies")
     if body.count("LockDevice()")!=1:
         raise ValueError("M103 private must acquire exactly one device lock per span")
