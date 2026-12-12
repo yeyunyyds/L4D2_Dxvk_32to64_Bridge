@@ -6,6 +6,7 @@ This is a compatibility adapter, not the direct typed fast path.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +20,10 @@ def once(s,old,new):
     return s.replace(old,new,1)
 
 def main():
-    subprocess.run(["git","diff","--exit-code",BASE,"HEAD","--","VERSION","patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
+    # The official v1.3.8 release changes only the repository VERSION, never the upstream patch.
+    # Other branches still enforce the historical frozen VERSION guard.
+    freeze=["patches/l4d2-bridge.patch"] if os.environ.get("LDB_V138_OFFICIAL_RELEASE")=="1" else ["VERSION","patches/l4d2-bridge.patch"]
+    subprocess.run(["git","diff","--exit-code",BASE,"HEAD","--",*freeze],cwd=ROOT,check=True)
     p=UTIL/"ipc_full/message_queue.h"
     old=p.read_text(encoding="utf-8")
     s=once(old,'#include "upload_pool.h"','#include "upload_pool.h"\n#include "pscs_stream.h"\n#define LDB_PSCS_BRIDGE_ADAPTER 1')
