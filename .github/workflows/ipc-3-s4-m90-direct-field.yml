@@ -1,7 +1,7 @@
 name: IPC3 S4 M90 genuine DXVK261 one-piece field module delivery
 on:
   push:
-    branches: [research/ipc3-s4-evidence-harness]
+    branches: [support/m90-s4-check]
     paths:
       - 'scripts/s4_m90_independent_field_audit.py'
       - 'scripts/s4_m90_ready_package.py'

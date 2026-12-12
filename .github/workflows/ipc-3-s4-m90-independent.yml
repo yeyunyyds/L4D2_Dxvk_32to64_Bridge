@@ -1,7 +1,7 @@
 name: IPC3 S4 independent M90 official261 quiet A/C field gate
 on:
   push:
-    branches: [research/ipc3-s4-evidence-harness]
+    branches: [support/m90-s4-check]
     paths:
       - 'scripts/s4_m90_independent_field_audit.py'
       - 'tests/test_s4_m90_independent_field_audit.py'
