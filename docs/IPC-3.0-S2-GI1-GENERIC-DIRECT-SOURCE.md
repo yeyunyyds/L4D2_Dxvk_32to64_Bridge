@@ -109,3 +109,46 @@ promote a successful synthetic byte parity into a production merge.
 
 **Status at source submission:** candidate, native architecture CI
 under review, no live Client/Host proof yet.
+
+
+## Independent result and go/no-go · 2026-12-11 Pacific
+
+**Correctness: PASS (standalone real CPU executable), integration: NOT
+TESTED, gameplay performance: UNKNOWN, source-time signal: MIXED.**
+
+[CI #48908670409](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48908670409),
+source/CI commit `7d4fd97e1dbdf36b418dd944802dc750f9ba1421`,
+successfully compiled/executed strict GCC Linux, native MSVC x86 and
+native MSVC x64. The frozen upstream Generic staging source SHA checks,
+64,000 exact body/header/UID/flags/block boundaries/Reset/unknown
+randomized records and negative preflight/no-replay gates passed.
+The same synthetic 64k workload produced **20,000 blocks and 9,372,312
+physical wire bytes** in *both* paths; selective direct encoding
+eliminated **4,745,888 stage-to-block copied bytes** only. Original
+IPC bytes and number of commands are unchanged.
+
+The same CI also ran an **eight-pair source-only ABBA CPU microbenchmark**
+(32,768 records/pair, prewarm, fixed input, identical sink/hash). Median
+nanoseconds across pairs:
+
+| Compiler/runtime | Old staging | GI1 direct | Relative to old |
+| --- | ---: | ---: | ---: |
+| Linux GCC x64 | 1,859,858 | 1,794,490 | ~3.51% faster |
+| Windows MSVC x86 | 1,434,550 | 1,438,900 | ~0.30% slower |
+| Windows MSVC x64 | 1,090,200 | 1,126,550 | ~3.33% slower |
+
+**Decision:** no consistent improvement across either relevant Windows
+architecture. These microbenchmarks also omit real Client locking,
+D3D9 shadow state/validation, CPU-GPU pipeline, persistent queues and
+actual in-game traffic. Under Remote-DXVK plan 2.0, this candidate
+**does not justify M integration or another detailed codec rewrite**
+without new measured Client evidence demonstrating that inline
+staging copies are a material fraction of the game-thread critical
+path. Preserve this as an independent validated *negative* CPU-result
+artifact. DO NOT infer any increase in game FPS or patch production
+Client/DXVK.
+
+The later small regression adds a separate "prior block committed then
+next command partially failed" no-replay scenario. It uses unchanged
+GI1 writer code, and has its own subsequent CI run; do not use the
+earlier green result as evidence for a later test revision.
