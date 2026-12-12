@@ -179,7 +179,7 @@ def install():
       if(checkpoint.reason!=ldb_s2_fr3::CheckpointReason::None) {
         // Copy a bounded, no-allocation snapshot ONLY under the original
         // Device writer mutex. Logging and formatting happen after unlock.
-        fr4Snapshot=ldb_s2_fr3::summary();
+        fr4Snapshot.emplace(ldb_s2_fr3::summary());
         fr4Checkpoint=checkpoint;
         fr4CheckpointUid=static_cast<uint32_t>(s_cmdUID);
         fr4CheckpointDevice=static_cast<uint32_t>(m_handle);
