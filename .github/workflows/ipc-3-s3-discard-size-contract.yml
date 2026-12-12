@@ -1,0 +1,27 @@
+name: IPC3 S3 DISCARD size-receipt negative contract
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk-staging]
+    paths:
+      - 'scripts/run_s3_dxvk_discard_size_sweep.py'
+      - 'tests/ipc-3.0/dxvk-direct/test_s3_discard_size_sweep_runner.py'
+      - '.github/workflows/ipc-3-s3-discard-size-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipc3-s3-size-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  receipt-negative-cases:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S3 actual-size sweep receipt strict parsing and negative cases
+        run: |
+          python -m py_compile scripts/run_s3_dxvk_discard_size_sweep.py tests/ipc-3.0/dxvk-direct/test_s3_discard_size_sweep_runner.py
+          python tests/ipc-3.0/dxvk-direct/test_s3_discard_size_sweep_runner.py
