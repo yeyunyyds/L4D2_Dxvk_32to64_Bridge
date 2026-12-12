@@ -252,7 +252,7 @@ void run(HMODULE dll){
         static_cast<unsigned long long>(hash));
     }
     ldb_s3_stage::Snapshot stats{};
-    require(readStats(&stats,sizeof(stats))==1 && stats.version==1,
+    require(readStats(&stats,sizeof(stats))==1 && stats.version==2,
       "S3 real DXVK stage stats export returned invalid layout");
     LARGE_INTEGER s3Freq{};
     require(QueryPerformanceFrequency(&s3Freq)!=FALSE && s3Freq.QuadPart>0,
@@ -262,6 +262,13 @@ void run(HMODULE dll){
               stats.updates==24*4*19 && stats.bytes==stats.copy_bytes &&
               stats.lock_calls==24*19 && stats.unlocks==24*19 &&
               stats.preflight_qpc>0 && stats.apply_qpc>0 &&
+              stats.successful_updates==24*19 &&
+              stats.rejected_update_attempts==72*19 &&
+              stats.successful_receiver_qpc>0 &&
+              stats.rejected_receiver_qpc>0 &&
+              stats.successful_receiver_qpc<=s3CallerSubmitQpc &&
+              stats.successful_preflight_qpc>0 &&
+              stats.rejected_preflight_qpc>0 &&
               stats.device_held_qpc>0,
               "S3 real DXVK stage profile missing work or count conservation");
     } else {
@@ -272,6 +279,9 @@ void run(HMODULE dll){
     }
     std::printf("S3_DXVK_STAGE_STATS enabled=%u batches=%llu rejected=%llu "
       "updates=%llu bytes=%llu caller_qpc=%llu receiver_qpc=%llu "
+      "success_receiver_qpc=%llu reject_receiver_qpc=%llu "
+      "success_preflight_qpc=%llu reject_preflight_qpc=%llu "
+      "success_updates=%llu reject_update_attempts=%llu "
       "thread_cpu_100ns=%llu marker_qpc=%llu preflight_qpc=%llu "
       "apply_qpc=%llu wait_qpc=%llu held_qpc=%llu lock_qpc=%llu "
       "copy_qpc=%llu unlock_qpc=%llu lock_calls=%llu "
@@ -283,6 +293,12 @@ void run(HMODULE dll){
       static_cast<unsigned long long>(stats.bytes),
       static_cast<unsigned long long>(s3CallerSubmitQpc),
       static_cast<unsigned long long>(stats.receiver_qpc),
+      static_cast<unsigned long long>(stats.successful_receiver_qpc),
+      static_cast<unsigned long long>(stats.rejected_receiver_qpc),
+      static_cast<unsigned long long>(stats.successful_preflight_qpc),
+      static_cast<unsigned long long>(stats.rejected_preflight_qpc),
+      static_cast<unsigned long long>(stats.successful_updates),
+      static_cast<unsigned long long>(stats.rejected_update_attempts),
       static_cast<unsigned long long>(stats.thread_cpu_100ns),
       static_cast<unsigned long long>(stats.marker_qpc),
       static_cast<unsigned long long>(stats.preflight_qpc),
