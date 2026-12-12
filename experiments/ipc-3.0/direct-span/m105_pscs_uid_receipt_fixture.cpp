@@ -47,19 +47,36 @@ int main() {
       h.sessionNonce,h.streamId,h.deviceEpoch,h.leaseId,h.blockSequence,b));
   assert(!borrow(shared.data(),pre+304,pre+303,
       h.sessionNonce,h.streamId,h.deviceEpoch,h.leaseId,h.blockSequence,b));
-  // UID gaps are legal, but original source receipt and actual body must
-  // agree. This is NOT an assumption that UIDs equal firstSequence+i.
-  auto gapOriginal=originalUids;gapOriginal[2]=810;gapOriginal[3]=900;
-  auto modified=golden;
-  std::memcpy(modified.data()+pre*0+80+16+28+16+16+16+4,&gapOriginal[2],4);
-  // The prior line deliberately alters third record's UID via wire offset.
-  // Verify the single authoritative decoder and checksum are recomputed.
-  auto alteredUid=modified;
-  auto digest=ldb_m100::fnv1a(alteredUid.data()+80,224);
-  std::memcpy(alteredUid.data()+72,&digest,4);
-  ldb_m100::DecodedBatch parsed{};
-  auto decoded=ldb_m100::decodeOnce(alteredUid.data(),alteredUid.size(),h,parsed);
-  (void)decoded; // This extra non-canonical packet is not allowed to act as golden.
+  // Source UIDs can have legitimate gaps. The original writer allocates
+  // each of these under one ordered stream, not firstSequence+i.
+  const std::array<uint32_t,6> gappedUids{{500,501,800,801,802,803}};
+  auto gapped=golden;
+  const std::array<size_t,6> recordUidOffsets{{
+    80u+4u,
+    80u+16u+28u+4u,
+    80u+16u+28u+16u+16u+4u,
+    80u+16u+28u+16u+16u+16u+20u+4u,
+    80u+16u+28u+16u+16u+16u+20u+16u+20u+4u,
+    80u+16u+28u+16u+16u+16u+20u+16u+20u+16u+20u+4u
+  }};
+  for(size_t i=0;i<gappedUids.size();++i)
+    std::memcpy(gapped.data()+recordUidOffsets[i],&gappedUids[i],4);
+  const uint32_t gapHash=ldb_m100::fnv1a(gapped.data()+80,224);
+  std::memcpy(gapped.data()+72,&gapHash,4);
+  ldb_m100::DecodedBatch gapDecoded{};
+  assert(ldb_m100::decodeOnce(gapped.data(),gapped.size(),h,gapDecoded)==
+         ldb_m100::Delivery::Accepted);
+  assert(writePrefix(shared.data(),pre+reserve,e,gappedUids.data()));
+  std::memcpy(shared.data()+pre,gapped.data(),gapped.size());
+  Borrowed gapWitness{};
+  assert(borrow(shared.data(),pre+304,pre+reserve,h.sessionNonce,
+                h.streamId,h.deviceEpoch,h.leaseId,h.blockSequence,gapWitness));
+  for(uint32_t i=0;i<6;++i)
+    assert(originalUid(gapWitness,h.firstSequence+i,gapDecoded.records[i].uid));
+  assert(!originalUid(gapWitness,h.firstSequence+2,502));
+  // Put canonical golden back before negative tamper tests.
+  assert(writePrefix(shared.data(),pre+reserve,e,originalUids.data()));
+  std::memcpy(shared.data()+pre,golden.data(),golden.size());
   // Re-signed monotone forgery against the ORIGINAL source receipt must fail.
   Borrowed trusted{};
   assert(borrow(shared.data(),pre+304,pre+reserve,h.sessionNonce,h.streamId,
