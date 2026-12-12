@@ -35,8 +35,15 @@ def main():
     stream=(UTIL/"ipc_full/pscs_stream.h").read_text(encoding="utf-8")
     if client.count("ldb_s2_fr3::original(")!=7 or client.count("ldb_s2_fr3::existingSkip(")!=2:
         raise RuntimeError("FR3 raw API or actual existing skip hook count wrong")
-    if "fr3ActuallyFinished" not in bridge or "ldb_s2_fr3::committed(" not in bridge:
-        raise RuntimeError("FR3 actual generic Command completed hook missing")
+    if ("fr3ActuallyFinished" not in bridge or
+        "ldb_s2_fr3::committed(" not in bridge or
+        "ldb_s2_fr3::checkpoint(" not in bridge or
+        "IDirect3DDevice9Ex_Present" not in bridge or
+        "IDirect3DSwapChain9_Present" not in bridge or
+        "IDirect3DDevice9Ex_ResetEx" not in bridge or
+        "IDirect3DDevice9Ex_Destroy" not in bridge or
+        "checkpoint_reason=%llu" not in bridge):
+        raise RuntimeError("FR4 actual Generic Command/Present/Reset/Destroy checkpoint missing")
     if "ldb_s2_fr3::physical(used);" not in stream:
         raise RuntimeError("FR3 physical PSCS block publication hook missing")
     fingerprint=hashlib.sha256(json.dumps(hashes,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -54,6 +61,10 @@ def main():
         actual_existing_skip_families=("VSFloat",),
         physical_bytes_scope="all x86 Client PSCS writer blocks, not per-device-only",
         summary_every_committed=65536,
+        summary_first_queued_present=True,
+        summary_every_queued_presents=256,
+        summary_queued_reset_destroy=True,
+        fr4_checkpoint_schema_version=2,
         no_direct_detail_events=True,
         game_tested=False,gameplay_validated=False,release_version=None,
         install_document="docs/IPC-3.0-S2-FR3-REAL-CLIENT-INTEGRATION.md"
