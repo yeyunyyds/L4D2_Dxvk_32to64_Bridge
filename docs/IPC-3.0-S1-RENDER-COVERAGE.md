@@ -391,6 +391,30 @@ independently quantifies typed COM validation, Host lookups/credits and
 DXVK execution as disjoint phase timings. The real M75/S4 process
 route and physical displayed-frame P99 remain needed for any claim.
 
+### High-churn verification gate — corrective CI rerun
+
+The first high-churn actual DXVK
+[CI #48911692869](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48911692869)
+**FAILED in the new Python receipt parser, not DXVK**: pinned
+DXVK compiled, original v3/v4/v5 raster, VS/PS/texture/StateBlock/Reset
+regressions all passed; the ordinary static cost run also produced all
+18 measured records and matching medians (`scalar14=63.20 µs`,
+`native14=199.55 µs`, `native112=136.50 µs`). The new strict
+reviewer incorrectly anchored a regex to the **end of the entire
+multiline log** rather than each sample line. It therefore rejected
+the genuine static file before high-churn execution began; **no
+high-churn pixels or timing were measured by this failed CI**.
+
+Fixed `scripts/s1_review_local_dxvk_cost.py`: both records and median
+patterns use `re.MULTILINE` and optional Windows `\\r` before line
+end; the static/churn explicit labeling, 18/18 samples and strict
+mixed-log refusal stay intact. Parser-only audit
+[CI #48915572571](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48915572571)
+is **SUCCESS**. The actual pinned DXVK complete rerun
+[CI #48915595313](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48915595313)
+runs both static and alternating real-texture/VS/PS workloads; its
+actual-churn result remains **pending**, not assumed green.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
