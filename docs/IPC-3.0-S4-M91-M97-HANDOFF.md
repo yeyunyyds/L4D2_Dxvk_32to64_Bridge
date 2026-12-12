@@ -110,14 +110,15 @@ subnode installations or stale M86 repeats:
    C execute AV and DXT1 compatibility. Do not mix
    stability changes with a performance treatment.
 2. Calibrate three same-source A/A noise pairs.
-3. Run five reversed AB/BA comparisons for M90
-   A versus C+Shader-v5 at identical view/game workload.
-4. Run five matched C vs C+Shader-v5 comparisons
-   to isolate the v5 incremental effect.
-5. When ready, compare M92 unchanged v5 versus
-   M89-only optimized v5. M89 is NOT present in
-   M90 baseline and gets NO performance credit
-   from the historic screenshot figures.
+3. If M92 source-locked correctness is green, first
+   compare unchanged C+v5 against M89-only optimized
+   v5 in five reversed AB/BA pairs; M89 receives NO
+   performance credit from historic M90 screenshots.
+   If M92 is not ready, continue with existing M90.
+4. Run five reversed AB/BA same-game-source M90
+   A versus C+Shader-v5 matched trials.
+5. Run five matched C vs C+Shader-v5 comparisons
+   to isolate v5 incremental effect.
 
 Require real original PresentMon screen-residence
 DisplayedTime/MsBetweenDisplayChange, no sample loss,
