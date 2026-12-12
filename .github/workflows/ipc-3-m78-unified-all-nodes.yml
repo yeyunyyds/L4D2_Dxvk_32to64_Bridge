@@ -1,7 +1,7 @@
 name: IPC3 M79 OOM guard and S1-S4 unified game capture
 on:
   push:
-    branches: [research/ipc3-m79-oom-recovery-field]
+    branches: [research/ipc3-m79-oom-recovery-field, research/ipc3-s2-fr6-m79-ready-field]
     paths:
       - 'scripts/prepare_m79_dxvk_oom_guard.py'
       - 'scripts/m79_collect_field.py'
@@ -11,6 +11,14 @@ on:
       - 'scripts/prepare_pscs_c66_host.py'
       - 'scripts/prepare_m78_conf_profiles.py'
       - 'scripts/prepare_s2_fr3_real_client.py'
+      - 'scripts/package_s2_fr6_m79_ready.py'
+      - 'scripts/Install-S2FR6.ps1'
+      - 'docs/IPC-3.0-S2-FR6-M79-DIRECT-FIELD.md'
+      - 'tests/test_s2_fr6_m79_ready.py'
+      - 'scripts/analyze_s2_fr3_client_log.py'
+      - 'scripts/prepare_m78_s2_paired_receipt.py'
+      - 'scripts/verify_m78_s2_compile.py'
+      - 'config/bridge.conf'
       - 'scripts/prepare_m78_s3_host_readout.py'
       - 'scripts/prepare_s3_dxvk_discard_*.py'
       - 'scripts/s1_prepare_dxvk_shader_v5.py'
@@ -58,6 +66,18 @@ concurrency:
   group: ipc3-m78-bridgeconf-real-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  s2-fr6-game-package-offline-pregate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict complete matched field ZIP tampering and paired source-receipt controls
+        shell: bash
+        run: |
+          python3 -m unittest discover -s tests -p 'test_s2_fr6_m79_ready.py' -v
+          python3 -m unittest discover -s tests -p 'test_s2_fr3_parser.py' -v
+          python3 -m py_compile scripts/package_s2_fr6_m79_ready.py scripts/prepare_m78_s2_paired_receipt.py scripts/verify_m78_s2_compile.py
+          echo S2_FR6_FULL_GAME_PACKAGE_FAIL_CLOSED_OFFLINE_PREGATE_PASS
   actual-paired-x86-x64-host-buffer-upload:
     runs-on: windows-2022
     timeout-minutes: 90
@@ -408,8 +428,26 @@ jobs:
           Copy-Item ldb/scripts/m78_field_suite.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/scripts/m79_collect_field.py ./m77-verified-game-candidate/measurement/
           Copy-Item ldb/docs/IPC-3.0-M79-RECOVERY-FIELD.md ./m77-verified-game-candidate/measurement/
-          # Repack as explicitly internal-only so standalone ZIP retains the limitations.
+          # Ship one actual ready-to-attach whole-system package, NEVER a loose
+          # x86 DLL. Hash all executable measurement scripts after final copy
+          # to close S4's M79 original game ZIP manifest blind spot.
+          Copy-Item ldb/scripts/Install-S2FR6.ps1 ./m77-verified-game-candidate/measurement/
+          Copy-Item ldb/docs/IPC-3.0-S2-FR6-M79-DIRECT-FIELD.md ./m77-verified-game-candidate/measurement/S2-FR6-FIELD-GUIDE.md
+          Copy-Item ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json ./m77-verified-game-candidate/measurement/S2-FR6-COMPILED-CLIENT-RECEIPT.json
+          # Repack the historical M79 artifact under its original name too.
           Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
+          python ldb/scripts/package_s2_fr6_m79_ready.py --stage ./m77-verified-game-candidate --bridge-receipt ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json --out ./S2-FR6-M79-READY-NOT-GAME-TESTED.zip --source-commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'S2 FR6 full matched ready-to-install game ZIP failed source/ABI/measurement hash lock' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-FR6-M79-PAIRED-GAME-READY-NOT-PLAYTESTED-${{ github.run_id }}
+          path: |
+            S2-FR6-M79-READY-NOT-GAME-TESTED.zip
+            S2-FR6-M79-READY-NOT-GAME-TESTED.zip.sha256
+            m77-verified-game-candidate/measurement/S2-FR6-COMPILED-CLIENT-RECEIPT.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: M79-OOM-GUARD-S1-S4-RESEARCH-${{ github.run_id }}
