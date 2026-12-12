@@ -1,0 +1,38 @@
+name: IPC3 S4 M91 pilot evidence and M97 preregistration NO GAME CLAIM
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m91_field_evidence.py'
+      - 'docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json'
+      - 'tests/test_s4_m91_field_evidence.py'
+      - '.github/workflows/ipc-3-s4-m91-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-issue53-game-pilot-evidence-and-m97-preregistration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Strict M original report truth / no fake P99 regression gates
+        run: |
+          python -m py_compile scripts/s4_m91_field_evidence.py tests/test_s4_m91_field_evidence.py
+          python -m unittest discover -s tests -p 'test_s4_m91_field_evidence.py' -v
+          python scripts/s4_m91_field_evidence.py matrix --index docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json --out S4-M91-ORIGINAL-REPORT-ROUTE-AND-MISSING-P99.json
+          python scripts/s4_m91_field_evidence.py preregister --index docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json --out S4-M97-REVIEW-PRE-REGISTERED-MATCHED-TEST.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-M91-M97-NO-FPS-INVENTION-REPORT-${{ matrix.os }}
+          path: |
+            S4-M91-ORIGINAL-REPORT-ROUTE-AND-MISSING-P99.json
+            S4-M97-REVIEW-PRE-REGISTERED-MATCHED-TEST.json
+          if-no-files-found: error
