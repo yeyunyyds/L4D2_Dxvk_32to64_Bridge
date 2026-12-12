@@ -1,7 +1,7 @@
 name: IPC3 S1 real DXVK texture v4 + shader constants v5 pixels
 on:
   push:
-    branches: [research/ipc3-s1-render-coverage]
+    branches: [research/ipc3-s1-render-coverage, research/ipc3-s1-v5-cursor-overhead]
     paths:
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'scripts/s1_prepare_dxvk_shader_v5.py'

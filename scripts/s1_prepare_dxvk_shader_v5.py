@@ -22,7 +22,9 @@ VS_CASE="""      case ldb_s1v5::VertexConstF:
       case ldb_s1v5::PixelConstF: {
         // payloadValid has already checked count, range and exact bytes.
         float constant[4*ldb_s1v5::MaxConstVec]{};
-        std::memcpy(constant, f+2, 16*f[1]);
+        // The verified packet is byte-addressed; do not copy up to 232B
+        // into a 256B uint32 temporary for every original opcode.
+        std::memcpy(constant, payload+8, 16*f[1]);
         if(h.opcode==ldb_s1v5::VertexConstF)
           hr=SetShaderConstants<D3D9ShaderType::VertexShader,
               D3D9ConstantType::Float>(f[0],constant,f[1]);
@@ -93,7 +95,19 @@ def apply(dxvk:Path,bridge_commands:Path):
     copied=original.replace("C61ApplyNativeTextureDrawBatch",
                             "S1ApplyNativeShaderTextureDrawBatch")
     copied=copied.replace("ldb_c61::","ldb_s1v5::")
-    copied=once(copied,"      uint32_t f[6]{};","      uint32_t f[64]{};")
+    copied=once(copied,
+        "      uint32_t f[6]{};\\n      std::memcpy(f,bytes+cursor,h.bytes);".replace("\\n","\n"),
+        """      // Payload size/opcode were prevalidated by outer receiver.
+      const uint8_t* payload=bytes+cursor;
+      uint32_t f[6]{};
+      if(ldb_s1v5::isConst(h.opcode)) {
+        // Fixed fields only; the float array is copied once, in its case.
+        std::memcpy(f,payload,8);
+      } else {
+        // All non-float native v5 payloads are <= 6 DWORDs.
+        if(h.bytes>sizeof(f))throw std::runtime_error("S1 O1 payload bound");
+        std::memcpy(f,payload,h.bytes);
+      }""")
     copied=once(copied,"      case ldb_s1v5::Texture:",VS_CASE+"      case ldb_s1v5::Texture:")
     if "case ldb_s1v5::PixelConstF:" not in copied or (
             copied.count("void D3D9DeviceEx::S1ApplyNativeShaderTextureDrawBatch(")!=1):

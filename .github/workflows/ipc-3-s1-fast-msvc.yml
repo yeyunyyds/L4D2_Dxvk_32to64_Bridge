@@ -1,7 +1,7 @@
 name: IPC3 S1 fast MSVC fixture compile
 on:
   push:
-    branches: [research/ipc3-s1-render-coverage]
+    branches: [research/ipc3-s1-render-coverage, research/ipc3-s1-v5-cursor-overhead]
     paths:
       - 'tests/ipc-3.0/dxvk-direct/s1_*.cpp'
       - 'experiments/ipc-3.0/dxvk-direct/s1_*.h'
