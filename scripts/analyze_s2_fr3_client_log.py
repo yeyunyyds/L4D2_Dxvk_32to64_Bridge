@@ -86,7 +86,11 @@ def analyze(text,receipt=None):
             or receipt.get("audit_client_only") is not True
             or receipt.get("audit_read_only") is not True
             or receipt.get("audit_default_enabled") is not False
-            or receipt.get("gameplay_validated") is not False):
+            or receipt.get("gameplay_validated") is not False
+            or receipt.get("fr4_checkpoint_schema_version")!=2
+            or receipt.get("summary_first_queued_present") is not True
+            or receipt.get("summary_every_queued_presents")!=256):
+
             raise ValueError("FR3 supplied build receipt is not the default-off x86-only experiment")
     return {
       "mode":"S2_FR3_READ_ONLY_CLIENT_EXACT_ONLY",
