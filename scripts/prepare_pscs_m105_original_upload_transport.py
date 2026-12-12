@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Opt-in M105 original-PSCS transport seam in prepared Native+C53 sources.
+
+This edits ONLY disposable .deps Bridge source AFTER the original source-locked
+C53 receipt. It provides an actual original UploadPool lease + original
+StreamWriter FIFO marker and a matching Host-side borrowed view. No game D3D9
+callsites, Host dispatch, source UID issuance or runtime config are enabled.
+"""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+
+BASE=ROOT/".deps/dxvk-remix/bridge"
+DEST=UTIL/"ipc_full"
+M105=ROOT/"experiments/ipc-3.0/direct-span"
+LOG=ROOT/"work/m105-original-pscs-transport-overlay.json"
+INPUT=ROOT/"work/ipc-full-build.json"
+QUEUE=DEST/"message_queue.h"
+POOL=DEST/"upload_pool.h"
+CLIENT=UTIL/"util_bridgecommand.h"
+HOST=BASE/"src/server/main.cpp"
+ENDPOINT_MARKER=0xfffe
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+def original_receipt():
+    receipt=json.loads(INPUT.read_text(encoding="utf-8"))
+    if receipt.get("variant")!="pscs-native-c53-dxvk-shared-host":
+        raise RuntimeError("M105 requires exact Native+C53 original source preparation")
+    if receipt.get("direct_backend_default_enabled") is not False:
+        raise RuntimeError("M105 cannot derive from default-enabled experiment")
+    for file in (QUEUE,POOL,CLIENT,HOST):
+        name=file.relative_to(ROOT).as_posix()
+        exp=receipt.get("source_hashes",{}).get(name)
+        if exp is None or exp!=sha(file.read_bytes()):
+            raise RuntimeError("M105 must start from source-locked original "+name)
+    return receipt
+
+def main():
+    original=original_receipt()
+    changes={}
+    def update(path,source):
+        raw=path.read_bytes()
+        old=raw.decode("utf-8")
+        if old==source:raise RuntimeError("M105 no-op overlay: "+str(path))
+        path.write_text(source,encoding="utf-8",newline="\n")
+        changes[path.relative_to(ROOT).as_posix()]={"before":sha(raw),"after":sha(path.read_bytes())}
+    p=POOL
+    old=p.read_text(encoding="utf-8")
+    source=once(old,"  uint32_t capacity() const { return m_capacity; }",'''  // M105: original UploadPool is authoritative for the real acquired
+  // capacity. Never accept a capacity supplied by an untrusted wire header.
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  uint32_t m105GrantedBytes(const Descriptor& d) const {
+    if(d.slot>=Slots)throw std::runtime_error("M105 original slot bounds");
+    const auto& l=m_leases[d.slot];
+    if(!d.generation || l.generation!=d.generation ||
+       l.state.load(std::memory_order_acquire)!=2 ||
+       l.offset!=d.offset || !l.pages ||
+       l.pages>m_capacity/PageBytes ||
+       l.pages>(m_capacity-d.offset)/PageBytes ||
+       d.bytes!=l.bytes || d.bytes>l.pages*PageBytes)
+      throw std::runtime_error("M105 original upload lease ownership");
+    return l.pages*PageBytes;
+  }
+#endif
+  uint32_t capacity() const { return m_capacity; }''')
+    update(p,source)
+    p=QUEUE
+    old=p.read_text(encoding="utf-8")
+    source=once(old,"#define LDB_PSCS_NATIVE_HOTPATH 1",'''#define LDB_PSCS_NATIVE_HOTPATH 1
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+#include "m105_pscs_original_uid_receipt.h"
+#endif''')
+    anchor="  bool begin(const Header &h) {"
+    fragment='''#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  // Opt-in physical original-queue reservation. Caller MUST own existing
+  // DeviceBridge writer mutex and use UIDs allocated inside that same mutex.
+  struct M105OriginalSpan {
+    Descriptor upload{};
+    uint8_t* bytes=nullptr;
+    uint32_t reserved=0;
+    bool active=false;
+  };
+  bool m105ReserveOriginal(uint32_t totalReserved,M105OriginalSpan& out) {
+    out={};
+    if(!m_writerSide || m_building || m_external || !healthy() ||
+       !m_writer || totalReserved<sizeof(ldb_m105_provenance::Envelope)+
+                                   sizeof(ldb_m100::BlockHeader))return false;
+    try {
+      if(!m_pool.allocate(totalReserved,out.upload))return false;
+      out.bytes=m_pool.pointer(out.upload);
+      out.reserved=totalReserved;
+      out.active=true;
+      return true;
+    } catch (...) { fault();return false; }
+  }
+  void m105CancelOriginal(M105OriginalSpan& span) {
+    if(!span.active)return;
+    m_pool.abort(span.upload);span={};
+  }
+  // Exactly ONE descriptor in the EXISTING StreamWriter FIFO; body remains
+  // in original UploadPool (no M100 packet copy). No second queue or credit.
+  // Any post-publication failure poisons the channel; never scalar-replay.
+  bool m105PublishOriginal(M105OriginalSpan& span,
+      const ldb_m105_provenance::Envelope& declared) {
+    if(!span.active || !span.bytes || !healthy() || !m_writerSide ||
+       m_building || m_external)return false;
+    const uint32_t prefix=ldb_m105_provenance::prefixBytes(declared.uidCount);
+    if(!prefix || declared.blockBytes>span.reserved-prefix ||
+       declared.blockBytes<sizeof(ldb_m100::BlockHeader))return false;
+    const uint32_t committed=prefix+declared.blockBytes;
+    ldb_m105_provenance::Borrowed view{};
+    if(!ldb_m105_provenance::borrow(
+          span.bytes,committed,span.reserved,declared.sessionNonce,
+          declared.streamId,declared.deviceEpoch,declared.leaseId,
+          declared.blockSequence,view))return false;
+    // Source UID issuance lives in the ORIGINAL DeviceBridge writer lock;
+    // this method only transports its already-built provenance receipt.
+    try {
+      span.upload.bytes=committed;
+      m_pool.publish(span.upload);
+      span.active=false; // publication transferred to original pool
+      m_writer->append({0xfffe,pscs_core::Lane::Upload,0,0,
+                         sizeof(Descriptor)},&span.upload);
+      m_sentBytes+=committed;
+      span={};
+      return flushPending();
+    } catch (...) {span={};fault();return false;}
+  }
+  // Existing waitForCommand peeks and calls m_pool.acquire already. This view
+  // must be consumed before the ordinary handler and before finishRead().
+  // The queue's real UploadPool lease remains Borrowed across synchronous
+  // official-DXVK consumption; finishRead returns the original credit.
+  bool m105Ready() const {
+    return m_current && m_readExternal &&
+       static_cast<uint16_t>(m_header.command)==0xfffe;
+  }
+  bool m105BorrowOriginal(uint64_t session,uint32_t stream,uint32_t epoch,
+      uint64_t lease,uint64_t block,
+      ldb_m105_provenance::Borrowed& view) {
+    if(!m105Ready())return false;
+    return ldb_m105_provenance::borrow(m_read,m_readBytes,
+      m_pool.m105GrantedBytes(m_readLease),
+      session,stream,epoch,lease,block,view);
+  }
+  // Call only AFTER DXVK has stopped reading the borrowed UploadPool region.
+  // This is not GPU completion; the resource registry retains GPU refs.
+  void m105FinishOriginal() {
+    if(!m105Ready())throw std::runtime_error("M105 original queue head");
+    m_readCursor=m_readBytes;
+    finishRead(); // existing exactly-once original lease credit and FIFO ACK
+  }
+#endif
+'''
+    source=once(source,anchor,fragment+anchor)
+    update(p,source)
+    # Existing queue files are the only transformed production sources.
+    # Original source UIDs/Host gameplay hooks are left untouched and the
+    # new methods are excluded unless a later independently reviewed build
+    # explicitly defines LDB_M105_EXPERIMENTAL_QUEUE_HOOK=1.
+    for h in ("m100_contract.h","m105_pscs_original_uid_receipt.h"):
+        target=DEST/h
+        if target.exists():raise RuntimeError("M105 source already installed "+str(target))
+        raw=(M105/h).read_bytes()
+        target.write_bytes(raw)
+        changes[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(raw)}
+    if (QUEUE.read_text(encoding="utf-8").count("m105PublishOriginal(")!=1 or
+        QUEUE.read_text(encoding="utf-8").count("m105BorrowOriginal(")!=1 or
+        POOL.read_text(encoding="utf-8").count("m105GrantedBytes(")!=1):
+        raise RuntimeError("M105 source method duplication")
+    LOG.parent.mkdir(parents=True,exist_ok=True)
+    LOG.write_text(json.dumps({
+      "schema":"ldb.ipc3.m105.original-pscs-opt-in-transport.v1",
+      "base_c53_build_id":original["build_id"],
+      "original_message_queue_forced_new_queue":False,
+      "uses_original_upload_pool":True,
+      "uses_original_stream_writer_fifo":True,
+      "m100_on_wire_abi_unchanged":True,
+      "runtime_hook_compiled_by_default":False,
+      "gameplay_callsites_connected":False,
+      "original_source_uid_issuance_connected":False,
+      "host_dispatch_connected":False,
+      "source_sha":changes
+    },indent=2)+"\n",encoding="utf-8")
+    print("M105_ACTUAL_PREPARED_PSCS_UPLOAD_TRANSPORT_SOURCE_PASS default_off=1 "
+          "original_pool=1 original_ordered_queue=1 actual_game_hook=0")
+if __name__=="__main__":
+    main()
