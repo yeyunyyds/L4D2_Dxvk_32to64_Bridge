@@ -1,0 +1,92 @@
+name: M101 original-grant S2 to M105 cross-arch
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/ipc3-s2-m101-direct-writer
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m101_*'
+      - '.github/workflows/ipc3-m101-m105-integration.yml'
+      - 'docs/IPC-3.0-S2-M101-DIRECT-WRITER-HANDOFF.md'
+jobs:
+  interprocess:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout M-authoritative M105 seam at signed source
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: d127b4b5f645f94c3336a072e870b001708148ec
+          path: m105_pinned
+      - name: Check pinned M100 + M105 source identities
+        shell: pwsh
+        run: |
+          $dir='experiments/ipc-3.0/direct-span'
+          $pinned='m105_pinned/experiments/ipc-3.0/direct-span'
+          $checks=@(
+            @("$dir/m100_contract.h","1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff"),
+            @("$pinned/m105_integration_seam.h","1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0"),
+            @("$pinned/m105_win32_shared_state.h","f42d9054a846ec07e3281dd1afc9d255528a0147796792831cd9165b01e4e05f")
+          )
+          foreach($row in $checks) {
+            $bytes=[System.IO.File]::ReadAllBytes($row[0])
+            $normalized=[System.Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n","`n")
+            $actual=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($normalized))).ToLowerInvariant()
+            if($actual -ne $row[1]) { throw "Wrong source: $($row[0]) $actual" }
+          }
+      - name: Stage ONLY M105 headers beside canonical M100 for single include path
+        shell: pwsh
+        run: |
+          $dir='experiments/ipc-3.0/direct-span'
+          $src='m105_pinned/experiments/ipc-3.0/direct-span'
+          Copy-Item "$src/m105_integration_seam.h" "$dir/m105_integration_seam.h"
+          Copy-Item "$src/m105_win32_shared_state.h" "$dir/m105_win32_shared_state.h"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compile x86 S2 producer and M105 consumer
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_m105_interprocess_win.cpp /Fe:m101_x86.exe
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile x64 S2 producer and M105 consumer
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_m105_interprocess_win.cpp /Fe:m101_x64.exe
+      - name: Actual x86 producer to x64 consumer
+        shell: cmd
+        run: m101_x86.exe --peer "%CD%\m101_x64.exe"
+      - name: Actual x64 producer to x86 consumer
+        shell: cmd
+        run: m101_x64.exe --peer "%CD%\m101_x86.exe"
+      - name: Source-only M105 import module with file hashes
+        shell: pwsh
+        run: |
+          $dest='m101_import'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          $paths=@(
+            'experiments/ipc-3.0/direct-span/m101_direct_writer.h',
+            'experiments/ipc-3.0/direct-span/m101_win32_pscs_adapter.h',
+            'experiments/ipc-3.0/direct-span/m101_m105_client_seam.h',
+            'experiments/ipc-3.0/direct-span/m101_fixture.cpp',
+            'experiments/ipc-3.0/direct-span/m101_m105_interprocess_win.cpp',
+            'docs/IPC-3.0-S2-M101-DIRECT-WRITER-HANDOFF.md'
+          )
+          $lines=@()
+          foreach($source in $paths) {
+            $name=Split-Path $source -Leaf
+            $normalized=[System.IO.File]::ReadAllText($source).Replace("`r`n","`n")
+            $target=Join-Path $dest $name
+            [System.IO.File]::WriteAllText($target,$normalized,[System.Text.UTF8Encoding]::new($false))
+            $hash=(Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines+=("$hash  $name")
+          }
+          $lines | Set-Content -Encoding utf8 (Join-Path $dest 'SHA256SUMS.txt')
+          ("S2_source_commit="+(git rev-parse HEAD)) | Set-Content -Encoding utf8 (Join-Path $dest 'SOURCE_HEAD.txt')
+          Compress-Archive -Path "$dest/*" -DestinationPath 'M101-S2-M105-SOURCE-ONLY.zip' -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M101-OFFICIAL261-M105-SOURCE-ONLY
+          path: M101-S2-M105-SOURCE-ONLY.zip
+          if-no-files-found: error
