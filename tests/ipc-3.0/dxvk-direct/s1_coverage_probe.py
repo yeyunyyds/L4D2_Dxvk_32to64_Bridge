@@ -46,6 +46,31 @@ class CoverageTests(unittest.TestCase):
                          ["stateblock_barrier"]["measured_wall_ns_median"],40)
         self.assertIsNone(out["profiles"]["s1-v5"]["measured_frametime_saved_ns"])
 
+    def test_unsupported_drawup_patch_in_actual_draw_denominator(self):
+        captured=[
+            event(1,129,route="direct"),
+            event(2,131,route="native_scalar",
+                  fallback_reason="DrawPrimitiveUP_scalar"),
+            event(3,132,route="generic_scalar"),
+            event(4,163,route="generic_scalar"),
+            event(5,164,route="generic_scalar"),
+        ]
+        out=analyze(records(captured))
+        self.assertEqual(out["draws"],5)
+        self.assertEqual(out["observed_draw_route_coverage"]["direct_draw_share"],.2)
+        p=out["profiles"]["s1-v5"]
+        self.assertEqual(p["total_d3d9_draw_calls"],5)
+        self.assertEqual(p["supported_direct_draw_opcode_calls"],1)
+        self.assertEqual(p["barriers_by_reason"]["DrawPrimitiveUP"],1)
+        self.assertEqual(p["barriers_by_reason"]["DrawIndexedPrimitiveUP"],1)
+        self.assertEqual(p["barriers_by_reason"]["DrawRectPatch"],1)
+        self.assertEqual(p["barriers_by_reason"]["DrawTriPatch"],1)
+
+    def test_unrouted_drawup_does_not_inflate_direct_share(self):
+        out=analyze(records([event(1,129,route="direct"),event(2,131)]))
+        self.assertEqual(out["draws"],2)
+        self.assertIsNone(out["observed_draw_route_coverage"]["direct_draw_share"])
+
     def test_missing_routes_and_cost_are_null(self):
         sample=[event(1,105),event(2,129)]
         out=analyze(records(sample))
