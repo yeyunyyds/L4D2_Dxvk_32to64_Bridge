@@ -1,0 +1,28 @@
+name: IPC3 M75 bounded Host route summary contract
+on:
+  push:
+    branches: [research/ipc3-m75-host-summary]
+    paths:
+      - 'experiments/ipc-3.0/dxvk-direct/m75_host_route_counters.h'
+      - 'tests/ipc-3.0/dxvk-direct/test_m75_host_route_counters.cpp'
+      - 'scripts/prepare_pscs_m75_host.py'
+      - 'scripts/prepare_pscs_native_build.py'
+      - '.github/workflows/ipc-3-m75-host-summary-fast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-actual-host-counter-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pure C++ executable test and no-allocation Draw negative controls
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 -pthread -I experiments/ipc-3.0/dxvk-direct tests/ipc-3.0/dxvk-direct/test_m75_host_route_counters.cpp -o m75_test
+          ./m75_test
+          python -m py_compile scripts/prepare_pscs_m75_host.py scripts/prepare_pscs_native_build.py
+          echo M75_BOUNDED_SOURCE_CONTRACT_AND_SCRIPT_SYNTAX_PASS
