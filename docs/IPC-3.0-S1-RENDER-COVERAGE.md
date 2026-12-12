@@ -366,6 +366,22 @@ independent preflight. It cannot establish a negative or positive
 game FPS effect. S1 remains default OFF; **adding more opcodes or
 increasing arbitrary batch limits is not justified** by this result.
 
+**Important single-lock experimental limitation discovered in source audit:**
+the local S1 fixture creates its D3D9 device using
+`D3DCREATE_SOFTWARE_VERTEXPROCESSING`, without
+`D3DCREATE_MULTITHREADED`. In the exact pinned public DXVK revision,
+`D3D9DeviceEx` initializes `m_multithread` from
+`BehaviorFlags & D3DCREATE_MULTITHREADED`, and
+`LockDevice()` acquires that mode-dependent guard. Therefore the
+static 3.22× / 2.49× numbers do **not** demonstrate the cost of repeated
+enabled D3D9 device locks versus S1's single-lock strategy. They
+primarily compare the public setter/state fast path with the receiver's
+extra authenticated resource/payload preflight and native parsing.
+Actual production Host device flags are **not established** by this
+x64-local fixture. Any future enabled-MT test must be paired, use
+identical rendering settings, and explicitly report the flag; no
+runtime D3D9 thread policy change is recommended on this basis.
+
 **Next discriminating experiment:** preserve all 14 original commands
 and visible Draw order but alternate *genuine* texture identity and
 float VS/PS register values each Draw, comparing the same three paths.
