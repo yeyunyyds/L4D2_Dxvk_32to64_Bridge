@@ -50,3 +50,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S2 actual native MSVC bounded flight recorder compile failed' }
           & .\s2_capture.exe
           if ($LASTEXITCODE -ne 0) { throw 'S2 native MSVC SPSC flight recorder failed' }
+      - name: S2 real 32-bit Client MSVC model, atomics, UID and no-heap verification
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC unavailable' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC x86 bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)) {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s2_capture_x86.exe tests/ipc-3.0/test_s2_client_capture_ring.cpp /I experiments/ipc-3.0/core
+          if ($LASTEXITCODE -ne 0) { throw 'S2 actual 32-bit Client telemetry compile failed' }
+          & .\s2_capture_x86.exe
+          if ($LASTEXITCODE -ne 0) { throw 'S2 32-bit Client telemetry UID/HRESULT/overflow/atomic evidence failed' }
+          Write-Host 'S2_FR1_ACTUAL_X86_CLIENT_TELEMETRY_BUILD_AND_CONTRACT_PASS'
