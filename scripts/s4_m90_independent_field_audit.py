@@ -15,7 +15,9 @@ import math
 from pathlib import Path
 import re
 import statistics
+import shutil
 import sys
+import tempfile
 import zipfile
 
 M88_SOURCE="19ba6bd261cfdb4b1364b2c1bf1c7a13a6b8345d"
@@ -411,6 +413,71 @@ def metrics_from_display_csv(rows,receipt):
        "scenes":report,
     }
 
+def one_run(host_path,mode,output,original_presentmon=None,
+            scene_boundaries=None,client_pid=None,swapchain=None,
+            original_client=None):
+    """One verified game session -> single immutable ready-to-upload evidence dir.
+
+    No timed game is launched and original CSV/log are never altered.
+    Unlike diagnostics, M85 OFF game cannot yield an actual typed-v4 verdict.
+    """
+    dest=Path(output)
+    demand(not dest.exists(),"refuse overwrite original observed run")
+    paths=[Path(x) for x in (host_path,original_presentmon,scene_boundaries,
+                              original_client) if x is not None]
+    demand(all(p.is_file() and 0<p.stat().st_size<150_000_000 for p in paths),
+           "original field evidence missing/oversized")
+    demand((original_presentmon is None and scene_boundaries is None and client_pid is None)
+           or (original_presentmon is not None and scene_boundaries is not None
+               and type(client_pid) is int and client_pid>0),
+           "original PresentMon PID+scene boundaries required together")
+    host=Path(host_path).read_bytes()
+    source=inspect_game_host(host,mode)
+    proof={
+       "schema":"ldb.s4.m90.single-original-game-run.v1",
+       "game_receipt":source,
+       "original_source_files_sha256":{"original-Host.log":sha(host)},
+       "physically_displayed_frame_metrics":None,
+       "gameperformance_gain_claim":False,
+       "ab_comparison_validated":False,
+       "measurement_observer_cost_in_real_game":None,
+       "reason":"One session is only screening; a matched same-source A/C test, A/A noise and observer calibration are required for improvement.",
+    }
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".s4-m90-atomic-",dir=dest.parent) as tmp:
+        work=Path(tmp)/"session"
+        work.mkdir()
+        (work/"original-Host.log").write_bytes(host)
+        if original_client:
+            orig=Path(original_client).read_bytes()
+            (work/"original-Client.log").write_bytes(orig)
+            proof["original_source_files_sha256"]["original-Client.log"]=sha(orig)
+        if original_presentmon:
+            from m75_presentmon_import import convert
+            original=Path(original_presentmon).read_bytes()
+            markers=Path(scene_boundaries).read_bytes()
+            (work/"original-PresentMon.csv").write_bytes(original)
+            (work/"original-scene-boundaries.json").write_bytes(markers)
+            proof["original_source_files_sha256"].update({
+                "original-PresentMon.csv":sha(original),
+                "original-scene-boundaries.json":sha(markers),
+            })
+            provenance=convert(work/"original-PresentMon.csv",
+                              work/"original-scene-boundaries.json",
+                              work/"displayed-frames.csv",
+                              work/"display-source-receipt.json",
+                              client_pid,swapchain=swapchain)
+            samples=(work/"displayed-frames.csv").read_bytes()
+            met=metrics_from_display_csv(samples,provenance)
+            # The importer owns raw/converted CSV digests and source-loss evidence.
+            proof["physically_displayed_frame_metrics"]=met
+            proof["original_source_files_sha256"]["displayed-frames.csv"]=sha(samples)
+            proof["original_source_files_sha256"]["display-source-receipt.json"]=sha(
+                (work/"display-source-receipt.json").read_bytes())
+        (work/"S4-M90-SINGLE-RUN-VERDICT.json").write_bytes(jb(proof))
+        work.rename(dest)
+    return proof
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="cmd",required=True)
@@ -426,8 +493,26 @@ def main():
     g.add_argument("--samples",type=Path,required=True)
     g.add_argument("--original-receipt",type=Path,required=True)
     g.add_argument("--out",type=Path,required=True)
+    one=sub.add_parser("one-run")
+    one.add_argument("--host-log",type=Path,required=True)
+    one.add_argument("--mode",choices=("A","C","C-v4-evidence","C-Shader-v5"),required=True)
+    one.add_argument("--out",type=Path,required=True)
+    one.add_argument("--original-presentmon",type=Path)
+    one.add_argument("--scenes",type=Path)
+    one.add_argument("--client-pid",type=int)
+    one.add_argument("--swapchain")
+    one.add_argument("--client-log",type=Path)
     a=p.parse_args()
     demand(not a.out.exists(),"S4 refuses overwrite existing source evidence")
+    if a.cmd=="one-run":
+        result=one_run(a.host_log,a.mode,a.out,a.original_presentmon,
+                       a.scenes,a.client_pid,a.swapchain,a.client_log)
+        print("S4_M90_ORIGINAL_ONE_GAME_RUN_EVIDENCE_ARCHIVED",
+              "host="+result["game_receipt"]["C_v4_receiver_proof_status"],
+              "display="+("present" if result["physically_displayed_frame_metrics"]
+                          else "absent"),
+              "game_gain=unproven")
+        return
     if a.cmd=="audit-ci":
         result=audit_ci(a.m90_original.read_bytes(),a.m88_original.read_bytes())
     elif a.cmd=="check-host":
