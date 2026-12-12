@@ -113,3 +113,39 @@ defaults.
 verified, so S3 should stop speculative staging/cache/allocator
 modifications until M/S4 real-game route and original resource-size
 data determine whether a material downstream bottleneck exists.
+
+
+## Important M78 field-vs-fixture device BehaviorFlags confounder
+
+The exact pinned public DXVK `D3D9DeviceEx::LockBuffer` code
+**removes `D3DLOCK_DISCARD` before the charged-discard branch**
+when `CanOnlySWVP()` holds:
+
+```cpp
+if (desc.Pool != D3DPOOL_DEFAULT || CanOnlySWVP())
+  Flags &= ~(D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE);
+```
+
+The original charged-discard branch runs only **after** this test.
+Some existing M77/M78 x86→Host D3D9 device fixtures use
+`D3DCREATE_SOFTWARE_VERTEXPROCESSING`; those tests may execute
+original v5 VB/IB updates correctly but show **zero** V6 histogram
+`discard_calls` and fence waits **by design**. They cannot serve as
+the V6 nonzero original-DISCARD positive-control workload. V6
+already independently verified nonzero counters with a deliberately
+hardware-vertex-processing D3D9 device and 24/48 MiB
+DEFAULT+DYNAMIC resources (CI #48912473682).
+
+M must read one genuine original
+`GetCreationParameters().BehaviorFlags`/SWVP flag along with
+session/Host PID/Device ID/Reset generation and exact custom DXVK
+build identity to interpret a zero counter from its synthetic
+fixtures or actual game. Do not force HWVP/MT or change device
+BehaviorFlags in order to artificially make this observer active:
+that would violate same-path A/B comparability.
+
+**No real user-game BehaviorFlags are established by source-only
+fixture code**; actual game device flags remain unmeasured until M78.
+This is a *measurement-route confounder*, not evidence for or
+against FPS recovery. Precise M-owned implementation issue:
+[Issue #20 comment](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/20#issuecomment-7641893655).
