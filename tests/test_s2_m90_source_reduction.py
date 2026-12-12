@@ -109,8 +109,7 @@ class S2M90Reduction(unittest.TestCase):
             c["family"]["psB"]["conditionally_equal_state_not_proven_elidable"],0)
 
     def test_unknown_api_failures_break_witness(self):
-        a=calculate(api(1),api(2,outcome="unknown",uid=None,
-                    dispatch=None,resource_epoch=None),
+        a=calculate(api(1),api(2,outcome="unknown"),
                     api(3))
         self.assertEqual(a["family"]["tex"]["unknown_or_failed"],1)
         self.assertEqual(a["family"]["tex"]["conditionally_equal_state_not_proven_elidable"],0)
