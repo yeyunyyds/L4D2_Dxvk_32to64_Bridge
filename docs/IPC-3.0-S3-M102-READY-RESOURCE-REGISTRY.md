@@ -72,6 +72,6 @@ g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic experiments/ipc-3.0/
 
 Windows x64: MSVC `cl /EHsc /std:c++17 /W4 /WX` compile `m102_registry.cpp` to an object, `lib /OUT:m102_registry.lib m102_registry.obj`, link `m102_fixture.cpp` with `m102_registry.lib`, then run against the same M100 golden. See CI for exact shell.
 
-The fixture reports `M102_OFFLINE_3_OP_CHURN_NS_PER_OP` (illustrative local CPU-only averaged churn cost; includes register, acquire, Pin release, unregister; must NOT be extrapolated to game frame time). The exact stages and batch-size effects remain S4/M105 measurement work.
+The fixture reports `M102_OFFLINE_CHURN` with four separate approximate per-call costs (`register_ns`, `acquire_ns`, `pin_release_ns`, `unregister_ns`) across 20,000 same-slot generation-churn cycles, plus a threaded replace/resolve test. Wall-clock sampling overhead is included; these are CPU-only fixture values and must NOT be extrapolated to game frame time. The exact stages and batch-size effects remain S4/M105 measurement work.
 
 **M handoff:** copy/import **the complete M102 .h, .cpp and matching MSVC-built .lib together with the already approved M100 header** into the M105 research build, install ordered real Host create/destroy events, and give S1 a single `Registry&` while the borrowed span is valid. Do not mix against a different header SHA or patch M100 wire silently. No user game test requested by S3.
