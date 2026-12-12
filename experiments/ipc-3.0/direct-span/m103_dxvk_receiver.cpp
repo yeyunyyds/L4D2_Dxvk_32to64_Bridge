@@ -166,7 +166,9 @@ extern "C" __declspec(dllexport)
 const ldb_s1m103::Receiver* __cdecl
 LdbDxvkM103QueryDirectSpanReceiverV1(uint32_t abi,uint32_t fingerprint) {
   static const ldb_s1m103::Receiver candidate{
-    sizeof(ldb_s1m103::Receiver),NativeAbi,Fingerprint,0,
-    MaxRecords,MaxRecords,&submit};
-  return abi==NativeAbi&&fingerprint==Fingerprint?&candidate:nullptr;
+    sizeof(ldb_s1m103::Receiver),
+    ldb_s1m103::NativeAbi,ldb_s1m103::Fingerprint,0,
+    ldb_m100::MaxRecords,ldb_m100::MaxRecords,&submit};
+  return abi==ldb_s1m103::NativeAbi &&
+         fingerprint==ldb_s1m103::Fingerprint?&candidate:nullptr;
 }
