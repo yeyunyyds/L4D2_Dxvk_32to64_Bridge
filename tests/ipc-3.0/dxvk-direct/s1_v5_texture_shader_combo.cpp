@@ -146,7 +146,7 @@ template<typename Mutate> bool changeRecord(std::vector<uint8_t>& bytes,Mutate m
   }
   return changed;
 }
-void run(HMODULE module,bool costMode,bool churnMode) {
+void run(HMODULE module,bool costMode,bool churnMode,bool multithreaded) {
   const auto query=reinterpret_cast<ldb_s1v5::QueryV5>(
       GetProcAddress(module,"LdbDxvkQueryShaderTextureDrawBatchV5"));
   require(query!=nullptr,"S1 real DXVK v5 export missing");
@@ -181,7 +181,7 @@ void run(HMODULE module,bool costMode,bool churnMode) {
     pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
     Com<IDirect3DDevice9> d;
     check(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
-          D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,d.out()),
+          (D3DCREATE_SOFTWARE_VERTEXPROCESSING | (multithreaded ? D3DCREATE_MULTITHREADED : 0u)),&pp,d.out()),
           "S1 real DXVK device CreateDevice");
     Com<IDirect3DSurface9> rt,sys;
     check(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
@@ -593,13 +593,18 @@ int wmain(int argc,wchar_t** argv){
   try{
     require(argc==2 || (argc==3 &&
             (lstrcmpW(argv[2],L"--local-cost")==0 ||
-             lstrcmpW(argv[2],L"--local-cost-churn")==0)),
-      "S1 expects exact custom DXVK DLL and --local-cost[-churn]");
+             lstrcmpW(argv[2],L"--local-cost-churn")==0 ||
+             lstrcmpW(argv[2],L"--local-cost-mt")==0 ||
+             lstrcmpW(argv[2],L"--local-cost-churn-mt")==0)),
+      "S1 expects DLL and --local-cost[-churn][-mt]");
     HMODULE module=LoadLibraryExW(argv[1],nullptr,
        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     require(module!=nullptr,"S1 actual DXVK DLL could not load");
     run(module,argc==3,
-        argc==3 && lstrcmpW(argv[2],L"--local-cost-churn")==0);
+        argc==3 && (lstrcmpW(argv[2],L"--local-cost-churn")==0 ||
+                    lstrcmpW(argv[2],L"--local-cost-churn-mt")==0),
+        argc==3 && (lstrcmpW(argv[2],L"--local-cost-mt")==0 ||
+                    lstrcmpW(argv[2],L"--local-cost-churn-mt")==0));
     FreeLibrary(module);
     return 0;
   }catch(const std::exception& e){
