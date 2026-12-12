@@ -15,6 +15,8 @@ on:
       - 'scripts/run_s3_dxvk_discard_throttle.py'
       - 'experiments/ipc-3.0/dxvk-direct/s3_dxvk_discard_throttle_probe.h'
       - 'tests/ipc-3.0/dxvk-direct/s3_real_dxvk_discard_throttle.cpp'
+      - 'tests/ipc-3.0/dxvk-direct/s3_real_dxvk_discard_size_sweep.cpp'
+      - 'scripts/run_s3_dxvk_discard_size_sweep.py'
       - '.github/workflows/ipc-3-s3-discard-throttle.yml'
   workflow_dispatch:
 permissions:
@@ -83,7 +85,7 @@ jobs:
       - name: S3 public DXVK source-locked opt-in whole-buffer DISCARD throttle observer
         shell: pwsh
         run: |
-          python -m py_compile ldb/scripts/prepare_s3_dxvk_discard_throttle.py ldb/scripts/run_s3_dxvk_discard_throttle.py
+          python -m py_compile ldb/scripts/prepare_s3_dxvk_discard_throttle.py ldb/scripts/run_s3_dxvk_discard_throttle.py ldb/scripts/run_s3_dxvk_discard_size_sweep.py
           if ($LASTEXITCODE -ne 0) {throw 'S3 source overlay or throttle runner syntax invalid'}
           python ldb/scripts/prepare_s3_dxvk_discard_throttle.py --dxvk dxvk-c45 --manifest s3-throttle-overlay.json
           if ($LASTEXITCODE -ne 0) {throw 'S3 real public DXVK original DISCARD/ThrottleAllocation source drift'}
@@ -195,6 +197,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'S3 actual 48MiB VB throttle test compile failed'}
           python ldb/scripts/run_s3_dxvk_discard_throttle.py --test ./s3_throttle.exe --dxvk $dll.FullName --out s3-discard-throttle-results.json
           if ($LASTEXITCODE -ne 0) {throw 'S3 real hardware-VP DISCARD fence throttle positive proof/ABBA/pixels failed'}
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_size_sweep.exe ldb/tests/ipc-3.0/dxvk-direct/s3_real_dxvk_discard_size_sweep.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) {throw 'S3 authentic DXVK dynamic VB size-sweep test compile failed'}
+          python ldb/scripts/run_s3_dxvk_discard_size_sweep.py --test ./s3_size_sweep.exe --dxvk $dll.FullName --out s3-discard-size-sweep.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 real DXVK fixed-payload 14-process DISCARD sizes/pixel/fence control failed'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -203,5 +209,6 @@ jobs:
             c62-overlay.json
             s3-throttle-overlay.json
             s3-discard-throttle-results.json
+            s3-discard-size-sweep.json
             dxvk-c45/build-c45/meson-logs/
           if-no-files-found: warn
