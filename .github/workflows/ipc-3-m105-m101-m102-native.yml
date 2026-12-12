@@ -1,0 +1,88 @@
+name: IPC3 M105 real S2 writer + S3 registry cross-process source integration
+on:
+  push:
+    branches: [research/ipc3-m105-all-node-native-integration]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/**'
+      - 'tests/test_m105_all_node_imports.py'
+      - '.github/workflows/ipc-3-m105-m101-m102-native.yml'
+  workflow_dispatch:
+concurrency:
+  group: m105-m101-m102-native-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  original-sources-and-linux-registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify original M101/M102/M103 content and M100 wire pins
+        run: |
+          python -m unittest discover -v -s tests -p test_m105_all_node_imports.py
+          python -m unittest discover -v -s tests -p test_m105_source_lock.py
+          python -m unittest discover -v -s tests -p test_m100_contract.py
+      - name: Compile original real S3 C++17 registry with the untouched original fixture
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror \
+            experiments/ipc-3.0/direct-span/m102_registry.cpp \
+            experiments/ipc-3.0/direct-span/m102_fixture.cpp -o m102-linux
+          ./m102-linux
+
+  real-mixed-bitness-m101-m102-host:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Enforce source identity before compiling mixed C++ modules
+        shell: pwsh
+        run: |
+          python -m unittest discover -v -s tests -p test_m105_all_node_imports.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 subnode source identity mismatch' }
+          python -m unittest discover -v -s tests -p test_m105_source_lock.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 S1-S3 contract SHA mismatch' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compile original S2 M101 true 32-bit producer with M105 Host grant
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_m101_m102_interprocess_win.cpp /Fe:m105-m101-x86.exe
+          if errorlevel 1 exit /b 1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile actual S3 M102 registry cpp + original S2 M101 with M105 native 64-bit consumer
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_m101_m102_interprocess_win.cpp experiments\ipc-3.0\direct-span\m102_registry.cpp /Fe:m105-m102-x64.exe
+          if errorlevel 1 exit /b 1
+      - name: Verify real PE machine IDs, x86 producer => x64 real M102 registry and no duplicate ACK
+        shell: pwsh
+        run: |
+          python -c "import pathlib,struct; a=pathlib.Path('m105-m101-x86.exe').read_bytes();b=pathlib.Path('m105-m102-x64.exe').read_bytes();g=lambda x: struct.unpack_from('<H',x,struct.unpack_from('<I',x,0x3c)[0]+4)[0];assert g(a)==0x14c and g(b)==0x8664;print('M105_TRUE_X86_M101_AND_X64_M102_ARCH_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 PE architecture mismatch' }
+          $x64=(Resolve-Path .\m105-m102-x64.exe).Path
+          & .\m105-m101-x86.exe --peer $x64 | Tee-Object -FilePath m105-original-m101-m102-ipc.log
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original M101 writer -> Host M105 -> S3 M102 registry failed' }
+          Select-String -Path m105-original-m101-m102-ipc.log -Pattern 'M105_REAL_M101_X86_TO_M102_X64_REGISTRY_PASS' -Quiet | ForEach-Object {
+            if (!$_) { throw 'M105 actual mixed original source handshake receipt missing' }
+          }
+          Write-Host 'M105_REAL_S2_WRITER_TO_S3_PERSISTENT_REGISTRY_CROSS_ARCH_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M105-M101-X86-M102-X64-EXPERIMENTAL-NATIVE-SOURCE-PROOF
+          path: |
+            m105-m101-x86.exe
+            m105-m102-x64.exe
+            m105-original-m101-m102-ipc.log
+          if-no-files-found: error
