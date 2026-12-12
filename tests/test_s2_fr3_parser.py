@@ -82,7 +82,10 @@ class S2FR3ParserTests(unittest.TestCase):
           "audit_compile_definition":"LDB_PSCS_S2_READ_ONLY_AUDIT=1",
           "audit_client_only":True,"audit_read_only":True,
           "audit_default_enabled":False,"gameplay_validated":False,
-          "build_id":"dev-fr3-test"
+          "build_id":"dev-fr3-test",
+          "fr4_checkpoint_schema_version":2,
+          "summary_first_queued_present":True,
+          "summary_every_queued_presents":256
         }
         a=module.analyze(sample(),receipt)
         self.assertEqual(a["provenance_status"],"receipt-present-not-log-session-matched")
@@ -92,6 +95,9 @@ class S2FR3ParserTests(unittest.TestCase):
             ("audit_client_only",False),
             ("audit_default_enabled",True),
             ("gameplay_validated",True),
+            ("fr4_checkpoint_schema_version",1),
+            ("summary_first_queued_present",False),
+            ("summary_every_queued_presents",0),
         ]:
             wrong=dict(receipt);wrong[key]=value
             with self.subTest(key=key),self.assertRaises(ValueError):
