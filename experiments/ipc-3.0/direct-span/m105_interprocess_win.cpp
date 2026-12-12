@@ -18,7 +18,7 @@ struct Mapped {
   uint32_t reserved=0;
   uint8_t originalPscsBytes[4096]{};
 };
-constexpr uint64_t Source=0x1122aa335566bb77ULL;
+constexpr uint64_t Source=ldb_m105::CanonicalM100V1Fingerprint;
 struct Child {
   Mapped* mapped=nullptr;
   unsigned submits=0;
