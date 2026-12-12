@@ -100,6 +100,14 @@ static void exactReadbackAndNoProducerHeap() {
         snap.costs[size_t(Cost::ClientSubmitCPU)].totalNs==320,
         "S2 FR1 physical/cpu measurements changed in ring");
   auto stats=ring.concurrentStats();
+  const auto exact=ring.exactSnapshot();
+  check(exact.published==3&&exact.logicalBytes==64&&
+        exact.measuredWireBytes==112&&exact.wireMeasured==3&&
+        exact.wireUnknown==0&&exact.actualBlocks==1&&
+        exact.actualBlockBytes==148&&exact.observedHresults==3&&
+        exact.forced[size_t(ForceReason::Draw)]==1&&
+        exact.costs[size_t(Cost::ClientSubmitCPU)].totalNs==320,
+        "S2 FR1 independent exact hot-path original bytes, calls, wait cost");
   check(stats.accepted==8&&stats.dropped==0&&stats.backlog==0&&
         stats.highWater==8,"S2 FR1 accurate bounded ring counters");
   std::cout<<"S2_FR1_PRODUCER_ZERO_HEAP_UID_HRESULT_CONTEXT_PARITY_PASS\n";
@@ -131,6 +139,12 @@ static void failClosedOverflow() {
   check(observer.snapshot().verifiedSafeToSuppress==0,
         "S2 FR1 lost records must never be considered safe to suppress");
   const auto now=ring.concurrentStats();
+  const auto exact=ring.exactSnapshot();
+  check(exact.published==7&&exact.op[size_t(Op::Texture)]==4&&
+        exact.op[size_t(Op::Draw)]==1&&
+        exact.op[size_t(Op::Reset)]==1&&
+        exact.measuredWireBytes==112&&exact.wireMeasured==7,
+        "S2 FR1 overflow must NOT erase exact Client counters or IPC bytes");
   check(now.dropped==2&&now.accepted==5&&now.backlog==0,
         "S2 FR1 drop count accidentally included original game commands");
   std::cout<<"S2_FR1_BOUNDED_OVERFLOW_NO_BLOCK_AND_FAIL_CLOSED_PASS\n";
@@ -177,6 +191,11 @@ static void concurrentSingleWriterReader() {
   // test above is the producer-only allocation proof.
   (void)before;(void)after;(void)hash;
   const auto s=ring.concurrentStats();
+  const auto exact=ring.exactSnapshot();
+  check(exact.published==N&&
+        exact.op[size_t(Op::Texture)]==N&&
+        exact.wireMeasured==N&&exact.wireUnknown==0,
+        "S2 FR1 original successful publication counts must survive ring loss");
   check(s.accepted+s.dropped==N &&
         consumed==s.accepted&&
         s.backlog==0&&s.highWater<=s.capacity,
