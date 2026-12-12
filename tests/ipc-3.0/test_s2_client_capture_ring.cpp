@@ -212,7 +212,7 @@ static void originalApiMultipleThreads() {
   constexpr uint32_t N=30000;
   std::array<std::thread,4> apiThreads;
   for(uint32_t i=0;i<4;++i){
-    apiThreads[i]=std::thread([&ring,i](){
+    apiThreads[i]=std::thread([&ring,i,N](){
       for(uint32_t n=0;n<N;++n){
         const Op kind=i&1?Op::Texture:Op::PSFloat;
         ring.originalApi(kind);
