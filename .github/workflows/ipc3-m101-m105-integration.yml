@@ -53,7 +53,7 @@ jobs:
           arch: x64
       - name: Compile x64 S2 producer and M105 consumer
         shell: cmd
-        run: cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span /Im105_pinned\experiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_m105_interprocess_win.cpp /Fe:m101_x64.exe
+        run: cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_m105_interprocess_win.cpp /Fe:m101_x64.exe
       - name: Actual x86 producer to x64 consumer
         shell: cmd
         run: m101_x86.exe --peer "%CD%\m101_x64.exe"
