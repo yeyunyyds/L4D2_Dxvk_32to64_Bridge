@@ -105,6 +105,7 @@ public:
     uint32_t n=0;
     if(!writer_.seal(&n))return false;
     original_->committedBytes=n; // publish original metadata BEFORE CAS
+    publishAttempted_=true;
     const bool ok=writer_.publish([&](const Grant&,uint32_t committed) {
       return publishReserved(lease_,committed);
     },n);
@@ -118,7 +119,7 @@ public:
     return true;
   }
   bool cancel() {
-    if(!active_ || !locked() || !original_ ||
+    if(!active_ || publishAttempted_ || !locked() || !original_ ||
        !ownsReservedLease(lease_))return false;
     // Existing allocator owns both state transition and credit return.
     const bool ok=writer_.cancel([&](const Grant&) {
@@ -136,6 +137,6 @@ private:
   ldb_m105::OriginalPscsGrant* original_=nullptr;
   ExistingPscsLease lease_{};
   OriginalSourceCallbacks cb_{};
-  bool active_=false,published_=false;
+  bool active_=false,published_=false,publishAttempted_=false;
 };
 } // namespace ldb_m101
