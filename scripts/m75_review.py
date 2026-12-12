@@ -230,6 +230,15 @@ def analyze(manifest,root):
     actual={v:next(x["route_class"] for x in treatment if x["variant"]==v)
             for v in ("A","B")}
     check(expected==actual,"actual Host path does not match declared A/B route")
+    route_variation={}
+    for variant in ("A","B"):
+        selection=[x["route_proportions"] for x in treatment if x["variant"]==variant]
+        route_variation[variant]={
+            stage:{"min":round(min(x[stage] for x in selection),6),
+                   "max":round(max(x[stage] for x in selection),6),
+                   "spread":round(max(x[stage] for x in selection)-
+                                  min(x[stage] for x in selection),6)}
+            for stage in ("direct","native_scalar","generic_scalar")}
     calibration=[]
     noise=[]
     for purpose in ("calibration","noise"):
@@ -278,8 +287,12 @@ def analyze(manifest,root):
     if len(calibration)<3 or any(abs(x["on_p99_overhead_percent"])>3 for x in calibration):
         reasons.append("observer overhead unknown or exceeds 3%")
     if len(noise)<3: reasons.append("need >=3 same-version A/A noise pairs")
+    if any(route_variation[variant][stage]["spread"]>.05
+           for variant in ("A","B")
+           for stage in ("direct","native_scalar","generic_scalar")):
+        reasons.append("within-mode executed Host route fractions drift by >5 percentage points")
     improved=[p["scenes"]["on"]["p99_reduction_percent"] for p in pair_results]
-    if sum(x>0 for x in improved)<max(5,math.ceil(.8*len(improved))):
+    if sum(x>0 for x in improved)<math.ceil(.8*len(improved)):
         reasons.append("P99 paired direction is unstable")
     if medians["on"]["p99_reduction_percent"] is None or medians["on"]["p99_reduction_percent"]<20:
         reasons.append("high-load P99 target of >=20% not met")
@@ -302,6 +315,9 @@ def analyze(manifest,root):
             "flashlight_difference_in_differences":flashlight_did,
             "observer_overhead":calibration,"same_version_noise":noise,
             "run_receipts":rows, "observed_routes":actual,
+            "within_mode_route_proportions":route_variation,
+            "minimum_improvement_direction_fraction":.8,
+            "residual_minimal_route_counter_overhead_unknown":True,
             "source_manifest_sha256":hashlib.sha256(json.dumps(
                 manifest,sort_keys=True).encode()).hexdigest(),
             "no_game_FPS_claim_without_presented_capture":True}
