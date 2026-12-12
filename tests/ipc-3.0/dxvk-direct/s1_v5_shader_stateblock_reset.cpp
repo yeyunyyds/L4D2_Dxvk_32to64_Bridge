@@ -478,6 +478,71 @@ void run(HMODULE module) {
          &rejectedExecuted);
       require(bad==ldb_s1v5::Status::Unsupported && rejectedExecuted==0,
               "C58 nonnull PS wrong-kind preflight not rejected");
+      // Two Draws in ONE direct v5 submit: stage mutations between Draws
+      // must affect only the later Draw. This is a real contiguous execution
+      // interval, not merely two independent batches or two synthetic UIDs.
+      const float secondShift[4]={-.36f,0.f,0.f,0.f};
+      const float secondTint[4]={.15f,.95f,.35f,1.f};
+      auto twoDraws=native;
+      uint32_t laterUid=900+cycle*20;
+      addConstant(twoDraws,ldb_s1v5::VertexConstF,laterUid,5,secondShift);
+      addConstant(twoDraws,ldb_s1v5::PixelConstF,laterUid,2,secondTint);
+      add(twoDraws,ldb_c50::DrawIndexedPrimitive,laterUid,
+          {D3DPT_TRIANGLELIST,0,0,3,0,1});
+      require(laterUid==903+cycle*20,"S1 two-Draw UID drift");
+      check(d->SetVertexShader(vs.p),"S1 ordinary 2Draw VS");
+      check(d->SetPixelShader(ps.p),"S1 ordinary 2Draw PS");
+      check(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),
+            "S1 ordinary 2Draw VB");
+      check(d->SetIndices(ib.p),"S1 ordinary 2Draw IB");
+      check(d->SetVertexShaderConstantF(5,shift,1),
+            "S1 ordinary 2Draw first VS constants");
+      check(d->SetPixelShaderConstantF(2,tint,1),
+            "S1 ordinary 2Draw first PS constants");
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "S1 ordinary 2Draw clear");
+      check(d->BeginScene(),"S1 ordinary 2Draw begin");
+      check(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+            "S1 ordinary 2Draw first Draw");
+      check(d->SetVertexShaderConstantF(5,secondShift,1),
+            "S1 ordinary 2Draw second VS constants");
+      check(d->SetPixelShaderConstantF(2,secondTint,1),
+            "S1 ordinary 2Draw second PS constants");
+      check(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+            "S1 ordinary 2Draw second Draw");
+      check(d->EndScene(),"S1 ordinary 2Draw end");
+      const auto referenceTwo=pixels(d.p,rt.p,sys.p);
+      require(referenceTwo!=baseline,
+              "S1 second Draw had no pixel impact");
+      check(d->SetVertexShaderConstantF(5,wrongShift,1),
+            "S1 2Draw wrong VS prestate");
+      check(d->SetPixelShaderConstantF(2,wrongTint,1),
+            "S1 2Draw wrong PS prestate");
+      check(d->SetVertexShader(nullptr),"S1 2Draw clear VS");
+      check(d->SetPixelShader(nullptr),"S1 2Draw clear PS");
+      check(d->SetStreamSource(0,nullptr,0,0),"S1 2Draw clear VB");
+      check(d->SetIndices(nullptr),"S1 2Draw clear IB");
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "S1 direct 2Draw clear");
+      check(d->BeginScene(),"S1 direct 2Draw begin");
+      uint32_t twoExecuted=0;
+      const auto twoStatus=receiver->submit(d.p,Object,twoDraws.data(),
+            static_cast<uint32_t>(twoDraws.size()),14,refs,4,
+            results,16,&twoExecuted);
+      require(twoStatus==ldb_s1v5::Status::Ok && twoExecuted==14,
+              "S1 contiguous v5 two Draws did not both execute");
+      for(unsigned i=0;i<14;++i) {
+        const uint32_t expectedUid=i<11?500+cycle*20+i:
+            900+cycle*20+(i-11);
+        require(results[i].uid==expectedUid &&
+                SUCCEEDED(static_cast<HRESULT>(results[i].hresult)),
+                "S1 two-Draw UID/HRESULT mismatch");
+      }
+      check(d->EndScene(),"S1 direct 2Draw end");
+      require(pixels(d.p,rt.p,sys.p)==referenceTwo,
+              "S1 direct two Draws with interleaved shader constants pixels");
+      std::printf("S1_REAL_DXVK_V5_CONTIGUOUS_TWO_DRAW_PARITY_PASS cycle=%u\n",
+                  cycle);
       // StateBlock is an ordered scalar fence. It captures VS/PS constants
       // and RenderState as ordinary D3D9 state; neither StateBlock Capture
       // nor Apply is falsely encoded as a direct v5 command.
