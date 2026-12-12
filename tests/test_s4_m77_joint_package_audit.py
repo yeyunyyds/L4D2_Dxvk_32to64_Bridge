@@ -59,8 +59,16 @@ class ActualM77TwoArtifactMutation(unittest.TestCase):
             return m.audit(a,b)
 
     def inner_modify(self, edits):
-        return {"m77-verified-game-candidate.zip":
-                lambda b:alter_zip(b,edits)}
+        # Mutate BOTH the nested ZIP and its advertised top-level sidecars.
+        # Otherwise the independent first-layer sidecar check rejects early
+        # and does not exercise deeper SHA, switches or attestation checks.
+        outputs={"m77-verified-game-candidate.zip":
+                 lambda b:alter_zip(b,edits)}
+        for name, transform in edits.items():
+            if name in ("BUILD-INFO.json","M76-MODES.json",
+                        "M77-ROUTE-ATTESTATION.json"):
+                outputs["m77-verified-game-candidate/"+name]=transform
+        return outputs
 
     def test_actual_original_joint_seven_modes_pass(self):
         x=self.corrupt()
