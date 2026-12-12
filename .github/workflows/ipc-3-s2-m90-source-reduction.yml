@@ -4,6 +4,7 @@ on:
     branches: [research/ipc3-s2-m90-source-reduction]
     paths:
       - 'scripts/s2_m90_source_reduction.py'
+      - 'scripts/s2_m90_replay_original_m87.py'
       - 'scripts/package_s2_m90_source_module.py'
       - 'tests/test_s2_m90_source_package.py'
       - 'tests/test_s2_m90_source_reduction.py'
@@ -14,6 +15,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ipc3-s2-m90-source-reduction
   cancel-in-progress: true
@@ -82,4 +84,31 @@ jobs:
           path: |
             /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip
             /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip.sha256
+          if-no-files-found: error
+  original-m87-actual-x86-source-evidence:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download exact ORIGINAL full green M87 x86->x64 official261 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: M87-S2-FR6-X86-ON-OFF-M85-V345-S3-DXVK261-48954535034
+          run-id: 48954535034
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-m87
+      - name: Source-lock actual FR6 on/off PID, official DXVK DLL SHA, seven-family true log counts
+        run: |
+          python scripts/s2_m90_replay_original_m87.py \
+            --artifact-root source-m87 \
+            --out s2-m90-m87-original-source-accounting.json
+          test -s s2-m90-m87-original-source-accounting.json
+          echo S2_M90_TRUE_M87_ORIGINAL_CLIENT_TEX_SHADER_OBSERVED_NOT_ELIDED_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-ORIGINAL-M87-TRUE-CLIENT-SOURCE-COUNTS
+          path: s2-m90-m87-original-source-accounting.json
           if-no-files-found: error
