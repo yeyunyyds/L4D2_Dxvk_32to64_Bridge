@@ -1,0 +1,70 @@
+name: IPC3 M100 source-locked shared direct-span x86 x64 ABI
+on:
+  push:
+    branches: [research/ipc3-m100-direct-span-contract]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/**'
+      - 'tests/test_m100_contract.py'
+      - 'docs/IPC-3.0-M100-SHARED-DIRECT-SPAN-CONTRACT.md'
+      - '.github/workflows/ipc-3-m100-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  linux-native-and-independent-golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile real native C++17 contract and Host borrowed-span sample
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            experiments/ipc-3.0/direct-span/m100_fixture.cpp -o m100-linux
+          ./m100-linux m100-linux.bin
+          M100_NATIVE_FIXTURE_FILE=m100-linux.bin \
+            python -m unittest discover -s tests -p test_m100_contract.py -v
+          sha256sum m100-linux.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M100-original-linux-golden
+          path: m100-linux.bin
+          if-no-files-found: error
+
+  real-msvc-x86-x64-same-wire:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    runs-on: windows-2022
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile original MSVC PE architecture and compare exact ABI bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m100_fixture.cpp /Fe:m100-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M100 native MSVC x86/x64 compile failed' }
+          .\m100-windows.exe m100-windows.bin
+          if ($LASTEXITCODE -ne 0) { throw 'M100 genuine native fixture rejected' }
+          $env:M100_NATIVE_FIXTURE_FILE = 'm100-windows.bin'
+          python -m unittest discover -s tests -p test_m100_contract.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'M100 independent original golden mismatch' }
+          python -c "import hashlib,pathlib; b=pathlib.Path('m100-windows.bin').read_bytes(); assert len(b)==304 and hashlib.sha256(b).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'; print('M100_MSVC_${{ matrix.arch }}_SAME_WIRE_SHA_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M100 x86/x64 frozen vector drift' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M100-msvc-${{ matrix.arch }}-original-golden
+          path: m100-windows.bin
+          if-no-files-found: error
