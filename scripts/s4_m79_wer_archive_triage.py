@@ -9,6 +9,7 @@ a hang dump, instruments a client, or assigns a culprit from timestamps.
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -162,8 +163,7 @@ def original_receipts(raw):
 
 def parse_original_m79_archive(original):
     require(0<len(original)<MAX_ZIP,"missing/oversized original M79 field ZIP")
-    with zipfile.ZipFile(Path("_never_exists_"),"r") if False else zipfile.ZipFile(
-            __import__("io").BytesIO(original)) as z:
+    with zipfile.ZipFile(io.BytesIO(original)) as z:
         infos=z.infolist()
         names=[x.filename for x in infos if not x.is_dir()]
         require(len(infos)<=MAX_ENTRIES and len(names)==len(set(names)),
