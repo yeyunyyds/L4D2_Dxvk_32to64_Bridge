@@ -124,3 +124,36 @@ caller QPC plus independent overhead/noise bounds is the control. If a
 specific stage truly dominates, S3 will select **one** isolated optimization
 and rerun the same measurement. Until then no speculative lock removal,
 larger queue or extra batched-write scheme is nominated.
+
+## First actual-DXVK ABBA receipt (S3 profile v1, 2026-12-11)
+
+[Real pinned-DXVK CI #48902031225](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48902031225)
+**PASS** for full DXVK compile, original C62 pixel test, stage overlay,
+and 4-process OFF/ON/ON/OFF eight? **24-cycle per process** full
+128x128 pixel parity. Raw artifact:
+`s3-ACTUAL-DXVK-V5-STAGE-PROFILE-NOT-GAME-48902031225`.
+
+- OFF caller v5-success timings: 0.0756, 0.0813 ms / 24 calls.
+- ON caller v5-success timings: 0.1506, 0.1622 ms / 24 calls.
+- All four modes: 24 success batches, 24 pixel-cycle matches,
+  19 VB/IB updates per valid batch and 72 wholly rejected input
+  submissions per process. ON profile count: 456 physical Lock/Unlock,
+  2,208 actual copied bytes. No evidence of an improved intrinsic CPU path.
+- **Important first-pass instrumentation flaw:** the original
+  `receiver_qpc` (0.2713 and 0.3102 ms in ON modes) aggregates
+  **24 successes plus 72 intentionally rejected preflight calls**.
+  Comparing that number to the 0.1506/0.1622 ms external caller time
+  around **only successful** submits would violate inclusive-scope
+  accounting. It must NOT be treated as a DXVK timer regression or
+  bottleneck ratio.
+- ON caller took roughly 2x OFF in this tiny synthetic workload.
+  The probe's per-record timers have material overhead. The receiver
+  thread CPU delta was below `GetThreadTimes` resolution (zero),
+  which is **unavailable**, not proof of zero thread CPU.
+- S3 profile receipt v2 separates successful/rejected descriptor
+  attempts, receiver wall, and preflight QPC, and rejects impossible
+  same-scope totals; the retest is still an independent gate.
+
+**Decision:** no performance optimization selected from v1; do not
+estimate real L4D2 time savings or stage percentages from these
+unmatched or probe-distorted durations.
