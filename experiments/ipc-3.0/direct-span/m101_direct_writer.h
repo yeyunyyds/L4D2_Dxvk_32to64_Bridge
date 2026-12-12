@@ -78,7 +78,7 @@ class Writer {
     if(!live_||!sealed_ || committedBytes!=sizeof(BlockHeader)+used_)return reject();
     ++stats_.publishCalls;
     if(!publishFn(grant_,committedBytes))return reject();
-    live_=false;return true;
+    live_=false;published_=true;return true;
   }
   // Requires original allocator to cancel the still-reserved lease.
   template<class CancelLease> bool cancel(CancelLease&& fn) {
@@ -87,7 +87,7 @@ class Writer {
     return ok;
   }
   bool active()const{return live_;}
-  bool published()const{return !live_ && sealed_;}
+  bool published()const{return published_;}
   const Counters& counters()const{return stats_;}
  private:
   static uint32_t resourceEpoch(const void* data) {
@@ -125,9 +125,9 @@ class Writer {
     }
   }
   bool reject(){++stats_.rejected;return false;}
-  void reset(){grant_={};live_=false;sealed_=false;used_=count_=lastUid_=0;fnv_=2166136261u;stats_={};}
+  void reset(){grant_={};live_=false;sealed_=false;published_=false;used_=count_=lastUid_=0;fnv_=2166136261u;stats_={};}
   Grant grant_{};Counters stats_{};
-  bool live_=false,sealed_=false;
+  bool live_=false,sealed_=false,published_=false;
   uint32_t used_=0,count_=0,lastUid_=0,fnv_=2166136261u;
 };
 // IMPORTANT: Win32 callers must do a true cross-process Interlocked CAS
