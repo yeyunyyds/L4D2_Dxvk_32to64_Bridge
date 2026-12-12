@@ -1,0 +1,58 @@
+name: IPC3 S1 official DXVK 2.6.1 immutable source identity
+on:
+  push:
+    branches: [research/ipc3-s1-dxvk261-port]
+    paths:
+      - 'scripts/s1_verify_official_dxvk261.py'
+      - '.github/workflows/ipc-3-s1-dxvk261-source-lock.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-upstream-source-gate-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout research-only S1 port verifier
+        uses: actions/checkout@v4
+        with:
+          path: ldb
+      - name: Checkout exact public DXVK 2.6.1 release source
+        uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk261
+      - name: Validate unmodified official source commit and D3D9 anchor contract
+        shell: bash
+        run: |
+          python3 ldb/scripts/s1_verify_official_dxvk261.py \
+            --dxvk dxvk261 --out s1-dxvk261-source-lock.json
+          python3 - <<'PY'
+          import json
+          x=json.load(open("s1-dxvk261-source-lock.json",encoding="utf-8"))
+          assert x["source_commit"]=="2b1a284f8453baa2bd193709b67e5183074c74ba"
+          assert x["custom_overlay_applied"] is False
+          assert x["actual_d3d9_compiled"] is False
+          assert x["graphics_pixel_parity"] is None
+          assert x["performance_claim"] is None
+          print("S1_DXVK261_SOURCE_ONLY_NOT_RENDER_OR_PERF_PROOF")
+          PY
+      - name: Reject other Git revisions and non-DXVK source
+        shell: bash
+        run: |
+          if python3 ldb/scripts/s1_verify_official_dxvk261.py \
+              --dxvk ldb --out must-not-be-created.json; then
+            echo "S1 accidentally accepted wrong DXVK repository!" >&2
+            exit 1
+          fi
+          test ! -e must-not-be-created.json
+          echo "S1_DXVK261_WRONG_SOURCE_REJECTED"
+      - name: Preserve exact official source identity receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: s1-official-dxvk261-pristine-upstream-receipt
+          path: s1-dxvk261-source-lock.json
+          if-no-files-found: error
