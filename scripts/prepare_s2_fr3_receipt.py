@@ -20,7 +20,10 @@ def main():
     for h in EXTRA:
         dest=UTIL/"ipc_full"/h
         original=ROOT/"experiments/ipc-3.0/core"/h
-        if not dest.is_file() or dest.read_bytes()!=original.read_bytes():
+        # Windows checkout may use CRLF in repo sources, while the
+        # prepared overlay explicitly emits LF. Check canonical text and
+        # hash the ACTUAL built file, not the checkout's line endings.
+        if not dest.is_file() or dest.read_text(encoding="utf-8")!=original.read_text(encoding="utf-8"):
             raise RuntimeError("FR3 helper copy differs from frozen source: "+h)
         hashes[dest.relative_to(ROOT).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
     prepared=json.loads((ROOT/"work/s2-fr3-real-client/overlay-manifest.json").read_text())
