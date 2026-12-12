@@ -17,6 +17,7 @@ import sys
 import zipfile
 
 import s4_m90_independent_field_audit as audit
+import s4_m91_field_evidence as m91
 
 ROOT=Path(__file__).resolve().parents[1]
 MANIFEST="S4-M90-READY-INTEGRATION.json"
@@ -24,8 +25,13 @@ DROPIN="S4-M90-MEASUREMENT-MODULE.json"
 FIELD_SCRIPT="measurement/s4_m90.py"
 FIELD_GUIDE="measurement/S4-M90-DIRECT-FIELD.md"
 C_AUDIT="measurement/configs/C-v4-evidence.conf"
+M91_RUN="measurement/s4_m91.py"
+M91_ORIGINAL="measurement/S4-M91-EXISTING-ISSUE53-OBSERVATIONS.json"
+M91_MATRIX="measurement/S4-M91-PILOT-MATRIX.json"
+M97_PLAN="measurement/S4-M97-PREREGISTERED-TEST.json"
 PINNED_RUN="48964711709"
-ALLOWED_MODULE_PATHS=(FIELD_SCRIPT,FIELD_GUIDE,C_AUDIT)
+ALLOWED_MODULE_PATHS=(FIELD_SCRIPT,FIELD_GUIDE,C_AUDIT,
+                     M91_RUN,M91_ORIGINAL,M91_MATRIX,M97_PLAN)
 ALLOWED_GAME_METADATA=("M90-FULL-PAYLOAD.json",)
 class InvalidM90Package(ValueError):pass
 
@@ -65,6 +71,16 @@ def module_files():
     demand(source.is_file() and guide.is_file(),
            "S4 complete field source or directly installable guide missing")
     files={FIELD_SCRIPT:source.read_bytes(),FIELD_GUIDE:guide.read_bytes()}
+    source91=ROOT/"scripts/s4_m91_field_evidence.py"
+    index91=ROOT/"docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json"
+    demand(source91.is_file() and index91.is_file(),
+           "M91 independent game index and standalone tool missing")
+    original=index91.read_bytes()
+    verified=m91.parse_index(original)
+    files[M91_RUN]=source91.read_bytes()
+    files[M91_ORIGINAL]=original
+    files[M91_MATRIX]=m91.dumped(m91.matrix(verified))
+    files[M97_PLAN]=m91.dumped(m91.preregister(verified))
     return files
 
 def build(m90_path,m88_path,output,module_output,source_sha):
@@ -91,6 +107,9 @@ def build(m90_path,m88_path,output,module_output,source_sha):
        "original_official_DXVK_261_sha256":audit.DXVK_261,
        "module_files_sha256":{k:sha(v) for k,v in sorted(additions.items())},
        "C_evidence_overlay_changes_only_M85_route_counter":True,
+       "M91_index_source":"M issue #53 reviewed original logs, not S4 original ZIP",
+       "M97_pre_registration_present":True,
+       "real_PresentMon_P99_available_for_M90_pilot":False,
        "timed_A_C_configuration_unchanged":True,
        "real_game_performance_proven":False,
        "no_runtime_binaries_changed":True,
