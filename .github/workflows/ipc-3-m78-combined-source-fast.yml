@@ -1,0 +1,32 @@
+name: IPC3 M78 combined S2 S3 strict offline provenance
+on:
+  push:
+    branches: [research/ipc3-m78-s2-s3-combined]
+    paths:
+      - 'scripts/analyze_s2_fr3_client_log.py'
+      - 'scripts/audit_m78_s3_raw_host.py'
+      - 'tests/test_s2_fr3_parser.py'
+      - 'tests/test_m78_s3_raw_host.py'
+      - '.github/workflows/ipc-3-m78-combined-source-fast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-original-log-provenance:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S2 actual x86 Client source counters vs S3 real Host loaded-DXVK receipt
+        shell: bash
+        run: |
+          python -m py_compile scripts/analyze_s2_fr3_client_log.py scripts/audit_m78_s3_raw_host.py
+          python -m unittest discover -s tests -v -p 'test_s2_fr3_parser.py'
+          python -m unittest discover -s tests -v -p 'test_m78_s3_raw_host.py'
+          echo M78_S2_S3_NOT_A_FRAME_TIMER_NEGATIVE_CONTROLS_PASS
