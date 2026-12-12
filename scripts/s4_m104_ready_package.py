@@ -14,10 +14,13 @@ import sys
 import zipfile
 
 import s4_m104_cost_gate as m104
+import s4_m104_variant_pairs as phase2
 
 ROOT=Path(__file__).resolve().parents[1]
 INDEX="measurement/s4_m104/S4-M104-MODULE-SHA256.json"
 RUN="measurement/s4_m104/review.py"
+PHASE_RUN="measurement/s4_m104/variant_pairs.py"
+PHASE_PLAN="measurement/s4_m104/S4-M104-PHASE2-PUBLIC-VS-INTERNAL-PREREG.json"
 PLAN="measurement/s4_m104/S4-M104-3.0.1-PRE-REGISTERED.json"
 PIN="measurement/s4_m104/M100-EXACT-ORIGINAL-SOURCE-PIN.json"
 DOC="measurement/s4_m104/M104-ACCEPTANCE-AND-FIELD-RULES.md"
@@ -30,14 +33,20 @@ def hashof(x):return hashlib.sha256(x).hexdigest()
 def dump(x):return (json.dumps(x,sort_keys=True,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
 def files():
     source=ROOT/"scripts/s4_m104_cost_gate.py"
+    phase_source=ROOT/"scripts/s4_m104_variant_pairs.py"
     doc=ROOT/"docs/IPC-3.0-S4-M104-M100-COST-GATES.md"
-    require(source.is_file() and doc.is_file(),"module sources missing")
-    return {RUN:source.read_bytes(),DOC:doc.read_bytes(),
-            PLAN:dump(m104.preregistration()),
+    require(source.is_file() and phase_source.is_file() and doc.is_file(),
+            "module sources missing")
+    return {RUN:source.read_bytes(),PHASE_RUN:phase_source.read_bytes(),
+            DOC:doc.read_bytes(),PLAN:dump(m104.preregistration()),
+            PHASE_PLAN:dump(phase2.protocol()),
             STATUS:dump({
               "schema":"ldb.s4.m104.no-unmeasured-FPS-claims.v1",
               "actual_original_M100_run_available":False,
               "native_M105_3_end_integrated":False,
+              "actual_M105_original_PSCS_runtime_connected":False,
+              "actual_DXVK_private_internal_path_cost":None,
+              "original_source_UID_oracle_from_game":False,
               "actual_M100_real_game_P99_ms":None,
               "actual_high_pressure_batch_distribution":None,
               "host_old_route_exclusive_scan_snapshot_cost_ns":None,
@@ -83,7 +92,7 @@ def verify(path,source_checkout):
     require(0<len(source)<5_000_000,"module missing/too large")
     with zipfile.ZipFile(path) as z:
         names=z.namelist()
-        require(len(names)==len(set(names))==6 and
+        require(len(names)==len(set(names))==8 and
                 all(name.startswith("measurement/s4_m104/") and
                     not name.endswith("/") and ".." not in Path(name).parts
                     for name in names),"unexpected module files, duplicate or unsafe archive")
@@ -100,13 +109,17 @@ def verify(path,source_checkout):
                 {k:hashof(v) for k,v in sorted(contents.items())},
             "module provenance or full-file digest mismatch")
     require(contents[PLAN]==dump(m104.preregistration()) and
+            contents[PHASE_PLAN]==dump(phase2.protocol()) and
             json.loads(contents[PIN])==m104.verify_m100(source_checkout),
-            "M104 plan or M100 original native ABI source-pin changed")
-    require(contents[RUN]==(ROOT/"scripts/s4_m104_cost_gate.py").read_bytes(),
-            "installed S4 executable differs from S4 source")
+            "M104 plan, isolated-layer prereg or M100 source pin changed")
+    require(contents[RUN]==(ROOT/"scripts/s4_m104_cost_gate.py").read_bytes() and
+            contents[PHASE_RUN]==(ROOT/"scripts/s4_m104_variant_pairs.py").read_bytes(),
+            "installed S4 executable differs from exact original S4 sources")
     status=json.loads(contents[STATUS])
     require(status.get("actual_M100_real_game_P99_ms") is None and
             status.get("actual_high_pressure_batch_distribution") is None and
+            status.get("actual_M105_original_PSCS_runtime_connected") is False and
+            status.get("actual_DXVK_private_internal_path_cost") is None and
             status.get("no_experimental_runtime_DLL_or_EXE_in_module") is True,
             "missing source-null/no-game-claim statement")
     return {"schema":"ldb.s4.m104.module-exact-file-verification.v1",
