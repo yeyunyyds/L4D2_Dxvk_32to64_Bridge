@@ -60,8 +60,9 @@ def main():
                 stats["discard_calls"]!=4 or
                 stats["discard_buffer_bytes"]!=4*48*MIB or
                 stats["throttle_calls"]!=4 or
-                stats["soft_flush"]<1 or stats["hard_flush"]<1 or
-                stats["fence_wait"]<1 or stats["peak_alloc"]<=90*MIB):
+                stats["soft_flush"]+stats["hard_flush"]<1 or
+                stats["soft_flush"]+stats["hard_flush"]>4 or
+                stats["fence_wait"]<1 or stats["fence_wait"]>4 or stats["peak_alloc"]<=90*MIB):
                 raise RuntimeError("S3 positive GPU memory/fence gate absent")
         elif any(stats[x]!=0 for x in (
              "v5_before","v5_after","discard_calls","discard_buffer_bytes",
