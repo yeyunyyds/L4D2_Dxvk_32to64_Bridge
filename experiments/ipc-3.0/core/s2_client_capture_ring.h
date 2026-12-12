@@ -49,6 +49,11 @@ class CaptureRing {
   std::atomic<uint64_t> highWater_{0};
   std::atomic<uint64_t> consumerFailures_{0};
   std::atomic<bool> closed_{false};
+  // API setters can arrive on threads distinct from the original PSCS
+  // publisher. Track pre-dedup entry and true original Client skip by
+  // opcode independently of this ring's single-writer detailed sequence.
+  std::array<std::atomic<uint64_t>,static_cast<size_t>(Op::Count)> rawCalls_{};
+  std::array<std::atomic<uint64_t>,static_cast<size_t>(Op::Count)> preexistingSkips_{};
   // Writer-owned counters are updated BEFORE lossy diagnostic enqueue.
   // The original writer mutex is the only synchronization mechanism.
   // They therefore remain exact even if the detailed event ring is full.
@@ -58,6 +63,9 @@ public:
     uint64_t measuredWireBytes=0,wireMeasured=0,wireUnknown=0;
     uint64_t actualBlocks=0,actualBlockBytes=0;
     uint64_t observedHresults=0;
+    uint64_t originalApiCalls=0,existingClientSkipped=0;
+    std::array<uint64_t,static_cast<size_t>(Op::Count)> originalByOp{};
+    std::array<uint64_t,static_cast<size_t>(Op::Count)> existingSkippedByOp{};
     std::array<uint64_t,static_cast<size_t>(Op::Count)> op{};
     std::array<uint64_t,static_cast<size_t>(ForceReason::Count)> forced{};
     std::array<Metric,static_cast<size_t>(Cost::Count)> costs{};
@@ -108,7 +116,10 @@ private:
     }
   }
 public:
-  CaptureRing()=default;
+  CaptureRing() noexcept {
+    for(auto& x:rawCalls_)x.store(0,std::memory_order_relaxed);
+    for(auto& x:preexistingSkips_)x.store(0,std::memory_order_relaxed);
+  }
   CaptureRing(const CaptureRing&)=delete;
   CaptureRing& operator=(const CaptureRing&)=delete;
   // Teardown: M closes the original writer side, drains, joins the optional
@@ -123,10 +134,37 @@ public:
   void context(uint64_t session,uint32_t frame,uint32_t epoch) noexcept {
     sessionTag_=session;frame_=frame;resetEpoch_=epoch;
   }
-  // Call only under original writer mutex or after publisher has stopped.
-  // Snapshot must not race with the producer. This is a measured exact
-  // aggregate regardless of detailed ring event loss.
-  ExactCounters exactSnapshot() const noexcept {return exact_;}
+  // Raw setter calls may run on any original Client D3D9 API thread.
+  // Count BEFORE existing Client dedup; never acquire a new mutex or UID.
+  void originalApi(Op kind) noexcept {
+    const auto i=static_cast<size_t>(kind);
+    rawCalls_[i<static_cast<size_t>(Op::Count)?i:
+              static_cast<size_t>(Op::Unknown)]
+      .fetch_add(1,std::memory_order_relaxed);
+  }
+  // Count only if the original Client REALLY returned without sending.
+  // Never confuse an estimated register overwrite with an existing skip.
+  void existingSkip(Op kind) noexcept {
+    const auto i=static_cast<size_t>(kind);
+    preexistingSkips_[i<static_cast<size_t>(Op::Count)?i:
+                     static_cast<size_t>(Op::Unknown)]
+      .fetch_add(1,std::memory_order_relaxed);
+  }
+  // Source publication snapshot: call under the existing writer mutex or
+  // after the publisher stops. Raw thread counters are atomic and can be
+  // sampled independently, but a snapshot across active API threads is not
+  // a perfectly synchronized single instant.
+  ExactCounters exactSnapshot() const noexcept {
+    auto result=exact_;
+    for(size_t i=0;i<static_cast<size_t>(Op::Count);++i){
+      result.originalByOp[i]=rawCalls_[i].load(std::memory_order_relaxed);
+      result.existingSkippedByOp[i]=
+        preexistingSkips_[i].load(std::memory_order_relaxed);
+      result.originalApiCalls+=result.originalByOp[i];
+      result.existingClientSkipped+=result.existingSkippedByOp[i];
+    }
+    return result;
+  }
 
   bool record(const Record& r) noexcept {
     ++exact_.published;
