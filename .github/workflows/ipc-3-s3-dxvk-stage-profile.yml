@@ -10,6 +10,7 @@ on:
       - 'scripts/prepare_c62_dxvk_buffer_uploads.py'
       - 'scripts/prepare_s3_dxvk_stage_probe.py'
       - 'scripts/run_s3_dxvk_stage_profile.py'
+      - 'scripts/compare_s3_dxvk_staging_modes.py'
       - 'experiments/ipc-3.0/dxvk-direct/s3_dxvk_stage_probe.h'
       - 'tests/ipc-3.0/dxvk-direct/s3_real_dxvk_stage_profile.cpp'
       - 'tests/ipc-3.0/dxvk-direct/test_c72_receiver_validation_cache.cpp'
@@ -80,7 +81,7 @@ jobs:
       - name: S3 source-locked opt-in CPU stage probe in genuine modified DXVK v5
         shell: pwsh
         run: |
-          python -m py_compile ldb/scripts/prepare_s3_dxvk_stage_probe.py ldb/scripts/run_s3_dxvk_stage_profile.py
+          python -m py_compile ldb/scripts/prepare_s3_dxvk_stage_probe.py ldb/scripts/run_s3_dxvk_stage_profile.py ldb/scripts/compare_s3_dxvk_staging_modes.py
           if ($LASTEXITCODE -ne 0) {throw "S3 stage overlay or ABBA runner Python syntax error"}
           python ldb/scripts/prepare_s3_dxvk_stage_probe.py --dxvk dxvk-c45 --manifest s3-probe-overlay.json
           if ($LASTEXITCODE -ne 0) {throw "S3 actual DXVK v5 stage instrumentation source drift"}
@@ -190,8 +191,12 @@ jobs:
           if (!$dll) {throw 'S3 real customized DXVK DLL not built'}
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s3_profile.exe ldb/tests/ipc-3.0/dxvk-direct/s3_real_dxvk_stage_profile.cpp /I ldb/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) {throw 'S3 actual DXVK 24-frame profile test did not compile'}
-          python ldb/scripts/run_s3_dxvk_stage_profile.py --test ./s3_profile.exe --dxvk $dll.FullName --out s3-stage-results.json
-          if ($LASTEXITCODE -ne 0) {throw 'S3 actual DXVK OFF-ON-ON-OFF stage parity or counters failed'}
+          python ldb/scripts/run_s3_dxvk_stage_profile.py --test ./s3_profile.exe --dxvk $dll.FullName --map-mode direct --out s3-stage-results.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 real DXVK direct-map OFF-ON-ON-OFF failed'}
+          python ldb/scripts/run_s3_dxvk_stage_profile.py --test ./s3_profile.exe --dxvk $dll.FullName --map-mode buffer --out s3-buffer-stage-results.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 real DXVK forced-buffer staged OFF-ON-ON-OFF failed'}
+          python ldb/scripts/compare_s3_dxvk_staging_modes.py --direct s3-stage-results.json --buffer s3-buffer-stage-results.json --out s3-mapping-parity.json
+          if ($LASTEXITCODE -ne 0) {throw 'S3 direct-vs-backed DXVK FlushBuffer staging positive control failed'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -200,5 +205,7 @@ jobs:
             c62-overlay.json
             s3-probe-overlay.json
             s3-stage-results.json
+            s3-buffer-stage-results.json
+            s3-mapping-parity.json
             dxvk-c45/build-c45/meson-logs/
           if-no-files-found: warn
