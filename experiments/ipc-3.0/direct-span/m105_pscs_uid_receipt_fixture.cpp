@@ -14,6 +14,8 @@
 using namespace ldb_m105_provenance;
 int main() {
   const auto golden=make();assert(golden.size()==304);
+  assert(originalLeaseId(7,3)==((uint64_t{3}<<32)|uint64_t{8}));
+  assert(originalLeaseId(7,0)==0 && originalLeaseId(UINT32_MAX,3)==0);
   constexpr uint32_t reserve=4096;
   constexpr uint32_t count=6;
   constexpr uint32_t pre=sizeof(Envelope)+4*count;
