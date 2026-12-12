@@ -101,7 +101,7 @@ def main():
     if args.with_m74:
         modes+=("texture-scalar-upload-v5","texture-v4-upload-v5")
     if args.with_m80:
-        modes+=("shader-v5-upload-v5",)
+        modes+=("shader-scalar-upload-v5","shader-v5-upload-v5")
     if args.m78_conf_profiles:
         modes=("upload-v5","direct-draw-upload-v5","texture-v4-upload-v5")
     execution_order=tuple(reversed(modes)) if args.reverse_order else modes
@@ -111,7 +111,8 @@ def main():
         merged = mode in ("merged-v5", "inplace-v5")
         inplace = mode == "inplace-v5"
         m80_shader = mode == "shader-v5-upload-v5"
-        m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5","shader-v5-upload-v5")
+        m80_pixel_test = mode in ("shader-scalar-upload-v5","shader-v5-upload-v5")
+        m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5","shader-scalar-upload-v5","shader-v5-upload-v5")
         m74_v4 = mode in ("texture-v4-upload-v5","shader-v5-upload-v5")
         direct_draw = mode == "direct-draw-upload-v5"
         native_draw_route = direct_draw or m74_v4
@@ -144,7 +145,7 @@ def main():
                    LDB_M75_SUMMARY="0" if profile else ("0" if args.m75_minimal else ("1" if args.with_m75 else "0")),
                    LDB_M74_TEXTURE_TEST="1" if m74_texture else "0",
                     LDB_M80_SHADER_V5="1" if m80_shader else "0",
-                    LDB_M80_SHADER_TEST="1" if m80_shader else "0",
+                    LDB_M80_SHADER_TEST="1" if m80_pixel_test else "0",
                    LDB_M74_TEXTURE_V4="0" if profile else ("1" if m74_v4 else "0"),
                    LDB_C63_BUFFER_UPLOAD_V5="0" if profile else ("1" if enabled else "0"),
                    LDB_C63_HOST_PROOF="1",
@@ -514,9 +515,21 @@ def main():
         if any(baseline[n]==textured_baseline[n] for n in range(8)):
             raise RuntimeError("M74 tinted texture failed to change one of "
                                "the eight full-frame raster hashes")
+    shader_baseline=(next(x["frames"] for x in receipts
+                          if x["mode"]=="shader-scalar-upload-v5")
+                     if args.with_m80 else None)
+    if shader_baseline:
+        # Proof against the original fixed-function M74 scene: the nonnull
+        # Shader and its float4 c2 tint MUST change every colored frame.
+        if any(shader_baseline[n]==textured_baseline[n] for n in range(8)):
+            raise RuntimeError("M80 programmable texture sampling and c2 tint "
+                               "did not affect the actual rendered pixels")
     for receipt in receipts[1:]:
-        reference=(textured_baseline if receipt["mode"].startswith("texture-")
-                   else baseline)
+        reference=(shader_baseline
+                   if receipt["mode"]=="shader-v5-upload-v5"
+                   else textured_baseline if receipt["mode"].startswith("texture-")
+                   else baseline if receipt["mode"]!="shader-scalar-upload-v5"
+                   else shader_baseline)
         unequal=[n for n in range(8) if reference[n]!=receipt["frames"][n]]
         if unequal:
             (out/"c66-hash-mismatch.json").write_text(
@@ -524,6 +537,9 @@ def main():
                     reference[n],receipt["frames"][n]] for n in unequal}},indent=2)+"\n",
                 encoding="utf-8")
             raise RuntimeError("C66 full-pixel mismatches: "+str(unequal))
+    if shader_baseline:
+        print("M80_REAL_X86_X64_DXVK_NONNULL_PIXEL_SHADER_C2_FLOAT4_AND_TEXTURE_RESET_FULL_PIXEL_PARITY_PASS",
+              flush=True)
     for n in range(8):
         print(f"C66_FULL_FRAME_HASH_PARITY_PASS cycle={n} "
               f"hash={baseline[n]['hash']} colored={baseline[n]['colored']}",flush=True)

@@ -6,6 +6,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d9.h>
+#include <d3dcompiler.h>
 #include <cstdint>
 #include <cstddef>
 #include <cstdio>
@@ -57,6 +58,37 @@ void fill(IDirect3DIndexBuffer9* ib,const uint16_t (&initial)[3]){
   std::memcpy(dst,initial,sizeof(initial));
   checked(ib->Unlock(),"IB Unlock");
 }
+// Actual programmable PixelShader samples the live bound D3D9 texture and
+// consumes c2 float4. This is deliberately DIFFERENT from fixed-function
+// M74 output and MUST match the scalar reference under the full Bridge path.
+void m80CompilePixelShader(IDirect3DDevice9* device,
+                           Com<IDirect3DPixelShader9>& output) {
+  auto module=LoadLibraryW(L"d3dcompiler_47.dll");
+  require(module!=nullptr,"M80 real Windows HLSL compiler missing");
+  auto compile=reinterpret_cast<decltype(&D3DCompile)>(
+    GetProcAddress(module,"D3DCompile"));
+  require(compile!=nullptr,"M80 real D3DCompile export missing");
+  static const char source[]=R"(
+    sampler2D texSampler : register(s0);
+    float4 tint : register(c2);
+    float4 main(float4 diffuse : COLOR0) : COLOR0 {
+      return tex2D(texSampler,float2(0.25,0.25)) * diffuse * tint;
+    }
+  )";
+  Com<ID3DBlob> code,errors;
+  HRESULT hr=compile(source,sizeof(source)-1,"m80-real-paired-shader",
+     nullptr,nullptr,"main","ps_3_0",
+     D3DCOMPILE_OPTIMIZATION_LEVEL3,0,code.out(),errors.out());
+  if(FAILED(hr) && errors.p)
+    std::fprintf(stderr,"M80_HLSL_ERROR %.*s\n",
+        static_cast<int>(errors->GetBufferSize()),
+        static_cast<const char*>(errors->GetBufferPointer()));
+  checked(hr,"M80 real PixelShader HLSL compilation");
+  checked(device->CreatePixelShader(
+      static_cast<const DWORD*>(code.p->GetBufferPointer()),
+      output.out()),"M80 actual D3D9 PixelShader creation");
+  FreeLibrary(module);
+}
 struct PixelResult {unsigned colored=0;std::uint64_t hash=14695981039346656037ull;};
 PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
                      IDirect3DSurface9* sys) {
@@ -82,6 +114,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   Com<IDirect3DVertexBuffer9> vb;
   Com<IDirect3DIndexBuffer9> ib;
   Com<IDirect3DTexture9> texture;
+  Com<IDirect3DPixelShader9> m80PixelShader;
   if(m74Texture) {
     // M74: default-pool texture exercises the actual Host resource map.
     checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
@@ -146,6 +179,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
     std::memcpy(dst,src+byteIndex,1);
     checked(vb->Unlock(),"single-byte VB Unlock");
   }
+  if(m80Shader)m80CompilePixelShader(d,m80PixelShader);
   checked(d->SetFVF(Fvf),"SetFVF");
   checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"Clear");
   checked(d->BeginScene(),"BeginScene");
@@ -163,6 +197,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   checked(d->SetVertexShader(nullptr),"SetVertexShader");
   checked(d->SetPixelShader(nullptr),"SetPixelShader");
   if(m80Shader) {
+    checked(d->SetPixelShader(m80PixelShader.p),"M80 bind nonnull PixelShader");
     float vs[14*4]{};
     float ps[4]{.5f,.75f,.9f,1.f};
     for(unsigned j=0;j<14*4;++j)
@@ -178,6 +213,8 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   else
     checked(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,1),"DrawPrimitive");
   checked(d->EndScene(),"EndScene");
+  if(m80Shader)
+    checked(d->SetPixelShader(nullptr),"M80 unbind PixelShader before release");
   const auto pix=countPixels(d,rt,sys);
   require(pix.colored>500 && pix.colored<Side*Side/2,
           "Bridge/DXVK raster output missing or full-screen corruption");
