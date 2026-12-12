@@ -14,7 +14,12 @@ def main():
     if (receipt.get("variant")!="pscs-native-c53-dxvk-shared-host"
         or receipt.get("m78_s2_fr3_x86_client_only") is not True
         or receipt.get("m78_s2_fr3_compiled_flag")!=FLAG
-        or receipt.get("gameplay_validated") is not False):
+        or receipt.get("gameplay_validated") is not False
+        or receipt.get("s2_fr6_ready_source_locked") is not True
+        or receipt.get("s2_fr6_client_bridge_conf_key")!="client.s2Fr6Counters"
+        or receipt.get("s2_fr6_client_runtime_default_on") is not False
+        or receipt.get("s2_fr6_client_log_post_unlock") is not True
+        or len(receipt.get("s2_fr6_client_source_sha256",""))!=64):
         raise RuntimeError("M78 paired compiled package identity wrong")
     proof={}
     for role in ("_ipcFull_x86","_ipcFull_x64","_ipcFull_x86_server"):
