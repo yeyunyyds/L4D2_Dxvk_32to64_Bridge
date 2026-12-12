@@ -36,11 +36,15 @@ def main():
     originalBytes=(source/"m100_contract.h").read_bytes()
     outBytes=(OUT/"ipc_full/m100_contract.h").read_bytes()
     if originalBytes!=outBytes:raise RuntimeError("M105 original fixture source mismatch")
+    actual=(ROOT/".deps/dxvk-remix/bridge/src/util/util_bridgecommand.h")
+    actual_hash=hashlib.sha256(actual.read_bytes()).hexdigest()
+    extracted=json.loads((OUT/"full-source-manifest.json").read_text("utf-8"))
+    if extracted.get("util_bridgecommand.h")!=actual_hash:
+        raise RuntimeError("M105 generated transport did not use original source-locked Bridge header")
     info={
       "schema":"ldb.ipc3.m105.original-bridge-client32-host64-actual.v1",
       "gameplay_tested":False,
-      "original_devbridge_header_sha256":hashlib.sha256(
-          (OUT/"util_bridgecommand.h").read_bytes()).hexdigest(),
+      "original_devbridge_header_sha256":actual_hash,
       "original_queue_header_sha256":hashlib.sha256(
           (OUT/"ipc_full/message_queue.h").read_bytes()).hexdigest(),
       "native_fixture_sha256":hashlib.sha256(
