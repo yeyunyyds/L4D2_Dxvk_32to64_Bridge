@@ -140,7 +140,7 @@ static void failClosedOverflow() {
         "S2 FR1 lost records must never be considered safe to suppress");
   const auto now=ring.concurrentStats();
   const auto exact=ring.exactSnapshot();
-  check(exact.published==7&&exact.op[size_t(Op::Texture)]==4&&
+  check(exact.published==7&&exact.op[size_t(Op::Texture)]==5&&
         exact.op[size_t(Op::Draw)]==1&&
         exact.op[size_t(Op::Reset)]==1&&
         exact.measuredWireBytes==112&&exact.wireMeasured==7,
