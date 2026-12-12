@@ -1,0 +1,67 @@
+name: IPC3 S4 independent M75 genuine Host receipt and route audit
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m75_real_archive_audit.py'
+      - 'tests/test_s4_m75_real_archive_audit.py'
+      - '.github/workflows/ipc-3-s4-m75-raw-host-audit.yml'
+      - 'docs/IPC-3.0-S4-M75-REAL-HOST-INDEPENDENT-RESULT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  original-x86-x64-five-modes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download ONLY real M75 Host 5-mode original CI evidence (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: M75-ACTUAL-HOST-SINGLE-SESSION-ROUTE-48905949353
+          run-id: 48905949353
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: m75-original
+      - name: Independently repackage unchanged original logged bytes for strict ZIP reader
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          root=Path("m75-original")
+          assert (root/"c66-process-evidence"/"c66-results.json").is_file()
+          with zipfile.ZipFile("m75-original-evidence.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for name in sorted(root.rglob("*")):
+                  if name.is_file():
+                      z.write(name, name.relative_to(root).as_posix())
+          PY
+      - name: Audit actual Host + x86 Client + custom DXVK M75 receipts and eight Reset pixels
+        run: |
+          python -m py_compile scripts/s4_m75_real_archive_audit.py tests/test_s4_m75_real_archive_audit.py
+          python scripts/s4_m75_real_archive_audit.py --archive m75-original-evidence.zip --out-json s4-m75-independent-result.json
+          S4_M75_ORIGINAL_ARTIFACT=m75-original-evidence.zip python -m unittest discover -s tests -p 'test_s4_m75_real_archive_audit.py' -v
+          python - <<'PY'
+          import json
+          value=json.load(open("s4-m75-independent-result.json"))
+          assert value["actual_host_modes"]==5 and value["draws_per_mode"]==8
+          assert value["full_frame_readback_parity"]
+          assert value["uid_bounds_consistent_across_modes"]
+          assert value["m73_debug_route_matches_m75_summary"]
+          assert value["observer_modes_present"]==["summary"]
+          assert value["observer_off_calibration_available"] is False
+          assert value["performance_claim_admissible"] is False
+          assert value["actual_game_p99_gain_percent"] is None
+          assert [r["direct"] for r in value["modes"]]==[0,0,0,0,8]
+          assert [r["native_scalar"] for r in value["modes"]]==[8,8,8,8,0]
+          print("S4_M75_FIVE_MODE_INDEPENDENT_REAL_HOST_RECEIPT_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-m75-independent-real-five-mode-host-audit
+          path: s4-m75-independent-result.json
+          if-no-files-found: error
