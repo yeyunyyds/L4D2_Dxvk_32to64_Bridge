@@ -21,7 +21,7 @@ def review(raw):
         match=PAT.fullmatch(line.strip())
         if not match:
             raise ValueError("Malformed v4 measured line: "+line[:180])
-        work,pair,mode,draw,records,batches,refs,submit,wall,pixel=match.groups()
+        work,pair,mode,draw,records,batches,refs,cpu,submit,wall,pixel=match.groups()
         pair=int(pair)
         if pair not in range(-1,6):
             raise ValueError("v4 run has unexpected paired index")
@@ -32,10 +32,10 @@ def review(raw):
             raise ValueError("not comparable Draw/record/ref/pixel work")
         if int(batches)!=(16 if mode=="v4direct80" else 128):
             raise ValueError("batch distribution does not match 128 Draw")
-        submit=float(submit);wall=float(wall)
-        if not (0<submit<=wall<1e9):
+        cpu=float(cpu);submit=float(submit);wall=float(wall)
+        if not (0<=cpu<1e9 and 0<submit<=wall<1e9):
             raise ValueError("nonphysical CPU/wall time")
-        groups.setdefault(work,{}).setdefault(pair,{})[mode]={"submit_us":submit,"wall_us":wall}
+        groups.setdefault(work,{}).setdefault(pair,{})[mode]={"thread_cpu_us":cpu,"submit_us":submit,"wall_us":wall}
     modes={"scalar10","v4direct10","v4direct80"}
     if seen!={(w,p,m) for w in ("static","churn") for p in range(-1,6) for m in modes}:
         raise ValueError("incomplete 2x7x3 same-DLL paired test")
@@ -45,7 +45,7 @@ def review(raw):
     for w,runs in groups.items():
         trials={p:v for p,v in runs.items() if p>=0}
         result={}
-        for metric in ("submit_us","wall_us"):
+        for metric in ("thread_cpu_us","submit_us","wall_us"):
             ref=[trials[p]["scalar10"][metric] for p in range(6)]
             result[metric]={"scalar10_median":statistics.median(ref)}
             for mode in ("v4direct10","v4direct80"):
@@ -69,7 +69,7 @@ def main():
     a.output.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     for work,values in report["workloads"].items():
         for mode in ("v4direct10","v4direct80"):
-            sample=values["submit_us"][mode]
+            sample=values["thread_cpu_us"][mode]
             print(f"S1_M90_V4_COST_REVIEW work={work} mode={mode} paired_cpu_saving_pct="
                   f"{sample['paired_median_saving_pct']:.2f} wins={sample['wins_of_6']}/6 "
                   f"verdict={'inconclusive_or_negative' if sample['negative_or_inconclusive'] else 'candidate_only'}")
