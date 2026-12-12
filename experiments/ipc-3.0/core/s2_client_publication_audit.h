@@ -13,7 +13,7 @@
 namespace ldb_s2 {
 enum class Op : uint8_t {
   VSFloat, VSInt, VSBool, PSFloat, PSInt, PSBool,
-  Texture, Draw, Present, Neutral, Readback, StateBlock, Reset, Unknown
+  Texture, Draw, Present, Neutral, Readback, StateBlock, Reset, Unknown, Count
 };
 enum class Cost : uint8_t {
   ClientSubmitCPU, PublishMutexWait, CreditWait, ReplyWait, QueueAge, Count
