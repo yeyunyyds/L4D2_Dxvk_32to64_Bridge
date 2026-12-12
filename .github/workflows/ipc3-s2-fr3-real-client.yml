@@ -27,7 +27,11 @@ jobs:
         shell: bash
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_fr3_live_hooks.cpp -o s2_fr3_test
-          ./s2_fr3_test
+          env -u LDB_S2_CLIENT_COUNTERS ./s2_fr3_test off
+          LDB_S2_CLIENT_COUNTERS=0 ./s2_fr3_test off
+          LDB_S2_CLIENT_COUNTERS=11 ./s2_fr3_test off
+          LDB_S2_CLIENT_COUNTERS=1 ./s2_fr3_test on
+          echo S2_FR6_SAME_BINARY_ON_OFF_LATCHED_RUNTIME_SWITCH_PASS
   actual-x86-only-client:
     runs-on: windows-2022
     timeout-minutes: 65
