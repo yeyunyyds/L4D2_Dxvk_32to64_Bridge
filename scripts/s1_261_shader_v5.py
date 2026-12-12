@@ -24,10 +24,10 @@ VS_CASE="""      case ldb_s1v5::VertexConstF:
         float constant[4*ldb_s1v5::MaxConstVec]{};
         std::memcpy(constant, f+2, 16*f[1]);
         if(h.opcode==ldb_s1v5::VertexConstF)
-          hr=SetShaderConstants<D3D9ShaderType::VertexShader,
+          hr=SetShaderConstants<DxsoProgramTypes::VertexShader,
               D3D9ConstantType::Float>(f[0],constant,f[1]);
         else
-          hr=SetShaderConstants<D3D9ShaderType::PixelShader,
+          hr=SetShaderConstants<DxsoProgramTypes::PixelShader,
               D3D9ConstantType::Float>(f[0],constant,f[1]);
         break;
       }
@@ -85,6 +85,13 @@ def apply(dxvk:Path,bridge_commands:Path):
         const ldb_s1v5::ResourceRef* refs,uint32_t refCount,
         ldb_c45::PerRecordResult* results,uint32_t* executed);""")
     cpp=old["d3d9_device.cpp"]
+    # Official DXVK 2.6.1 uses DxsoProgramType/DxsoProgramTypes,
+    # not the later custom DXVK 3.2.1 D3D9ShaderType enum.
+    # Verify BOTH public wrappers before inserting an internal caller.
+    for shader in ("VertexShader","PixelShader"):
+        marker="DxsoProgramTypes::"+shader
+        if marker not in cpp:
+            raise RuntimeError("S1 v2.6.1 shader template contract drift: "+marker)
     if cpp.count(BEGIN)!=1 or cpp.count(END)!=1:
         raise RuntimeError("S1 v5 source anchor drift (C61 executor)")
     begin=cpp.index(BEGIN)
