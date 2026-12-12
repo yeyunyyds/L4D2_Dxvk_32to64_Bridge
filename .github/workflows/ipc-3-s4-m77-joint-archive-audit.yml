@@ -1,0 +1,77 @@
+name: IPC3 S4 M77 genuine joint source / matched candidate independent acceptance
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - 'scripts/s4_m77_joint_package_audit.py'
+      - 'tests/test_s4_m77_joint_package_audit.py'
+      - '.github/workflows/ipc-3-s4-m77-joint-archive-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-main-m77-two-real-archive-adjudication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download genuine seven-mode x86 Client / x64 Host / customized DXVK M77 process artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: c66-ACTUAL-152-TO-16-VB-IB-DXVK-RESET-48909229849
+          run-id: 48909229849
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-m77-source
+      - name: Download independent actual matching M77 experimental binaries / recipe artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: M77-INSTRUMENTED-REMOTE-DXVK-EXPERIMENT-48909229849
+          run-id: 48909229849
+          github-token: ${{ github.token }}
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          path: original-m77-game-package
+      - name: Wrap two unchanged original artifact trees for independent ZIP reader
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          for origin,dest in (
+              ("original-m77-source","m77-source.zip"),
+              ("original-m77-game-package","m77-package.zip")):
+              path=Path(origin)
+              assert path.exists() and path.is_dir()
+              with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED) as z:
+                  for item in sorted(path.rglob("*")):
+                      if item.is_file():
+                          z.write(item,item.relative_to(path).as_posix())
+          PY
+      - name: Recompute seven real Host route/UID/v3-v4/Reset receipts versus the exact bundled PEs
+        run: |
+          python -m py_compile scripts/s4_m77_joint_package_audit.py tests/test_s4_m77_joint_package_audit.py
+          python scripts/s4_m77_joint_package_audit.py --source-artifact m77-source.zip --package-artifact m77-package.zip --out-json s4-m77-independent-audit.json
+          S4_M77_ORIGINAL_SOURCE_ARTIFACT=m77-source.zip S4_M77_ORIGINAL_GAME_PACKAGE_ARTIFACT=m77-package.zip python -m unittest discover -s tests -p 'test_s4_m77_joint_package_audit.py' -v
+          python - <<'PY'
+          import json
+          d=json.load(open("s4-m77-independent-audit.json"))
+          assert d["genuine_x86_x64_host_custom_dxvk_modes"] == 7
+          assert d["same_actual_source_and_candidate"] is True
+          assert d["Host_M75_shutdown_counts_match_raw_M73_routes"] is True
+          assert d["M74_v4_and_M71_v3_receiver_separate"] is True
+          assert d["candidate"]["PE_architecture_verified"] is True
+          assert d["candidate"]["same_binary_A_B_profiles_verified"] is True
+          assert [r["direct"] for r in d["modes"]]==[0,0,0,0,8,0,8]
+          assert [r["native_scalar"] for r in d["modes"]]==[8,8,8,8,0,8,0]
+          assert d["admissible_game_performance_conclusion"] is False
+          assert d["actual_game_fps_gain_percent"] is None
+          print("S4_M77_GENUINE_JOINT_SEVEN_MODE_SAME_BINARY_PACKAGE_INDEPENDENT_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-m77-seven-mode-independent-real-package-attestation
+          path: s4-m77-independent-audit.json
+          if-no-files-found: error
