@@ -23,7 +23,9 @@ def verify():
     if (receipt.get("fr4_checkpoint_schema_version")!=2 or
         receipt.get("summary_first_queued_present") is not True or
         receipt.get("summary_every_queued_presents")!=256 or
-        receipt.get("summary_queued_reset_destroy") is not True):
+        receipt.get("summary_queued_reset_destroy") is not True or
+        receipt.get("client_log_outside_writer_lock") is not True or
+        receipt.get("client_log_after_original_uid_and_unlock") is not True):
         raise RuntimeError("FR4 real x86 Client checkpoint schema missing from matched package")
     evidence={}
     for role in ("_ipcFull_x86","_ipcFull_x64","_ipcFull_x86_server"):
