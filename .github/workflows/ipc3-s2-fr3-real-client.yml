@@ -6,6 +6,7 @@ on:
       - 'experiments/ipc-3.0/core/s2_client_publication_audit.h'
       - 'experiments/ipc-3.0/core/s2_client_capture_ring.h'
       - 'experiments/ipc-3.0/core/s2_fr3_live_hooks.h'
+      - 'tests/ipc-3.0/test_s2_fr3_live_hooks.cpp'
       - 'scripts/prepare_s2_fr3_real_client.py'
       - 'scripts/prepare_s2_fr3_receipt.py'
       - 'scripts/build_s2_fr3_real_client.ps1'
@@ -18,6 +19,15 @@ concurrency:
   group: s2-fr3-client-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  independent-concurrent-source-receipts:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: S2 source counters versus four independent original physical writers
+        shell: bash
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_fr3_live_hooks.cpp -o s2_fr3_test
+          ./s2_fr3_test
   actual-x86-only-client:
     runs-on: windows-2022
     timeout-minutes: 65
