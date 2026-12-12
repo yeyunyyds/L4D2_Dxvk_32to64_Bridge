@@ -97,8 +97,8 @@ def inspect_session(z,relative,index):
             else:need(token in err,"wrong original Client exception "+token)
         for frame in av["stack_contains"]:
             module,offset=frame.split("+",1)
-            need(re.search(r"module="+re.escape(module)+r"\\b[^\\r\\n]*module_offset="+
-                re.escape(offset)+r"\\b",err) is not None,
+            need(re.search(r"module="+re.escape(module)+r"\b[^\r\n]*module_offset="+
+                re.escape(offset)+r"\b",err) is not None,
                  "missing expected module+offset in best-effort fault stack "+frame)
     return {"session_id":sid,"series":index["series"],"mode":index["profile"],
             "shader_v5":index["shader_v5"],"build_id":index["build_id"],
