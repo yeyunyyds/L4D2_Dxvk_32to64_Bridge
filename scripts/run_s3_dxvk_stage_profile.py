@@ -32,6 +32,8 @@ def main():
     p.add_argument("--test",type=Path,required=True)
     p.add_argument("--dxvk",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--map-mode",choices=("direct","buffer"),default="direct",
+                   help="diagnostic positive control only; NOT a game tuning recommendation")
     a=p.parse_args()
     test=a.test.resolve();dll=a.dxvk.resolve()
     if not test.is_file() or not dll.is_file():
@@ -40,11 +42,14 @@ def main():
     rounds=[]
     reference=None
     for idx,enabled in enumerate((False,True,True,False)):
-        env=dict(os.environ,LDB_S3_DXVK_STAGE_PROBE="1" if enabled else "0")
+        env=dict(os.environ,LDB_S3_DXVK_STAGE_PROBE="1" if enabled else "0",
+                 DXVK_CONFIG="d3d9.allowDirectBufferMapping = "
+                 +("False" if a.map_mode=="buffer" else "True"),
+                 DXVK_CONFIG_FILE="")
         proc=subprocess.run([str(test),str(dll)],env=env,
                             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                             text=True,timeout=120,check=False)
-        print(f"S3_STAGE_ROUND_BEGIN number={idx} enabled={int(enabled)} "
+        print(f"S3_STAGE_ROUND_BEGIN map_mode={a.map_mode} number={idx} enabled={int(enabled)} "
               f"exit={proc.returncode}",flush=True)
         if proc.returncode:
             print(proc.stdout[-5000:],flush=True)
@@ -76,6 +81,17 @@ def main():
                 stats["flush_buffer_calls"]!=stats["staging_emit_cs_calls"] or
                 stats["staging_alloc_bytes"]!=stats["staging_copy_bytes"]):
                 raise RuntimeError("S3 measured invalid path / stage accounting")
+            # Positive control: with a forced buffer mapping DXVK must do
+            # the original staging allocation + extra memcpy + EmitCs.
+            if a.map_mode=="buffer":
+                if (stats["buffer_mode_unlocks"]!=24*19 or
+                    stats["flush_buffer_calls"]!=24*19 or
+                    stats["staging_copy_bytes"]<=0):
+                    raise RuntimeError("S3 forced-backed-buffer positive control was not exercised")
+            elif (stats["nonbuffer_mode_unlocks"]!=24*19 or
+                  stats["flush_buffer_calls"]!=0 or
+                  stats["staging_copy_bytes"]!=0):
+                raise RuntimeError("S3 direct-map baseline unexpectedly did extra DXVK staging")
         else:
             if (stats["batches"] or stats["lock_calls"] or
                 stats["receiver_qpc"] or stats["copy_bytes"] or
@@ -96,7 +112,8 @@ def main():
         elif frames!=reference:raise RuntimeError("S3 ABBA changed full frame hash")
         if "S3_REAL_DXVK_STAGE_STATS_EXPORT_PASS" not in proc.stdout:
             raise RuntimeError("S3 no real DLL receipt")
-        row={"round":idx,"enabled":enabled,"metrics":stats,"frames":frames}
+        row={"round":idx,"enabled":enabled,"map_mode":a.map_mode,
+             "metrics":stats,"frames":frames}
         row["caller_ms"]=1000*stats["caller_qpc"]/stats["frequency"]
         if enabled:
             for k in ("receiver","marker","preflight","apply","wait",
@@ -114,7 +131,7 @@ def main():
         a.out.write_text(json.dumps({"status":"partial","rounds":rounds},
                                     indent=2)+"\n",encoding="utf-8")
         print("S3_STAGE_ROUND_PASS "+
-              json.dumps({"round":idx,"on":enabled,
+              json.dumps({"round":idx,"on":enabled,"map_mode":a.map_mode,
                           "caller_ms":row["caller_ms"],
                           "frames":len(frames),
                           "lock_calls":stats["lock_calls"],
@@ -127,6 +144,10 @@ def main():
              "plan_version":"2.0",
              "status":"synthetic_stage_evidence_not_gameplay",
              "pattern":"OFF-ON-ON-OFF",
+             "map_mode":a.map_mode,
+             "dxvk_config":"d3d9.allowDirectBufferMapping = "
+                 +("False" if a.map_mode=="buffer" else "True"),
+             "map_mode_forced_diagnostic_only":True,
              "same_dxvk_binary":str(dll),
              "all_24_frames_identical":True,
              "median_disabled_caller_ms":statistics.median(off),
