@@ -1,0 +1,36 @@
+name: IPC3 S3 actual Windows MSVC mixed DXVK receiver standalone compile
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk-staging]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/s3_real_dxvk_discard_mixed_bins.cpp'
+      - 'experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h'
+      - 'experiments/ipc-3.0/dxvk-direct/s3_dxvk_discard_size_bins.h'
+      - 'experiments/ipc-3.0/dxvk-direct/s3_dxvk_discard_throttle_probe.h'
+      - '.github/workflows/ipc-3-s3-discard-mixed-msvc-compile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-msvc:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile genuine MSVC x64 D3D9 mixed-COM-v5 test (no DXVK runtime claim)
+        shell: pwsh
+        run: |
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) {throw 'S3 MSVC toolset unavailable'}
+          $devcmd=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          $vars=& $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'S3 original MSVC bootstrap failure'}
+          foreach($line in $vars) {
+            if($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /std:c++17 /EHsc /W4 /c tests/ipc-3.0/dxvk-direct/s3_real_dxvk_discard_mixed_bins.cpp /I experiments/ipc-3.0/dxvk-direct
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual mixed-size D3D9 MSVC x64 compile failed'}
+          Write-Host 'S3_MIXED_SIZE_GENUINE_MSVC_D3D9_CPP_COMPILE_PASS'
