@@ -1,0 +1,106 @@
+name: IPC3 M92 same-official-261 M88 vs M89 v5 Host preflight single variable
+on:
+  push:
+    branches: [research/ipc3-m92-single-variable-v5-preflight-cost]
+    paths:
+      - 'tests/ipc-3.0/dxvk-direct/m92_host_preflight_cost.cpp'
+      - 'tests/ipc-3.0/test_m92_cost_review.py'
+      - 'scripts/m92_review_v5_fastgate_cost.py'
+      - 'docs/IPC-3.0-M92-FASTGATE-COST-GATE.md'
+      - '.github/workflows/ipc-3-m92-fastgate-cost.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipc3-m92-one-variable-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pinned-original-binaries-and-x64-preflight-cpu:
+    runs-on: windows-2022
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover exact M88 genuine x86 Client/x64 Host/DXVK baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: M88-QUIET-V4-M85-TYPED-X86-X64-DXVK261-48964009832
+          run-id: 48964009832
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: m88-green
+      - name: Recover exact M89 genuine x86 Client/x64 Host/DXVK only-fastgate candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: M89-FAST-V5-QUIET-M85-TYPED-X86-X64-DXVK261-48964866494
+          run-id: 48964866494
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: m89-green
+      - name: Validate both accepted exact official DXVK 2.6.1 DLL hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $expected='21832074BD12E2CF15D7F795D2F94689D3B70ED3EFB634DFB0025E0DD27AEF86'
+          foreach($dir in @('m88-green','m89-green')){
+            $dll=Join-Path $dir 's3-bin/d3d9.dll'
+            if(!(Test-Path $dll)){throw "M92 missing real accepted 261 backend $dir"}
+            $hash=(Get-FileHash $dll -Algorithm SHA256).Hash.ToUpperInvariant()
+            if($hash -ne $expected){throw "M92 mismatched true 261 backend $dir $hash"}
+            if(!(Test-Path (Join-Path $dir 'm84-real-evidence/m83-paired-receipt.json'))){
+              throw "M92 no genuine x86/x64 full pixel/Reset/UID receipt: $dir"
+            }
+          }
+          Write-Host "M92_SAME_OFFICIAL_DXVK261_DLL_MATCHED_V3_V4_V5_TWO_REAL_PROCESS_CI_PROOFS_PASS"
+      - name: Same Windows MSVC x64 Host snapshot CPU preflight M88 vs M89 paired ABBA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if(!$vs){throw 'M92 cannot find native x64 MSVC'}
+          $dev=Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+          $envlines=& $env:COMSPEC /s /c ('"'+$dev+'" -arch=x64 -host_arch=x64 -no_logo && set')
+          if($LASTEXITCODE -ne 0){throw 'M92 x64 tools init failed'}
+          foreach($line in $envlines){
+            if($line -match '^([^=]+)=(.*)$'){
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Iexperiments/ipc-3.0/dxvk-direct /Iexperiments/ipc-3.0/core /Fe:m92_preflight.exe tests/ipc-3.0/dxvk-direct/m92_host_preflight_cost.cpp
+          if($LASTEXITCODE -ne 0){throw 'M92 original Host header ABI C++ cost harness does not compile'}
+          & ./m92_preflight.exe | Tee-Object -FilePath m92-host-original-vs-fastgate-raw.txt
+          if($LASTEXITCODE -ne 0){throw 'M92 same-source Host snapshot CPU correctness or cost failed'}
+          python -m unittest discover -v -s tests/ipc-3.0 -p test_m92_cost_review.py
+          if($LASTEXITCODE -ne 0){throw 'M92 synthetic counter/cost/cross-game-claim negatives failed'}
+      - name: Strict M88 versus M89 all original real-process receipt and four-workload CPU reviewer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/m92_review_v5_fastgate_cost.py `
+            --cost-log ./m92-host-original-vs-fastgate-raw.txt `
+            --baseline-build ./m88-green/ldb/work/ipc-full-build.json `
+            --candidate-build ./m89-green/ldb/work/ipc-full-build.json `
+            --baseline-receipt ./m88-green/m84-real-evidence/m83-paired-receipt.json `
+            --candidate-receipt ./m89-green/m84-real-evidence/m83-paired-receipt.json `
+            --baseline-dxvk ./m88-green/s3-bin/d3d9.dll `
+            --candidate-dxvk ./m89-green/s3-bin/d3d9.dll `
+            --out ./m92-actual-paired-preflight-result.json
+          if($LASTEXITCODE -ne 0){throw 'M92 single-variable source/true route/CPU evidence invalid'}
+          $data=Get-Content ./m92-actual-paired-preflight-result.json -Raw | ConvertFrom-Json
+          Write-Host ("M92_ONLY_ISOLATED_PREFLIGHT_CPU_COST_OBSERVED "+($data.workloads|ConvertTo-Json -Compress))
+          if($data.real_game_fps_gain_proven -or $data.performance_promotion_allowed){
+            throw 'M92 incorrectly promoted CPU preflight fixture to game speedup'
+          }
+      - name: Archive raw benchmark and trustworthy negative-result report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M92-ONE-VARIABLE-SAME-DXVK261-M88-VS-M89-CPU-${{ github.run_id }}
+          path: |
+            m92-host-original-vs-fastgate-raw.txt
+            m92-actual-paired-preflight-result.json
+            m88-green/ldb/work/ipc-full-build.json
+            m89-green/ldb/work/ipc-full-build.json
+          if-no-files-found: warn
