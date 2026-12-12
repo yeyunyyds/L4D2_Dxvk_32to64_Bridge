@@ -59,7 +59,7 @@ class GenuineM74Mutations(unittest.TestCase):
                     b"M74_FAKE_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED",1))
 
     def test_v4_scalar_fallback_replay_fails(self):
-        with self.assertRaisesRegex(audit.InvalidM74,"Draw"):
+        with self.assertRaisesRegex(audit.InvalidM74,"Direct vs Scalar route"):
             self.changed(
                 lambda n:"texture-v4-upload-v5" in n and n.endswith("bridge-host-x64.log"),
                 lambda raw:raw+b"\nM73_SCALAR_ROUTE_PRE_RESET_DRAW\n")
@@ -111,7 +111,7 @@ class GenuineM74Mutations(unittest.TestCase):
             self.changed(lambda n:n=="c66-process-evidence/c66-results.json",corruption)
 
     def test_textured_scalar_mode_must_not_direct_route(self):
-        with self.assertRaisesRegex(audit.InvalidM74,"Draw"):
+        with self.assertRaisesRegex(audit.InvalidM74,"Direct vs Scalar route"):
             self.changed(
                 lambda n:"texture-scalar-upload-v5" in n and n.endswith("bridge-host-x64.log"),
                 lambda raw:raw+b"\nM73_DIRECT_ROUTE_POST_RESET_RESOURCE_DRAW_ACCEPTED\n")
