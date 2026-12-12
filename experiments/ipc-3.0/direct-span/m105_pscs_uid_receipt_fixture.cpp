@@ -51,14 +51,7 @@ int main() {
   // each of these under one ordered stream, not firstSequence+i.
   const std::array<uint32_t,6> gappedUids{{500,501,800,801,802,803}};
   auto gapped=golden;
-  const std::array<size_t,6> recordUidOffsets{{
-    80u+4u,
-    80u+16u+28u+4u,
-    80u+16u+28u+16u+16u+4u,
-    80u+16u+28u+16u+16u+16u+20u+4u,
-    80u+16u+28u+16u+16u+16u+20u+16u+20u+4u,
-    80u+16u+28u+16u+16u+16u+20u+16u+20u+16u+20u+4u
-  }};
+  const std::array<size_t,6> recordUidOffsets{{84,128,160,196,232,268}};
   for(size_t i=0;i<gappedUids.size();++i)
     std::memcpy(gapped.data()+recordUidOffsets[i],&gappedUids[i],4);
   const uint32_t gapHash=ldb_m100::fnv1a(gapped.data()+80,224);
