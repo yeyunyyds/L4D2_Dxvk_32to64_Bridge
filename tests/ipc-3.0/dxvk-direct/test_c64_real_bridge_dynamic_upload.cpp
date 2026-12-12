@@ -78,7 +78,7 @@ PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
 }
 void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
            IDirect3DSurface9* sys,bool indexed,unsigned iteration,
-           bool m74Texture) {
+           bool m74Texture,bool m80Shader) {
   Com<IDirect3DVertexBuffer9> vb;
   Com<IDirect3DIndexBuffer9> ib;
   Com<IDirect3DTexture9> texture;
@@ -162,6 +162,16 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   checked(d->SetIndices(ib.p),"SetIndices");
   checked(d->SetVertexShader(nullptr),"SetVertexShader");
   checked(d->SetPixelShader(nullptr),"SetPixelShader");
+  if(m80Shader) {
+    float vs[14*4]{};
+    float ps[4]{.5f,.75f,.9f,1.f};
+    for(unsigned j=0;j<14*4;++j)
+      vs[j]=float((iteration+1u)*(j+1u))/256.f;
+    ps[0]=float(iteration+1u)/8.f;
+    const UINT vectors=iteration&1u?14u:1u;
+    checked(d->SetVertexShaderConstantF(5,vs,vectors),"M80 real x86 VS float4");
+    checked(d->SetPixelShaderConstantF(2,ps,1),"M80 real x86 PS float4");
+  }
   if(indexed)
     checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
             "DrawIndexedPrimitive");
@@ -226,6 +236,11 @@ int main(int argc,char** argv) {
                 "SystemMemSurface");
       };
       createTargets();
+      const bool m80Shader=[] {
+        char flag[4]{};
+        return GetEnvironmentVariableA("LDB_M80_SHADER_TEST",flag,sizeof(flag))==1
+          && flag[0]=='1';
+      }();
       const bool m74Texture=[]{
         char flag[4]{};
         return GetEnvironmentVariableA("LDB_M74_TEXTURE_TEST",flag,sizeof(flag))==1
@@ -248,7 +263,7 @@ int main(int argc,char** argv) {
       // Each cycle creates, sends, binds, draws, unbinds, and RELEASES
       // both D3DPOOL_DEFAULT resources through the real Bridge Host maps.
       for(unsigned i=0;i<4;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture,m80Shader);
       checked(d->SetRenderTarget(0,backbuffer.p),"restore backbuffer before Reset");
       // Reset must not see default-pool user resources (nor held backbuffer
       // references). Recreate all raster targets after the synchronous barrier.
@@ -259,7 +274,7 @@ int main(int argc,char** argv) {
       std::puts("C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_BARRIER_PASS");
       createTargets();
       for(unsigned i=4;i<8;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture,m80Shader);
       // RenderTarget release happens after the device exits this scope;
       // no further Reset follows, so D3D9 default-pool lifetime is valid.
       checked(d->Present(nullptr,nullptr,nullptr,nullptr),"Present");

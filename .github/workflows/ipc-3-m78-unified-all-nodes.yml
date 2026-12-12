@@ -355,7 +355,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M78 S3 raw evidence parser failed' }
           python -m unittest discover -v -s ldb/tests -p test_s2_fr3_parser.py
           if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 parser failed' }
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75 --with-m78-s3
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75 --with-m78-s3 --with-m80
           if ($LASTEXITCODE -ne 0) { throw 'M74 combined one-pass seven-mode authentic x86/x64/DXVK v3-v4-v5 pixels or Reset routing failed' }
           # Production of C70 repeated evidence is explicit, not a mandatory
           # threefold rebuild/runtime tax on every main integration push.
