@@ -20,7 +20,7 @@ SAMPLE=re.compile(
     r" pair=(\d+) draws=(\d+)"
     r" submit_us=([0-9]+(?:\.[0-9]+)?)"
     r" complete_us=([0-9]+(?:\.[0-9]+)?)"
-    r" scope=x64_local_only(?P<workload> workload=churn)?$"
+    r" scope=x64_local_only(?P<workload> workload=churn)?\r?$", re.MULTILINE
 )
 MEDIANS=re.compile(r"S1_LOCAL_DXVK_COST_MEDIANS "
     r"samples=(\d+) draws_per_sample=(\d+) "
@@ -28,7 +28,7 @@ MEDIANS=re.compile(r"S1_LOCAL_DXVK_COST_MEDIANS "
     r"native112_submit_us=([0-9.]+) "
     r"scalar_complete_us=([0-9.]+) native14_complete_us=([0-9.]+) "
     r"native112_complete_us=([0-9.]+) "
-    r"scope=x64_only_no_game_fps_no_ipc(?P<workload> workload=churn)?$"
+    r"scope=x64_only_no_game_fps_no_ipc(?P<workload> workload=churn)?\r?$", re.MULTILINE
 )
 SCOPE="isolated x64 DXVK local API/receiver+full-readback, no Client/Host IPC"
 
