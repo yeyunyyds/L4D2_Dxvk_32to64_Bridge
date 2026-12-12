@@ -278,3 +278,49 @@ low overhead inside L4D2. M owns real Client installation; S4 owns
 in-game observer perturbation checks. The S2 standalone component is
 ready for that independent integration decision, not authorized
 for a release or automatic merge.
+
+
+## FR2 correction — raw/skip/physical denominator within exact-only mode
+
+The initial FR1 `CaptureRing<2,false>` truthfully counted actual
+PSCS publications by opcode, physical block bytes and waits, but the
+older `PublicationAudit::originalApi()/existingSkip()` counters belonged
+to the deferred heavy observer. Thus using only counts-only would not
+separately measure raw source API and already-elided Client calls *by
+op family*. This was a genuine observability gap under plan 2.0.
+
+FR2 resolves it directly in the lightweight source recorder:
+
+- `CaptureRing::originalApi(Op)` increments a relaxed, pre-dedup,
+  **per-opcode atomic** counter from any original Client API thread.
+- `CaptureRing::existingSkip(Op)` increments a separate relaxed
+  per-opcode atomic only when the original Client truly returned
+  without publishing. Estimated future supersessions must **never**
+  increment this measure.
+- `exactSnapshot()` includes these independent `originalByOp`,
+  `existingSkippedByOp`, original/skip totals alongside existing
+  `op[]` actual published counts, real wire and physical PSCS block
+  bytes, forced flush and sampled waits. This does **not** change
+  source UID, packet bytes, reply semantics or perform per-Draw logging.
+- The aggregate should report **three** distinct denominators:
+  raw source API calls, previously skipped Client calls, and
+  successfully published original commands. A failed/invalid call
+  can appear in raw calls without creating either a skip or a
+  publication, so `raw - skipped == published` is **not** a universal
+  invariant. Invalid API calls and failed publishing must remain
+  separately visible.
+- For multi-threaded source wrappers, relaxed per-opcode atomics make
+  data-race-safe counts, but active-thread snapshots need not represent
+  a single globally synchronized instant. For authoritative per-frame
+  deltas M must use the original submission synchronization and a
+  verified frame/Reset barrier. Never infer source calls solely from
+  published UIDs.
+
+The new CPU fixture simulates **110k raw Texture calls, 10k authentic
+preexisting skips and 100k published Texture commands**, without
+allocating a detailed event. A separate 120k operation test has four
+independent original API threads concurrently updating different
+Shader and Texture op families, including known early skips. Both
+are verified with actual x86 compiler/runner gate before declaring
+FR2 independently complete. This is still no game-captured redundancy
+percentage.
