@@ -31,7 +31,7 @@ struct CaptureEvent {
 // Power-of-two capacity; no heap, blocking, waiting or malloc in tryPush.
 // All source identities remain x86-local scalar copies. Never capture data
 // payload pointers or COM interfaces in these events.
-template<size_t Capacity=2048>
+template<size_t Capacity=2048,bool Detailed=true>
 class CaptureRing {
   static_assert(Capacity>=2 && (Capacity&(Capacity-1))==0,
                 "S2 ring capacity must be power-of-two and at least two");
@@ -126,41 +126,54 @@ public:
     const auto op=static_cast<size_t>(r.op);
     ++exact_.op[op<static_cast<size_t>(Op::Count)?op:
                 static_cast<size_t>(Op::Unknown)];
-    CaptureEvent event{};
-    event.kind=CaptureKind::Published;
-    event.record=r;
-    return push(event);
+    if constexpr(Detailed) {
+      CaptureEvent event{};
+      event.kind=CaptureKind::Published;
+      event.record=r;
+      return push(event);
+    }else return true; // exact-only: intentionally no detailed events
   }
   bool failed() noexcept {
     ++exact_.failed;
-    CaptureEvent e{};e.kind=CaptureKind::Failed;return push(e);
+    if constexpr(Detailed) {
+      CaptureEvent e{};e.kind=CaptureKind::Failed;return push(e);
+    }else return true;
   }
   bool publishedBlock(uint32_t bytes) noexcept {
     ++exact_.actualBlocks;exact_.actualBlockBytes+=bytes;
-    CaptureEvent e{};e.kind=CaptureKind::PhysicalBlock;e.value=bytes;
-    return push(e);
+    if constexpr(Detailed) {
+      CaptureEvent e{};e.kind=CaptureKind::PhysicalBlock;e.value=bytes;
+      return push(e);
+    }else return true;
   }
   bool force(ForceReason why) noexcept {
     const auto k=static_cast<size_t>(why);
     if(k>=static_cast<size_t>(ForceReason::Count))return false;
     ++exact_.forced[k];
-    CaptureEvent e{};e.kind=CaptureKind::Forced;
-    e.subtype=static_cast<uint8_t>(why);return push(e);
+    if constexpr(Detailed) {
+      CaptureEvent e{};e.kind=CaptureKind::Forced;
+      e.subtype=static_cast<uint8_t>(why);return push(e);
+    }else return true;
   }
   bool sample(Cost kind,uint64_t nanoseconds) noexcept {
     const auto k=static_cast<size_t>(kind);
     if(k>=static_cast<size_t>(Cost::Count))return false;
     exact_.costs[k].add(nanoseconds);
-    CaptureEvent e{};e.kind=CaptureKind::CostSample;e.value=nanoseconds;
-    e.subtype=static_cast<uint8_t>(kind);return push(e);
+    if constexpr(Detailed) {
+      CaptureEvent e{};e.kind=CaptureKind::CostSample;e.value=nanoseconds;
+      e.subtype=static_cast<uint8_t>(kind);return push(e);
+    }else return true;
   }
   bool barrier(Fence why) noexcept {
-    CaptureEvent e{};e.kind=CaptureKind::LocalBarrier;
-    e.subtype=static_cast<uint8_t>(why);return push(e);
+    if constexpr(Detailed) {
+      CaptureEvent e{};e.kind=CaptureKind::LocalBarrier;
+      e.subtype=static_cast<uint8_t>(why);return push(e);
+    }else return true;
   }
   struct Statistics {
     uint64_t offered=0,accepted=0,dropped=0,backlog=0,highWater=0;
     uint64_t capacity=Capacity;
+    bool detailEnabled=Detailed;
   };
   Statistics stats() const noexcept {
     const uint64_t offered=serial_; // only valid under publisher mutex!
