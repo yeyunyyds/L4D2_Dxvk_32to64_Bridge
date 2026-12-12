@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+// Actual Windows x86->x64 or x64->x86 FileMapping:
+// S2 Writer produces the bytes, M105 Host seam consumes them once.
+// Source allocator and DXVK are MOCKS, NOT original PSCS nor real rendering.
+#define main m100_preserved_main
+#include "m100_fixture.cpp"
+#undef main
+#include "m101_m105_client_seam.h"
+#include "m105_win32_shared_state.h"
+#include <Windows.h>
+#include <cwchar>
+#include <cstdio>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+using namespace ldb_m100;
+using namespace ldb_m101;
+using namespace ldb_m105;
+struct Shared {
+  alignas(8) SlotDescriptor slot{};
+  volatile LONG completed=0;
+  volatile LONG wake=0;
+  volatile LONG refund=0;
+  uint32_t reserved=0;
+  uint8_t bytes[4096]{};
+};
+constexpr uint64_t N=0xa1a2a3a4a5a6a7a8ULL;
+constexpr uint64_t Source=CanonicalM100V1Fingerprint;
+DeviceKey dev(){return DeviceKey{N,1,2,0xaabbccddULL};}
+OriginalPscsGrant original(){
+  OriginalPscsGrant g{};g.device=dev();g.slotIndex=11;g.leaseGeneration=23;
+  g.offset=0;g.capacity=4096;g.leaseId=0x1122334455667788ULL;
+  g.blockSequence=42;g.firstSequence=1000;g.recordCount=6;return g;
+}
+OriginalQueueHead head(){
+  OriginalQueueHead q{};q.device=dev();q.nextSequence=1000;
+  q.nextBlockSequence=42;q.isHeadOfOrderedQueue=true;
+  q.previousControlCompleted=true;return q;
+}
+Negotiated negotiated(){
+  Negotiated n{};n.wireAbi=Abi;n.sourceFingerprint=Source;
+  n.clientCaps=n.hostCaps=n.receiverCaps=FullV1Capabilities;
+  n.clientReady=n.hostReady=n.receiverReady=true;return n;
+}
+struct OriginalCtx {Shared* m;bool locked=true;uint32_t uidOracleCalls=0;};
+bool lockHeld(void* p){return static_cast<OriginalCtx*>(p)->locked;}
+bool uidOracle(void* p,const DeviceKey& d,uint64_t ordinal,uint32_t uid){
+  auto& c=*static_cast<OriginalCtx*>(p);++c.uidOracleCalls;
+  return sameDevice(d,dev()) && ordinal>=1000 && ordinal<1006 &&
+         uid==500+uint32_t(ordinal-1000);
+}
+bool cancelLease(void* p,const OriginalPscsGrant&,ExistingPscsLease& l){
+  auto& c=*static_cast<OriginalCtx*>(p);
+  if(!cancelReserved(l))return false;
+  InterlockedIncrement(&c.m->refund);return true;
+}
+void wake(void* p,const OriginalPscsGrant&){
+  InterlockedIncrement(&static_cast<OriginalCtx*>(p)->m->wake);
+}
+OriginalSourceCallbacks callbacks(OriginalCtx* c){
+  OriginalSourceCallbacks cb{};
+  cb.context=c;cb.originalLockHeld=lockHeld;cb.verifyOriginalUid=uidOracle;
+  cb.cancelOriginal=cancelLease;cb.wakeOriginalReader=wake;return cb;
+}
+struct FloatOne {FloatRange range;float values[4];};
+bool fillSix(ClientIngress& w) {
+  const BindVB vb{{7,3,2,uint16_t(Kind::VertexBuffer),0},0,0,32};
+  const BindIB ib{{8,2,2,uint16_t(Kind::IndexBuffer),0}};
+  const BindTexture tx{{9,5,2,uint16_t(Kind::Texture2D),0},0};
+  const FloatOne vs{{3,1},{1,2,3,4}};
+  const FloatOne ps{{5,1},{0.5f,0.25f,0,1}};
+  const DrawIndexed draw{4,0,0,3,0,1};
+  return w.appendAuthorized(Opcode::BindVB,500,&vb,sizeof(vb)) &&
+         w.appendAuthorized(Opcode::BindIB,501,&ib,sizeof(ib)) &&
+         w.appendAuthorized(Opcode::BindTexture,502,&tx,sizeof(tx)) &&
+         w.appendAuthorized(Opcode::SetVSFloat,503,&vs,sizeof(vs)) &&
+         w.appendAuthorized(Opcode::SetPSFloat,504,&ps,sizeof(ps)) &&
+         w.appendAuthorized(Opcode::DrawIndexed,505,&draw,sizeof(draw));
+}
+void configure(Shared& m,const OriginalPscsGrant& g){
+  m.slot.state=uint32_t(SlotState::Reserved);
+  m.slot.leaseGeneration=g.leaseGeneration;m.slot.offset=g.offset;
+  m.slot.capacityBytes=g.capacity;m.slot.committedBytes=0;
+  m.slot.ownerBlockSequence=g.blockSequence;
+}
+struct ReceiverCtx {Shared* mapped;uint32_t consumed=0,verifiedUids=0;};
+bool verifyHostUid(void* p,const DeviceKey& d,uint64_t ordinal,uint32_t uid){
+  auto& c=*static_cast<ReceiverCtx*>(p);++c.verifiedUids;
+  return sameDevice(d,dev()) && ordinal>=1000 && ordinal<1006 &&
+         uid==500+uint32_t(ordinal-1000);
+}
+Delivery consume(void* p,const DeviceKey& d,const uint8_t* bytes,uint32_t n,
+                 const BlockHeader& header,const ResourceApi& api) {
+  auto& c=*static_cast<ReceiverCtx*>(p);
+  if(!sameDevice(d,dev()) || bytes!=c.mapped->bytes || n!=304)
+    return Delivery::PreflightRejectedNoEffects;
+  DecodedBatch b{};
+  const auto rc=decodeOnce(bytes,n,header,b);
+  if(rc!=Delivery::Accepted || b.count!=6 || !api.verifyOriginalUid)
+    return Delivery::PreflightRejectedNoEffects;
+  for(uint32_t i=0;i<b.count;++i)
+    if(!api.verifyOriginalUid(api.context,d,header.firstSequence+i,b.records[i].uid))
+      return Delivery::PreflightRejectedNoEffects;
+  ++c.consumed;return Delivery::Accepted;
+}
+void completed(void* p,const OriginalPscsGrant&,Delivery d){
+  auto& c=*static_cast<ReceiverCtx*>(p);
+  if(d==Delivery::Accepted)InterlockedIncrement(&c.mapped->completed);
+}
+int child(const wchar_t* name) {
+  HANDLE h=OpenFileMappingW(FILE_MAP_ALL_ACCESS,FALSE,name);
+  if(!h)return 11;
+  auto* m=static_cast<Shared*>(MapViewOfFile(h,FILE_MAP_ALL_ACCESS,0,0,sizeof(Shared)));
+  if(!m){CloseHandle(h);return 12;}
+  OriginalPscsGrant g=original();
+  g.committedBytes=m->slot.committedBytes;
+  OriginalQueueHead q=head();Negotiated n=negotiated();
+  ReceiverCtx ctx{m,0,0};
+  Receiver r{};r.context=&ctx;r.consumeBorrowed=consume;
+  r.resources.context=&ctx;r.resources.verifyOriginalUid=verifyHostUid;
+  OriginalCompletion done{&ctx,completed};
+  LONG count=InterlockedCompareExchange(&m->completed,0,0);
+  Delivery d=deliverHead(m->bytes,sizeof(m->bytes),m->slot,g,q,n,Source,
+      r,done,Win32SharedSlotOps::acquire,Win32SharedSlotOps::cas);
+  const bool ok=count==0 ?
+      d==Delivery::Accepted && ctx.consumed==1 && ctx.verifiedUids==6 &&
+      m->slot.state==uint32_t(SlotState::Completed) &&
+      InterlockedCompareExchange(&m->completed,0,0)==1 :
+      d==Delivery::StaleLease && ctx.consumed==0 &&
+      InterlockedCompareExchange(&m->completed,0,0)==1;
+  UnmapViewOfFile(m);CloseHandle(h);return ok?0:13;
+}
+int invoke(const wchar_t* exe,const wchar_t* name) {
+  wchar_t line[1100]{};
+  if(swprintf_s(line,1100,L"\"%ls\" --child \"%ls\"",exe,name)<0)return 21;
+  STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+  if(!CreateProcessW(exe,line,nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))
+    return 22;
+  DWORD wait=WaitForSingleObject(pi.hProcess,20000),code=23;
+  if(wait==WAIT_OBJECT_0)GetExitCodeProcess(pi.hProcess,&code);
+  CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+  return int(code);
+}
+int wmain(int argc,wchar_t**argv){
+  if(argc==3 && wcscmp(argv[1],L"--child")==0)return child(argv[2]);
+  if(argc!=3 || wcscmp(argv[1],L"--peer")!=0)return 2;
+  wchar_t name[128]{};
+  if(swprintf_s(name,128,L"Local\\LDB_M101_%lu_%lu",
+       GetCurrentProcessId(),GetTickCount())<0)return 3;
+  HANDLE h=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,
+                             0,DWORD(sizeof(Shared)),name);
+  if(!h || GetLastError()==ERROR_ALREADY_EXISTS)return 4;
+  auto* m=static_cast<Shared*>(MapViewOfFile(h,FILE_MAP_ALL_ACCESS,0,0,sizeof(Shared)));
+  if(!m){CloseHandle(h);return 5;}
+  std::memset(m,0,sizeof(Shared));
+  OriginalPscsGrant g=original();
+  OriginalQueueHead q=head();Negotiated n=negotiated();
+  configure(*m,g);OriginalCtx ctx{m,true,0};
+  ClientIngress writer;
+  // No-new-format while original previous control/reply is incomplete.
+  q.previousControlCompleted=false;
+  bool blocked=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
+      LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  q.previousControlCompleted=true;
+  bool barrier=!writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
+      LogicalCallClass::Reset,callbacks(&ctx));
+  bool started=writer.begin(m->bytes,sizeof(m->bytes),m->slot,g,q,n,
+      LogicalCallClass::KnownAsyncStateOrDraw,callbacks(&ctx));
+  bool filled=started && fillSix(writer);
+  auto golden=make();
+  bool committed=filled && writer.publish();
+  bool same=committed && std::memcmp(m->bytes,golden.data(),304)==0 &&
+    m->slot.committedBytes==304 && g.committedBytes==304 &&
+    InterlockedCompareExchange(&m->wake,0,0)==1 &&
+    writer.counters().payloadWritten==224 &&
+    writer.counters().payloadRescanBytes==0 &&
+    writer.counters().fnvInputBytes==224 &&
+    ctx.uidOracleCalls==6;
+  int first=same?invoke(argv[2],name):30;
+  int second=first==0?invoke(argv[2],name):31;
+  bool pass=blocked && barrier && same && first==0 && second==0 &&
+    InterlockedCompareExchange(&m->completed,0,0)==1 &&
+    m->slot.state==uint32_t(SlotState::Completed) &&
+    InterlockedCompareExchange(&m->wake,0,0)==1;
+  UnmapViewOfFile(m);CloseHandle(h);
+  if(pass)std::puts("M101_REAL_X86_WRITER_TO_X64_M105_CONSUMER_PASS "
+                    "bytes=304 UID=6 publish=1 consume=1 complete=1 replay=0");
+  else std::printf("M101_FAILED blocked=%d barrier=%d same=%d first=%d "
+                   "second=%d\n",int(blocked),int(barrier),int(same),first,second);
+  return pass?0:7;
+}
