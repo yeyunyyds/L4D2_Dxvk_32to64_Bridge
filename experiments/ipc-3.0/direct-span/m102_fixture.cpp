@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Real x64 native M102 registry integration/adversarial fixture.
 #include "m102_registry.h"
+#include "m102_verified_device.h"
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -190,9 +191,75 @@ static void concurrentBinding(){
  assert(vbA.refs==1 && vbB.refs==1);
 }
 
+static bool staticIdentity(void* ctx,const Token& t,void* raw,
+                           const HostDeviceIdentity& key) noexcept {
+  ++*static_cast<unsigned*>(ctx);
+  const auto* com=static_cast<const FakeCom*>(raw);
+  return key.hostDeviceId==0x44ULL && key.streamId==3 &&
+         com->tag==int(t.kind);
+}
+static bool dynamicIdentity(void* ctx,const HostDeviceIdentity&) noexcept {
+  return *static_cast<bool*>(ctx);
+}
+static void verifiedIdentity(){
+  HostDeviceIdentity dev{0xabcULL,3,2,0x44ULL};
+  HostDeviceIdentity other{0xabcULL,4,2,0x55ULL};
+  VerifiedDeviceRegistry reg(dev,refs);
+  FakeCom vb{{1},1},wrongType{{1},3},vb2{{1},1};
+  const Token base=tok(7,3,2,Kind::VertexBuffer);
+  const Token replacement=tok(7,4,2,Kind::VertexBuffer);
+  unsigned staticQueries=0;
+  eq(reg.registerVerified(other,base,&vb,staticIdentity,&staticQueries),Status::Refusal);
+  assert(staticQueries==0);
+  eq(reg.registerVerified(dev,base,&wrongType,staticIdentity,&staticQueries),Status::WrongKind);
+  assert(wrongType.refs==1 && staticQueries==1);
+  // Unverified/unchecked registration is impossible through this wrapper.
+  eq(reg.registerVerified(dev,base,&vb,nullptr,&staticQueries),Status::Refusal);
+  eq(reg.registerVerified(dev,base,&vb,staticIdentity,&staticQueries),Status::Ok);
+  assert(vb.refs==2 && staticQueries==2);
+  bool ready=true;
+  Pin pin;
+  for(unsigned i=0;i<20;++i){
+    eq(reg.acquire(dev,base,pin,dynamicIdentity,&ready),Status::Ok);
+    assert(pin.get()==&vb);
+    pin.release();
+  }
+  // Static QI/GetDevice/class is once at Create, NOT once per Draw.
+  assert(staticQueries==2);
+  assert(reg.counters().registrationChecks==3);
+  assert(reg.counters().dynamicChecks==20);
+  eq(reg.acquire(other,base,pin,dynamicIdentity,&ready),Status::Refusal);
+  ready=false;
+  eq(reg.acquire(dev,base,pin,dynamicIdentity,&ready),Status::DeviceLost);
+  ready=true;
+  eq(reg.acquire(dev,base,pin,dynamicIdentity,&ready),Status::Ok);
+  eq(reg.registerVerified(dev,replacement,&vb2,staticIdentity,&staticQueries),Status::Ok);
+  assert(staticQueries==3);
+  assert(pin.get()==&vb && vb.refs==2);
+  Pin stale;
+  eq(reg.acquire(dev,base,stale,dynamicIdentity,&ready),Status::StaleGeneration);
+  eq(reg.acquire(dev,replacement,stale,dynamicIdentity,&ready),Status::Ok);
+  HostDeviceIdentity nextBad{0xabcULL,3,3,0x55ULL};
+  eq(reg.reset(dev,nextBad),Status::Refusal);
+  HostDeviceIdentity next{0xabcULL,3,3,0x44ULL};
+  eq(reg.reset(dev,next),Status::Busy);
+  pin.release();stale.release();
+  eq(reg.reset(dev,next),Status::Ok);
+  assert(vb.refs==1 && vb2.refs==1);
+  eq(reg.acquire(dev,base,pin,dynamicIdentity,&ready),Status::Refusal);
+  reg.deviceLost();
+  eq(reg.acquire(next,tok(7,1,3,Kind::VertexBuffer),pin),
+     Status::DeviceLost);
+  reg.shutdown();
+  auto c=reg.registryCounters();
+  assert(c.outstandingPins==0);
+  assert(c.pins==23);
+  assert(c.releases==23);
+}
+
 int main(int argc,char** argv){
  if(argc!=2)return 2;
- golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();
+ golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();
  std::puts("M102_GOLDEN_REAL_BINDING_AND_LIFETIME_PASS");
  return 0;
 }
