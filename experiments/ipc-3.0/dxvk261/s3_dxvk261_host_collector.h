@@ -42,10 +42,12 @@ struct Delta {
 using WriteLine=void(*)(void*,const char*,size_t); // existing Host logger
 // Attach AFTER the intended DXVK DLL was loaded, BEFORE first sampled
 // scene. expectedC62DeviceSha is required for exact M/S1 binary handoff.
+// The exact M79 manifest SHA from this same package is also required.
 // M must keep the module loaded until Close; never cache stale pointers
 // across DXVK unload/reload.
 Result Attach(Session* session,HMODULE actualDxvk,uint64_t hostSession,
-              uint64_t deviceEpoch,const char* expectedC62DeviceSha) noexcept;
+              uint64_t deviceEpoch,const char* expectedC62DeviceSha,
+              const char* expectedM79ManifestSha) noexcept;
 // M calls Rebase only AFTER successful actual D3D9 Reset/recreation;
 // passing a stale epoch to Capture is an explicit error, never silent reuse.
 Result Rebase(Session* session,uint64_t newDeviceEpoch) noexcept;
