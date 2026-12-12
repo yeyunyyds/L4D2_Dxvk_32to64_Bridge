@@ -16,7 +16,7 @@ using ldb_s2::Op;
 inline bool enabled() noexcept {
   static const bool active=[]() noexcept {
     const char* v=std::getenv("LDB_S2_CLIENT_COUNTERS");
-    return v && v[0]=='1' && v[1]=='\\0';
+    return v && v[0]=='1' && v[1]=='\0';
   }();
   return active;
 }
