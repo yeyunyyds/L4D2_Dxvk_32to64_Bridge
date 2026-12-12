@@ -30,6 +30,8 @@ cycles but differ from the corresponding nontextured pixels, so the
 test would detect a missing texture. Every frame reports 4,753
 colored pixels and 19 original dynamic VB/IB Unlocks.
 
+Independent S4 archive CI #48908628169 SUCCESS; actual original seven-mode artifact was downloaded and 10 original-data tests ran (1 unmodified acceptance + 9 deliberate mutations). Audit output artifact ID 16588400115.
+
 S4 audit script scripts/s4_m74_texture_audit.py independently
 recomputes raw M73 Direct/Scalar handler counts and M71 actual v3
 receiver consumption versus M74 true texture-v4 receiver markers;
@@ -55,8 +57,8 @@ Real M75 shutdown summary and M73 actual per-Draw Host counts matched
 across five independent sessions: four modes had 8 Scalar/0 Direct,
 the v3 Direct mode 0 Scalar/8 Direct. Eight Reset frame hashes,
 first UID 43 / last UID 336, no UID duplication, no device aliasing,
-correct x86/x64 process PID and original build ID. Twelve negative
-mutations against the genuine source artifact passed.
+correct x86/x64 process PID and original build ID. Twelve real-artifact tests (one unmodified acceptance plus eleven
+negative mutations) passed.
 
 ## What is still NOT measured
 
