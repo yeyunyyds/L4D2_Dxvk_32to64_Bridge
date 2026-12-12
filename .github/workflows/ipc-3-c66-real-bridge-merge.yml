@@ -247,7 +247,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C64 C53 v3 source compatibility receipt failed' }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./ldb/scripts/build_ipc_full.ps1
           if ($LASTEXITCODE -ne 0) { throw 'C64 genuine x64 Host and x86 Client Release binaries failed' }
-      - name: C66 real ordinary versus C63 batch versus C66 19-to-2 merged uploads including Reset
+      - name: M71-M74 single seven-mode actual paired-process texture v4 and dynamic VB IB Reset parity
         shell: pwsh
         run: |
           $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -275,8 +275,8 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73
-          if ($LASTEXITCODE -ne 0) { throw 'C66 real cross-process 152-to-16 actual DXVK writes or Reset pixels failed' }
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74
+          if ($LASTEXITCODE -ne 0) { throw 'M74 combined one-pass seven-mode authentic x86/x64/DXVK v3-v4-v5 pixels or Reset routing failed' }
           # Production of C70 repeated evidence is explicit, not a mandatory
           # threefold rebuild/runtime tax on every main integration push.
           if ('${{ inputs.c70_three_rounds }}' -eq 'true') {
@@ -296,8 +296,11 @@ jobs:
           } else {
             Write-Host 'C70_THREE_ROUNDS_NOT_REQUESTED_FAST_MAIN_CI_PASS'
           }
-      # M76 is an experimental, uninstalled game-candidate bundle built only
-      # AFTER the actual five-mode x86->x64->DXVK M73 pass. It is never a
+      # M76 only accepts the seven-mode result AFTER the same real Host
+      # successfully completed all original five M73 controls AND both M74
+      # textured modes in ONE run. No second CreateDevice wave or extra Host
+      # session is created merely to reprove an already-verified subset.
+      # This package never modifies the stable v1.3.7 installation. It is never a
       # release and does not modify the stable v1.3.7 installation.
       - name: M76 package one real matched Remote-DXVK on-off A/B candidate
         shell: pwsh
@@ -316,23 +319,12 @@ jobs:
             m76-verified-game-candidate/M76-INSTALL-AND-TEST.md
           if-no-files-found: error
           compression-level: 0
-      - name: M74 integrated seven-mode real x86 Client x64 Host custom DXVK v4 texture Draw parity
-        shell: pwsh
-        run: |
-          $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
-          if (!$dll) { throw 'M74 customized DXVK v4 backend missing' }
-          $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c74-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74
-          if ($LASTEXITCODE -ne 0) { throw 'M74 integrated real seven-mode v3-v4-v5 Draw/texture/buffer Reset pixels or Host Draw exclusivity failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: c66-ACTUAL-152-TO-16-VB-IB-DXVK-RESET-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
-            c74-process-evidence/c66-results.json
-            c74-process-evidence/c67-performance.json
-            c74-process-evidence/**/L4D2BridgeLogs/
             ldb/work/pscs-m74-host/overlay-manifest.json
             m74-v4-overlay.json
             c66-process-evidence/c67-performance.json
