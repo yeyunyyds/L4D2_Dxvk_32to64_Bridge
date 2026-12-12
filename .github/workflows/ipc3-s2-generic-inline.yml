@@ -6,6 +6,7 @@ on:
       - 'experiments/ipc-3.0/core/s2_generic_inline_direct.h'
       - 'tests/ipc-3.0/test_s2_generic_inline_direct.cpp'
       - 'tests/ipc-3.0/bench_s2_generic_inline.cpp'
+      - 'scripts/audit_s2_gi1_source.py'
       - '.github/workflows/ipc3-s2-generic-inline.yml'
   workflow_dispatch:
 permissions:
@@ -18,6 +19,10 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Validate exact public PSCS Generic staging source, ABI and Native separation
+        shell: bash
+        run: |
+          python3 scripts/audit_s2_gi1_source.py
       - name: C++17 exact 64000 Generic PSCS bytes and fail-closed preflight
         shell: bash
         run: |
