@@ -7,11 +7,12 @@ on:
       - 'experiments/ipc-3.0/core/m85_native_route_version.h'
       - 'tests/ipc-3.0/test_m85_native_route_version.cpp'
       - 'scripts/prepare_m84_host_s3_collector.py'
+      - 'scripts/run_m85_paired_typed_s3.py'
       - 'scripts/prepare_pscs_native_build.py'
       - 'scripts/run_m84_paired_s3_host.py'
       - 'experiments/ipc-3.0/m84-host/**'
       - 'docs/IPC-3.0-M84-HOST-S3-261-INTEGRATION.md'
-      - '.github/workflows/ipc-3-m84-host-s3-real.yml'
+      - '.github/workflows/ipc-3-m85-real-typed-route.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -169,6 +170,11 @@ jobs:
             m84-real-evidence/
             ldb/work/ipc-full-build.json
             ldb/work/m84-s3-host/overlay-manifest.json
+            ldb/work/m85-typed-host-route/overlay-manifest.json
+            ldb/dist/pscs-native-c53-dxvk-shared-host/bin/
+            ldb/dist/pscs-native-c53-dxvk-shared-host/BUILD-INFO.json
+            s3-bin/d3d9.dll
             s3-bin/s3-integrated-identity.json
             s3-bin/s3-integrated-dll-hash.json
+          include-hidden-files: true
           if-no-files-found: warn
