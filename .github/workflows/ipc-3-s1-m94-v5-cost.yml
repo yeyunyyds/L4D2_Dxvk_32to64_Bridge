@@ -87,6 +87,15 @@ jobs:
           $m79=Get-Content s1-m79.json -Raw | ConvertFrom-Json
           if ($c62.abi -ne 5 -or !$c62.v3_unchanged -or !$c62.v4_unchanged) { throw 'C62 ABI regression' }
           if ($m79.upstream -ne '2b1a284f8453baa2bd193709b67e5183074c74ba') { throw 'M79 source identity regression' }
+      - name: Apply default-OFF M94 receiver same-binary identity-hoist prototype
+        shell: pwsh
+        run: |
+          python ldb/scripts/s1_261_m94_identity_hoist.py --dxvk dxvk-s1 --manifest s1-m94-identity.json
+          if ($LASTEXITCODE -ne 0) { throw 'M94 original DXVK261 v5 receiver source identity mismatch' }
+          $m94=Get-Content s1-m94-identity.json -Raw | ConvertFrom-Json
+          if ($m94.default_enabled -or !$m94.v5_abi_unchanged -or $m94.host_client_changed) {
+            throw 'M94 disabled-by-default and ABI isolation contract failure'
+          }
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
