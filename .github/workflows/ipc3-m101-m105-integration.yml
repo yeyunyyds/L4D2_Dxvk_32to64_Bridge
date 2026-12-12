@@ -32,6 +32,13 @@ jobs:
             $actual=(Get-FileHash $row[0] -Algorithm SHA256).Hash.ToLowerInvariant()
             if($actual -ne $row[1]) { throw "Wrong source: $($row[0]) $actual" }
           }
+      - name: Stage ONLY M105 headers beside canonical M100 for single include path
+        shell: pwsh
+        run: |
+          $dir='experiments/ipc-3.0/direct-span'
+          $src='m105_pinned/experiments/ipc-3.0/direct-span'
+          Copy-Item "$src/m105_integration_seam.h" "$dir/m105_integration_seam.h"
+          Copy-Item "$src/m105_win32_shared_state.h" "$dir/m105_win32_shared_state.h"
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x86
