@@ -182,6 +182,39 @@ snapshots to this standalone analyzer, then prioritize only interruptions
 with both measured frequency and independently attributable cost.
 S1 does not edit M/S4 runtime instrumentation or common Host routing.
 
+## S1 v5 follow-on real-renderer gates (2026-12-11)
+
+- [Live DXVK CI #48902109028](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48902109028)
+  **passed**. It built the actual pinned public MSVC x64 DXVK and executed
+  four cycles of each: nine malformed constant/header/object/length
+  preflight cases with no changes to D3D9 state; a native 14-vector
+  VS constant range with an overlapping later c5 update and surviving c18;
+  the v5 full-pixel parity (5,253 colored pixels,
+  hash `4d0dc1af4fa23e6d`). v3/v4 exports and texture tests remained
+  green. This pass is **not** a game performance or paired-process result.
+- `tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp`
+  adds a separate *new* real-DXVK fixture: two Draws in one v5 submit
+  with VS/PS changes between the Draws, matching ordinary D3D9 full pixels;
+  StateBlock Capture/Apply as an ordered scalar fence, followed by a
+  native v5 Draw **without resending any shader constants**; StateBlock
+  recapture of the opposite values and native v5 re-entry; and a genuine
+  same-device `IDirect3DDevice9::Reset` after the second of four cycles.
+  Device/default-pool resources and declarations are recreated after Reset,
+  with original resource IDs deliberately reused. Unlike the older
+  resource-recreation-only tests, this invokes the actual D3D9 Reset API.
+  Runtime results are **pending** exact-head CI; no claim of success before
+  actual pixel/Reset logs are captured.
+- Independent [fast MSVC source CI #48905999146](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48905999146)
+  **passed** compilation of all five separate C++ fixtures under the
+  Windows SDK. That reduces turnaround before full DXVK compilation;
+  it does not prove execution or Vulkan raster correctness.
+
+The v5 receiver remains separate ABI 5 / fingerprint `0x51515635`,
+not M's independently named VB/IB Upload v5. StateBlock operations are
+**barriers**, not assumed native commands. S1 will hand M only the
+independently verified capability/receiver contract and required fences;
+M owns paired x86/x64 Host integration and rollback.
+
 ## Evidence interpretation / known gaps
 
 A successful C61 source overlay does **not** prove the DLL compiles or
