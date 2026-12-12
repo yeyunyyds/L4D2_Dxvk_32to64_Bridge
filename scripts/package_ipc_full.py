@@ -42,9 +42,9 @@ for name,(path,arch) in files.items():
     dest=out/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,dest)
     hashes[name]=hashlib.sha256(dest.read_bytes()).hexdigest()
 receipt.update(source_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
-               distribution='prerelease' if receipt.get('release_version') else 'experimental',build_type='Release',compiler='MSVC 14.29',
+               distribution=('release' if receipt.get('distribution_intent')=='github_release_v1.3.8' else ('prerelease' if receipt.get('release_version') else 'experimental')),build_type='Release',compiler='MSVC 14.29',
                kind='matched-update',default_batch=receipt.get('default_batch',1),lazy_check_ms=1,
-               files=hashes,gameplay_validated=False,status='AWAITING GAME VALIDATION')
+               files=hashes,gameplay_validated=False,status=('OFFICIAL RELEASE BUILD; FIELD FPS VARIABLE' if receipt.get('distribution_intent')=='github_release_v1.3.8' else 'AWAITING GAME VALIDATION'))
 (out/'BUILD-INFO.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
 (out/'SHA256.json').write_text(json.dumps(hashes,indent=2)+'\n',encoding='utf-8')
 if receipt.get('release_version'):
