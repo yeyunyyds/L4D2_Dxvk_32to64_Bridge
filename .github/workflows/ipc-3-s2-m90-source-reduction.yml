@@ -11,6 +11,7 @@ on:
       - 'tests/ipc-3.0/test_s2_m90_observer_cost.cpp'
       - 'scripts/s2_m90_observer_cost.py'
       - 'docs/IPC-3.0-S2-M90-SOURCE-REDUCTION.md'
+      - 'docs/IPC-3.0-S2-M90-MODULE-README.md'
       - '.github/workflows/ipc-3-s2-m90-source-reduction.yml'
   workflow_dispatch:
 permissions:
