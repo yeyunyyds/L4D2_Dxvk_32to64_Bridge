@@ -321,7 +321,7 @@ jobs:
       # session is created merely to reprove an already-verified subset.
       # This package never modifies the stable v1.3.7 installation. It is never a
       # release and does not modify the stable v1.3.7 installation.
-      - name: M78 S2 internal-only proof: do not publish game candidate before S3/S4 integration
+      - name: M78 S2 internal-only paired proof without game package promotion
         shell: pwsh
         run: |
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
