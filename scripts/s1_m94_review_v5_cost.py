@@ -9,10 +9,10 @@ from pathlib import Path
 
 PAT=re.compile(
     r"^S1_M94_COMMON workload=(static|churn) pair=(-?\d+) "
-    r"mode=(scalar10|v4direct10|v5direct10|v4direct80|v5direct80) "
+    r"mode=(scalar10|v4direct10|v5direct10|v4direct80|v5direct80|v5reuse10|v5reuse80) "
     r"draw=128 records=1280 batches=(\d+) refs=4 "
     r"thread_cpu_us=([\d.]+) submit_us=([\d.]+) wall_us=([\d.]+) pixel_equal=1$")
-MODES=("scalar10","v4direct10","v5direct10","v4direct80","v5direct80")
+MODES=("scalar10","v4direct10","v5direct10","v4direct80","v5direct80","v5reuse10","v5reuse80")
 WORKLOADS=("static","churn")
 DRAW_COUNT=128
 
@@ -44,6 +44,7 @@ def review(raw):
          "draws_per_trial":DRAW_COUNT,"original_commands_per_draw":10,
          "shader_constant_updates_per_draw":0,
          "semantic_limit":"v4 and v5 comparable only on common shaderless/fixed-function subset",
+         "optin_switch":"LdbDxvkM94IdentityReuseControlV1 is OFF by default; no Host/Client changes",
          "thread_cpu_resolution":"insufficient" if any(x["thread_cpu_us"]==0 for x in records.values()) else "sampled",
          "workloads":{},"raw_trials":[
              {"workload":w,"pair":p,"mode":m,**records[w,p,m]}
@@ -67,6 +68,8 @@ def review(raw):
                 m:compare("scalar10",m) for m in MODES if m!="scalar10"}
             report[metric]["v5_vs_v4_direct10"]=compare("v4direct10","v5direct10")
             report[metric]["v5_vs_v4_direct80"]=compare("v4direct80","v5direct80")
+            report[metric]["identity_reuse_v5_single"]=compare("v5direct10","v5reuse10")
+            report[metric]["identity_reuse_v5_grouped"]=compare("v5direct80","v5reuse80")
         out["workloads"][w]=report
     return out
 
@@ -78,12 +81,12 @@ def main():
     report=review(args.input.read_text(encoding="utf-8"))
     args.output.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     for w in WORKLOADS:
-        for mode in ("v4direct10","v5direct10","v4direct80","v5direct80"):
+        for mode in ("v4direct10","v5direct10","v4direct80","v5direct80","v5reuse10","v5reuse80"):
             x=report["workloads"][w]["submit_wall_us"][mode]
             print(f"S1_M94_RESULT workload={w} mode={mode} "
                   f"vs_scalar_paired_pct={x['paired_median_saving_pct']:.2f} "
                   f"wins={x['paired_wins_of_6']}/6 ")
-    print("S1_M94_VALID_ORIGINAL_70_SAME_PIXEL_SAMPLES_NO_HOST_NO_GAME")
+    print("S1_M94_VALID_ORIGINAL_98_SAME_PIXEL_SAMPLES_NO_HOST_NO_GAME")
 
 if __name__=="__main__":
     main()
