@@ -11,6 +11,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Only the latest S2 source revision needs expensive architecture proof.
+concurrency:
+  group: s2-client-audit-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   actual-source-independent-audit:
     strategy:
