@@ -91,9 +91,10 @@ static void m84_close() {
 }
 #endif
 """
-    patched=once(patched,
-        "static std::atomic<bool> gC55RealHostResetSeen{false};",
-        "static std::atomic<bool> gC55RealHostResetSeen{false};\n"+helpers)
+    # Host namespace imports and core globals are declared AFTER the first
+    # gC55 static. Install helper functions after genuine global declarations
+    # so Logger, Config, ghModule and gUniqueIdentifier are all visible.
+    patched=once(patched,"HANDLE hWait;","HANDLE hWait;\n"+helpers)
     # This hook is before the ONLY matching backend LoadLibrary, not DllMain.
     patched=once(patched,"bool InitializeD3D() {",r"""bool InitializeD3D() {
 #if defined(_WIN64) && defined(LDB_PSCS_C46_HOST_DIRECT)

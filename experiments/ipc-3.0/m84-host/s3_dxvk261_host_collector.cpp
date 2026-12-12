@@ -24,7 +24,8 @@ bool moduleName(HMODULE h) noexcept {
   const wchar_t* last=std::wcsrchr(name,L'\\');
   if(!last)last=name;
   else ++last;
-  return _wcsicmp(last,L"d3d9.dll")==0 ||\n    _wcsicmp(last,L"d3d9vk_x64.dll")==0;
+  return _wcsicmp(last,L"d3d9.dll")==0 ||
+    _wcsicmp(last,L"d3d9vk_x64.dll")==0;
 }
 bool read(const Session& s,ldb_s3_261::Snapshot& v,
           ldb_s3_up261::Snapshot& u) noexcept {
