@@ -6,6 +6,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d9.h>
+#include <d3dcompiler.h>
 #include <cstdint>
 #include <cstddef>
 #include <cstdio>
@@ -57,6 +58,41 @@ void fill(IDirect3DIndexBuffer9* ib,const uint16_t (&initial)[3]){
   std::memcpy(dst,initial,sizeof(initial));
   checked(ib->Unlock(),"IB Unlock");
 }
+// Actual programmable PixelShader samples the live bound D3D9 texture and
+// consumes c2 float4. This is deliberately DIFFERENT from fixed-function
+// M74 output and MUST match the scalar reference under the full Bridge path.
+void m80CompilePixelShader(IDirect3DDevice9* device,
+                           Com<IDirect3DPixelShader9>& output) {
+  auto module=LoadLibraryW(L"d3dcompiler_47.dll");
+  require(module!=nullptr,"M80 real Windows HLSL compiler missing");
+  auto compile=reinterpret_cast<decltype(&D3DCompile)>(
+    GetProcAddress(module,"D3DCompile"));
+  require(compile!=nullptr,"M80 real D3DCompile export missing");
+  static const char source[]=R"(
+    sampler2D texSampler : register(s0);
+    float4 tint : register(c2);
+    float4 main(float4 diffuse : COLOR0) : COLOR0 {
+      return tex2D(texSampler,float2(0.25,0.25)) * diffuse * tint;
+    }
+  )";
+  {
+    // The returned D3DBlob has a COM Release vtable in d3dcompiler_47.dll.
+    // Release all Blob objects BEFORE allowing FreeLibrary to unload it.
+    Com<ID3DBlob> code,errors;
+    HRESULT hr=compile(source,sizeof(source)-1,"m80-real-paired-shader",
+       nullptr,nullptr,"main","ps_3_0",
+       D3DCOMPILE_OPTIMIZATION_LEVEL3,0,code.out(),errors.out());
+    if(FAILED(hr) && errors.p)
+      std::fprintf(stderr,"M80_HLSL_ERROR %.*s\n",
+          static_cast<int>(errors->GetBufferSize()),
+          static_cast<const char*>(errors->GetBufferPointer()));
+    checked(hr,"M80 real PixelShader HLSL compilation");
+    checked(device->CreatePixelShader(
+        static_cast<const DWORD*>(code.p->GetBufferPointer()),
+        output.out()),"M80 actual D3D9 PixelShader creation");
+  }
+  FreeLibrary(module);
+}
 struct PixelResult {unsigned colored=0;std::uint64_t hash=14695981039346656037ull;};
 PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
                      IDirect3DSurface9* sys) {
@@ -78,10 +114,11 @@ PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
 }
 void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
            IDirect3DSurface9* sys,bool indexed,unsigned iteration,
-           bool m74Texture) {
+           bool m74Texture,bool m80Shader) {
   Com<IDirect3DVertexBuffer9> vb;
   Com<IDirect3DIndexBuffer9> ib;
   Com<IDirect3DTexture9> texture;
+  Com<IDirect3DPixelShader9> m80PixelShader;
   if(m74Texture) {
     // M74: default-pool texture exercises the actual Host resource map.
     checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
@@ -146,6 +183,7 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
     std::memcpy(dst,src+byteIndex,1);
     checked(vb->Unlock(),"single-byte VB Unlock");
   }
+  if(m80Shader)m80CompilePixelShader(d,m80PixelShader);
   checked(d->SetFVF(Fvf),"SetFVF");
   checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"Clear");
   checked(d->BeginScene(),"BeginScene");
@@ -162,12 +200,25 @@ void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
   checked(d->SetIndices(ib.p),"SetIndices");
   checked(d->SetVertexShader(nullptr),"SetVertexShader");
   checked(d->SetPixelShader(nullptr),"SetPixelShader");
+  if(m80Shader) {
+    checked(d->SetPixelShader(m80PixelShader.p),"M80 bind nonnull PixelShader");
+    float vs[14*4]{};
+    float ps[4]{.5f,.75f,.9f,1.f};
+    for(unsigned j=0;j<14*4;++j)
+      vs[j]=float((iteration+1u)*(j+1u))/256.f;
+    ps[0]=float(iteration+1u)/8.f;
+    const UINT vectors=iteration&1u?14u:1u;
+    checked(d->SetVertexShaderConstantF(5,vs,vectors),"M80 real x86 VS float4");
+    checked(d->SetPixelShaderConstantF(2,ps,1),"M80 real x86 PS float4");
+  }
   if(indexed)
     checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
             "DrawIndexedPrimitive");
   else
     checked(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,1),"DrawPrimitive");
   checked(d->EndScene(),"EndScene");
+  if(m80Shader)
+    checked(d->SetPixelShader(nullptr),"M80 unbind PixelShader before release");
   const auto pix=countPixels(d,rt,sys);
   require(pix.colored>500 && pix.colored<Side*Side/2,
           "Bridge/DXVK raster output missing or full-screen corruption");
@@ -226,6 +277,11 @@ int main(int argc,char** argv) {
                 "SystemMemSurface");
       };
       createTargets();
+      const bool m80Shader=[] {
+        char flag[4]{};
+        return GetEnvironmentVariableA("LDB_M80_SHADER_TEST",flag,sizeof(flag))==1
+          && flag[0]=='1';
+      }();
       const bool m74Texture=[]{
         char flag[4]{};
         return GetEnvironmentVariableA("LDB_M74_TEXTURE_TEST",flag,sizeof(flag))==1
@@ -248,7 +304,7 @@ int main(int argc,char** argv) {
       // Each cycle creates, sends, binds, draws, unbinds, and RELEASES
       // both D3DPOOL_DEFAULT resources through the real Bridge Host maps.
       for(unsigned i=0;i<4;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture,m80Shader);
       checked(d->SetRenderTarget(0,backbuffer.p),"restore backbuffer before Reset");
       // Reset must not see default-pool user resources (nor held backbuffer
       // references). Recreate all raster targets after the synchronous barrier.
@@ -259,7 +315,7 @@ int main(int argc,char** argv) {
       std::puts("C64_REAL_BRIDGE_DYNAMIC_UPLOAD_RESET_BARRIER_PASS");
       createTargets();
       for(unsigned i=4;i<8;++i)
-        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture);
+        cycle(d.p,rt.p,sys.p,bool(i&1),i,m74Texture,m80Shader);
       // RenderTarget release happens after the device exits this scope;
       // no further Reset follows, so D3D9 default-pool lifetime is valid.
       checked(d->Present(nullptr,nullptr,nullptr,nullptr),"Present");

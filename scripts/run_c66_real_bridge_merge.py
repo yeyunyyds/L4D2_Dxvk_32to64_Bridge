@@ -45,6 +45,8 @@ def main():
     ap.add_argument("--with-m71",action="store_true",
                     help="Add one real x86/x64 v3 resource Draw plus v5 buffer upload "
                          "mode in the SAME Host session, with strict pre/post Reset proof")
+    ap.add_argument("--with-m80",action="store_true",
+                    help="One opt-in actual x86 Float4 shader -> x64 Host DXVK v5 test")
     ap.add_argument("--with-m74",action="store_true",
                     help="Two extra matched real tinted-texture modes: "
                          "scalar v5 versus opt-in native DXVK v4 + v5 uploads")
@@ -63,6 +65,8 @@ def main():
     ap.add_argument("--reverse-order",action="store_true",
                     help="C70: reverse Host mode launch order to expose warmup/scheduler bias")
     args = ap.parse_args()
+    if args.with_m80 and not (args.with_m74 and args.with_m75 and args.with_m73 and args.with_m78_s3 and args.with_m71):
+        raise RuntimeError("M80 requires genuine C64 v4+v5, M73/M75 routes, S3")
     if args.with_m74 and not (args.with_m71 and args.with_m73 and args.with_c68):
         raise RuntimeError("M74 needs stable M71/M72/M73 and C68 baseline modes")
     if args.with_m75 and not (args.with_m71 and args.with_m73 and args.with_c68):
@@ -96,6 +100,8 @@ def main():
         modes+=("direct-draw-upload-v5",)
     if args.with_m74:
         modes+=("texture-scalar-upload-v5","texture-v4-upload-v5")
+    if args.with_m80:
+        modes+=("shader-scalar-upload-v5","shader-v5-upload-v5")
     if args.m78_conf_profiles:
         modes=("upload-v5","direct-draw-upload-v5","texture-v4-upload-v5")
     execution_order=tuple(reversed(modes)) if args.reverse_order else modes
@@ -104,8 +110,10 @@ def main():
         enabled = mode != "ordinary-host"
         merged = mode in ("merged-v5", "inplace-v5")
         inplace = mode == "inplace-v5"
-        m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5")
-        m74_v4 = mode == "texture-v4-upload-v5"
+        m80_shader = mode == "shader-v5-upload-v5"
+        m80_pixel_test = mode in ("shader-scalar-upload-v5","shader-v5-upload-v5")
+        m74_texture = mode in ("texture-scalar-upload-v5","texture-v4-upload-v5","shader-scalar-upload-v5","shader-v5-upload-v5")
+        m74_v4 = mode in ("texture-v4-upload-v5","shader-v5-upload-v5")
         direct_draw = mode == "direct-draw-upload-v5"
         native_draw_route = direct_draw or m74_v4
         root = out / mode / "game"
@@ -136,6 +144,8 @@ def main():
                    LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
                    LDB_M75_SUMMARY="0" if profile else ("0" if args.m75_minimal else ("1" if args.with_m75 else "0")),
                    LDB_M74_TEXTURE_TEST="1" if m74_texture else "0",
+                    LDB_M80_SHADER_V5="1" if m80_shader else "0",
+                    LDB_M80_SHADER_TEST="1" if m80_pixel_test else "0",
                    LDB_M74_TEXTURE_V4="0" if profile else ("1" if m74_v4 else "0"),
                    LDB_C63_BUFFER_UPLOAD_V5="0" if profile else ("1" if enabled else "0"),
                    LDB_C63_HOST_PROOF="1",
@@ -288,7 +298,20 @@ def main():
                 "post_reset_batches":m74_post,
                 "native_route_excludes_host_scalar_draw":
                     bool(m74_v4 and args.with_m73)}
-            if m74_v4:
+            if m80_shader:
+                if (m74_pre,m74_post)!=(0,0):
+                    raise RuntimeError("M80 v5 misattributed as v4")
+                match=re.search(
+                    r"M80_V5_SESSION batches=(\d+) constant_records=(\d+) direct_draws=(\d+)",
+                    host_text)
+                if not match or int(match.group(2))!=16 or int(match.group(3))!=8:
+                    raise RuntimeError("M80 genuine x86 F constants->Host v5 eight Draws not proven")
+                row["m80_live_v5"]={
+                    "native_batches":int(match.group(1)),
+                    "constant_records":int(match.group(2)),
+                    "actual_dxvk_v5_draws":int(match.group(3))}
+                print("M80_ACTUAL_CLIENT_HOST_DXVK_SHADER_V5_RESET_PASS",row["m80_live_v5"],flush=True)
+            elif m74_v4:
                 if (m74_pre,m74_post)!=(4,4):
                     raise RuntimeError("M74 v4 missing four real Host nonnull "
                                        "texture+Draw receipts per Reset half")
@@ -492,9 +515,21 @@ def main():
         if any(baseline[n]==textured_baseline[n] for n in range(8)):
             raise RuntimeError("M74 tinted texture failed to change one of "
                                "the eight full-frame raster hashes")
+    shader_baseline=(next(x["frames"] for x in receipts
+                          if x["mode"]=="shader-scalar-upload-v5")
+                     if args.with_m80 else None)
+    if shader_baseline:
+        # Proof against the original fixed-function M74 scene: the nonnull
+        # Shader and its float4 c2 tint MUST change every colored frame.
+        if any(shader_baseline[n]==textured_baseline[n] for n in range(8)):
+            raise RuntimeError("M80 programmable texture sampling and c2 tint "
+                               "did not affect the actual rendered pixels")
     for receipt in receipts[1:]:
-        reference=(textured_baseline if receipt["mode"].startswith("texture-")
-                   else baseline)
+        reference=(shader_baseline
+                   if receipt["mode"]=="shader-v5-upload-v5"
+                   else textured_baseline if receipt["mode"].startswith("texture-")
+                   else baseline if receipt["mode"]!="shader-scalar-upload-v5"
+                   else shader_baseline)
         unequal=[n for n in range(8) if reference[n]!=receipt["frames"][n]]
         if unequal:
             (out/"c66-hash-mismatch.json").write_text(
@@ -502,6 +537,9 @@ def main():
                     reference[n],receipt["frames"][n]] for n in unequal}},indent=2)+"\n",
                 encoding="utf-8")
             raise RuntimeError("C66 full-pixel mismatches: "+str(unequal))
+    if shader_baseline:
+        print("M80_REAL_X86_X64_DXVK_NONNULL_PIXEL_SHADER_C2_FLOAT4_AND_TEXTURE_RESET_FULL_PIXEL_PARITY_PASS",
+              flush=True)
     for n in range(8):
         print(f"C66_FULL_FRAME_HASH_PARITY_PASS cycle={n} "
               f"hash={baseline[n]['hash']} colored={baseline[n]['colored']}",flush=True)
