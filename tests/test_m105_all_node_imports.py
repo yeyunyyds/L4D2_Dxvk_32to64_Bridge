@@ -29,11 +29,22 @@ class ImportSourceLock(unittest.TestCase):
         for name,expected in ORIGINAL.items():
             with self.subTest(name=name):
                 self.assertEqual(blob_hash(canonical(D/name)),expected)
-    def test_only_m103_guid_linkage_fix(self):
+    def test_exact_m103_v1_compat_plus_m105_uid_v2_source(self):
         cpp=canonical(D/"m103_dxvk_receiver.cpp")
         self.assertIn(IID_PREFIX+b'#include "m103_dxvk_receiver.h"',cpp)
-        self.assertEqual(blob_hash(cpp.replace(IID_PREFIX,b"",1)),
-                         "3ee7a303c1cffd52bee1f839d380d797c2c3119e")
+        # M105 adds one explicit x64-only export and mandatory original UID
+        # verification ahead of resource Pin or any mutating D3D9 calls.
+        self.assertEqual(blob_hash(cpp),
+                         "df6e192533da2c312fc5c3e77afb6a24cc9b22b2")
+        self.assertIn(b"LdbDxvkM103QueryDirectSpanReceiverV1",cpp)
+        self.assertIn(b"LdbDxvkM105QueryDirectSpanReceiverV2",cpp)
+        self.assertIn(b"uidAuthority(orderedSource,trusted->firstSequence+i,",cpp)
+        self.assertLess(cpp.index(b"uidAuthority(orderedSource,"),
+                        cpp.index(b"ScopedPins pins(provider);"))
+        extra=canonical(D/"m105_dxvk_uid_v2.h")
+        self.assertIn(b"constexpr uint32_t NativeAbi=2u;",extra)
+        self.assertIn(b"using VerifyOriginalUid=",extra)
+        self.assertIn(b"RequiredCapabilities=ldb_m100::SupportedCapabilities;",extra)
     def test_unique_m100_abi(self):
         self.assertEqual(hashlib.sha256(canonical(D/"m100_contract.h")).hexdigest(),
              "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff")
