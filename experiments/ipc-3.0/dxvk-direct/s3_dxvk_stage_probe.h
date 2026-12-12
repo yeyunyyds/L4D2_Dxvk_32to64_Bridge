@@ -10,9 +10,15 @@
 #include <cstdint>
 namespace ldb_s3_stage {
 struct Snapshot {
-  uint32_t size=sizeof(Snapshot),version=1;
+  uint32_t size=sizeof(Snapshot),version=2;
   uint64_t qpc_frequency=0,accepted=0,rejected=0,updates=0,bytes=0;
   uint64_t receiver_qpc=0,thread_cpu_100ns=0,marker_qpc=0,preflight_qpc=0;
+  // All submitted descriptor attempts and all v5 ingress are inclusive.
+  // Split successful calls from rejected preflights before comparing to
+  // external caller timing, which can intentionally time valid submits only.
+  uint64_t successful_receiver_qpc=0,rejected_receiver_qpc=0;
+  uint64_t successful_preflight_qpc=0,rejected_preflight_qpc=0;
+  uint64_t successful_updates=0,rejected_update_attempts=0;
   uint64_t apply_qpc=0,device_wait_qpc=0,device_held_qpc=0;
   uint64_t lock_buffer_qpc=0,memcpy_qpc=0,unlock_buffer_qpc=0;
   uint64_t lock_calls=0,copy_bytes=0,unlocks=0;
@@ -52,6 +58,9 @@ inline Local*& current() noexcept {
 struct Atomic {
   std::atomic<uint64_t> accepted{0},rejected{0},updates{0},bytes{0};
   std::atomic<uint64_t> receiver{0},cpu{0},marker{0},preflight{0},apply{0};
+  std::atomic<uint64_t> successful_receiver{0},rejected_receiver{0};
+  std::atomic<uint64_t> successful_preflight{0},rejected_preflight{0};
+  std::atomic<uint64_t> successful_updates{0},rejected_update_attempts{0};
   std::atomic<uint64_t> wait{0},held{0},lock{0},copy{0},unlock{0};
   std::atomic<uint64_t> lock_calls{0},copy_bytes{0},unlocks{0};
 };
@@ -87,7 +96,13 @@ public:
     auto& t=totals();
     add(local_.accepted?t.accepted:t.rejected,1);
     add(t.updates,local_.updates);add(t.bytes,local_.bytes);
-    add(t.receiver,end>=local_.start?end-local_.start:0);
+    const auto wall=end>=local_.start?end-local_.start:0;
+    add(t.receiver,wall);
+    add(local_.accepted?t.successful_receiver:t.rejected_receiver,wall);
+    add(local_.accepted?t.successful_preflight:t.rejected_preflight,
+        local_.preflight);
+    add(local_.accepted?t.successful_updates:t.rejected_update_attempts,
+        local_.updates);
     add(t.cpu,cpu_end>=local_.cpu_start?cpu_end-local_.cpu_start:0);
     add(t.marker,local_.marker);add(t.preflight,local_.preflight);
     add(t.apply,local_.apply);add(t.wait,local_.wait);add(t.held,local_.held);
@@ -106,6 +121,12 @@ inline Snapshot snapshot() noexcept {
   out.updates=s.updates.load(std::memory_order_relaxed);
   out.bytes=s.bytes.load(std::memory_order_relaxed);
   out.receiver_qpc=s.receiver.load(std::memory_order_relaxed);
+  out.successful_receiver_qpc=s.successful_receiver.load(std::memory_order_relaxed);
+  out.rejected_receiver_qpc=s.rejected_receiver.load(std::memory_order_relaxed);
+  out.successful_preflight_qpc=s.successful_preflight.load(std::memory_order_relaxed);
+  out.rejected_preflight_qpc=s.rejected_preflight.load(std::memory_order_relaxed);
+  out.successful_updates=s.successful_updates.load(std::memory_order_relaxed);
+  out.rejected_update_attempts=s.rejected_update_attempts.load(std::memory_order_relaxed);
   out.thread_cpu_100ns=s.cpu.load(std::memory_order_relaxed);
   out.marker_qpc=s.marker.load(std::memory_order_relaxed);
   out.preflight_qpc=s.preflight.load(std::memory_order_relaxed);
