@@ -42,6 +42,11 @@ jobs:
         with:
           path: ldb
           fetch-depth: 0
+      - name: M75 strict single-Host-session bounded route parser negative controls
+        shell: pwsh
+        run: |
+          python ldb/scripts/audit_m75_summary.py
+          if ($LASTEXITCODE -ne 0) { throw 'M75 single-session parser accepted invalid Draw/Reset route' }
       - name: M73 pure-Python route parser negative controls
         shell: pwsh
         run: |
