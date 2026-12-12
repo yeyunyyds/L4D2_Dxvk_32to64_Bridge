@@ -67,7 +67,7 @@ int main(int argc,char** argv) {
     Writer shortLease;Grant s=g;s.capacity=303;
     require(shortLease.begin(s),"small lease");
     require(shortLease.append(Opcode::BindVB,500,&vb,sizeof(vb)),"small first");
-    require(!shortLease.append(Opcode::BindIB,502,&ib,sizeof(ib)),"UID gap refused");
+    require(!shortLease.append(Opcode::BindIB,500,&ib,sizeof(ib)),"duplicate UID refused");
     require(shortLease.cancel([](const Grant&){return true;}),"cancel");
     Writer wrong;require(wrong.begin(g),"epoch test begin");
     BindVB invalid=vb;invalid.resource.deviceEpoch=3;
