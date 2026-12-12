@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s4-evidence-harness]
     paths:
       - 'scripts/s4_m104_cost_gate.py'
+      - 'scripts/s4_m104_variant_pairs.py'
+      - 'tests/test_s4_m104_variant_pairs.py'
       - 'tests/test_s4_m104_cost_gate.py'
       - 'docs/IPC-3.0-S4-M104-M100-COST-GATES.md'
       - 'scripts/s4_m104_ready_package.py'
@@ -37,11 +39,13 @@ jobs:
           python-version: '3.11'
       - name: Original 304B M100 golden and S4 3.0.1 gate tests
         run: |
-          python -m py_compile scripts/s4_m104_cost_gate.py tests/test_s4_m104_cost_gate.py
+          python -m py_compile scripts/s4_m104_cost_gate.py scripts/s4_m104_variant_pairs.py tests/test_s4_m104_cost_gate.py tests/test_s4_m104_variant_pairs.py
           python -m unittest discover -s tests -p 'test_s4_m104_cost_gate.py' -v
+          python -m unittest discover -s tests -p 'test_s4_m104_variant_pairs.py' -v
           python -m unittest discover -s tests -p 'test_s4_m104_ready_package.py' -v
           python scripts/s4_m104_cost_gate.py verify-source --m100-checkout m100-pinned --out S4-M104-ORIGINAL-M100-CONTRACT-VERIFIED.json
           python scripts/s4_m104_cost_gate.py preregister --out S4-M104-3.0.1-ORIGINAL-PRE-REGISTERED.json
+          python scripts/s4_m104_variant_pairs.py preregister --out S4-M104-PHASE2-SOURCE-LOCKED-PUBLIC-OR-INTERNAL-PLAN.json
           python scripts/s4_m104_ready_package.py build --m100-checkout m100-pinned --s4-sha ${{ github.sha }} --out S4-M104-ORIGINAL-M100-DROPIN-MEASUREMENT-ONLY.zip
           python scripts/s4_m104_ready_package.py verify --m100-checkout m100-pinned --zip S4-M104-ORIGINAL-M100-DROPIN-MEASUREMENT-ONLY.zip
       - uses: actions/upload-artifact@v4
@@ -50,5 +54,6 @@ jobs:
           path: |
             S4-M104-ORIGINAL-M100-CONTRACT-VERIFIED.json
             S4-M104-3.0.1-ORIGINAL-PRE-REGISTERED.json
+            S4-M104-PHASE2-SOURCE-LOCKED-PUBLIC-OR-INTERNAL-PLAN.json
             S4-M104-ORIGINAL-M100-DROPIN-MEASUREMENT-ONLY.zip
           if-no-files-found: error
