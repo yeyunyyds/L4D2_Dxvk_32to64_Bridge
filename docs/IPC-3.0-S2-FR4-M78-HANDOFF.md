@@ -173,3 +173,51 @@ backend-agnostic but its *standalone historical matched package*
 is NOT a license to mix older Host/DXVK binaries with M79 or a new
 2.6.1 build. M alone owns building a complete same-source,
 same-session package. No new L4D2 game run requested for this S2 fix.
+
+
+### FR5/FR6 final offline receipts (confirmed native compiler)
+
+[CI #48939260467](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939260467)
+passed the full real three-role Windows/MSVC matched package after
+**post-unlock sparse snapshot FR5**. The later source includes a separate
+opt-in switch:
+
+**[CI #48939610965](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939610965)
+SUCCESS on both jobs**, exact source + workflow SHA
+`abb1a88cb9f32b3f0af381fb075006c54d29c7d9`.
+
+- x86 Client: **54/54** actual MSVC Release compilation commands
+  carry `LDB_PSCS_S2_READ_ONLY_AUDIT=1`.
+- x64 Host **0/25**, x86 Host **0/25** carry that compile definition.
+- Real source lock-order attestation: bounded `fr4Snapshot.emplace`
+  under the original Device mutex, followed by original UID advance,
+  original owner transition and mutex unlock, then original command
+  counter increment, **only then `Logger::info`**.
+  A sparse `std::optional<ExactCounters>` never initializes a full
+  snapshot on every ordinary command.
+- Packaged frozen build ID:
+  `ldb-pscs-s2-fr3-audit+12cd2488cbdccd59`,
+  distinguished from pre-FR6 FR3/FR4 packages; both original bridge
+  x64/x86 Hosts remain uninstrumented.
+- Four Linux fresh invocations of the **same one** compiled Client
+  source-model executable with absent/`0`/`11`/`1` env:
+  first three produced **zero exact counters**; exact `1`
+  emitted the expected independent source counts and four-publisher
+  atomic physical blocks, as well as first/256th Present and
+  Reset/Destroy checkpoints. This is NOT a Windows game-time
+  ON/OFF proof, only portable runtime semantics proof.
+- [Strict parser CI #48939588277](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939588277)
+  SUCCESS on the new default-OFF build receipt with bounded source
+  semantics and no inferred FPS.
+
+**Integration gate remains unchanged:** M owns all actual M79/M80
+Client/Host/DXVK bundle work and all real-game tests; S2 does not
+request a new game session. The prior M79 AppHangB1 is a separate
+unresolved Client hang, **not attributed to FR5/FR6** (not present
+in its game binary). The new central official DXVK 2.6.1 baseline
+means the standalone FR6 package is **not a replacement** for the
+full matched official-source package. When M adopts these
+independent source-only hooks, verify unchanged packet/UID/HRESULT,
+same-build original presented-frame A/A, runtime source mode
+attestation by real PID, and distinct Host v3/v4 Direct route
+execution before identifying a performance benefit.
