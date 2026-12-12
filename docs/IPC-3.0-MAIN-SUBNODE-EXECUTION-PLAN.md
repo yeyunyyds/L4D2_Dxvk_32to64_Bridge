@@ -3,6 +3,8 @@
 **已定案 · 2026-12-11 · 适用范围 `experimental/ipc-3.0-pscs` 及其研究分支**  
 [中枢结果与决策记录](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/29) · [上一版存档](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/fe039f6de7911cc2af8532d5a8f34dc072214f4d/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md) · [架构约束](IPC-3.0-PSCS-CHARTER.md)
 
+**2026-12-12 基线决定 · S1**　后续 Remote-DXVK 渲染研究与验收统一以官方 [DXVK v2.6.1](https://github.com/doitsujin/dxvk/releases/tag/v2.6.1) 源码 `2b1a284f8453baa2bd193709b67e5183074c74ba` 为基准。S1 负责切换构建与源码校验、移植定制接收器并复验像素、状态、Reset 和同基线性能。普通路径和定制路径使用相同上游提交。旧 `167f9de1` 结果仅作历史参考。M 集成 S1 时须核对基线和匹配组件，S4 分版本记录证据。现有实机故障复现包保留原构建身份，不混装 DLL。
+
 **统一目标**　在同画质、同负载和保留 x64 渲染端地址空间优势的前提下，显著降低高模群怪开手电筒时的长帧，确认普通场景、输入响应和稳定性没有实质回退。
 
 **同步规则**　所有节点从[集成分支上的本文](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/experimental/ipc-3.0-pscs/docs/IPC-3.0-MAIN-SUBNODE-EXECUTION-PLAN.md)读取最新版本，记录方案版本、实际测试的代码 SHA 和自己的交付范围。研究分支里的旧副本可能滞后。旧 Issue、PR 和里程碑保留为历史证据，任务优先级与职责以本文为准。沿用已有成果，已通过且适用的独立验证无需重做。集成后仍须验证组合效果。
