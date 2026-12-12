@@ -15,6 +15,8 @@ on:
       - '.github/workflows/ipc-3-s1-m103-private-real.yml'
       - 'scripts/s1_261_m103_private_exec.py'
       - 'tests/ipc-3.0/direct-span/s1_m103_private_real_dxvk.cpp'
+      - 'tests/ipc-3.0/direct-span/s1_m103_private_pairs.cpp'
+      - 'scripts/s1_m103_review_private_pairs.py'
       - 'experiments/ipc-3.0/direct-span/**'
       - 'scripts/s1_261_m103_direct_span.py'
       - 'tests/ipc-3.0/direct-span/**'
@@ -169,6 +171,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M100 original 304B native fixture MSVC compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_real_dxvk.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 real DXVK261 golden pixel fixture MSVC compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_private_pairs.exe ldb/tests/ipc-3.0/direct-span/s1_m103_private_pairs.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M103 original UID V2 real paired cost fixture compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_private_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_private_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'M103 private V2 original S3 registry full Vulkan pixel fixture compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_m102_m103_real.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
@@ -230,6 +234,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M103 original UID V2 public SetDraw baseline regression' }
           & ./s1_m103_private_real.exe $dll.FullName m105-original-x86-source.bin --private | Tee-Object -FilePath s1-m103-private-real.log
           if ($LASTEXITCODE -ne 0) { throw 'M103 strict UID V2 internal DXVK private State/Draw or pixels regression' }
+          & ./s1_m103_private_pairs.exe $dll.FullName m105-original-x86-source.bin --paired-cost | Tee-Object -FilePath s1-m103-private-paired-cost.log
+          if ($LASTEXITCODE -ne 0) { throw 'M103 true public vs internal 1/2/4/8 Draw paired real S3 texture pixel test failed' }
+          python ldb/scripts/s1_m103_review_private_pairs.py --input s1-m103-private-paired-cost.log --output s1-m103-private-paired-cost.json
+          if ($LASTEXITCODE -ne 0) { throw 'M103 reviewer rejected incomplete 96 paired real x64 Vulkan results' }
           & ./m105_m102_m103_real.exe $dll.FullName m105-original-x86-source.bin | Tee-Object -FilePath m105-m102-m103-native-raster.log
           if ($LASTEXITCODE -ne 0) { throw 'M105 M101 x86 source -> original S3 registry -> real DXVK261 complete raster failed' }
           & ./s1_v4_exports.exe $dll.FullName
@@ -272,7 +280,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: M105-S1-REAL-OFFICIAL261-RASTER-PROOF
+          name: S1-M103-PRIVATE261-UIDV2-REAL-RASTER-AND-PAIRED-COST
           path: |
             s1-*.json
             s1-real-dxvk-local-cost.log
@@ -281,6 +289,8 @@ jobs:
             m103-private-executor.json
             s1-m103-public-baseline.log
             s1-m103-private-real.log
+            s1-m103-private-paired-cost.log
+            s1-m103-private-paired-cost.json
             s1-m103-real-dxvk.log
             m105-m102-m103-native-raster.log
             m105-original-x86-source.bin
