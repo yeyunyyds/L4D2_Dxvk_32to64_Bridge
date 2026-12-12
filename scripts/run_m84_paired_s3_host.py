@@ -131,7 +131,12 @@ def main():
         need(host.count("M81_SHADER_CONFIG_SESSION source=bridge.conf enabled="+
                         ("1" if v5 else "0")+" invalid=0")==1,
              mode+" Shader flag not sourced from bridge.conf over env=0")
-        route=audit_m73(host,direct_expected=direct)
+        # M73 only labels resource references in the *same* native prefix;
+        # it is not a universal direct-v4/v5 counter. M84 validates the
+        # actual complete 8-Draw bypass via M75; M85 separately attributes
+        # each successful Draw to its precise v3/v4/v5 DXVK receiver.
+        route=(audit_m73(host,direct_expected=False) if not direct else
+               {"source":"bounded-m75; subtype deferred to M85"})
         summary=audit_m75(host,expected_direct=direct,expanded=True)
         found=EXECUTED.findall(host)
         if v5:
@@ -171,8 +176,12 @@ def main():
             need(not found,"v5 executed in a control mode")
         before=host.count("M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
         after=host.count("M74_REAL_HOST_POST_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
-        need((before,after)==((4,4) if mode==MODES[1] else (0,0)),
-             mode+" native v4 or v5 real Draw route falsely classified")
+        # M80's altered snapshot builder no longer updates the old M74
+        # texture-in-prefix diagnostic flag. C mode can execute a genuine
+        # v4 Direct receiver with no M74 text marker. M85 makes the exact
+        # typed receipt mandatory; M84's independently bounded M75 remains.
+        need((before,after)==(0,0) if v5 else True,
+             mode+" legacy v4 marker must not credit shader-v5")
         # Real C62/V5 upload receipts are generated only after resource
         # uploads on the loaded x64 DXVK and per-reset lifecycle.
         need("C63_REAL_HOST_PRE_RESET_V5_MULTI_UNLOCK_BATCH_PASS" in host and
