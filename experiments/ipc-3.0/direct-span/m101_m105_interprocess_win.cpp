@@ -206,7 +206,7 @@ int wmain(int argc,wchar_t**argv){
     writer.counters().payloadWritten==224 &&
     writer.counters().payloadRescanBytes==0 &&
     writer.counters().fnvInputBytes==224 &&
-    ctx.uidOracleCalls==6;
+    ctx.uidOracleCalls==7;
   int first=same?invoke(argv[2],name):30;
   int second=first==0?invoke(argv[2],name):31;
   bool pass=capability && generation && bounds && wrap && noLock &&
