@@ -1,0 +1,115 @@
+name: IPC3 S2 M90 independent official261 source reduction truthfulness
+on:
+  push:
+    branches: [research/ipc3-s2-m90-source-reduction]
+    paths:
+      - 'scripts/s2_m90_source_reduction.py'
+      - 'scripts/s2_m90_replay_original_m87.py'
+      - 'scripts/package_s2_m90_source_module.py'
+      - 'tests/test_s2_m90_source_package.py'
+      - 'tests/test_s2_m90_source_reduction.py'
+      - 'tests/ipc-3.0/test_s2_m90_observer_cost.cpp'
+      - 'scripts/s2_m90_observer_cost.py'
+      - 'docs/IPC-3.0-S2-M90-SOURCE-REDUCTION.md'
+      - 'docs/IPC-3.0-S2-M90-MODULE-README.md'
+      - '.github/workflows/ipc-3-s2-m90-source-reduction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ipc3-s2-m90-source-reduction
+  cancel-in-progress: true
+jobs:
+  exact-source-and-offline-elision:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Strict seven-family cumulative and ordered semantic adversarial controls
+        run: |
+          python -m unittest discover -v -s tests -p 'test_s2_m90_source_reduction.py'
+          python -m unittest discover -v -s tests -p 'test_s2_fr3_parser.py'
+          python -m py_compile scripts/s2_m90_source_reduction.py
+          echo S2_M90_OFFLINE_UNKNOWN_VS_PROVEN_ELISION_BARRIERS_PASS
+      - name: Original same-binary FR6 source observation code ON/OFF proof
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 \
+            -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_fr3_live_hooks.cpp \
+            -o /tmp/s2_fr6_source
+          env -u LDB_S2_CLIENT_COUNTERS /tmp/s2_fr6_source off
+          LDB_S2_CLIENT_COUNTERS=0 /tmp/s2_fr6_source off
+          LDB_S2_CLIENT_COUNTERS=1 /tmp/s2_fr6_source on
+          echo S2_M90_FR6_SAME_CODE_DEFAULT_OFF_ON_NO_PSC_MUTATION_PASS
+  observer-perturbation-bounds:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile one identical observer source binary, no synthetic game P99
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 \
+            -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_m90_observer_cost.cpp \
+            -o /tmp/s2_m90_observer
+          python3 scripts/s2_m90_observer_cost.py --exe /tmp/s2_m90_observer \
+            --out /tmp/s2-m90-offline-observer-cost.json
+          test -s /tmp/s2-m90-offline-observer-cost.json
+          echo S2_M90_ORIGINAL_COUNTER_SELF_COST_MEASURED_NO_GAME_CLAIM_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-original-fr6-observer-cpu-only
+          path: /tmp/s2-m90-offline-observer-cost.json
+          if-no-files-found: error
+  self-contained-M87-FR6-offline-module:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build directly importable exact official261 M87 FR6 source analysis module
+        run: |
+          python -m unittest discover -v -s tests -p 'test_s2_m90_source_package.py'
+          python scripts/package_s2_m90_source_module.py --out /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip
+          test -s /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip.sha256
+          echo S2_M90_ONE_PIECE_M_MODULE_SOURCE_ANALYSIS_READY_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-OFFICIAL261-DROP-IN-SOURCE-ANALYSIS
+          path: |
+            /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip
+            /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip.sha256
+          if-no-files-found: error
+  original-m87-actual-x86-source-evidence:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download exact ORIGINAL full green M87 x86->x64 official261 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: M87-S2-FR6-X86-ON-OFF-M85-V345-S3-DXVK261-48954535034
+          run-id: 48954535034
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-m87
+      - name: Source-lock actual FR6 on/off PID, official DXVK DLL SHA, seven-family true log counts
+        run: |
+          python scripts/s2_m90_replay_original_m87.py \
+            --artifact-root source-m87 \
+            --out s2-m90-m87-original-source-accounting.json
+          test -s s2-m90-m87-original-source-accounting.json
+          echo S2_M90_TRUE_M87_ORIGINAL_CLIENT_TEX_SHADER_OBSERVED_NOT_ELIDED_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-ORIGINAL-M87-TRUE-CLIENT-SOURCE-COUNTS
+          path: s2-m90-m87-original-source-accounting.json
+          if-no-files-found: error
