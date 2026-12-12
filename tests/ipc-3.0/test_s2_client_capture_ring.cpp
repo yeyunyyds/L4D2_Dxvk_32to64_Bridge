@@ -34,6 +34,10 @@ void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 void operator delete[](void* p,std::size_t) noexcept {std::free(p);}
 
 using namespace ldb_s2;
+// Keep the default diagnostic allocation bounded for x86 virtual address
+// space. This is a compile-time object, never an allocation per message.
+static_assert(sizeof(CaptureRing<2048>)<=1024*1024,
+              "S2 flight recorder consumes too much x86 VA");
 static void check(bool good,const char* reason) {
   if(!good)throw std::runtime_error(reason);
 }
