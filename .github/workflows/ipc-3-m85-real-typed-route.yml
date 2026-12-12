@@ -1,7 +1,7 @@
 name: IPC3 M85 typed v3/v4/v5 actual Host + S3 DXVK261
 on:
   push:
-    branches: [research/ipc3-m85-typed-draw-provenance]
+    branches: [support/m85-windows]
     paths:
       - 'scripts/prepare_m85_host_native_routes.py'
       - 'experiments/ipc-3.0/core/m85_native_route_version.h'
