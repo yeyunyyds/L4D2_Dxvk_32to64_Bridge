@@ -159,7 +159,7 @@ jobs:
           $env:VK_DRIVER_FILES=$icd
           $env:VK_ICD_FILENAMES=$icd
           $env:PATH=(Join-Path $env:VULKAN_SDK 'runtime\x64')+[IO.Path]::PathSeparator+$env:PATH
-          python ldb/scripts/run_m85_paired_typed_s3.py --client ./c64_game_client32.exe --bridge ./ldb/dist/pscs-native-c53-dxvk-shared-host/bin/dxvk_d3d9.dll --host ./ldb/dist/pscs-native-c53-dxvk-shared-host/bin/.l4d2bridge/L4D2Bridge64.exe --dxvk ./s3-bin/d3d9.dll --config ./ldb/dist/pscs-native-c53-dxvk-shared-host/bin/.l4d2bridge/bridge.conf --m84-build ./ldb/work/ipc-full-build.json --identity ./s3-bin/s3-integrated-identity.json --dll-hash ./s3-bin/s3-integrated-dll-hash.json --out ./m84-real-evidence
+          python ldb/scripts/run_m85_paired_typed_s3.py --client ./c64_game_client32.exe --bridge ./ldb/dist/pscs-native-c53-dxvk-shared-host/bin/dxvk_d3d9.dll --host ./ldb/dist/pscs-native-c53-dxvk-shared-host/bin/.l4d2bridge/L4D2Bridge64.exe --dxvk ./s3-bin/d3d9.dll --config ./ldb/config/bridge.conf --m84-build ./ldb/work/ipc-full-build.json --identity ./s3-bin/s3-integrated-identity.json --dll-hash ./s3-bin/s3-integrated-dll-hash.json --out ./m84-real-evidence
           if ($LASTEXITCODE -ne 0) {throw 'M84 actual S3 Host collector identity/Reset/quiescent result FAILED'}
       - name: Preserve all original actual-process evidence even on failure
         uses: actions/upload-artifact@v4
