@@ -59,7 +59,7 @@ def patch(dxvk:Path,check_only:bool=False,
             raise RuntimeError("S3 composed S1 receiver exact source SHA mismatch")
         if ("C62LockBufferUnlocked" not in old or
             "C62ApplyNativeBufferUploads" not in old or
-            "LdbDxvk" not in old):
+            "C51ApplyNativeResourceDrawBatch" not in old):
             raise RuntimeError("S3 composed expected S1 device v5 and C62 missing")
         # Verify all actual M79 source files, not just the manifest label.
         for name,entry in (m79.get("files") or {}).items():
