@@ -109,3 +109,67 @@ PR #33 actual Client source compiles, FR4 extended checkpoints; PR #31
 GI1 speculative copy path is *parked* due inconsistent Windows CPU
 results. No L4D2 high-pressure FPS/P99 or eliminable packet ratio
 has been measured in any of these experiments.
+
+
+## FR5/FR6 offline safety improvement for M79+ · 2026-12-11
+
+The original FR4 compiled Client printed a full `Logger::info(format_string(...))`
+**inside the original DeviceBridge command mutex**. That makes an otherwise
+read-only observer capable of extending Client command-gate hold time and
+potentially introducing Logger→Bridge lock-order contention. This is an
+*identified source-instrumentation risk*, **not** evidence that the earlier
+M79 AppHangB1 was caused by FR4: M79 did not integrate this instrumented
+Client, and its WER report lacks a hung-thread stack.
+
+**FR5 moves formatting and all diagnostic I/O after the original**
+`++s_cmdUID` → `s_commandOwned=false` → original
+`m_mutex.unlock()` → `++s_cmdCounter` lifecycle. While the
+*original* Device writer mutex is owned, a checkpoint only copies
+a bounded `ExactCounters` snapshot, the queued UID/device and the
+checkpoint reason. No exception path replays a command. A sparse
+`std::optional<ExactCounters>` means the several-hundred-byte snapshot
+is **not zero-initialized on every Draw/command** and is constructed only
+on the first/every 256th queued Present, queued Reset/Destroy or the
+65,536-Setter volume boundary. The real generated
+`util_bridgecommand.cpp` is validated using a fail-closed source-order
+gate in `prepare_s2_fr3_receipt.py` and attested in the matched package.
+
+**FR6 adds the required same-binary runtime OFF/ON mode.** The
+compile-time `LDB_PSCS_S2_READ_ONLY_AUDIT=1` still goes to x86
+Client **only**, never Host; it means *ability to observe*, not that
+observation is enabled. The instrumented x86 Client now latches the
+process environment variable **once**, when first used:
+
+- Absent `LDB_S2_CLIENT_COUNTERS`, or values other than the exact
+  literal `1`: source observer **OFF**, including raw API, existing
+  skip, queued Command and cross-stream published bytes.
+- Exact `LDB_S2_CLIENT_COUNTERS=1`: source observer **ON**, read-only.
+  The flag is latched for the process lifetime; it cannot mutate
+  observation behavior midway through a scene.
+- Both modes use the **same exact x86 Client/Host/DXVK binary hashes**.
+  The only permitted variable in this particular observer A/A is the
+  process environment at game start, and the normal M78 host-route
+  mode must remain identical. A separate, new process is required for
+  each OFF/ON run; a Steam-delegated existing game process is not
+  proof that a new environment was applied.
+- Neither mode changes original D3D9 return, UID, command byte
+  format, PSCS credit/reply, reset logic or Host replay. The OFF
+  mode still contains a tiny `enabled()` branch; it is not equivalent
+  to an uninstrumented original Client. S4 must still estimate
+  timing self-overhead with matched original game frames.
+
+The small Linux source model runs identical binary in four fresh
+processes (absent, `0`, `11`, `1`) and verifies strict default
+OFF versus full seven-family source and four publisher ON counts.
+Actual x86 MSVC package receipt additionally requires
+`client_log_outside_writer_lock=true` and
+`client_counters_runtime_opt_in=LDB_S2_CLIENT_COUNTERS=1`.
+**Never claim FR5/FR6 native compiler green based only on the prior
+FR4 compile**; use the new run/commit SHA and verify all three roles.
+
+The official central DXVK baseline has since changed to **official
+2.6.1** for future M/S1 work. This S2 Client-source observer is
+backend-agnostic but its *standalone historical matched package*
+is NOT a license to mix older Host/DXVK binaries with M79 or a new
+2.6.1 build. M alone owns building a complete same-source,
+same-session package. No new L4D2 game run requested for this S2 fix.
