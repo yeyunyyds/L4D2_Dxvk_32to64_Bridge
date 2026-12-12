@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <algorithm>
+#include <array>
 #include <d3d9.h>
 #include <d3dcompiler.h>
 #include <cstdint>
@@ -144,7 +146,7 @@ template<typename Mutate> bool changeRecord(std::vector<uint8_t>& bytes,Mutate m
   }
   return changed;
 }
-void run(HMODULE module) {
+void run(HMODULE module,bool costMode) {
   const auto query=reinterpret_cast<ldb_s1v5::QueryV5>(
       GetProcAddress(module,"LdbDxvkQueryShaderTextureDrawBatchV5"));
   require(query!=nullptr,"S1 real DXVK v5 export missing");
@@ -343,6 +345,143 @@ void run(HMODULE module) {
           wrongKind,5,results,16,&rejected);
       require(bad==ldb_s1v5::Status::Unsupported && rejected==0,
               "S1 wrong-kind texture did not fail complete preflight");
+      if(costMode && cycle==0) {
+        // Isolated Host-local execution cost only. This is not PSCS Client
+        // transmission, real game FPS, native x86 DXVK or presented frames.
+        // Compare EXACTLY 14 commands per Draw and identical shader/texture
+        // inputs. Grouped v5 uses 8*14=112 records, below the 128 hard cap.
+        constexpr uint32_t DrawCount=128;
+        constexpr uint32_t GroupSize=8;
+        constexpr uint32_t GroupRecords=GroupSize*NativeCount;
+        std::vector<std::vector<uint8_t>> grouped;
+        grouped.reserve(DrawCount/GroupSize);
+        for(uint32_t group=0;group<DrawCount/GroupSize;++group) {
+          std::vector<uint8_t> packet;
+          for(uint32_t local=0;local<GroupSize;++local) {
+            const size_t begin=packet.size();
+            packet.insert(packet.end(),native.begin(),native.end());
+            size_t pos=begin;
+            uint32_t record=0;
+            while(pos<packet.size()) {
+              ldb_s1v5::Record h{};
+              std::memcpy(&h,packet.data()+pos,sizeof(h));
+              h.uid=40000+group*GroupRecords+local*NativeCount+record++;
+              std::memcpy(packet.data()+pos,&h,sizeof(h));
+              pos+=sizeof(h)+h.bytes;
+            }
+            require(record==NativeCount,"S1 grouped packet record drift");
+          }
+          grouped.emplace_back(std::move(packet));
+        }
+        LARGE_INTEGER freq{};
+        require(QueryPerformanceFrequency(&freq)!=0 && freq.QuadPart>0,
+                "S1 QPC frequency unavailable");
+        const auto tick=[]() {
+          LARGE_INTEGER t{};
+          QueryPerformanceCounter(&t);
+          return t.QuadPart;
+        };
+        auto elapsed=[&](LONGLONG start,LONGLONG finish) {
+          return 1.0e6*static_cast<double>(finish-start)/
+            static_cast<double>(freq.QuadPart);
+        };
+        const char* labels[]{"scalar14","native14","native112"};
+        std::array<std::vector<double>,3> submissionSamples;
+        std::array<std::vector<double>,3> completeSamples;
+        std::array<ldb_s1v5::PerRecordResult,128> batchResults{};
+        auto ordinary=[&]() {
+          check(d->SetRenderState(D3DRS_ZENABLE,FALSE),"S1 cost Z");
+          check(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"S1 cost cull");
+          check(d->SetRenderState(D3DRS_LIGHTING,FALSE),"S1 cost light");
+          check(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),
+                "S1 cost min");
+          check(d->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_POINT),
+                "S1 cost mag");
+          check(d->SetTexture(0,nullptr),"S1 cost texture null");
+          check(d->SetTexture(0,texture.p),"S1 cost texture nonnull");
+          check(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),"S1 cost stream");
+          check(d->SetIndices(ib.p),"S1 cost index");
+          check(d->SetVertexShader(vs.p),"S1 cost VS");
+          check(d->SetPixelShader(ps.p),"S1 cost PS");
+          check(d->SetVertexShaderConstantF(5,shift,1),"S1 cost VS c5");
+          check(d->SetPixelShaderConstantF(2,tint,1),"S1 cost PS c2");
+          check(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+                "S1 cost Draw");
+        };
+        for(int pair=-1;pair<6;++pair) {
+          for(int ordinal=0;ordinal<3;++ordinal) {
+            const int mode=(pair%2==0)?ordinal:2-ordinal;
+            // BeginScene/EndScene/Clear and readback are equal operations,
+            // excluded from submit_us but INCLUDED in complete_us.
+            check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+                  "S1 cost clear");
+            const auto totalStart=tick();
+            check(d->BeginScene(),"S1 cost BeginScene");
+            const auto submitStart=tick();
+            if(mode==0) {
+              for(unsigned draw=0;draw<DrawCount;++draw)ordinary();
+            }else if(mode==1) {
+              for(unsigned draw=0;draw<DrawCount;++draw) {
+                uint32_t count=0;
+                auto outcome=receiver->submit(d.p,Obj,native.data(),
+                    static_cast<uint32_t>(native.size()),NativeCount,
+                    refs,5,batchResults.data(),128,&count);
+                require(outcome==ldb_s1v5::Status::Ok && count==NativeCount,
+                        "S1 cost single native batch failure");
+                for(uint32_t n=0;n<count;++n)
+                  require(SUCCEEDED(static_cast<HRESULT>(
+                       batchResults[n].hresult)),"S1 cost batch HRESULT failure");
+              }
+            }else {
+              for(auto& packet:grouped) {
+                uint32_t count=0;
+                auto outcome=receiver->submit(d.p,Obj,packet.data(),
+                    static_cast<uint32_t>(packet.size()),GroupRecords,
+                    refs,5,batchResults.data(),128,&count);
+                require(outcome==ldb_s1v5::Status::Ok && count==GroupRecords,
+                        "S1 cost 8-Draw native group failure");
+                for(uint32_t n=0;n<count;++n)
+                  require(SUCCEEDED(static_cast<HRESULT>(
+                       batchResults[n].hresult)),"S1 cost group HRESULT failure");
+              }
+            }
+            const auto submitEnd=tick();
+            check(d->EndScene(),"S1 cost EndScene");
+            const auto currentPixels=pixels(d.p,rt.p,sys.p);
+            const auto completeEnd=tick();
+            require(currentPixels==baseline,
+                    "S1 local cost modes must produce identical full-frame pixels");
+            if(pair>=0) {
+              const double submitUs=elapsed(submitStart,submitEnd);
+              const double completeUs=elapsed(totalStart,completeEnd);
+              submissionSamples[mode].push_back(submitUs);
+              completeSamples[mode].push_back(completeUs);
+              std::printf("S1_LOCAL_DXVK_COST_SAMPLE mode=%s pair=%d "
+                 "draws=%u submit_us=%.2f complete_us=%.2f "
+                 "scope=x64_local_only\\n",
+                 labels[mode],pair,DrawCount,submitUs,completeUs);
+            }
+          }
+        }
+        auto median=[](std::vector<double> values) {
+          require(!values.empty(),"S1 benchmark sample missing");
+          std::sort(values.begin(),values.end());
+          const size_t size=values.size();
+          return size%2?values[size/2]:
+             (values[size/2-1]+values[size/2])*0.5;
+        };
+        std::printf("S1_LOCAL_DXVK_COST_MEDIANS "
+          "samples=6 draws_per_sample=%u "
+          "scalar_submit_us=%.2f native14_submit_us=%.2f "
+          "native112_submit_us=%.2f "
+          "scalar_complete_us=%.2f native14_complete_us=%.2f "
+          "native112_complete_us=%.2f "
+          "scope=x64_only_no_game_fps_no_ipc\\n",
+          DrawCount,median(submissionSamples[0]),
+          median(submissionSamples[1]),median(submissionSamples[2]),
+          median(completeSamples[0]),median(completeSamples[1]),
+          median(completeSamples[2]));
+      }
       check(d->SetTexture(0,nullptr),"S1 combo unbind texture before release");
       check(d->SetVertexShader(nullptr),"S1 combo unbind VS before release");
       check(d->SetPixelShader(nullptr),"S1 combo unbind PS before release");
@@ -372,11 +511,12 @@ int wmain(int argc,wchar_t** argv){
   SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
   setvbuf(stdout,nullptr,_IONBF,0);
   try{
-    require(argc==2,"S1 exact custom x64 DXVK DLL path required");
+    require(argc==2 || (argc==3 && lstrcmpW(argv[2],L"--local-cost")==0),
+      "S1 expects exact custom x64 DXVK DLL and optional --local-cost");
     HMODULE module=LoadLibraryExW(argv[1],nullptr,
        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     require(module!=nullptr,"S1 actual DXVK DLL could not load");
-    run(module);
+    run(module,argc==3);
     FreeLibrary(module);
     return 0;
   }catch(const std::exception& e){
