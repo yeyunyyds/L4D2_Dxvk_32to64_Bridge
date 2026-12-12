@@ -98,7 +98,7 @@ class GenuineM90Audit(unittest.TestCase):
         mutated=self.m90_nested({
             "M90-FULL-PAYLOAD.json":tamper_json(
                 lambda x:x.__setitem__("accepted_source_commit","0"*40))})
-        with self.assertRaisesRegex(s4.InvalidM90,"external vs internal|original|payload"):
+        with self.assertRaisesRegex(s4.InvalidM90,"checksum mismatch"):
             s4.audit_ci(mutated,self.m88)
 
     def test_M90_c_profile_debug_on_fail_closed(self):
@@ -106,7 +106,7 @@ class GenuineM90Audit(unittest.TestCase):
             "measurement/configs/C.conf":
             lambda b:b.replace(b"experimental.m85RouteAudit = False",
                                b"experimental.m85RouteAudit = True")})
-        with self.assertRaisesRegex(s4.InvalidM90,"payload SHA"):
+        with self.assertRaisesRegex(s4.InvalidM90,"checksum mismatch"):
             s4.audit_ci(mutated,self.m88)
 
     def test_M88_original_host_genuine_M74_marker_resurrection_rejected(self):
