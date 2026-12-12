@@ -58,7 +58,7 @@ def preflight(f:dict[str,Path])->dict:
 
 def main():
     p=argparse.ArgumentParser()
-    for field in ("client","bridge","host","dxvk","config","build-info",
+    for field in ("client","bridge","host","dxvk","config",
                   "identity","dll-hash","m84-build","out"):
         p.add_argument("--"+field,required=True,type=Path)
     a=p.parse_args()
