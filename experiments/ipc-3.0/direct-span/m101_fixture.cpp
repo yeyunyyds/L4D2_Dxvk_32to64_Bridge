@@ -2,6 +2,9 @@
 // M101 cross-architecture native fixture: compile using MSVC x86 AND x64.
 // argv[1] = M100 golden hex file. No game binary is modified.
 #include "m101_direct_writer.h"
+#ifdef _WIN32
+#include "m101_win32_pscs_adapter.h"
+#endif
 #include <array>
 #include <vector>
 #include <fstream>
@@ -70,6 +73,21 @@ int main(int argc,char** argv) {
     BindVB invalid=vb;invalid.resource.deviceEpoch=3;
     require(!wrong.append(Opcode::BindVB,500,&invalid,sizeof(invalid)),"wrong epoch rejected");
     require(wrong.cancel([](const Grant&){return true;}),"wrong epoch cancel");
+#ifdef _WIN32
+    // Real Win32 Interlocked state transition, using a stand-in slot from the
+    // existing-allocator interface. This is not a real cross-process lease.
+    alignas(8) SlotDescriptor desc{};
+    desc.state=uint32_t(SlotState::Reserved);desc.leaseGeneration=7;
+    desc.offset=0;desc.capacityBytes=4096;desc.ownerBlockSequence=42;
+    ExistingPscsLease lease{shared.data(),shared.size(),&desc,7,0,4096,42};
+    require(ownsReservedLease(lease),"reserved CAS ownership");
+    require(publishReserved(lease,total),"publish CAS");
+    require(desc.committedBytes==304 && desc.state==uint32_t(SlotState::Published),"published state");
+    require(!publishReserved(lease,total),"duplicate publication rejected");
+    desc.state=uint32_t(SlotState::Reserved);
+    require(cancelReserved(lease),"reserved cancellation CAS");
+    require(desc.state==uint32_t(SlotState::Free),"credit returned");
+#endif
     std::cout<<"M101_GOLDEN_304_PASS; x86/x64 native; publishes=1; "
              <<"source_payload_copies=128; fnv_reads=224; rescans=0\n";
     return 0;
