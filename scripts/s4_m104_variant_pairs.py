@@ -202,14 +202,18 @@ def audit(document):
         phase=record["phase"]
         isolated=PHASES[phase]["isolated"]
         if isolated!="none":
-            xa=a["identity"];xb=b["identity"]
+            # ORDER-BALANCED AB/BA: orient by control vs candidate, never by
+            # launch position 1/2 (reversed trials are a first-class case).
+            control=next(r for r in (a,b) if r["mode"]==PHASES[phase]["control"])
+            candidate=next(r for r in (a,b) if r["mode"]==PHASES[phase]["candidate"])
+            xa=control["identity"];xb=candidate["identity"]
             # Same PE set must contain both toggle paths: never swap bits in place
             # or smuggle an alternative client/Host/DXVK renderer into one-variable.
             check(all(xa[field]==xb[field] for field in ("client","host","dxvk",
                                                         "registry")),
                   "one-variable experiment must use identical actual PE/source hashes")
             keys=("writer_enabled","registry_enabled","internal_receiver_enabled")
-            before=a.get("toggles");after=b.get("toggles")
+            before=control.get("toggles");after=candidate.get("toggles")
             check(type(before) is dict and type(after) is dict and
                   set(before)==set(after)==set(keys) and
                   all(type(before[k]) is bool and type(after[k]) is bool for k in keys),
