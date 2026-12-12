@@ -1,3 +1,7 @@
+> **最新正式发布：LDB v1.3.8（C19 PSCS Native）**  
+> [下载 v1.3.8 正式版](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.8) · [本版更新说明](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/v1.3.8/docs/RELEASE-V1.3.8.md) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/new/choose)  
+> 正式 v1.3.8 源码与构建记录请以 `v1.3.8` 标签为准。当前 `main` 分支的源码基线仍为 v1.3.7，尚未合并 Native 发行分支；下载请使用正式 Release。
+
 # LDB v1.3.7
 
 本版新增默认关闭的 IPC 回复延长等待选项，并让 L4N 菜单和插件元数据使用构建版本。
