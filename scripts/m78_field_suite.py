@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 from m75_host_attest import parse_raw_log
@@ -231,13 +232,24 @@ def ingest(root, run_id, mode, host_log, presentmon_csv,
     demand((actual_direct == 0) if mode == "A" else (actual_direct > 0),
            "actual Host Direct/Scalar contradicts requested mode")
     demand(host["host_pid"] != game_pid, "Host and x86 game PID identical")
-    for name, source in incoming:
-        shutil.copyfile(source, out / name)
-    original_csv = out / "presentmon-original.csv"
-    converted = out / "displayed-frames.csv"
-    provenance = out / "presentmon-provenance.json"
-    source_report = convert(original_csv, out / "scene-boundaries.json",
-                            converted, provenance, game_pid, swapchain=swapchain)
+    # Convert from a private staging directory; when raw CSV/scene clocks are
+    # invalid, preserve the user's originals and allow corrected re-ingestion.
+    # Never leave half-converted evidence that blocks the same game session.
+    with tempfile.TemporaryDirectory(prefix="_m78_ingest_", dir=out) as directory:
+        stage = Path(directory)
+        for name, source in incoming:
+            shutil.copyfile(source, stage / name)
+        source_report = convert(stage / "presentmon-original.csv",
+                                stage / "scene-boundaries.json",
+                                stage / "displayed-frames.csv",
+                                stage / "presentmon-provenance.json",
+                                game_pid, swapchain=swapchain)
+        staged_names = [name for name, _ in incoming] + [
+            "displayed-frames.csv", "presentmon-provenance.json"]
+        demand(all(not (out / name).exists() for name in staged_names),
+               "refuse to overwrite existing original or derived evidence")
+        for name in staged_names:
+            os.replace(stage / name, out / name)
     evidence = {
         "schema": "ldb.m78.capture.v1",
         "mode": mode,
