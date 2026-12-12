@@ -1,7 +1,7 @@
 name: IPC3 S1 official DXVK 2.6.1 real v3-v5 full-pixel parity
 on:
   push:
-    branches: [research/ipc3-s1-dxvk261-port]
+    branches: [research/ipc3-s1-mt-device-cost]
     paths:
       - 'scripts/s1_261_*.py'
       - 'scripts/s1_verify_official_dxvk261.py'
@@ -167,6 +167,21 @@ jobs:
           if ($churnExit -ne 0) { throw 'S1 independently matched per-Draw texture and VS/PS churn real DXVK pixel/cost run failed' }
           python ldb/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-churn-cost.log --output s1-real-dxvk-churn-cost.json --workload churn
           if ($LASTEXITCODE -ne 0) { throw 'S1 strict churn/static disjoint ABBA receipt failed' }
+          # The original SWVP-only receipts above are retained. These two
+          # NEW tests differ only in D3DCREATE_MULTITHREADED at CreateDevice;
+          # they run against exactly the same source-locked d3d9.dll.
+          $mtOutput = & ./s1_v5_texture_shader.exe $dll.FullName --local-cost-mt 2>&1
+          $mtExit = $LASTEXITCODE
+          $mtOutput | Tee-Object -FilePath s1-real-dxvk-mt-static.log
+          if ($mtExit -ne 0) { throw 'S1 MT static-mode full pixel or CPU probe failed' }
+          python ldb/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-mt-static.log --output s1-real-dxvk-mt-static.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 MT static reviewer failed' }
+          $mtChurnOutput = & ./s1_v5_texture_shader.exe $dll.FullName --local-cost-churn-mt 2>&1
+          $mtChurnExit = $LASTEXITCODE
+          $mtChurnOutput | Tee-Object -FilePath s1-real-dxvk-mt-churn.log
+          if ($mtChurnExit -ne 0) { throw 'S1 MT churn-mode full pixel or CPU probe failed' }
+          python ldb/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-mt-churn.log --output s1-real-dxvk-mt-churn.json --workload churn
+          if ($LASTEXITCODE -ne 0) { throw 'S1 MT churn reviewer failed' }
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -176,5 +191,7 @@ jobs:
             s1-*.json
             s1-real-dxvk-local-cost.log
             s1-real-dxvk-churn-cost.log
+            s1-real-dxvk-mt-static.log
+            s1-real-dxvk-mt-churn.log
             dxvk-s1/build-s1/meson-logs/
           if-no-files-found: warn
