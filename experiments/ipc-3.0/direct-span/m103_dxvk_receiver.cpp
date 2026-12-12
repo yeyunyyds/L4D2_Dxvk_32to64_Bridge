@@ -8,6 +8,12 @@
 #include <limits>
 #include <windows.h>
 
+#if defined(_MSC_VER)
+// D3D9 headers declare the VB, IB and texture IIDs. Link their SDK
+// definitions into this DLL without linking the system D3D9 runtime.
+#pragma comment(lib, "dxguid.lib")
+#endif
+
 namespace {
 using namespace ldb_m100;
 using namespace ldb_s1m103;

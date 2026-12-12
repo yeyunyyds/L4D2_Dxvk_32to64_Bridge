@@ -178,6 +178,8 @@ jobs:
           $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
           $dll = Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'S1 built DLL absent' }
+          $sha = (Get-FileHash -Algorithm SHA256 $dll.FullName).Hash.ToLowerInvariant()
+          Write-Host "S1_M103_DXVK261_DLL_SHA256 $sha"
           & ./m100_native_fixture.exe m100-native-golden.bin
           if ($LASTEXITCODE -ne 0) { throw 'M100 exact native golden generator failed' }
           $golden=(Get-FileHash -Algorithm SHA256 m100-native-golden.bin).Hash.ToLowerInvariant()
@@ -222,6 +224,17 @@ jobs:
           if ($churnExit -ne 0) { throw 'S1 independently matched per-Draw texture and VS/PS churn real DXVK pixel/cost run failed' }
           python ldb-s1/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-churn-cost.log --output s1-real-dxvk-churn-cost.json --workload churn
           if ($LASTEXITCODE -ne 0) { throw 'S1 strict churn/static disjoint ABBA receipt failed' }
+          if ((Get-FileHash -Algorithm SHA256 $dll.FullName).Hash.ToLowerInvariant() -ne $sha) {
+            throw 'M103 DXVK DLL changed during acceptance'
+          }
+          [ordered]@{
+            source_commit = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            dxvk_dll_sha256 = $sha
+            golden_sha256 = $golden
+            source_receipt_sha256 = (Get-FileHash -Algorithm SHA256 s1-m103-source.json).Hash.ToLowerInvariant()
+            gameplay_validated = $false
+          } | ConvertTo-Json | Set-Content -Encoding utf8 s1-m103-tested.json
           Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
       - uses: actions/upload-artifact@v4
         if: always()
