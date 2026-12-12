@@ -38,7 +38,7 @@ def insist(ok,why):
 def sha(x):return hashlib.sha256(x).hexdigest()
 def canonical(x):return x.replace(b"\r\n",b"\n")
 def jsonbytes(x):return (json.dumps(x,sort_keys=True,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
-def valid_hash(x):return isinstance(x,str) and len(x)==64 and set(x)<set("0123456789abcdef")
+def valid_hash(x):return isinstance(x,str) and len(x)==64 and set(x)<=set("0123456789abcdef")
 def int_ge(x,low=0):return type(x) is int and x>=low
 def finite_nonnegative(x):
     return type(x) in (float,int) and math.isfinite(x) and x>=0
@@ -78,7 +78,7 @@ def verify_m100(root):
                "golden M100 record opcode/UID/order or payload size changed")
         pos+=16+size
     insist(pos==304 and
-           int.from_bytes(golden[80:84],"little")==1,
+           struct.unpack_from("<H",golden,80)[0]==1,
            "golden wrong leading BindVB or byte length")
     return {
         "m100_source_commit":M100_SHA,"m100_contract_header_sha256":HEADER_SHA,
