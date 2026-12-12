@@ -11,7 +11,7 @@ PAT=re.compile(
     r"^S1_V4_COST workload=(static|churn) pair=(-?\d+) "
     r"mode=(scalar10|v4direct10|v4direct80) draw=(\d+) "
     r"records=(\d+) batches=(\d+) refs=(\d+) "
-    r"submit_us=([\d.]+) wall_us=([\d.]+) pixel_equal=(\d+)$")
+    r"thread_cpu_us=([\d.]+) submit_us=([\d.]+) wall_us=([\d.]+) pixel_equal=(\d+)$")
 
 def review(raw):
     groups={}
