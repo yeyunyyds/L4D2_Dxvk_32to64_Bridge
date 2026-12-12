@@ -44,6 +44,7 @@ python scripts/s2_m90_source_reduction.py --fr6-log genuine-client.log \
 `generic_queued`、`confirmed_source_elided` 等。
 注意：Source 只验证了 VSFloat 两处真实提前跳过，**不能把其他相等值当作原来就被过滤**；
 `confirmed_source_elided` 就是**已经存在的** Client 不排队，不是潜在收益。
+`physically_published_records_for_family=null`：FR6 只统计**所有 Client PSCS block 总量**，不能归到每个 Setter 家族。
 `generic_queued` 仅是原始 DeviceBridge Generic `finish()` 成功，
 **不是** Host 执行或 PSCS block 对应家族的物理发送；M74 Native Texture
 可能绕过这个 Hook。原始 PSCS bytes/blocks 反映**整个** Client 各 Writer，
