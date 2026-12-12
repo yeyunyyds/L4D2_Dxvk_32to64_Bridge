@@ -121,5 +121,7 @@ source ZIPs and adversarial byte edits (not synthetic FPS).
 re-downloads the authentic source/package artifacts, no
 graphics rebuild or gameplay launch.
 
+**S4 original-artifact re-audit CI accepted:** [#48939617444](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48939617444) SUCCESS. Both real GitHub artifact archives were re-downloaded and their unchanged original files audited. 15 tests (one original acceptance and fourteen altered-content controls) passed; result artifact #16601508955 contains s4-m79-real-raw-source-and-payload-audit.json. Its original flags distinguish verified binary hash subset = true from full package integrity = false. No custom DXVK rebuild or game execution occurred in S4.
+
 **No actual game P99, long-frame rate, freeze-free reliability or
 stable-release permission has been obtained by this review.**
