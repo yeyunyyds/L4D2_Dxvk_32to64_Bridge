@@ -145,6 +145,14 @@ def main():
     return m_current && m_readExternal &&
        static_cast<uint16_t>(m_header.command)==0xfffe;
   }
+  uint64_t m105ReaderQueueSequence() const {
+    return m105Ready()?uint64_t(m_sequence):UINT64_MAX;
+  }
+  uint64_t m105ReaderLeaseId() const {
+    return m105Ready()?ldb_m105_provenance::originalLeaseId(
+      m_readLease.slot,m_readLease.generation):0;
+  }
+  void m105RejectOriginal() { fault(); }
   bool m105BorrowOriginal(uint64_t session,uint32_t stream,uint32_t epoch,
       uint64_t lease,uint64_t block,
       ldb_m105_provenance::Borrowed& view) {
