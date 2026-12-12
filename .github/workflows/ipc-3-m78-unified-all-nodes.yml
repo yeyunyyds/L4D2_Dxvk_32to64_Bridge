@@ -41,6 +41,8 @@ on:
       - 'scripts/compare_c70_real_host_cost.py'
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - '.github/workflows/ipc-3-m78-steam-bridgeconf-real.yml'
+  pull_request:
+    branches: [research/ipc3-m78-unified-all-nodes]
   workflow_dispatch:
     inputs:
       c70_three_rounds:
