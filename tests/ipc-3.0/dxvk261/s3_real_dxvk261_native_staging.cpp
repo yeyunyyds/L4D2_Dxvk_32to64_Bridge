@@ -12,7 +12,8 @@
 #include <array>
 #include <stdexcept>
 #include <vector>
-#include "s3_dxvk261_global_staging.h"\n#include "s3_dxvk261_per_draw_up.h"
+#include "s3_dxvk261_global_staging.h"
+#include "s3_dxvk261_per_draw_up.h"
 
 namespace {
 template<class T> struct Com {
