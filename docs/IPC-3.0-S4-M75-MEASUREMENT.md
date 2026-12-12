@@ -79,6 +79,17 @@ The input manifest is JSON with these properties:
 Each run receipt requires:
 - id, pair (e.g. p1,p2,p3,p4,p5), position (1,2), variant (A,B);
 - purpose = treatment, calibration or noise; observer_mode = summary or off;
+- For a PresentMon source, provide presentmon_raw_csv and
+  presentmon_provenance paths relative to this manifest, in addition to
+  the standardized samples_csv. scripts/m75_presentmon_import.py generates
+  the latter two artifacts from the *actual original* PresentMon CSV,
+  using DisplayedTime or MsBetweenDisplayChange only; it NEVER infers
+  displayed frame durations from MsBetweenPresents or FrameTime.
+  The reviewer independently reopens both original and converted files,
+  verifies both SHA256 digests and actual Client PID, and checks
+  recorded drops, ETW event-loss status and source screen-time metric.
+  No original display-tracked source means insufficient_evidence, not a
+  candidate performance verdict. See docs/IPC-3.0-S4-PRESENTMON-CAPTURE-INGEST.md.
 - capture_tool, collector_version and capture_source = presented_frame if
   the collector measures ACTUALLY DISPLAYED frames, otherwise present_api
   which cannot support gameplay conclusions;
@@ -142,7 +153,8 @@ observer_mode=summary in both.
   Additional GPU timing, input latency and x86 VA regression remain M's
   own integration acceptance responsibility; this checker does not certify
   them without matched data.
-- Missing presented-frame provenance, insufficient duration, observer drift,
+- Missing original display CSV and SHA-bound importer receipt, unknown ETW
+  lost-event status, insufficient duration, observer drift,
   sample loss or missing A/A noise returns insufficient_evidence. Contradictory
   identities, counter accounting, Reset or graphics/config hashes fail closed.
 
@@ -190,3 +202,19 @@ The M75 CI validates 12 displayed-frame/adjudicator cases and 12 distinct
 clock-domain/interval/UID/Reset cases, all using synthetic rejection
 fixtures. Both tools wait for real, provenance-backed input from M; no
 unmeasured stage cost is inferred or labelled zero.
+
+
+## New genuine source/package closure (2026-12-11)
+
+M77 original real seven-mode Host fixture and matched game candidate
+CI #48909229849 succeeded. S4 independently re-audited TWO original
+artifacts (IDs 16587667633 and 16587392925), same build SHA/source,
+actual x86/x64 PE architectures, custom DXVK exports, Host route/Reset/UID
+and C66 original readback proof; S4 independent CI #48911729200 SUCCESS.
+No actual game P99 or FPS is inferred from these synthetic fixtures.
+
+S4's separate original PresentMon display-time importer and revised M75
+adjudicator passed Windows/Linux source CI #48912170406 and combined M75
+unit CI #48912199289, respectively. The real M77 package from
+#48909229849 bundles an older reviewer snapshot and does **not** contain
+this new importer: M must explicitly source-lock it in a later package.
