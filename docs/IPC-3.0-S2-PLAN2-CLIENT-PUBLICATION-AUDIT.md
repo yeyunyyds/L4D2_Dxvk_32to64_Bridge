@@ -190,3 +190,32 @@ Do not claim game FPS improvement, a successful low-overhead observer
 integration or a verified suppressible command rate. M must own any
 real Client hook; S4 must measure the observer's own CPU and drop rate
 and reject a configuration that perturbs existing Direct/Scalar routing.
+
+### FR1 two-stage opt-in for the first game capture
+
+Prefer this division over turning on full C49 overlap observation for the
+first high-pressure gameplay measurement:
+
+1. **Exact-counts-only build:** `CaptureRing<2,false>`. The compiler
+   eliminates all diagnostic event writes; only publisher-owned, bounded
+   `ExactCounters` are updated at true source publication, real IPC block
+   commit, observed reply or measured wait. `exactSnapshot()` requires
+   the original writer mutex or a quiescent publisher. There is no new
+   queue thread, per-command dynamic allocation or consumer C49 map. The
+   `detailEnabled=false` flag means zero dropped events is **not** proof
+   that any detailed events were collected.
+2. **Targeted full-trace build:** `CaptureRing<2048,true>` in a
+   fixed-lifetime object. An optional independent reader can replay ordered
+   events through C49 and texture windows. Backlog, high-water and drops
+   are checked; if detail loss is nonzero, the entire affected opportunity
+   inference is **invalid** even though exact per-command/byte totals
+   remain valid. The returned bool from `record()` is **telemetry
+   acceptance only**; it must never control a real Client message.
+
+Use independently identified full-frame and source-mode flags. Do not
+infer actual frame number from Present nor physical IPC byte volume from
+a logical record payload. The *first* M/S4 foreground scene should use
+counts-only with identical command routing; enable complete detail only
+after this overhead has been measured and found acceptable. It is
+legitimate to stop at accurate raw/after-dedup/physical totals if detailed
+tracking is too expensive.
