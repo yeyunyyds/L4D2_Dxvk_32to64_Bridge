@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s2-m90-source-reduction]
     paths:
       - 'scripts/s2_m90_source_reduction.py'
+      - 'scripts/package_s2_m90_source_module.py'
+      - 'tests/test_s2_m90_source_package.py'
       - 'tests/test_s2_m90_source_reduction.py'
       - 'tests/ipc-3.0/test_s2_m90_observer_cost.cpp'
       - 'scripts/s2_m90_observer_cost.py'
@@ -59,4 +61,25 @@ jobs:
         with:
           name: S2-M90-original-fr6-observer-cpu-only
           path: /tmp/s2-m90-offline-observer-cost.json
+          if-no-files-found: error
+  self-contained-M87-FR6-offline-module:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build directly importable exact official261 M87 FR6 source analysis module
+        run: |
+          python -m unittest discover -v -s tests -p 'test_s2_m90_source_package.py'
+          python scripts/package_s2_m90_source_module.py --out /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip
+          test -s /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip.sha256
+          echo S2_M90_ONE_PIECE_M_MODULE_SOURCE_ANALYSIS_READY_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-OFFICIAL261-DROP-IN-SOURCE-ANALYSIS
+          path: |
+            /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip
+            /tmp/S2-M90-OFFICIAL261-FR6-SOURCE-ANALYSIS-READY.zip.sha256
           if-no-files-found: error
