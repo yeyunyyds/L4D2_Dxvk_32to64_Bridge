@@ -30,6 +30,28 @@ class S2FR3ParserTests(unittest.TestCase):
         self.assertIsNone(a["source_op"]["vsF"]["safeToSuppress"])
         self.assertEqual(a["provenance_status"],"unattested")
 
+    def test_m78_paired_compiler_receipt_is_not_actual_game_session_attestation(self):
+        paired={
+          "variant":"pscs-native-c53-dxvk-shared-host",
+          "m78_s2_fr3_compiled_flag":"LDB_PSCS_S2_READ_ONLY_AUDIT=1",
+          "m78_s2_fr3_x86_client_only":True,
+          "m78_s2_fr3_read_only":True,
+          "gameplay_validated":False,
+          "build_id":"m78-experimental-combined"
+        }
+        report=module.analyze(sample(),paired)
+        self.assertEqual(
+            report["provenance_status"],
+            "paired-M78-source-receipt-present-compiler-and-session-unmatched")
+        self.assertIsNone(report["game_fps"])
+        for key,value in (("variant","release"),
+                          ("m78_s2_fr3_x86_client_only",False),
+                          ("m78_s2_fr3_compiled_flag","anything"),
+                          ("gameplay_validated",True)):
+            bad=dict(paired);bad[key]=value
+            with self.subTest(field=key),self.assertRaises(ValueError):
+                module.analyze(sample(),bad)
+
     def test_single_sample_delta_unknown(self):
         a=module.analyze(sample())
         self.assertIsNone(a["delta_between_first_and_last"])
