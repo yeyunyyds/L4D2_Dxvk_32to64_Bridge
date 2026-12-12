@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """M80 original x86 Client -> ordered PSCS Native inline float4 constants.
 
-Runs AFTER M78 S2/S3 source overlays and BEFORE prepare_pscs_native_build.
+Runs AFTER M78 config overlay and BEFORE S2/S3 source readouts and build.
 Only opt-in LDB_M80_SHADER_V5=1; old F/I/B and >14 float4 remain generic.
 """
 import hashlib

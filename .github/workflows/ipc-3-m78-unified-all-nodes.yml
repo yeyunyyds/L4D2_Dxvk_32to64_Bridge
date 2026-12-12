@@ -1,8 +1,14 @@
-name: IPC3 M79 OOM guard and S1-S4 unified game capture
+name: IPC3 M80 actual shader constants Native v5 Host through DXVK
 on:
   push:
-    branches: [research/ipc3-m79-oom-recovery-field]
+    branches: [research/ipc3-m80-s1-v5-live-host]
     paths:
+      - 'scripts/prepare_m80_s1_native_wire.py'
+      - 'scripts/prepare_m80_s1_host_v5.py'
+      - 'experiments/ipc-3.0/core/m80_native_shader_wire.h'
+      - 'experiments/ipc-3.0/dxvk-direct/m80_host_shader_snapshot.h'
+      - 'tests/ipc-3.0/test_m80_native_shader_wire.cpp'
+      - '.github/workflows/ipc-3-m78-unified-all-nodes.yml'
       - 'scripts/prepare_m79_dxvk_oom_guard.py'
       - 'scripts/m79_collect_field.py'
       - 'tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp'
@@ -42,7 +48,7 @@ on:
       - 'experiments/ipc-3.0/dxvk-direct/c65_discard_patch_coalescer.h'
       - '.github/workflows/ipc-3-m78-steam-bridgeconf-real.yml'
   pull_request:
-    branches: [research/ipc3-m78-unified-all-nodes]
+    branches: [research/ipc3-m79-oom-recovery-field]
   workflow_dispatch:
     inputs:
       c70_three_rounds:
@@ -293,6 +299,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'C68 source-locked x64 Host mutable-owned-arena overlay failed' }
           python ldb/scripts/prepare_m78_conf_profiles.py
           if ($LASTEXITCODE -ne 0) { throw 'M78 real Client/Host bridge.conf A/B/C overlay or source hash drift' }
+          python ldb/scripts/prepare_m80_s1_native_wire.py
+          if ($LASTEXITCODE -ne 0) { throw 'M80 real native variable-length Float4 client wire + scalar fallback source identity failed' }
+          python ldb/scripts/prepare_m80_s1_host_v5.py
+          if ($LASTEXITCODE -ne 0) { throw 'M80 genuine x64 Host V5 resource-ID snapshot and receiver route source identity failed' }
           python ldb/scripts/prepare_s2_fr3_real_client.py
           if ($LASTEXITCODE -ne 0) { throw 'M78 FR4 Client source overlay failed' }
           python ldb/scripts/prepare_m78_s3_host_readout.py
@@ -324,6 +334,10 @@ jobs:
           }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:c64_game_client32.exe ldb/tests/ipc-3.0/dxvk-direct/test_c64_real_bridge_dynamic_upload.cpp /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual 32-bit synthetic game compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m80_native_wire.exe ldb/tests/ipc-3.0/test_m80_native_shader_wire.cpp
+          if ($LASTEXITCODE -ne 0) { throw 'M80 strict variable-size wire negative controls fail compile' }
+          & ./m80_native_wire.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M80 truncated/overflowed shader constant wire accepted' }
           python -m py_compile ldb/scripts/run_c66_real_bridge_merge.py ldb/scripts/compare_c70_real_host_cost.py
           if ($LASTEXITCODE -ne 0) { throw 'C64 actual dual-mode runner syntax invalid' }
           $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
@@ -412,7 +426,7 @@ jobs:
           Compress-Archive -Path ./m77-verified-game-candidate/* -DestinationPath ./m79-oom-guard-unified-RESEARCH.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M79-OOM-GUARD-S1-S4-RESEARCH-${{ github.run_id }}
+          name: M80-S1-V5-LIVE-HOST-RESEARCH-${{ github.run_id }}
           path: |
             m79-oom-guard-unified-RESEARCH.zip
             m77-verified-game-candidate/BUILD-INFO.json
@@ -426,7 +440,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: M79-OOM-GUARD-EVIDENCE-${{ github.run_id }}
+          name: M80-S1-V5-LIVE-HOST-EVIDENCE-${{ github.run_id }}
           path: |
             c66-process-evidence/c66-results.json
             m78-conf-three-process-evidence/c66-results.json
