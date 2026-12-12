@@ -50,13 +50,28 @@ def review(raw):
             result[metric]={"scalar10_median":statistics.median(ref)}
             for mode in ("v4direct10","v4direct80"):
                 values=[trials[p][mode][metric] for p in range(6)]
+                if metric=="thread_cpu_us" and (not all(ref) or not all(values)):
+                    # GetThreadTimes has coarser resolution than tiny 128-draw runs.
+                    # Preserve the raw zero-valued samples; never call zero an
+                    # improvement or synthesize a ratio from QPC wall time.
+                    result[metric][mode]={
+                        "median_us":statistics.median(values),
+                        "paired_median_saving_pct":None,
+                        "wins_of_6":None,
+                        "paired_savings_pct":None,
+                        "negative_or_inconclusive":True,
+                        "resolution_insufficient":True}
+                    continue
+                if not all(x>0 for x in ref):
+                    raise ValueError("nonpositive baseline for resolved metric "+metric)
                 deltas=[100*(ref[p]-values[p])/ref[p] for p in range(6)]
                 result[metric][mode]={
                     "median_us":statistics.median(values),
                     "paired_median_saving_pct":statistics.median(deltas),
                     "wins_of_6":sum(x>0 for x in deltas),
                     "paired_savings_pct":deltas,
-                    "negative_or_inconclusive":sum(x>0 for x in deltas)<5}
+                    "negative_or_inconclusive":sum(x>0 for x in deltas)<5,
+                    "resolution_insufficient":False}
         output["workloads"][w]=result
     return output
 
@@ -69,9 +84,12 @@ def main():
     a.output.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     for work,values in report["workloads"].items():
         for mode in ("v4direct10","v4direct80"):
-            sample=values["thread_cpu_us"][mode]
-            print(f"S1_M90_V4_COST_REVIEW work={work} mode={mode} paired_cpu_saving_pct="
-                  f"{sample['paired_median_saving_pct']:.2f} wins={sample['wins_of_6']}/6 "
+            cpu=values["thread_cpu_us"][mode]
+            sample=values["submit_us"][mode]
+            print(f"S1_M90_V4_COST_REVIEW work={work} mode={mode} "
+                  f"thread_cpu_resolution={'insufficient' if cpu['resolution_insufficient'] else 'valid'} "
+                  f"qpc_submit_paired_saving_pct={sample['paired_median_saving_pct']:.2f} "
+                  f"qpc_wins={sample['wins_of_6']}/6 "
                   f"verdict={'inconclusive_or_negative' if sample['negative_or_inconclusive'] else 'candidate_only'}")
     print("S1_M90_V4_PAIRED_SCHEMA_AND_PIXELS_ACCEPTED_NOT_HOST_NOT_GAME")
 
