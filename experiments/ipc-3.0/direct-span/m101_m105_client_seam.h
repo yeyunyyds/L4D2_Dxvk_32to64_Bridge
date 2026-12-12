@@ -36,13 +36,13 @@ public:
              ldb_m105::OriginalPscsGrant& originalGrant,
              const ldb_m105::OriginalQueueHead& currentHead,
              const ldb_m105::Negotiated& negotiated,
+             ldb_m105::LogicalCallClass callClass,
              const OriginalSourceCallbacks& cb) {
-    if(active_ || !cb.originalLockHeld || !cb.verifyOriginalUid ||
+    if(active_ || published_ || !cb.originalLockHeld || !cb.verifyOriginalUid ||
        !cb.cancelOriginal || !cb.wakeOriginalReader ||
        !cb.originalLockHeld(cb.context) ||
        !ldb_m105::mayPublishV1(
-            ldb_m105::LogicalCallClass::KnownAsyncStateOrDraw,
-            negotiated,ldb_m105::CanonicalM100V1Fingerprint,
+            callClass,negotiated,ldb_m105::CanonicalM100V1Fingerprint,
             currentHead.previousControlCompleted) ||
        !currentHead.isHeadOfOrderedQueue || currentHead.resetPending ||
        !sameDevice(currentHead.device,originalGrant.device) ||
@@ -109,8 +109,8 @@ public:
       return publishReserved(lease_,committed);
     },n);
     if(!ok) {
-      // The slot may have changed owner; never refund or scalar-replay here.
-      original_->committedBytes=0;
+      // The slot may have changed owner; never refund, erase original grant
+      // metadata, or scalar-replay after attempted publication.
       return false;
     }
     active_=false;published_=true;
