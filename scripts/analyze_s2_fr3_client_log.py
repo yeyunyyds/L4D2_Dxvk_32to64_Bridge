@@ -81,17 +81,31 @@ def analyze(text,receipt=None):
     }
     label="unattested" if receipt is None else "receipt-present-not-log-session-matched"
     if receipt is not None:
-        if (receipt.get("variant")!="pscs-native-s2-fr3-readonly"
-            or receipt.get("audit_compile_definition")!="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
-            or receipt.get("audit_client_only") is not True
-            or receipt.get("audit_read_only") is not True
-            or receipt.get("audit_default_enabled") is not False
-            or receipt.get("gameplay_validated") is not False
-            or receipt.get("fr4_checkpoint_schema_version")!=2
-            or receipt.get("summary_first_queued_present") is not True
-            or receipt.get("summary_every_queued_presents")!=256):
-
-            raise ValueError("FR3 supplied build receipt is not the default-off x86-only experiment")
+        standalone=(
+            receipt.get("variant")=="pscs-native-s2-fr3-readonly"
+            and receipt.get("audit_compile_definition")=="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
+            and receipt.get("audit_client_only") is True
+            and receipt.get("audit_read_only") is True
+            and receipt.get("audit_default_enabled") is False
+            and receipt.get("fr4_checkpoint_schema_version")==2
+            and receipt.get("summary_first_queued_present") is True
+            and receipt.get("summary_every_queued_presents")==256
+            and receipt.get("client_counters_runtime_opt_in")=="LDB_S2_CLIENT_COUNTERS=1"
+            and receipt.get("client_counters_runtime_default_enabled") is False
+        )
+        composed=(
+            receipt.get("variant")=="pscs-native-c53-dxvk-shared-host"
+            and receipt.get("m78_s2_fr3_x86_client_only") is True
+            and receipt.get("m78_s2_fr3_compiled_flag")=="LDB_PSCS_S2_READ_ONLY_AUDIT=1"
+            and receipt.get("m78_s2_fr3_read_only") is True
+            and receipt.get("s2_fr6_ready_source_locked") is True
+            and receipt.get("s2_fr6_client_log_post_unlock") is True
+            and receipt.get("s2_fr6_client_bridge_conf_key")=="client.s2Fr6Counters"
+            and receipt.get("s2_fr6_client_runtime_default_on") is False
+            and len(receipt.get("s2_fr6_client_source_sha256",""))==64
+        )
+        if receipt.get("gameplay_validated") is not False or not (standalone or composed):
+            raise ValueError("S2 FR6 incompatible paired or standalone Client source receipt")
     return {
       "mode":"S2_FR3_READ_ONLY_CLIENT_EXACT_ONLY",
       "summary_count":len(samples),
