@@ -70,8 +70,6 @@ def main():
             changed=once(changed,
                          "static const bool gM75ExpandedSummary=[] {",
                          "static bool gM75ExpandedSummary() {")
-            changed=once(changed,"}();\n#endif\n",
-                         "}\n#endif\n") if False else changed
             # Restrict to the exact gM75 function, never other static lambdas.
             changed=once(changed,
               """static bool gM75ExpandedSummary() {

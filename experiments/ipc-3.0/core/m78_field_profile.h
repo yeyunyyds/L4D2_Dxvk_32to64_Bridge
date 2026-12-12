@@ -18,9 +18,9 @@ inline Profile selected() {
       "experimental.m78Profile","");
     const Profile v=parse(raw);
     if(v==Profile::Invalid)
-      Logger::err("M78 invalid experimental.m78Profile; all M78 controlled routes disabled");
+      bridge_util::Logger::err("M78 invalid experimental.m78Profile; all M78 controlled routes disabled");
     else
-      Logger::info(std::string("M78_CONFIG_SELECTED profile=")+label(v)+
+      bridge_util::Logger::info(std::string("M78_CONFIG_SELECTED profile=")+label(v)+
                    " process_pid="+std::to_string(GetCurrentProcessId()));
     return v;
   }();

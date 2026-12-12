@@ -322,14 +322,13 @@ jobs:
           $dist='ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
           python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./m78-conf-three-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75 --m78-conf-profiles
           if ($LASTEXITCODE -ne 0) {throw 'M78 real Client/Host failed to honor A/B/C config over intentionally wrong environment'}
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          rows=json.loads(Path("m78-conf-three-process-evidence/c66-results.json").read_text())
-          assert len(rows)==3 and all(row["success"] is True for row in rows)
-          assert {row["m78_profile"]["config_profile"] for row in rows}=={"A","B","C"}
-          print("M78_THREE_ACTUAL_PAIRED_AB_C_BRIDGECONF_SESSIONS_SOURCE_LOCK_PASS")
-          PY
+          $rows = Get-Content './m78-conf-three-process-evidence/c66-results.json' -Raw | ConvertFrom-Json
+          if ($rows.Count -ne 3 -or @($rows | Where-Object { $_.success -ne $true }).Count) {
+            throw 'M78 three actual Host profile sessions invalid'
+          }
+          $profiles = @($rows | ForEach-Object { $_.m78_profile.config_profile } | Sort-Object -Unique)
+          if (($profiles -join ',') -ne 'A,B,C') {throw 'M78 expected three real Host A/B/C receipt profiles'}
+          Write-Host 'M78_THREE_ACTUAL_PAIRED_AB_C_BRIDGECONF_SESSIONS_SOURCE_LOCK_PASS'
       # M76 only accepts the seven-mode result AFTER the same real Host
       # successfully completed all original five M73 controls AND both M74
       # textured modes in ONE run. No second CreateDevice wave or extra Host
