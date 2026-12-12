@@ -238,8 +238,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'S3 actual linked Host and D3D9 pixel test failed MSVC'}
           $c62=Get-Content s1-c62.json -Raw | ConvertFrom-Json
           $sha=$c62.files.'d3d9_device.cpp'.after
-          if ($sha -notmatch '^[0-9a-f]{64}$') {throw 'S3 actual S1 exact C62 source SHA manifest invalid'}
-          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --expected-c62-sha $sha --out s3-integrated-real.json
+          $contract=Get-Content s3-integrated-identity.json -Raw | ConvertFrom-Json
+          $m79Sha=$contract.m79_manifest_sha256
+          if ($sha -notmatch '^[0-9a-f]{64}$' -or $m79Sha -notmatch '^[0-9a-f]{64}$') {
+            throw 'S3 Host exact S1 C62/M79 source identities missing'
+          }
+          python ldb/scripts/run_s3_dxvk261_per_draw_up.py --test ./s3_integrated.exe --dxvk $dll.FullName --expected-c62-sha $sha --expected-m79-sha $m79Sha --out s3-integrated-real.json
           if ($LASTEXITCODE -ne 0) {throw 'S3 merged S1/C62/M79+V8/V9 actual real D3D9 framebuffer invalid'}
           Get-FileHash -Algorithm SHA256 -LiteralPath $dll.FullName | Select-Object Path,Hash | ConvertTo-Json | Set-Content s3-integrated-dll-hash.json
           $package='s3-dxvk261-ready'
