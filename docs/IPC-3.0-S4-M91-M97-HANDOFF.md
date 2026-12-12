@@ -110,15 +110,16 @@ subnode installations or stale M86 repeats:
    C execute AV and DXT1 compatibility. Do not mix
    stability changes with a performance treatment.
 2. Calibrate three same-source A/A noise pairs.
-3. If M92 source-locked correctness is green, first
-   compare unchanged C+v5 against M89-only optimized
-   v5 in five reversed AB/BA pairs; M89 receives NO
-   performance credit from historic M90 screenshots.
-   If M92 is not ready, continue with existing M90.
-4. Run five reversed AB/BA same-game-source M90
-   A versus C+Shader-v5 matched trials.
-5. Run five matched C vs C+Shader-v5 comparisons
-   to isolate v5 incremental effect.
+3. Following central 2026-12-12 11:43Z decision,
+   DO NOT test M89, M93 or M94 runtime variants:
+   all three are stopped/no-go. Keep M90 unchanged.
+4. After validating PresentMon physical displayed-frame
+   source/PID/SwapChain and sample loss, run five
+   balanced AB/BA same-build M90 A vs C+Shader-v5
+   matched trials. Focus on crowd with flashlight ON.
+5. Only if useful for attribution, run matching C vs
+   C+Shader-v5; do not require another separate test
+   series just to repeat an approximate FPS pilot.
 
 Require real original PresentMon screen-residence
 DisplayedTime/MsBetweenDisplayChange, no sample loss,
