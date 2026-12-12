@@ -1,0 +1,35 @@
+name: M101 direct final-span writer (isolated)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/ipc3-s2-m101-direct-writer
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m101_*'
+      - '.github/workflows/ipc3-m101-direct-writer.yml'
+jobs:
+  windows-native:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build exact native architecture
+        shell: cmd
+        run: cl /nologo /std:c++17 /EHsc /W4 /WX /Iexperiments\\ipc-3.0\\direct-span experiments\\ipc-3.0\\direct-span\\m101_fixture.cpp /Fe:m101_fixture.exe
+      - name: Golden and negative cases
+        shell: cmd
+        run: m101_fixture.exe experiments\\ipc-3.0\\direct-span\\m100-golden.hex
+  linux-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and execute
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_fixture
+          ./m101_fixture experiments/ipc-3.0/direct-span/m100-golden.hex
