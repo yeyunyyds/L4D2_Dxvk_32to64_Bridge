@@ -149,6 +149,65 @@ def validate_evidence(rows: list[dict]) -> dict:
     }
 
 
+def validate_m75_host_evidence(rows: list[dict]) -> dict:
+    """Independently guard all 7 actual x64 Host shutdown summaries.
+
+    M73 per-Draw proof is a separate *diagnostic* run validation. M75 can
+    only become a candidate for *timed* game comparisons after its own
+    raw shutdown Host route plus S4 observer-on/off calibration.
+    """
+    require(len(rows) == 7, "M77 needs all seven M74 and M75 real process modes")
+    totals = {}
+    for row in rows:
+        mode = row["mode"]
+        receipt = row.get("m75_host_summary")
+        require(isinstance(receipt, dict) and
+                receipt.get("schema") == "ldb.m75.host-route.v1" and
+                receipt.get("source") == "bounded_session_summary" and
+                receipt.get("observer_mode") == "summary",
+                "M77 missing actual x64 Host session route/observer receipt: "+mode)
+        require(isinstance(receipt.get("session_id"),str) and receipt["session_id"] and
+                type(receipt.get("host_pid")) is int and receipt["host_pid"]>0 and
+                isinstance(receipt.get("device_id"),str) and
+                receipt["device_id"] not in ("","0"),
+                "M77 wrong Host session/device/unique process provenance: "+mode)
+        direct = mode in ("direct-draw-upload-v5", "texture-v4-upload-v5")
+        counts=(receipt.get("direct"),receipt.get("native_scalar"),
+                receipt.get("generic_scalar"),receipt.get("executed_draws"),
+                receipt.get("duplicate_uid_count"),
+                receipt.get("different_device_draws"))
+        wanted=(8,0,0,8,0,0) if direct else (0,8,0,8,0,0)
+        require(counts == wanted,
+                f"M77 real Host executed Draw bypass miscount {mode}: {counts} != {wanted}")
+        require(receipt.get("reset_epochs") == [0,1] and
+                receipt.get("reset_count") == 1 and
+                receipt.get("reset_overflow") is False,
+                "M77 real Host Reset epochs or overflow wrong: "+mode)
+        require(type(receipt.get("first_draw_uid")) is int and
+                type(receipt.get("last_draw_uid")) is int and
+                0 <= receipt["first_draw_uid"] < receipt["last_draw_uid"],
+                "M77 real Host Draw UID continuity provenance invalid: "+mode)
+        # M73 and M75 must independently agree, never derive the route from
+        # the requested profile or the resulting pixels alone.
+        original=row.get("m73_route_audit",{})
+        for half in ("pre_reset","post_reset"):
+            r=original.get(half,{})
+            require((r.get("direct_v3_resource_draws"),
+                     r.get("scalar_draw_handlers")) ==
+                    ((4,0) if direct else (0,4)),
+                    "M77 raw original Host route contradicts M75 summary: "+mode)
+        totals[mode]={"direct":receipt["direct"],
+                      "native_scalar":receipt["native_scalar"],
+                      "generic_scalar":receipt["generic_scalar"],
+                      "reset_epochs":receipt["reset_epochs"],
+                      "session_id":receipt["session_id"],
+                      "host_pid":receipt["host_pid"]}
+    return {"source":"M75_REAL_HOST_SINGLE_SESSION_ROUTE_V1",
+            "mode_count":7,"only_one_route_per_executed_draw":True,
+            "unverified_gameplay_frametimes":True,
+            "raw_receipts":totals}
+
+
 def validate_config(text: str) -> None:
     def value(name: str) -> str | None:
         m = re.findall(r"(?mi)^\s*" + re.escape(name) + r"\s*=\s*([^\s#]+)", text)
@@ -165,7 +224,8 @@ def validate_config(text: str) -> None:
 
 
 def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
-          out: Path, source_sha: str, ci_run: str) -> Path:
+          out: Path, source_sha: str, ci_run: str,
+          require_m75: bool = False) -> Path:
     require(re.fullmatch(r"[0-9a-f]{40}", source_sha) is not None,
             "M76 requires exact Git SHA, not branch name")
     require(not out.exists() and not out.with_suffix(".zip").exists(),
@@ -182,7 +242,14 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
     require(isinstance(build_id, str) and
             build_id.startswith("ldb-pscs-c53-host+"),
             "M76 missing matched experimental Bridge build identity")
-    modes = validate_evidence(json.loads(evidence.read_text("utf-8")))
+    evidence_bytes=evidence.read_bytes()
+    raw_rows=json.loads(evidence_bytes.decode("utf-8"))
+    modes = validate_evidence(raw_rows)
+    m75_receipt=validate_m75_host_evidence(raw_rows) if require_m75 else None
+    if require_m75:
+        require(receipt.get("m75_host_route_summary_source_locked") is True and
+                receipt.get("m75_minimal_receipt_always_on") is True,
+                "M77 real Host bounded observer not included in compiler-verified build ID")
     validate_config(config.read_text("utf-8"))
     dxvk_bytes = dxvk.read_bytes()
     require(machine(dxvk_bytes) == 0x8664, "M76 custom DXVK not x64")
@@ -204,7 +271,7 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
     inputs["bin/.l4d2bridge/bridge.conf"] = config.read_bytes()
 
     info = {
-        "milestone": "M76", "scope": "experimental single-binary on/off game candidate",
+        "milestone": "M77" if require_m75 else "M76", "scope": "experimental single-binary on/off game candidate",
         "execution_plan": "Remote-DXVK 2.0", "source_sha": source_sha,
         "ci_run": ci_run, "build_id": build_id,
         "dxvk_sha256": sha256(dxvk_bytes), "m73_evidence": modes,
@@ -212,6 +279,9 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         "m74_texture_v4_enabled": False,
         "m74_texture_v4_available_when_explicitly_selected":
             modes["m74_texture_v4_paired_receiver_verified"],
+        "m75_bounded_host_route_attested_in_real_paired_fixture":bool(require_m75),
+        "m75_gameplay_route_attestation_still_required":True,
+        "seven_mode_evidence_sha256":sha256(evidence_bytes),
         "timed_runs_m73_per_draw_logging_enabled": False,
         "files_sha256": {k: sha256(v) for k, v in sorted(inputs.items())},
     }
@@ -221,9 +291,15 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
             "LDB_C51_DXVK_RESOURCES": "1",
             "LDB_C63_BUFFER_UPLOAD_V5": "1",
             "LDB_M74_TEXTURE_V4": "1"}
+    common=dict(COMMON)
+    if require_m75:
+        # Expanded summary adds only two UID fields at graceful shutdown.
+        # The bounded atomic Draw/Reset counters exist in off AND summary
+        # modes. S4 independently measures ON/OFF observer bias.
+        common["LDB_M75_SUMMARY"]="1"
     profiles = {
         "version": 1,
-        "common_environment": COMMON,
+        "common_environment": common,
         "same_binaries_and_config_all_modes": True,
         "profiles": {
             name: {"environment": settings,
@@ -244,6 +320,9 @@ def build(bridge_dir: Path, dxvk: Path, config: Path, evidence: Path,
         dest.write_bytes(data)
     (out / "BUILD-INFO.json").write_text(json.dumps(info, indent=2)+"\n", encoding="utf-8")
     (out / "M76-MODES.json").write_text(json.dumps(profiles, indent=2)+"\n", encoding="utf-8")
+    if require_m75:
+        (out / "M77-ROUTE-ATTESTATION.json").write_text(
+            json.dumps(m75_receipt,indent=2)+"\n",encoding="utf-8")
     guide = """# M76 matched Remote-DXVK A/B candidate — NOT A RELEASE
 
 This package is NOT game-tested. It contains one matched x86 Client / x64 Host /
@@ -280,6 +359,19 @@ INVALID even if FPS differs. Steam may delegate launch to an existing
 process, so environment inheritance MUST be verified separately.
 S4 decides whether evidence is comparable. M73 CI is not game FPS evidence.
 
+In the M77 route-attested variant only, LDB_M75_SUMMARY=1 emits the
+bounded real x64 Host route/Reset/UID summary ONCE at graceful shutdown.
+Never set LDB_M73_ROUTE_PROOF=1 while timing: it emits per-Draw text.
+Collect the actual Host log, verify exactly one M75_ROUTE_SESSION, and let
+the independent S4 m75_host_attest.py validate it against the original
+run and declared profile. The "off" observer calibration uses
+LDB_M75_SUMMARY=0, which retains minimal bounded counters; this measures
+summary-format overhead, NOT absolute zero-instrumentation overhead.
+Any absent shutdown receipt, unexpected route, mixed-session GUID,
+duplicate UID, Reset-epoch error or missing displayed-frame provenance
+invalidates an A/B performance interpretation. This candidate is not
+game-tested or a claim of high-load FPS gain.
+
 Do not run with VAC-protected multiplayer; anti-cheat safety is not guaranteed.
 Stop on missing pixels, crash, new timing/VA regression, hung Present, bad
 Reset, missing Host, wrong build IDs, or source/backend mismatch. Restore
@@ -291,7 +383,8 @@ the exact matched backup rather than mixing individual DLLs.
         for file in sorted(out.rglob("*")):
             if file.is_file():
                 z.write(file, file.relative_to(out))
-    print("M76_MATCHED_SINGLE_BINARY_GAME_CANDIDATE_PACKAGING_PASS",
+    print(("M77_M75_ATTESTED_GAME_CANDIDATE_PACKAGING_PASS" if require_m75 else
+           "M76_MATCHED_SINGLE_BINARY_GAME_CANDIDATE_PACKAGING_PASS"),
           source_sha, zipped.name, sha256(zipped.read_bytes()), flush=True)
     return zipped
 
@@ -305,9 +398,12 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--source-sha", required=True)
     ap.add_argument("--ci-run", required=True)
+    ap.add_argument("--require-m75", action="store_true",
+                    help="Refuse to package unless every true M74/M75 paired mode "
+                         "has an independent one-session Host route/Reset receipt")
     a = ap.parse_args()
     build(a.bridge_dir, a.dxvk, a.config, a.m73_evidence,
-          a.out, a.source_sha, a.ci_run)
+          a.out, a.source_sha, a.ci_run,require_m75=a.require_m75)
 
 
 if __name__ == "__main__":
