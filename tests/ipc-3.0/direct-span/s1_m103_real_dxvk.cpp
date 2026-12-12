@@ -13,7 +13,8 @@
 #include <fstream>
 #include <stdexcept>
 #include <vector>
-#include "m103_dxvk_receiver.h"
+#include "m103_m105_consume.h"
+#include "m102_registry.h"
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
 void checked(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(msg);}
@@ -123,6 +124,7 @@ void __cdecl release(void* context,IUnknown* ref){
   require(ref!=nullptr,"M103 release null");
   ref->Release();++s.releases;
 }
+#include "s1_m103_verified.inl"
 void run(HMODULE module,std::vector<uint8_t> packet) {
   using namespace ldb_m100;
   auto* query=reinterpret_cast<ldb_s1m103::Query>(
@@ -287,6 +289,7 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
     std::printf("S1_M103_OFFICIAL261_REAL_M100_304B_VB_IB_TEX_VS_PS_DRAW_PIXELS_PASS colored=%u "
        "records=6 pins=%u releases=%u stale_rejects=%u\n",colored,
        state.resolves,state.releases,state.rejects);
+    verified(module,d.p,state,packet,rt.p,readback.p,original,alternate.p);
     // Ensure no live fixture default-pool resources remain bound on teardown.
     checked(d->SetStreamSource(0,nullptr,0,0),"clear stream");
     checked(d->SetIndices(nullptr),"clear indices");

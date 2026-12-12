@@ -13,6 +13,11 @@ from pathlib import Path
 PIN="2b1a284f8453baa2bd193709b67e5183074c74ba"
 M100="1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff"
 
+SEAM={
+    "m105_integration_seam.h":"1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0",
+    "m100_host_handoff.h":"f12d8245c5217cca1e3c6514e7d5dbca4ebf5af1afff97e1aa53c2460c828959",
+}
+
 def sha(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -50,8 +55,14 @@ def main():
         raise RuntimeError("M103 DXVK261 S1 Meson source drift")
     after=original.replace(anchor,anchor+"\n  'm103_dxvk_receiver.cpp',",1)
     changed={}
+    for name,pin in SEAM.items():
+        data=(src/name).read_bytes().replace(b"\r\n",b"\n")
+        if hashlib.sha256(data).hexdigest()!=pin:
+            raise RuntimeError("M105 header drift: "+name)
+        (dest/name).write_bytes(data)
+        changed[name]=pin
     for name in ("m100_contract.h","m103_dxvk_receiver.h",
-                 "m103_dxvk_receiver.cpp"):
+                 "m103_m105_consume.h","m103_dxvk_receiver.cpp"):
         path=src/name
         if not path.is_file():raise RuntimeError("M103 required source absent "+name)
         if name=="m100_contract.h":

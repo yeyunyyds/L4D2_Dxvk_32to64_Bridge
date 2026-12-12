@@ -44,6 +44,11 @@ jobs:
           path: dxvk-s1
           submodules: recursive
           fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: f61d1dba0f1ff328d1d00a67d5309e069dd9ceb3
+          path: s3-pinned
+          sparse-checkout: experiments/ipc-3.0/direct-span
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -94,6 +99,18 @@ jobs:
       - name: M103 compose ONLY original M100 unique header into S1 official DXVK261
         shell: pwsh
         run: |
+          # Keep the test registry separate from the DLL and use one M100 include.
+          New-Item -ItemType Directory -Path fixture-s3 | Out-Null
+          @'
+          import hashlib, pathlib
+          for name, pin in [
+              ('m102_registry.h','9f24538b68fbbdcd1dd713de1b0357b931db3339ad5af5284fb1881cc71afa82'),
+              ('m102_registry.cpp','7bed21e4223ff06636808cc678a849262ca5d8ed6d5b295a6a2b99e571f9fab5')]:
+              b=(pathlib.Path("s3-pinned/experiments/ipc-3.0/direct-span")/name).read_bytes().replace(b"\r\n",b"\n")
+              if hashlib.sha256(b).hexdigest()!=pin: raise RuntimeError(name+" drift")
+              (pathlib.Path("fixture-s3")/name).write_bytes(b)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'M102 fixture source mismatch' }
           python ldb/scripts/s1_261_m103_direct_span.py --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 original M100 byte-contract source lock failed' }
           $m103 = Get-Content s1-m103-source.json -Raw | ConvertFrom-Json
@@ -131,7 +148,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:m100_native_fixture.exe ldb/experiments/ipc-3.0/direct-span/m100_fixture.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'M100 original 304B native fixture MSVC compile failed' }
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_real_dxvk.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_real_dxvk.cpp fixture-s3/m102_registry.cpp /I fixture-s3 /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 real DXVK261 golden pixel fixture MSVC compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_exports.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_c61_v4_exports.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 export probe compile failed' }
@@ -188,6 +205,9 @@ jobs:
           }
           & ./s1_m103_real.exe $dll.FullName m100-native-golden.bin | Tee-Object -FilePath s1-m103-real-dxvk.log
           if ($LASTEXITCODE -ne 0) { throw 'M103 direct real textured DXVK261 golden / fail-closed test failed' }
+          if (!(Select-String -Quiet -Path s1-m103-real-dxvk.log -Pattern 'S1_M103_VERIFIED_M105_M102_PIXELS_PASS')) {
+            throw 'Missing M105 verified receiver and M102 evidence'
+          }
           & ./s1_v4_exports.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 v3/v4 ABI separation failed' }
           & ./s1_v4_pixels.exe $dll.FullName
