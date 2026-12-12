@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <initializer_list>
 int main() {
   auto check=[](bool ok){if(!ok) std::abort();};
   for(const auto opcode:{ldb_m80::VertexConstF,ldb_m80::PixelConstF}) {

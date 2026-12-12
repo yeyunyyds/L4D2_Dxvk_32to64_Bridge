@@ -37,6 +37,9 @@ M74_FILES=("src/util/ipc_full/c61_bridge_receiver_contract.h",
            "src/util/ipc_full/c74_host_texture_snapshot.h",)
 # M75 Host-only bounded Draw/Reset route provenance.
 M75_FILES=("src/util/ipc_full/m75_host_route_counters.h",)
+M80_FILES=("src/util/ipc_full/m80_native_shader_wire.h",
+           "src/util/ipc_full/s1_v5_shader_receiver.h",
+           "src/util/ipc_full/m80_host_shader_snapshot.h",)
 M78_PROFILE_FILES=("src/util/ipc_full/m78_profile_logic.h",
                    "src/util/ipc_full/m78_field_profile.h",)
 M78_S2_FR3_FILES=("src/util/ipc_full/c49_shader_overlap.h",
@@ -66,6 +69,7 @@ def main():
     extra+=tuple(x for x in C53_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M74_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M75_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in M80_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M78_PROFILE_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M78_S2_FR3_FILES+M78_S3_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
@@ -121,6 +125,9 @@ def main():
     receipt["m74_texture_v4_source_locked"]=all((BRIDGE/x).is_file() for x in M74_FILES)
     receipt["m74_texture_v4_runtime_default_enabled"]=False
     receipt["m74_texture_v4_receiver"]="LdbDxvkQueryTextureDrawBatchV4" if receipt["m74_texture_v4_source_locked"] else None
+    receipt["m80_shader_v5_source_locked"]=all((BRIDGE/x).is_file() for x in M80_FILES)
+    receipt["m80_shader_v5_runtime_default_enabled"]=False
+    receipt["m80_native_inline_const_max_vec"]=14 if receipt["m80_shader_v5_source_locked"] else None
     receipt["m75_host_route_summary_source_locked"]=(BRIDGE/M75_FILES[0]).is_file()
     receipt["m75_minimal_receipt_always_on"]=receipt["m75_host_route_summary_source_locked"]
     receipt["m75_expanded_summary_default_enabled"]=False
