@@ -39,6 +39,38 @@ int main(){
       });
     }
     for(auto& t:producers)t.join();
+    // Real short scene may not reach 65,536 setter messages. Verify
+    // low-frequency source checkpoints exist independently of setter count.
+    using ldb_s2_fr3::CheckpointReason;
+    auto cp=ldb_s2_fr3::checkpoint(true,false,false,false);
+    expect(cp.reason==CheckpointReason::FirstPresent &&
+           cp.queuedPresentCount==1&&cp.queuedResetEpoch==0,
+           "FR4 first queued Present must emit a first-session receipt");
+    for(uint32_t i=2;i<256;++i){
+      cp=ldb_s2_fr3::checkpoint(true,false,false,false);
+      expect(cp.reason==CheckpointReason::None &&
+             cp.queuedPresentCount==i,"FR4 emitted per-Present log");
+    }
+    cp=ldb_s2_fr3::checkpoint(true,false,false,false);
+    expect(cp.reason==CheckpointReason::PeriodicPresent &&
+           cp.queuedPresentCount==256,
+           "FR4 256 queued Present checkpoint missing");
+    cp=ldb_s2_fr3::checkpoint(false,true,false,false);
+    expect(cp.reason==CheckpointReason::ResetQueued &&
+           cp.queuedResetEpoch==1,
+           "FR4 queued Reset epoch checkpoint missing");
+    cp=ldb_s2_fr3::checkpoint(false,true,false,true);
+    expect(cp.reason==CheckpointReason::ResetQueued &&
+           cp.queuedResetEpoch==2,
+           "FR4 queued Reset must take priority over volume interval");
+    cp=ldb_s2_fr3::checkpoint(false,false,true,true);
+    expect(cp.reason==CheckpointReason::DestroyQueued &&
+           cp.queuedResetEpoch==2,
+           "FR4 Destroy must take priority over volume interval");
+    cp=ldb_s2_fr3::checkpoint(false,false,false,true);
+    expect(cp.reason==CheckpointReason::Volume,
+           "FR4 65k-setter interval checkpoint lost");
+    std::cout<<"S2_FR4_QUEUED_PRESENT_RESET_DESTROY_BOUNDED_CHECKPOINTS_PASS\\n";
     const auto counts=ldb_s2_fr3::summary();
     expect(logReceipts==1,"FR3 bounded summary cadence changed");
     expect(counts.originalByOp[size_t(Op::VSFloat)]==N &&
