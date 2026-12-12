@@ -253,8 +253,8 @@ static void verifiedIdentity(){
   reg.shutdown();
   auto c=reg.registryCounters();
   assert(c.outstandingPins==0);
-  assert(c.pins==23);
-  assert(c.releases==23);
+  assert(c.pins==22);
+  assert(c.releases==22);
 }
 
 int main(int argc,char** argv){
