@@ -23,6 +23,7 @@
 #include "m102_verified_device.h"
 #include "m102_d3d9_attestation.h"
 #include "m102_m105_verified_adapter.h"
+#include "m105_host_original_queue_dxvk_dispatch.h"
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
 void checked(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(msg);}
@@ -506,6 +507,86 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
             verifiedBinding.quiescent(),
             "M105 verified S3 checked route forged UID touched real resources");
     std::memcpy(shared.data(),packet.data(),packet.size());
+    // Same original-UploadPool lease shape used by ACTUAL old Native+C53
+    // x86 -> x64 process CI. This raster fixture supplies the prefix, not
+    // a live game queue; Host only parses 64B + UID receipt, DXVK decodes.
+    constexpr uint32_t OriginalPrefix=sizeof(
+       ldb_m105_provenance::Envelope)+6u*4u;
+    static_assert(OriginalPrefix==88,"original PSCS receipt size drift");
+    std::vector<uint8_t> originalPool(OriginalPrefix+4096,0);
+    std::array<uint32_t,6> originalUidEvidence{{500,501,502,503,504,505}};
+    ldb_m105_provenance::Envelope origin{};
+    origin.uidCount=6;
+    origin.sessionNonce=expected.sessionNonce;
+    origin.streamId=expected.streamId;
+    origin.deviceEpoch=expected.deviceEpoch;
+    origin.leaseId=expected.leaseId;
+    origin.blockSequence=expected.blockSequence;
+    origin.firstSequence=expected.firstSequence;
+    origin.blockBytes=uint32_t(packet.size());
+    require(ldb_m105_provenance::writePrefix(
+              originalPool.data(),uint32_t(originalPool.size()),
+              origin,originalUidEvidence.data()),
+            "M105 real original receipt did not fit Pool grant");
+    std::memcpy(originalPool.data()+OriginalPrefix,
+                packet.data(),packet.size());
+    ldb_m105_provenance::Borrowed originalLoan{};
+    require(ldb_m105_provenance::borrow(
+              originalPool.data(),OriginalPrefix+uint32_t(packet.size()),
+              uint32_t(originalPool.size()),expected.sessionNonce,
+              expected.streamId,expected.deviceEpoch,expected.leaseId,
+              expected.blockSequence,originalLoan),
+            "M105 original UploadPool physical loan not verified");
+    checked(d->SetVertexShaderConstantF(3,wrong,1),
+            "M105 original pool wrong VS");
+    checked(d->SetPixelShaderConstantF(5,wrong,1),
+            "M105 original pool wrong PS");
+    checked(d->SetTexture(0,nullptr),"M105 original pool wrong texture");
+    checked(d->SetStreamSource(0,nullptr,0,0),"M105 original pool wrong VB");
+    checked(d->SetIndices(nullptr),"M105 original pool wrong IB");
+    checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+            "M105 original pool clear");
+    checked(d->BeginScene(),"M105 original physical loan BeginScene");
+    const auto loanStatus=ldb_m105::submitOriginalBorrowedToRealDxvkV2(
+          verifiedHost,realKey,originalLoan,verifiedApi,negotiated);
+    checked(d->EndScene(),"M105 original physical loan EndScene");
+    require(loanStatus==Delivery::Accepted &&
+            verifiedHost.deliveredBlocks==2 &&
+            verifiedHost.decodedRecords==12 &&
+            verifiedBinding.quiescent(),
+            "M105 original receipt->checked S3->actual DXVK V2 dispatch");
+    require(pixels(d.p,rt.p,readback.p)==original,
+            "M105 original receipt checked official261 whole pixel mismatch");
+    // Forged original UID receipt must fail before a COM Pin, even with
+    // otherwise identical checksum-valid M100 record bytes.
+    const uint32_t falseOriginalUid=499u;
+    std::memcpy(originalPool.data()+sizeof(origin),&falseOriginalUid,4);
+    ldb_m105_provenance::Borrowed badOriginalLoan{};
+    require(ldb_m105_provenance::borrow(
+              originalPool.data(),OriginalPrefix+uint32_t(packet.size()),
+              uint32_t(originalPool.size()),expected.sessionNonce,
+              expected.streamId,expected.deviceEpoch,expected.leaseId,
+              expected.blockSequence,badOriginalLoan),
+            "M105 valid body bad UID original loan must structurally borrow");
+    const auto originalLoanPins=attested.registryCounters().pins;
+    const auto badReceiptResult=ldb_m105::submitOriginalBorrowedToRealDxvkV2(
+           verifiedHost,realKey,badOriginalLoan,verifiedApi,negotiated);
+    require(badReceiptResult==Delivery::PreflightRejectedNoEffects &&
+            attested.registryCounters().pins==originalLoanPins &&
+            verifiedBinding.quiescent(),
+            "M105 original forged source UID touched S3/actual GPU");
+    const auto wrongNegotiated=ldb_m105::Negotiated{};
+    const auto wrongNegotiation=ldb_m105::submitOriginalBorrowedToRealDxvkV2(
+           verifiedHost,realKey,originalLoan,verifiedApi,wrongNegotiated);
+    require(wrongNegotiation==Delivery::PreflightRejectedNoEffects &&
+            attested.registryCounters().pins==originalLoanPins,
+            "M105 source capability mismatch must never enter DXVK");
+    require(attested.counters().registrationChecks==4,
+            "M105 original receipt path must not repeat GetDevice/QI");
+    std::puts("M105_REAL_ORIGINAL_UPLOADPOOL_UID_CHECKED_S3_DXVK261_"
+              "PIXELS_PASS original_lease=1 actual_pixel_match=1 "
+              "physical_uid_receipt=1 no_host_opcode_scan=1 "
+              "forged_source_uid_zero_pin=1");
     std::printf("M105_REAL_VERIFIED_S3_DXVK261_UID_V2_FULL_PIXELS_PASS "
        "colored=%u attestation=3 pin_balanced=1 uid_forgery_no_effect=1 "
        "host_opcode_body_scans=0\n",colored);
