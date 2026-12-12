@@ -25,8 +25,10 @@ def check_native_pair(base,candidate,base_receipt,cand_receipt,b_dxvk,c_dxvk):
          isinstance(csrc,dict) and len(csrc)>30,
          "no real source locked x86/x64 Host build identities")
     changed={k for k in set(bsrc)|set(csrc) if bsrc.get(k)!=csrc.get(k)}
-    allowed={"src/server/main.cpp",
-             "src/util/ipc_full/m89_v5_prefix_gate.h"}
+    # The native build receipt uses ROOT-relative checked-out source paths,
+    # not the repository's logical src/... path.
+    allowed={".deps/dxvk-remix/bridge/src/server/main.cpp",
+             ".deps/dxvk-remix/bridge/src/util/ipc_full/m89_v5_prefix_gate.h"}
     need(changed<=allowed and changed==allowed,
          "M89 changed more than the single intended Host preflight variable: "+
          repr(sorted(changed)))
