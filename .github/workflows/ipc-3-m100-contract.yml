@@ -20,12 +20,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compile real native C++17 contract and Host borrowed-span sample
+      - name: Compile M100 ABI and M105 Host device grant/borrow seam
         run: |
           set -euo pipefail
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
             experiments/ipc-3.0/direct-span/m100_fixture.cpp -o m100-linux
           ./m100-linux m100-linux.bin
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            experiments/ipc-3.0/direct-span/m105_seam_fixture.cpp -o m105-linux
+          ./m105-linux
           M100_NATIVE_FIXTURE_FILE=m100-linux.bin \
             python -m unittest discover -s tests -p test_m100_contract.py -v
           sha256sum m100-linux.bin
@@ -58,6 +61,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M100 native MSVC x86/x64 compile failed' }
           .\m100-windows.exe m100-windows.bin
           if ($LASTEXITCODE -ne 0) { throw 'M100 genuine native fixture rejected' }
+          cl /nologo /std:c++17 /EHsc /W4 /WX /Od experiments/ipc-3.0/direct-span/m105_seam_fixture.cpp /Fe:m105-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 MSVC x86/x64 Host seam compile rejected' }
+          .\m105-windows.exe
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real native Host grant/borrow failed' }
           $env:M100_NATIVE_FIXTURE_FILE = 'm100-windows.bin'
           python -m unittest discover -s tests -p test_m100_contract.py -v
           if ($LASTEXITCODE -ne 0) { throw 'M100 independent original golden mismatch' }
