@@ -93,6 +93,71 @@ the entire difference to safe suppression. No time/latency claim is
 justified until an actual game P99 and a matched A/A self-overhead
 test is available.
 
-**Current test status:** native source overlay and three-role actual
-MSVC build CI initiated; no result claimed before the full compiler
-and artifact verification gates complete.
+## Independent actual x86 Client build and source gate result
+
+**PASS** — [CI #48912259373](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48912259373),
+tested source and workflow revision `f730b455ec7ef642947be67efed6a812e33435c2`.
+The genuine prepared pinned source accepted the seven FR3 hooks
+(`S2_FR3_ACTUAL_PREPARED_CLIENT_ONLY_HOOKS_PASS 7`) and was compiled
+as a matched Windows/MSVC Release package. The actual Meson compiler
+commands and packaged SHA receipts verified:
+
+| Component | Compilation records | Carrying FR3 Client opt-in |
+| --- | ---: | ---: |
+| Real x86 Client | 54 | 54 |
+| Real x64 Host | 25 | 0 |
+| Real x86 Host | 25 | 0 |
+
+Frozen compiled package ID:
+`ldb-pscs-s2-fr3-audit+e84da487d11923f2`.
+The native C++ atomics/ABI proof also passed
+`S2_FR3_FOUR_INDEPENDENT_PSCS_PUBLISHERS_ATOMIC_PHYSICAL_PARITY_PASS`:
+75,000 successful synthetic Device queue submissions, 80,000 raw
+source setters, 5,000 existing early skips; four independent
+physical PSCS publishers contributed 160,000 blocks and 15,360,000
+actual *test* bytes without a race or detailed-event drop. This is
+an independent counter model and **not real game traffic**.
+
+**Safety improvement:** Client Device queue `queued` counts remain
+writer-owned under the original Device mutex. Physical PSCS byte
+and block counters became **separate relaxed atomics**, because
+Device/Module/other queues may have independent original mutexes.
+They are copied into the bounded summary, not mutated through the
+single-publisher FR2 ring. As a result, the actual summary is
+concurrent/approximate across independent counters, never one
+fully synchronized GPU frame.
+
+The first preparation attempts rejected untouched TU absence from
+the Native overlay manifest and Windows CRLF/LF canonicalization.
+Both were corrected *without removing source SHA locking*. First
+genuine Release compiler success belongs only to #48912259373
+and must not be attributed to earlier source-preparation runs.
+
+### Log parser and evidence restrictions
+
+`scripts/analyze_s2_fr3_client_log.py` consumes the real bounded
+`LDB S2 FR3 counts` source receipt and refuses missing/duplicate,
+malformed, non-monotonic or overflowed integer fields. It emits
+source raw/skipped/queued counts for each of seven families, with
+physical bytes kept in their wider all-Client-queues scope.
+It **never** computes safe-to-elide calls from raw-minus-skip-minus-queued.
+If a matching build-info file is supplied, it validates the *variant*
+but cannot independently match the log to its process/session
+without a separate M/S4 session attestation. It never guesses FPS,
+frame time or a CPU speedup.
+
+Independent [CI #48912565747](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/48912565747)
+**SUCCESS** on synthetic parser success, missing fields, duplicate
+keys, bad signed/oversized counts, rollbacks and misidentified build
+metadata. Its source-only SHA
+`54129400eccf8287d212ae5bd27f689f60427572`
+is newer than the compiled C++ source revision, and does not imply
+a second changed Client binary.
+
+**Decision:** make FR3 available as a separate default-off
+M-reviewed opt-in x86 Client capture. Do not merge into integration
+or release, do not ask for an isolated game test that duplicates
+M's upcoming combined high-pressure test, and do not interpret
+CI as proof that real L4D2 is frame/UID equivalent with observation
+enabled. M must align the source summary with M75 Host route and
+S4 game-present frame receipts before performance judgments.
