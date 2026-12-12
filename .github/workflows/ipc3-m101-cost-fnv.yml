@@ -1,0 +1,58 @@
+name: M101 S2 paired Writer CPU cost (experimental)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/ipc3-s2-m101-cost-fnv
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m101_*'
+      - '.github/workflows/ipc3-m101-cost-fnv.yml'
+      - 'docs/IPC-3.0-S2-M101-COST-FNV.md'
+jobs:
+  windows-cpu:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: MSVC Release compiled native Writer, identical A and B byte parity
+        shell: cmd
+        run: cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_cost_benchmark.cpp /Fe:m101_cost_benchmark.exe
+      - name: ABBA paired CPU with A/A drift controls, each 1/2/4/8 Draw
+        shell: cmd
+        run: m101_cost_benchmark.exe 1000 > m101_cpu_${{ matrix.arch }}.csv
+      - name: Native original Writer golden/negative cases unmodified defaults
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_fixture.cpp /Fe:m101_fixture.exe
+          m101_fixture.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+      - name: Show complete machine result
+        shell: pwsh
+        run: Get-Content m101_cpu_${{ matrix.arch }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M101-S2-CPU-${{ matrix.arch }}
+          path: m101_cpu_${{ matrix.arch }}.csv
+          if-no-files-found: error
+  linux-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build strict x64 GCC
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            -Iexperiments/ipc-3.0/direct-span \
+            experiments/ipc-3.0/direct-span/m101_cost_benchmark.cpp -o m101_cost_benchmark
+      - name: ABBA paired thread CPU and output
+        run: |
+          ./m101_cost_benchmark 1000 | tee m101_cpu_linux.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M101-S2-CPU-linux
+          path: m101_cpu_linux.csv
+          if-no-files-found: error
