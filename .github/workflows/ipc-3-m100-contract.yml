@@ -29,6 +29,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
             experiments/ipc-3.0/direct-span/m105_seam_fixture.cpp -o m105-linux
           ./m105-linux
+          python -c "import hashlib,pathlib; root=pathlib.Path('experiments/ipc-3.0/direct-span'); print('M105_COMMON_SHA256',hashlib.sha256((root/'m105_integration_seam.h').read_bytes()).hexdigest()); print('M105_WIN32_CAS_SHA256',hashlib.sha256((root/'m105_win32_shared_state.h').read_bytes()).hexdigest()); print('M100_ORIGINAL_ABI_SHA256',hashlib.sha256((root/'m100_contract.h').read_bytes()).hexdigest())"
           M100_NATIVE_FIXTURE_FILE=m100-linux.bin \
             python -m unittest discover -s tests -p test_m100_contract.py -v
           sha256sum m100-linux.bin
