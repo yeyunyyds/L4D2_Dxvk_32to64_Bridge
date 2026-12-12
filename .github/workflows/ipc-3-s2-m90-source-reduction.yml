@@ -1,0 +1,62 @@
+name: IPC3 S2 M90 independent official261 source reduction truthfulness
+on:
+  push:
+    branches: [research/ipc3-s2-m90-source-reduction]
+    paths:
+      - 'scripts/s2_m90_source_reduction.py'
+      - 'tests/test_s2_m90_source_reduction.py'
+      - 'tests/ipc-3.0/test_s2_m90_observer_cost.cpp'
+      - 'scripts/s2_m90_observer_cost.py'
+      - 'docs/IPC-3.0-S2-M90-SOURCE-REDUCTION.md'
+      - '.github/workflows/ipc-3-s2-m90-source-reduction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipc3-s2-m90-source-reduction
+  cancel-in-progress: true
+jobs:
+  exact-source-and-offline-elision:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Strict seven-family cumulative and ordered semantic adversarial controls
+        run: |
+          python -m unittest discover -v -s tests -p 'test_s2_m90_source_reduction.py'
+          python -m unittest discover -v -s tests -p 'test_s2_fr3_parser.py'
+          python -m py_compile scripts/s2_m90_source_reduction.py
+          echo S2_M90_OFFLINE_UNKNOWN_VS_PROVEN_ELISION_BARRIERS_PASS
+      - name: Original same-binary FR6 source observation code ON/OFF proof
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 \
+            -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_fr3_live_hooks.cpp \
+            -o /tmp/s2_fr6_source
+          env -u LDB_S2_CLIENT_COUNTERS /tmp/s2_fr6_source off
+          LDB_S2_CLIENT_COUNTERS=0 /tmp/s2_fr6_source off
+          LDB_S2_CLIENT_COUNTERS=1 /tmp/s2_fr6_source on
+          echo S2_M90_FR6_SAME_CODE_DEFAULT_OFF_ON_NO_PSC_MUTATION_PASS
+  observer-perturbation-bounds:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile one identical observer source binary, no synthetic game P99
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            -DREMIX_BRIDGE_CLIENT=1 -DLDB_PSCS_S2_READ_ONLY_AUDIT=1 \
+            -I experiments/ipc-3.0/core tests/ipc-3.0/test_s2_m90_observer_cost.cpp \
+            -o /tmp/s2_m90_observer
+          python3 scripts/s2_m90_observer_cost.py --exe /tmp/s2_m90_observer \
+            --out /tmp/s2-m90-offline-observer-cost.json
+          test -s /tmp/s2-m90-offline-observer-cost.json
+          echo S2_M90_ORIGINAL_COUNTER_SELF_COST_MEASURED_NO_GAME_CLAIM_PASS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M90-original-fr6-observer-cpu-only
+          path: /tmp/s2-m90-offline-observer-cost.json
+          if-no-files-found: error
