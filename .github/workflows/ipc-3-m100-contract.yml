@@ -109,7 +109,7 @@ jobs:
           for name,machine in [('m105-x86/m105-ipc.exe',0x14c),('m105-x64/m105-ipc.exe',0x8664)]:
               b=pathlib.Path(name).read_bytes()
               pos=struct.unpack_from('<I',b,0x3c)[0]
-              assert b[pos:pos+4]==b'PE\\x00\\x00'.replace(b'\\\\',b'\\')
+              assert b[pos:pos+4]==bytes([80,69,0,0])
               assert struct.unpack_from('<H',b,pos+4)[0]==machine
               print('M105_REAL_PE_MACHINE_PASS',name,hex(machine))
           '@ | python -
