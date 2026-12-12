@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--with-m75",action="store_true",
                     help="Reconcile one actual bounded Host Draw/Reset shutdown receipt "
                          "with M73 real route counts in each x86/x64 mode")
+    ap.add_argument("--m78-conf-profiles",action="store_true",
+                    help="Run three real x86/x64 A/B/C modes with intentionally conflicting LDB environment")
     ap.add_argument("--m75-minimal",action="store_true",
                     help="With M75: observer OFF still emits minimal route counts")
     ap.add_argument("--with-m73",action="store_true",
@@ -62,6 +64,8 @@ def main():
         raise RuntimeError("M74 needs stable M71/M72/M73 and C68 baseline modes")
     if args.with_m75 and not (args.with_m71 and args.with_m73 and args.with_c68):
         raise RuntimeError("M75 needs genuine M71/M73 five- or seven-mode route proof")
+    if args.m78_conf_profiles and not (args.with_m74 and args.with_m75 and args.with_m73):
+        raise RuntimeError("M78 A/B/C config test requires M74 M75 and M73 route validation")
     if args.m75_minimal and not args.with_m75:
         raise RuntimeError("M75 minimal receipt requires --with-m75")
     files = {key: getattr(args,key).resolve() for key in
@@ -87,6 +91,8 @@ def main():
         modes+=("direct-draw-upload-v5",)
     if args.with_m74:
         modes+=("texture-scalar-upload-v5","texture-v4-upload-v5")
+    if args.m78_conf_profiles:
+        modes=("upload-v5","direct-draw-upload-v5","texture-v4-upload-v5")
     execution_order=tuple(reversed(modes)) if args.reverse_order else modes
     print("C70_REAL_HOST_LAUNCH_ORDER " + ",".join(execution_order),flush=True)
     for mode in execution_order:
@@ -110,16 +116,23 @@ def main():
             (files["config"],hostpath/"bridge.conf"),
         ):
             shutil.copy2(source,dest)
+        if args.m78_conf_profiles:
+            profile={"upload-v5":"A","direct-draw-upload-v5":"B",
+                     "texture-v4-upload-v5":"C"}[mode]
+            with (hostpath/"bridge.conf").open("a",encoding="utf-8") as stream:
+                stream.write("\nexperimental.m78Profile = "+profile+"\n")
+        else:
+            profile=None
         env = dict(os.environ,
-                   LDB_C51_DXVK_RESOURCES="1" if native_draw_route else "0",
+                   LDB_C51_DXVK_RESOURCES="0" if profile else ("1" if native_draw_route else "0"),
                    LDB_C54_HOST_PROOF="1" if direct_draw else "0",
                    LDB_C55_HOST_RESET_PROOF="1" if direct_draw else "0",
                    LDB_M71_HOST_PROOF="1" if direct_draw else "0",
                    LDB_M73_ROUTE_PROOF="1" if args.with_m73 else "0",
-                   LDB_M75_SUMMARY="0" if args.m75_minimal else ("1" if args.with_m75 else "0"),
+                   LDB_M75_SUMMARY="0" if profile else ("0" if args.m75_minimal else ("1" if args.with_m75 else "0")),
                    LDB_M74_TEXTURE_TEST="1" if m74_texture else "0",
-                   LDB_M74_TEXTURE_V4="1" if m74_v4 else "0",
-                   LDB_C63_BUFFER_UPLOAD_V5="1" if enabled else "0",
+                   LDB_M74_TEXTURE_V4="0" if profile else ("1" if m74_v4 else "0"),
+                   LDB_C63_BUFFER_UPLOAD_V5="0" if profile else ("1" if enabled else "0"),
                    LDB_C63_HOST_PROOF="1",
                    LDB_C66_MERGE_UPLOAD_V5="1" if merged else "0",
                    LDB_C68_INPLACE_UPLOAD_V5="1" if inplace else "0",
@@ -232,6 +245,28 @@ def main():
                       " resets="+str(summary["reset_count"])+
                       " uid_anomalies="+str(summary["duplicate_uid_count"]),
                       flush=True)
+                if args.m78_conf_profiles:
+                    raw_profiles=re.findall(r"M78_PROFILE_SESSION (\{[^\r\n]+\})",
+                                            host_text)
+                    if len(raw_profiles)!=1:
+                        raise RuntimeError("M78 real x64 Host missing one config profile receipt")
+                    actual=json.loads(raw_profiles[0])
+                    expected={"config_profile":profile,
+                              "requested_from_bridge_conf":True,
+                              "invalid_config":False,
+                              "c51_direct":native_draw_route,
+                              "c63_upload_v5":True,
+                              "m74_texture_v4":m74_v4,
+                              "m75_summary":True}
+                    if (actual.get("schema")!="ldb.m78.conf-profile.v1"
+                        or actual.get("session_id")!=summary["session_id"]
+                        or actual.get("host_pid")!=summary["host_pid"]
+                        or actual.get("device_id")!=summary["device_id"]
+                        or any(actual.get(k)!=v for k,v in expected.items())):
+                        raise RuntimeError("M78 A/B/C Host config receipt or M75 identity contradictory")
+                    row["m78_profile"]=actual
+                    print("M78_REAL_CONFIG_X86_CLIENT_X64_HOST_PROFILE_PASS "+
+                          profile,flush=True)
             m74_pre=host_text.count(
                 "M74_REAL_HOST_PRE_RESET_V4_NONNULL_TEXTURE_DRAW_CONSUMED")
             m74_post=host_text.count(
@@ -388,6 +423,11 @@ def main():
     receipts.sort(key=lambda entry:modes.index(entry["mode"]))
     (out/"c66-results.json").write_text(
         json.dumps(receipts,indent=2)+"\n",encoding="utf-8")
+    if args.m78_conf_profiles:
+        if len(receipts)!=3 or {r["m78_profile"]["config_profile"] for r in receipts}!={"A","B","C"}:
+            raise RuntimeError("M78 lacks one actual Host session per profile")
+        print("M78_ACTUAL_X86_X64_AB_C_CONFIG_OVERRIDE_PIXEL_RESET_UID_PASS",flush=True)
+        return
     # Treat C67 as an accounting gate, not an FPS gate. Distinguish
     # physical DXVK writes and bytes from CPU preparation time.
     performance = receipts[2].get("c67_host_performance")
