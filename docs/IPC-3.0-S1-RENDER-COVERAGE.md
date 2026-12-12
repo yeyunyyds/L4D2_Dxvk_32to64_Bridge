@@ -120,6 +120,13 @@ overlapping timings are never summed to manufacture frame savings.
 - v3: state, sampler, stream, VB/IB, VS/PS, Draw.
 - v4: v3 plus texture opcode 113.
 - S1 v5: v4 plus VS/PS float constants opcodes 142/157.
+- **Draw denominator correction:** the original pinned public Bridge enum
+  also includes `DrawPrimitiveUP` (131), `DrawIndexedPrimitiveUP` (132),
+  `DrawRectPatch` (163), and `DrawTriPatch` (164). They are included
+  in observed D3D9 Draw totals and treated as *unsupported native barriers*,
+  rather than excluded to inflate Direct Draw share. The receiver currently
+  supports only opcode 129/130 Draw. Distinct Remix API DrawInstance calls
+  are not silently conflated with D3D9 Draw.
 - All other opcodes remain **barriers** in the static profile, not assumed
   irrelevant or safely removable. `preflight_ok=false` forces a barrier
   despite otherwise eligible opcode.
