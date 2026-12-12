@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s4-evidence-harness]
     paths:
       - 'scripts/m75_review.py'
+      - 'scripts/m75_host_attest.py'
+      - 'tests/test_m75_host_attest.py'
       - 'scripts/m75_timeline.py'
       - 'tests/test_m75_timeline.py'
       - 'tests/test_m75_review.py'
@@ -23,7 +25,7 @@ jobs:
           python-version: '3.11'
       - name: Validate M75 independent adjudication and refusal cases
         run: |
-          python -m py_compile scripts/m75_review.py scripts/m75_timeline.py tests/test_m75_review.py tests/test_m75_timeline.py
+          python -m py_compile scripts/m75_review.py scripts/m75_host_attest.py scripts/m75_timeline.py tests/test_m75_review.py tests/test_m75_host_attest.py tests/test_m75_timeline.py
           python -m unittest discover -s tests -p 'test_m75_*.py' -v
           echo 'M75_SCHEMA_AND_BIAS_REFUSAL_CI_PASS'
       - name: Assert no synthetic performance success claim
