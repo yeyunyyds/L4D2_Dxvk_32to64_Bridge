@@ -161,6 +161,19 @@ Actual direct Draw share is output only if **every** Draw has its true
 `route`; real fallback cost requires measured `fallback_wall_ns`
 samples and `fallback_reason` labels. Missing data remains null.
 
+### Alignment with S4's actual low-overhead M75 route receipt
+
+S4's independent `scripts/m75_review.py` consumes real bounded per-session
+Host counters `route.direct`, `route.native_scalar`,
+`route.generic_scalar`, `route.executed_draws`, and
+`route.duplicate_uid_count`, with explicit Reset epochs. That route
+summary remains the **authoritative practical route share** in timed A/B
+runs. The S1 per-command JSONL input is *optional offline diagnosis* and
+does **not** justify per-Draw text instrumentation in an M75 timed run.
+S1 opcode-level intervals and S4 actual route/presented-time outcomes
+must not be fused without verified common session/device/epoch identity.
+This preserves M75's low-overhead measurement contract.
+
 **Immediate M/S4 integration request:** when low-overhead route evidence
 is available, preserve the true original sequence with frame/device/Reset
 generation and Draw route. Capture only at a known low-overhead point;
