@@ -5,6 +5,9 @@ on:
     paths:
       - 'scripts/s4_m90_independent_field_audit.py'
       - 'scripts/s4_m90_ready_package.py'
+      - 'scripts/s4_m91_field_evidence.py'
+      - 'docs/IPC-3.0-S4-M91-EXISTING-EVIDENCE.json'
+      - 'tests/test_s4_m91_field_evidence.py'
       - 'tests/test_s4_m90_independent_field_audit.py'
       - 'tests/test_s4_m90_ready_package.py'
       - 'docs/IPC-3.0-S4-M90-DIRECT-FIELD.md'
@@ -115,4 +118,8 @@ jobs:
           python -c "import zipfile;zipfile.ZipFile('ready/S4-M90-DXVK261-ONE-PIECE-READY-NOT-GAME-TESTED.zip').extractall('ready/win-test')"
           python ready/win-test/measurement/s4_m90.py --help
           if($LASTEXITCODE -ne 0){throw 'S4 M90 Windows ready field CLI unavailable'}
+          python ready/win-test/measurement/s4_m91.py matrix --index ready/win-test/measurement/S4-M91-EXISTING-ISSUE53-OBSERVATIONS.json --out ready/win-test/M91-WIN-OBSERVATION-MATRIX.json
+          if($LASTEXITCODE -ne 0){throw 'S4 M91 Windows direct game evidence module broken'}
+          python ready/win-test/measurement/s4_m91.py preregister --index ready/win-test/measurement/S4-M91-EXISTING-ISSUE53-OBSERVATIONS.json --out ready/win-test/M97-WIN-PRE-REGISTERED-PLAN.json
+          if($LASTEXITCODE -ne 0){throw 'S4 M97 Windows preregistration module broken'}
           python -c "from pathlib import Path; import json; p=Path('ready/win-test/S4-M90-READY-INTEGRATION.json');d=json.loads(p.read_text()); assert d['M85_typed_proof_requires_explicit_C_v4_evidence_mode'] and d['M74_hotlog_original_CI_zero'] and d['M75_unisolated_always_on_counts_overhead_unknown']; print('S4_M90_WIN_READY_FIELD_SOURCE_AND_NOISE_BOUNDS_PASS')"
