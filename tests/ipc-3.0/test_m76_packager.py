@@ -52,6 +52,31 @@ def real_receipts_shape():
                                          "post_reset": dict(route)}})
     return rows
 
+def seven_mode_fixture():
+    """Synthetic *negative-test input* shaped like seven actual M74 receipts."""
+    rows = real_receipts_shape()
+    for row in rows:
+        row["m74_texture_v4"] = {
+            "enabled": False, "pre_reset_batches": 0, "post_reset_batches": 0,
+            "native_route_excludes_host_scalar_draw": False}
+    for name in ("texture-scalar-upload-v5", "texture-v4-upload-v5"):
+        direct = name == "texture-v4-upload-v5"
+        route = {"direct_v3_resource_draws": 4 if direct else 0,
+                 "scalar_draw_handlers": 0 if direct else 4}
+        tinted = {str(i): {"hash": f"{i + 32:016x}", "colored": 4753,
+                            "uploads": 19} for i in range(8)}
+        rows.append({"mode":name,"success":True,"exit":0,"frames":tinted,
+                     "m73_route_audit":{"pre_reset":dict(route),
+                                         "post_reset":dict(route)},
+                     "m74_texture_v4":{
+                         "enabled":direct, "pre_reset_batches":4 if direct else 0,
+                         "post_reset_batches":4 if direct else 0,
+                         "native_route_excludes_host_scalar_draw":direct},
+                     "m71_direct_draw":{"pre_reset_batches":0,
+                                         "post_reset_batches":0}})
+    return rows
+
+
 CONFIG = """
 client.targetProcess = left4dead2.exe
 forceX64Server = True
@@ -139,6 +164,51 @@ class PackageTests(unittest.TestCase):
         target.write_bytes(fake_pe(0x8664, BUILD))
         with self.assertRaisesRegex(ValueError, "architecture mismatch"):
             self.pack("bad-arch")
+
+    def test_single_seven_mode_accepts_only_full_distinct_m74_real_proof(self):
+        rows = seven_mode_fixture()
+        accepted = m76.validate_evidence(rows)
+        self.assertEqual(7, len(accepted["modes"]))
+        self.assertTrue(accepted["m74_texture_v4_paired_receiver_verified"])
+        self.assertEqual(8, accepted["textured_frames_verified"])
+        self.evidence.write_text(json.dumps(rows))
+        self.dxvk.write_bytes(fake_pe(0x8664,
+            "LdbDxvkQueryResourceDrawBatchV3",
+            "LdbDxvkQueryBufferUploadsV5",
+            "LdbDxvkQueryTextureDrawBatchV4"))
+        self.pack("m74-paired")
+        profile = json.loads((self.root/"m74-paired"/"M76-MODES.json").read_text())
+        self.assertEqual(4, len(profile["profiles"]))
+        self.assertEqual("1", profile["profiles"]["texture-v4-v5"]["environment"]
+                         ["LDB_M74_TEXTURE_V4"])
+        self.assertEqual("0", profile["common_environment"]["LDB_M74_TEXTURE_V4"])
+        self.dxvk.write_bytes(fake_pe(0x8664,
+            "LdbDxvkQueryResourceDrawBatchV3",
+            "LdbDxvkQueryBufferUploadsV5"))
+        with self.assertRaisesRegex(ValueError, "DXVK v4 export"):
+            self.pack("m74-no-export")
+
+    def test_seven_mode_negative_controls_cannot_forge_texture_or_v3_proof(self):
+        import copy
+        a=seven_mode_fixture()
+        def expect_bad(changer, regex):
+            sample=copy.deepcopy(a)
+            changer(sample)
+            with self.assertRaisesRegex(ValueError,regex):
+                m76.validate_evidence(sample)
+        expect_bad(lambda rows: rows.pop(5),"five-mode or M74 seven-mode")
+        expect_bad(lambda rows: rows[6]["m74_texture_v4"].update(
+            post_reset_batches=3),"M74 actual texture v4 receiver")
+        expect_bad(lambda rows: rows[6]["m71_direct_draw"].update(
+            pre_reset_batches=4),"wrongly attributed to v3")
+        expect_bad(lambda rows: rows[6]["m73_route_audit"]["post_reset"].update(
+            scalar_draw_handlers=1),"routing")
+        expect_bad(lambda rows: rows[5]["frames"]["2"].update(
+            hash="deadbeefdeadbeef"),"textured scalar and DXVK v4 pixels")
+        expect_bad(lambda rows: rows[5]["frames"]["2"].update(
+            hash=f"{2+16:016x}"),"texture did not change")
+        expect_bad(lambda rows: rows[2]["frames"]["4"].update(
+            hash="aaaaaaaaaaaaaaaa"),"paired full pixels")
 
     def test_refuses_overwrite_or_source_sha_mismatch(self):
         self.pack("one")
