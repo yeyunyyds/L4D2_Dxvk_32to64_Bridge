@@ -6,6 +6,7 @@
 // Prevents LNK2001 on IID_IDirect3DTexture9/VertexBuffer9/IndexBuffer9.
 #include <initguid.h>
 #include "m103_dxvk_receiver.h"
+#include "m105_dxvk_uid_v2.h"
 #include <array>
 #include <cstring>
 #include <limits>
@@ -72,10 +73,12 @@ bool pinResource(const Registry* provider,const ResourceToken& token,
   if(owner)owner->Release();
   return valid;
 }
-Delivery __cdecl submit(IDirect3DDevice9* device,
+Delivery submitImpl(IDirect3DDevice9* device,
     const uint8_t* borrowed,uint32_t bytes,const BlockHeader* trusted,
     uint32_t grantedCapacity,uint32_t negotiatedCaps,const Registry* provider,
-    RecordResult* results,uint32_t capacity,uint32_t* executed) {
+    RecordResult* results,uint32_t capacity,uint32_t* executed,
+    bool requireOriginalUid,void* orderedSource,
+    ldb_m105uid::VerifyOriginalUid uidAuthority) {
   if(executed)*executed=0;
   if(!device||!borrowed||!trusted||!provider||!provider->resolvePin||
      !provider->releasePin || provider->size!=sizeof(Registry)||
@@ -87,6 +90,18 @@ Delivery __cdecl submit(IDirect3DDevice9* device,
   if(decodeOnce(borrowed,bytes,*trusted,decoded)!=Delivery::Accepted ||
      !decoded.count||decoded.count>capacity)
     return Delivery::PreflightRejectedNoEffects;
+  // M105 v2: the trusted original PSCS ordered source must authorize EACH
+  // decoded UID/ordinal before the first COM Pin or mutating D3D9 call.
+  // The Host never scans record bodies. V1 remains a diagnostic-only ABI.
+  if(requireOriginalUid) {
+    if(!uidAuthority || !orderedSource ||
+       trusted->firstSequence>UINT64_MAX-decoded.count)
+      return Delivery::PreflightRejectedNoEffects;
+    for(uint32_t i=0;i<decoded.count;++i)
+      if(!uidAuthority(orderedSource,trusted->firstSequence+i,
+                       decoded.records[i].uid))
+        return Delivery::PreflightRejectedNoEffects;
+  }
   // Unlike the original native v5 routine, decodeOnce already caches the
   // authoritative record headers, body addresses and UIDs; do not decode again.
   ScopedPins pins(provider);
@@ -163,6 +178,29 @@ Delivery __cdecl submit(IDirect3DDevice9* device,
   }
   return Delivery::Accepted;
 }
+// S1 diagnostic v1 maintains its exact existing exported behavior/ABI.
+Delivery __cdecl submit(IDirect3DDevice9* device,
+    const uint8_t* borrowed,uint32_t bytes,const BlockHeader* trusted,
+    uint32_t grantedCapacity,uint32_t negotiatedCaps,const Registry* provider,
+    RecordResult* results,uint32_t capacity,uint32_t* executed) {
+  return submitImpl(device,borrowed,bytes,trusted,grantedCapacity,
+       negotiatedCaps,provider,results,capacity,executed,false,nullptr,nullptr);
+}
+// M105 strict v2 requires authoritative ordered UID evidence before
+// ResolvePin and any Set*/Draw. No fallback to v1 on missing capability.
+Delivery __cdecl submitM105V2(IDirect3DDevice9* device,
+    const uint8_t* borrowed,uint32_t bytes,const BlockHeader* trusted,
+    uint32_t grantedCapacity,uint32_t negotiatedCaps,
+    const ldb_m105uid::RegistryV2* provider,
+    RecordResult* results,uint32_t capacity,uint32_t* executed) {
+  if(executed)*executed=0;
+  if(!ldb_m105uid::valid(provider) ||
+     negotiatedCaps!=ldb_m105uid::RequiredCapabilities)
+    return Delivery::PreflightRejectedNoEffects;
+  return submitImpl(device,borrowed,bytes,trusted,grantedCapacity,
+       negotiatedCaps,&provider->resources,results,capacity,executed,
+       true,provider->orderedUidContext,provider->verifyOriginalUid);
+}
 } // namespace
 
 extern "C" __declspec(dllexport)
@@ -174,4 +212,15 @@ LdbDxvkM103QueryDirectSpanReceiverV1(uint32_t abi,uint32_t fingerprint) {
     ldb_m100::MaxRecords,ldb_m100::MaxRecords,&submit};
   return abi==ldb_s1m103::NativeAbi &&
          fingerprint==ldb_s1m103::Fingerprint?&candidate:nullptr;
+}
+
+extern "C" __declspec(dllexport)
+const ldb_m105uid::ReceiverV2* __cdecl
+LdbDxvkM105QueryDirectSpanReceiverV2(uint32_t abi,uint32_t fingerprint) {
+  static const ldb_m105uid::ReceiverV2 receiver{
+    sizeof(ldb_m105uid::ReceiverV2),ldb_m105uid::NativeAbi,
+    ldb_m105uid::Fingerprint,0,ldb_m105uid::RequiredCapabilities,
+    ldb_m100::MaxRecords,&submitM105V2};
+  return abi==ldb_m105uid::NativeAbi &&
+         fingerprint==ldb_m105uid::Fingerprint?&receiver:nullptr;
 }
