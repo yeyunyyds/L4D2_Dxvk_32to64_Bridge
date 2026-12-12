@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import re
 import subprocess
 from pathlib import Path
 from run_s3_dxvk261_native_staging import MODES,parse as read_original
@@ -51,7 +52,10 @@ def main():
     p.add_argument("--test",type=Path,required=True)
     p.add_argument("--dxvk",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--expected-c62-sha",required=True)
     a=p.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{64}",a.expected_c62_sha):
+        raise RuntimeError("S3 Host absolute S1 composed C62 source hash required")
     test=a.test.resolve();dll=a.dxvk.resolve()
     if not test.is_file() or not dll.is_file():
         raise RuntimeError("S3 original v2.6.1 DLL or public D3D9 UP test absent")
@@ -65,7 +69,8 @@ def main():
                  DXVK_CONFIG="d3d9.allowDirectBufferMapping = "+
                              ("True" if direct else "False"),
                  DXVK_CONFIG_FILE="")
-        p=subprocess.run([str(test),str(dll),"soft" if swvp else "hard"],
+        p=subprocess.run([str(test),str(dll),"soft" if swvp else "hard",
+                          a.expected_c62_sha],
                          env=env,text=True,stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT,timeout=180,check=False)
         if p.returncode:
@@ -75,7 +80,25 @@ def main():
         if ref is None:
             ref=(original["pixel_hash"],original["colored"])
         up=parse_up(p.stdout,enabled,swvp)
-        rows.append({"mode":name,"actual_original":original,"per_draw_up":up})
+        host=[line for line in p.stdout.splitlines() if
+              line.startswith("S3_DXVK261_HOST_INTEGRATION_RECEIPT ")]
+        if len(host)!=1:
+            raise RuntimeError("S3 actual x64 Host integration receipt absent/duplicated")
+        receipt={}
+        for part in host[0].split()[1:]:
+            key,value=part.split("=",1)
+            if key in receipt:raise RuntimeError("S3 duplicate Host receipt field")
+            receipt[key]=int(value)
+        if (set(receipt)!={"enabled","swvp","jsonl_bytes",
+                           "stale_epoch_rejected","exact_s1_identity"} or
+            receipt["enabled"]!=int(enabled) or
+            receipt["swvp"]!=int(swvp) or
+            receipt["stale_epoch_rejected"]!=1 or
+            receipt["exact_s1_identity"]!=1 or
+            bool(receipt["jsonl_bytes"])!=enabled):
+            raise RuntimeError("S3 Host fail-closed attach/Reset/emit acceptance mismatch")
+        rows.append({"mode":name,"actual_original":original,"per_draw_up":up,
+                     "host_integrated":receipt})
         a.out.write_text(json.dumps({"status":"partial","rows":rows},indent=2)+"\n",
                          encoding="utf-8")
         print("S3_REAL_DXVK261_UP_PER_DRAW_MODE_PASS "+
@@ -89,6 +112,11 @@ def main():
       "upstream":"2b1a284f8453baa2bd193709b67e5183074c74ba",
       "source_sha":os.getenv("GITHUB_SHA"),
       "real_dxvk_x64_pe_sha256":dll_sha,
+      "attached_x64_host_static_module":True,
+      "source_matched_s1_c62_sha256":a.expected_c62_sha,
+      "actual_loaded_same_dxvk_dll_host_jsonl":True,
+      "host_wrong_dll_and_wrong_s1_sha_rejected":True,
+      "host_reset_epoch_stale_capture_rejected":True,
       "same_binary_and_full_original_pixels":True,
       "on_off_one_SWVP_and_two_HWVP_dynamic_VB_controls":True,
       "source_only_old_3_2_1_discard_throttle_imported":False,
