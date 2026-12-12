@@ -252,7 +252,7 @@ void run(HMODULE dll){
         static_cast<unsigned long long>(hash));
     }
     ldb_s3_stage::Snapshot stats{};
-    require(readStats(&stats,sizeof(stats))==1 && stats.version==2,
+    require(readStats(&stats,sizeof(stats))==1 && stats.version==3,
       "S3 real DXVK stage stats export returned invalid layout");
     LARGE_INTEGER s3Freq{};
     require(QueryPerformanceFrequency(&s3Freq)!=FALSE && s3Freq.QuadPart>0,
@@ -269,12 +269,21 @@ void run(HMODULE dll){
               stats.successful_receiver_qpc<=s3CallerSubmitQpc &&
               stats.successful_preflight_qpc>0 &&
               stats.rejected_preflight_qpc>0 &&
-              stats.device_held_qpc>0,
+              stats.device_held_qpc>0 &&
+              stats.buffer_mode_unlocks+stats.nonbuffer_mode_unlocks==
+                stats.unlocks &&
+              stats.staging_alloc_calls==stats.flush_buffer_calls &&
+              stats.staging_copy_calls==stats.flush_buffer_calls &&
+              stats.staging_emit_cs_calls==stats.flush_buffer_calls &&
+              stats.staging_alloc_bytes==stats.staging_copy_bytes &&
+              stats.staging_copy_bytes<=stats.copy_bytes*32,
               "S3 real DXVK stage profile missing work or count conservation");
     } else {
       require(stats.accepted==0 && stats.rejected==0 &&
               stats.updates==0 && stats.copy_bytes==0 &&
-              stats.receiver_qpc==0 && stats.lock_calls==0,
+              stats.receiver_qpc==0 && stats.lock_calls==0 &&
+              stats.flush_buffer_calls==0 && stats.staging_copy_bytes==0 &&
+              stats.buffer_mode_unlocks==0 && stats.nonbuffer_mode_unlocks==0,
               "S3 disabled stage probe changed counter state");
     }
     std::printf("S3_DXVK_STAGE_STATS enabled=%u batches=%llu rejected=%llu "
@@ -285,7 +294,11 @@ void run(HMODULE dll){
       "thread_cpu_100ns=%llu marker_qpc=%llu preflight_qpc=%llu "
       "apply_qpc=%llu wait_qpc=%llu held_qpc=%llu lock_qpc=%llu "
       "copy_qpc=%llu unlock_qpc=%llu lock_calls=%llu "
-      "copy_bytes=%llu unlocks=%llu frequency=%llu\n",
+      "copy_bytes=%llu unlocks=%llu frequency=%llu "
+      "buffer_mode_unlocks=%llu nonbuffer_mode_unlocks=%llu "
+      "flush_buffer_calls=%llu staging_alloc_calls=%llu "
+      "staging_alloc_bytes=%llu staging_copy_calls=%llu "
+      "staging_copy_bytes=%llu staging_emit_cs_calls=%llu\n",
       s3Enabled?1u:0u,
       static_cast<unsigned long long>(stats.accepted),
       static_cast<unsigned long long>(stats.rejected),
@@ -311,7 +324,15 @@ void run(HMODULE dll){
       static_cast<unsigned long long>(stats.lock_calls),
       static_cast<unsigned long long>(stats.copy_bytes),
       static_cast<unsigned long long>(stats.unlocks),
-      static_cast<unsigned long long>(stats.qpc_frequency));
+      static_cast<unsigned long long>(stats.qpc_frequency),
+      static_cast<unsigned long long>(stats.buffer_mode_unlocks),
+      static_cast<unsigned long long>(stats.nonbuffer_mode_unlocks),
+      static_cast<unsigned long long>(stats.flush_buffer_calls),
+      static_cast<unsigned long long>(stats.staging_alloc_calls),
+      static_cast<unsigned long long>(stats.staging_alloc_bytes),
+      static_cast<unsigned long long>(stats.staging_copy_calls),
+      static_cast<unsigned long long>(stats.staging_copy_bytes),
+      static_cast<unsigned long long>(stats.staging_emit_cs_calls));
     std::puts("S3_REAL_DXVK_STAGE_STATS_EXPORT_PASS");
     std::puts("S3_REAL_DXVK_MULTITHREADED_SINGLE_LOCK_BUFFER_UPLOAD_PASS");
     std::puts("S3_REAL_DXVK_BUFFER_UPLOAD_BATCH_FOUR_LIFECYCLES_PASS");
