@@ -32,15 +32,44 @@ def git(dxvk,*args):
     return subprocess.check_output(
         ["git",*args],cwd=dxvk,text=True,stderr=subprocess.PIPE).strip()
 
-def patch(dxvk:Path,check_only:bool=False):
+def patch(dxvk:Path,check_only:bool=False,
+          s1_c62_manifest:Path|None=None,s1_m79_manifest:Path|None=None):
     if git(dxvk,"rev-parse","HEAD")!=PIN:
         raise RuntimeError("S3 2.6.1 observer rejects wrong DXVK commit")
-    # Disallow uncommitted source overlay, staged or working-tree changes:
-    if git(dxvk,"status","--porcelain","--","src/d3d9/d3d9_device.cpp"):
+    # Default remains STRICT pristine upstream. A composed S1 tree may only
+    # pass when M supplies the exact verified C62 and M79 overlay manifests,
+    # and its complete original device.cpp bytes equal the attested C62 result.
+    composed=(s1_c62_manifest is not None or s1_m79_manifest is not None)
+    if composed and not (s1_c62_manifest and s1_m79_manifest):
+        raise RuntimeError("S3 composed S1 needs both original stage manifests")
+    if not composed and git(dxvk,"status","--porcelain","--","src/d3d9/d3d9_device.cpp"):
         raise RuntimeError("S3 2.6.1 refuses dirty original D3D9 device")
     device=dxvk/"src/d3d9/d3d9_device.cpp"
     head=dxvk/"src/d3d9"/HEADER.name
     old=device.read_text(encoding="utf-8")
+    if composed:
+        c62=json.loads(s1_c62_manifest.read_text(encoding="utf-8"))
+        m79=json.loads(s1_m79_manifest.read_text(encoding="utf-8"))
+        if c62.get("upstream")!=PIN or c62.get("candidate")!="C62" or c62.get("abi")!=5:
+            raise RuntimeError("S3 S1 C62 manifest wrong upstream/ABI")
+        if m79.get("upstream")!=PIN or m79.get("schema")!="ldb.s1.dxvk261.m79-port.v1":
+            raise RuntimeError("S3 S1 M79 source manifest wrong source identity")
+        expected=(c62.get("files") or {}).get("d3d9_device.cpp",{}).get("after")
+        if not expected or hashlib.sha256(old.encode()).hexdigest()!=expected:
+            raise RuntimeError("S3 composed S1 receiver exact source SHA mismatch")
+        if ("C62LockBufferUnlocked" not in old or
+            "C62ApplyNativeBufferUploads" not in old or
+            "LdbDxvk" not in old):
+            raise RuntimeError("S3 composed expected S1 device v5 and C62 missing")
+        # Verify all actual M79 source files, not just the manifest label.
+        for name,entry in (m79.get("files") or {}).items():
+            if name.endswith(".cpp") or name.endswith(".h"):
+                hits=[dxvk/"src/dxvk"/name,dxvk/"src/d3d9"/name]
+                matches=[p for p in hits if p.is_file()]
+                if len(matches)!=1: raise RuntimeError("S3 M79 source missing "+name)
+                if hashlib.sha256(matches[0].read_bytes()).hexdigest()!=(
+                        entry.get("after") or entry.get("sha256")):
+                    raise RuntimeError("S3 M79 source identity differs "+name)
     if head.exists() or EXPORT in old:
         raise RuntimeError("S3 v2.6.1 observer already applied")
     if "m_discardMemoryCounter" in old or "ThrottleAllocation()" in old:
@@ -156,7 +185,7 @@ uint32_t __cdecl LdbDxvkS3StagingV261StatsV1(
     if out.count("m_dxvkDevice->waitForFence(")!=old.count("m_dxvkDevice->waitForFence("):
         raise RuntimeError("S3 2.6.1 overlay changed original Vulkan wait call count")
     manifest={
-      "name":"S3 official DXVK2.6.1 standalone all-path staging observer",
+      "name":"S3 official DXVK2.6.1 all-path staging observer",
       "plan":"Remote-DXVK 2.0","old_source_compatible":False,
       "public_upstream_commit":PIN,
       "upstream_sha256":hashlib.sha256(old.encode()).hexdigest(),
@@ -170,6 +199,9 @@ uint32_t __cdecl LdbDxvkS3StagingV261StatsV1(
       "actual_waitroute_coverage":"public native D3D9 buffer/texture; not just C62",
       "logical_discard_not_counted_as_staging":True,
       "existing_receiver_abi_untouched":True,
+      "composed_after_attested_s1_c62_m79":bool(composed),
+      "s1_composed_device_sha256_before":hashlib.sha256(old.encode()).hexdigest()
+          if composed else None,
       "dxvk_build_or_pixel_verified":False,
       "real_game_performance_measured":None,
     }
@@ -184,7 +216,10 @@ if __name__=="__main__":
     parser.add_argument("--dxvk",required=True,type=Path)
     parser.add_argument("--manifest",required=True,type=Path)
     parser.add_argument("--check-only",action="store_true")
+    parser.add_argument("--s1-c62-manifest",type=Path)
+    parser.add_argument("--s1-m79-manifest",type=Path)
     args=parser.parse_args()
-    result=patch(args.dxvk.resolve(),args.check_only)
+    result=patch(args.dxvk.resolve(),args.check_only,
+                 args.s1_c62_manifest,args.s1_m79_manifest)
     args.manifest.parent.mkdir(parents=True,exist_ok=True)
     args.manifest.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
