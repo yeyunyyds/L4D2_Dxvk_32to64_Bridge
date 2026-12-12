@@ -1,0 +1,26 @@
+name: IPC3 M77 route-attested single-bin game-candidate packaging contract
+on:
+  push:
+    branches: [research/ipc3-m77-attested-package]
+    paths:
+      - 'scripts/package_ipc3_m76_field.py'
+      - 'tests/ipc-3.0/test_m76_packager.py'
+      - 'tests/ipc-3.0/test_m77_packager.py'
+      - '.github/workflows/ipc-3-m77-package-fast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  m77-no-false-telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run M76/M77 real-Host provenance and v4 fail-closed contract
+        run: |
+          python -m py_compile scripts/package_ipc3_m76_field.py tests/ipc-3.0/test_m76_packager.py tests/ipc-3.0/test_m77_packager.py
+          python -m unittest discover -v -s tests/ipc-3.0 -p 'test_m7*_packager.py'
+          echo M77_7_MODE_M74_V4_M75_HOST_ROUTE_ATTESTED_PACKAGE_NEGATIVES_PASS
