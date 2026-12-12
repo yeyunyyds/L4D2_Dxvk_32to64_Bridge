@@ -1,10 +1,11 @@
-name: IPC3 M76 verified single-binary A-B package gate
+name: IPC3 M76-M77 verified real Host route-attested A-B package contract
 on:
   push:
     branches: [experimental/ipc-3.0-pscs]
     paths:
       - 'scripts/package_ipc3_m76_field.py'
       - 'tests/ipc-3.0/test_m76_packager.py'
+      - 'tests/ipc-3.0/test_m77_packager.py'
       - '.github/workflows/ipc-3-m76-packaging-contract.yml'
   workflow_dispatch:
 permissions:
@@ -20,6 +21,6 @@ jobs:
           python-version: '3.11'
       - name: Syntax, synthetic negative controls and locked A-B profile schema
         run: |
-          python -m py_compile scripts/package_ipc3_m76_field.py tests/ipc-3.0/test_m76_packager.py
-          python -m unittest discover -v -s tests/ipc-3.0 -p test_m76_packager.py
-          echo M76_SOURCE_AND_NEGATIVE_CONTROLS_PASS
+          python -m py_compile scripts/package_ipc3_m76_field.py tests/ipc-3.0/test_m76_packager.py tests/ipc-3.0/test_m77_packager.py
+          python -m unittest discover -v -s tests/ipc-3.0 -p 'test_m7*_packager.py'
+          echo M77_HOST_ROUTE_AND_TEXTURE_SOURCE_NEGATIVE_CONTROLS_PASS

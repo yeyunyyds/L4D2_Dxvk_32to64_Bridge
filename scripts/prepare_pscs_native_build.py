@@ -35,6 +35,8 @@ C53_FILES=("src/util/ipc_full/c53_host_resource_snapshot.h",)
 # this isolated experiment actually installed them.
 M74_FILES=("src/util/ipc_full/c61_bridge_receiver_contract.h",
            "src/util/ipc_full/c74_host_texture_snapshot.h",)
+# M75 Host-only bounded Draw/Reset route provenance.
+M75_FILES=("src/util/ipc_full/m75_host_route_counters.h",)
 # C63 is opt-in, source-shared upload queue and versioned v5 Host-only ABI.
 C63_FILES=("src/util/ipc_full/c62_upload_receiver.h",
            "src/util/ipc_full/c63_host_upload_queue.h",)
@@ -54,6 +56,7 @@ def main():
     extra+=tuple(x for x in C51_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C53_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in M74_FILES if (BRIDGE/x).is_file())
+    extra+=tuple(x for x in M75_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C63_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C66_FILES if (BRIDGE/x).is_file())
     extra+=tuple(x for x in C68_FILES if (BRIDGE/x).is_file())
@@ -107,6 +110,9 @@ def main():
     receipt["m74_texture_v4_source_locked"]=all((BRIDGE/x).is_file() for x in M74_FILES)
     receipt["m74_texture_v4_runtime_default_enabled"]=False
     receipt["m74_texture_v4_receiver"]="LdbDxvkQueryTextureDrawBatchV4" if receipt["m74_texture_v4_source_locked"] else None
+    receipt["m75_host_route_summary_source_locked"]=(BRIDGE/M75_FILES[0]).is_file()
+    receipt["m75_minimal_receipt_always_on"]=receipt["m75_host_route_summary_source_locked"]
+    receipt["m75_expanded_summary_default_enabled"]=False
     out=ROOT/"work/ipc-full-build.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")

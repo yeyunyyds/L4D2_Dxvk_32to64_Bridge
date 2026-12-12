@@ -6,6 +6,10 @@ on:
       - 'scripts/prepare_pscs_c66_host.py'
       - 'scripts/prepare_pscs_m73_host.py'
       - 'scripts/prepare_pscs_m74_host.py'
+      - 'scripts/prepare_pscs_m75_host.py'
+      - 'scripts/audit_m75_summary.py'
+      - 'experiments/ipc-3.0/dxvk-direct/m75_host_route_counters.h'
+      - 'tests/ipc-3.0/test_m77_packager.py'
       - 'scripts/s1_prepare_dxvk_texture_v4.py'
       - 'experiments/ipc-3.0/dxvk-direct/c74_host_texture_snapshot.h'
       - 'tests/ipc-3.0/dxvk-direct/test_m74_host_texture_snapshot.cpp'
@@ -235,6 +239,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M73 actual Host exclusive Draw route overlay failed' }
           python ldb/scripts/prepare_pscs_m74_host.py
           if ($LASTEXITCODE -ne 0) { throw 'M74 opt-in native SetTexture/x64 Host resource snapshot source drift' }
+          python ldb/scripts/prepare_pscs_m75_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M75 single-session bounded x64 Host Draw/Reset route overlay source drift' }
           python ldb/scripts/prepare_pscs_c63_host.py
           if ($LASTEXITCODE -ne 0) { throw 'C66 C63 actual Host v5 aggregation overlay failed' }
           python ldb/scripts/prepare_pscs_c66_host.py
@@ -275,7 +281,7 @@ jobs:
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'C64 actual custom DXVK v5 DLL missing' }
           $dist = 'ldb/dist/pscs-native-c53-dxvk-shared-host/bin'
-          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74
+          python ldb/scripts/run_c66_real_bridge_merge.py --client ./c64_game_client32.exe --bridge "$dist/dxvk_d3d9.dll" --host "$dist/.l4d2bridge/L4D2Bridge64.exe" --dxvk $dll.FullName --config ldb/experiments/ipc-3.0/dxvk-direct/c64_bridge.conf --out ./c66-process-evidence --diagnostic-scheduling --with-c68 --with-m71 --with-m73 --with-m74 --with-m75
           if ($LASTEXITCODE -ne 0) { throw 'M74 combined one-pass seven-mode authentic x86/x64/DXVK v3-v4-v5 pixels or Reset routing failed' }
           # Production of C70 repeated evidence is explicit, not a mandatory
           # threefold rebuild/runtime tax on every main integration push.
@@ -302,21 +308,24 @@ jobs:
       # session is created merely to reprove an already-verified subset.
       # This package never modifies the stable v1.3.7 installation. It is never a
       # release and does not modify the stable v1.3.7 installation.
-      - name: M76 package one real matched Remote-DXVK on-off A/B candidate
+      - name: M77 package one real seven-mode M74+M75 route-attested same-binary A/B candidate
         shell: pwsh
         run: |
           $dll = Get-ChildItem ./dxvk-c45/build-c45 -Filter d3d9.dll -Recurse | Select-Object -First 1
           if (!$dll) { throw 'M76 actual custom x64 DXVK missing' }
-          python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config ldb/config/bridge.conf --m73-evidence ./c66-process-evidence/c66-results.json --out ./m76-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID
-          if ($LASTEXITCODE -ne 0) { throw 'M76 matched real binary + Host route evidence not verified' }
+          python ldb/scripts/package_ipc3_m76_field.py --bridge-dir ldb/dist/pscs-native-c53-dxvk-shared-host --dxvk $dll.FullName --config ldb/config/bridge.conf --m73-evidence ./c66-process-evidence/c66-results.json --out ./m77-verified-game-candidate --source-sha $env:GITHUB_SHA --ci-run $env:GITHUB_RUN_ID --require-m75
+          if ($LASTEXITCODE -ne 0) { throw 'M77 exact x86/x64 source, seven-mode v4+v5 pixels and authentic M75 route provenance missing' }
       - uses: actions/upload-artifact@v4
         with:
-          name: M76-MATCHED-REMOTE-DXVK-EXPERIMENT-${{ github.run_id }}
+          name: M77-ATTESTED-REMOTE-DXVK-EXPERIMENT-${{ github.run_id }}
           path: |
-            m76-verified-game-candidate.zip
-            m76-verified-game-candidate/BUILD-INFO.json
-            m76-verified-game-candidate/M76-MODES.json
-            m76-verified-game-candidate/M76-INSTALL-AND-TEST.md
+            m77-verified-game-candidate.zip
+            m77-verified-game-candidate/BUILD-INFO.json
+            m77-verified-game-candidate/M76-MODES.json
+            m77-verified-game-candidate/M77-ROUTE-ATTESTATION.json
+            m77-verified-game-candidate/M76-INSTALL-AND-TEST.md
+            m77-verified-game-candidate/measurement/*.py
+            m77-verified-game-candidate/measurement/*.md
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4
