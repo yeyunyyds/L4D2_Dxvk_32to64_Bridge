@@ -153,7 +153,8 @@ def install():
     hook="""#ifdef REMIX_BRIDGE_CLIENT
 #if defined(LDB_PSCS_S2_READ_ONLY_AUDIT) && LDB_PSCS_S2_READ_ONLY_AUDIT
   if constexpr(std::is_same<BridgeId,::BridgeId::Device>::value) {
-    if(m_locked && fr3ActuallyFinished && m_status==Result::Success) {
+    if(m_locked && fr3ActuallyFinished && m_status==Result::Success &&
+       ldb_s2_fr3::enabled()) {
       ldb_s2::Op op=ldb_s2::Op::Unknown;
       switch(m_command) {
 """+cases+"""
