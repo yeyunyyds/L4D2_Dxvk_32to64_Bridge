@@ -1,7 +1,6 @@
 # S2 M101 — first direct final-span writer drop (2026-12-12)
 
-**State:** experiment-only source; NOT an existing game Client hook; NOT a paired
-x86 Client→x64 Host→DXVK proof; NOT an FPS improvement claim.
+**State:** experiment-only source; actual independent Windows x86→x64 and x64→x86 shared mapping now validated against pinned M105 Host seam with a **mock receiver**. NOT hooked to existing game PSCS Client/Host or DXVK rendering; NOT an FPS improvement claim.
 
 ## Pinned dependency
 Base commit `4cfb8ec36ac9bb91763f8bedb5ca6dfd0b9d6234`.
@@ -66,3 +65,13 @@ M-owned runtime source and a paired process test. This drop does not silently
 assert coverage of those integration gates.
 
 No M90/M99 source/binaries, stable branch or production defaults altered.
+
+## Phase 2 — original M105 interface, independent paired-process proof
+
+- `m101_m105_client_seam.h` consumes M-owned `OriginalPscsGrant`, `OriginalQueueHead`, `Negotiated` and the original allocator's `SlotDescriptor`. The old source supplies writer-lock proof, original ordinal→UID oracle, allocator's authoritative cancel and existing queue wake callbacks. No parallel queue or UID space exists. Only explicit `KnownAsyncStateOrDraw` with exactly all caps 7 and prior control complete can enter.
+- On publish, the original grant's committed byte count is established before the single Win32 Reserved→Published Release CAS; consumer uses M's existing Acquire and completion adapter. If publication may have raced, do not refund or scalar replay. Distinguish successfully published and uncertain publication.
+- Original logical ordinal is NOT UID. Core writer only enforces local monotonic UID while the M105 ingress verifies every original ordinal/UID against the original source oracle. UID gaps may be legitimate; duplicate/reverse or unverified UID fails closed.
+- `m101_m105_interprocess_win.cpp` **really uses S2's six-operation Writer** as a Windows FileMapping producer, then separately launches an opposite-bit depth process consuming via M-owned `m105_integration_seam.h` `deliverHead`/Interlocked. It checks exact 304 bytes against original M100, original UIDs, one wake, one consume, one terminal ACK, duplicate refusal and read-only source/slot guards. The Host receiver is a **mock decode**, not a real DXVK renderer, and the original PSCS runtime allocator is mocked.
+- `.github/workflows/ipc3-m101-m105-integration.yml` checks out M105 at exact commit `d127b4b5f645f94c3336a072e870b001708148ec`, checks LF-normalized canonical content SHA256 for M100/M105, stages **only** M105 headers at compile time to avoid duplicate M100 definitions, compiles real MSVC x86 and x64 and invokes each process against the opposite architecture. It does not vendor or modify M-owned source in this PR.
+
+**Remaining before M105 acceptance:** actual original PSCS x86 writer site/lock, original queue/credit/grant publication metadata lifetime, OS wake/disconnect/late completion, original UID evidence across real filtering, Reset/barrier interleaving, true S1 DXVK 2.6.1 pixels, S3 resource handles, CPU measurements and high-pressure batch distribution. New source remains default OFF; no game install or extra user test.
