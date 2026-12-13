@@ -98,6 +98,20 @@ inline bool verifyOriginalUid(const Borrowed& b,uint64_t ordinal,
       uint32_t(ordinal-b.proof.firstSequence)*4u,4);
   return authority==uid;
 }
+// A跨 public-D3D9-call MUP2 reservation must retain the ORIGINAL PSCS FIFO
+// frontier throughout the lease. The owner supplies THESE callbacks under
+// its authentic writer mutex, from its own StreamWriter and lease gate.
+// They must not be derived from M100 block bytes or a new counter.
+struct OriginalQueueGate {
+  void* context=nullptr;
+  uint64_t (*originalPublished)(void*) noexcept=nullptr;
+  bool (*originalLeaseExclusivelyHeld)(void*,uint64_t) noexcept=nullptr;
+  bool authenticated(uint64_t seq,uint64_t lease)const noexcept {
+    return context && originalPublished && originalLeaseExclusivelyHeld &&
+      originalPublished(context)==seq &&
+      originalLeaseExclusivelyHeld(context,lease);
+  }
+};
 enum class AppendResult:uint8_t {
   Appended, LegacyBeforeUid, FlushBeforeNextUid, Fatal
 };
@@ -118,14 +132,17 @@ class Batch {
   // separate D3D9 entry, but need not hold it BETWEEN public calls.
   bool begin(uint8_t* originalPoolRegion,uint32_t physicalCapacity,
              Grant sourceGrant,uint32_t maxUidRecords,
-             const TrustedIdentity& id,bool originalLockHeld) {
+             const TrustedIdentity& id,bool originalLockHeld,
+             OriginalQueueGate queueGate) {
     if(phase_!=Phase::Empty || !originalLockHeld ||
        !ldb_m101_callsite::trusted(id) || !originalPoolRegion ||
        !maxUidRecords || maxUidRecords>m100::MaxRecords ||
        sourceGrant.sessionNonce!=id.sessionNonce ||
        sourceGrant.streamId!=id.streamId ||
        sourceGrant.deviceEpoch!=id.deviceEpoch ||
-       sourceGrant.capabilities!=m100::SupportedCapabilities)
+       sourceGrant.capabilities!=m100::SupportedCapabilities ||
+       !queueGate.authenticated(sourceGrant.blockSequence,
+                                sourceGrant.leaseId))
       return false;
     const uint32_t prefix=prefixBytes(maxUidRecords);
     if(!prefix || sourceGrant.capacity<sizeof(m100::BlockHeader)+sizeof(m100::RecordHeader) ||
@@ -139,7 +156,7 @@ class Batch {
     maxUids_=maxUidRecords;metadataOffset_=prefix;
     stats_.authorizedM100Capacity=sourceGrant.capacity;
     stats_.authorizedPhysicalCapacity=physicalCapacity;
-    grant_=sourceGrant;identity_=id;
+    grant_=sourceGrant;identity_=id;queueGate_=queueGate;
     std::memset(physical_,0,prefix); // only metadata, not the M100 body
     phase_=Phase::Building;
     return true;
@@ -149,7 +166,8 @@ class Batch {
   // if this reports unsupported, then use the original ordered lane.
   AppendResult eligible(const Call& call,const ResourceAuthority& auth,
                         const TrustedIdentity& id,bool lockHeld)const {
-    if(phase_!=Phase::Building || !lockHeld || !sameIdentity(id))
+    if(phase_!=Phase::Building || !lockHeld || !sameIdentity(id) ||
+       !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId))
       return AppendResult::Fatal;
     if(writer_.recordCount()>=maxUids_)
       return AppendResult::FlushBeforeNextUid;
@@ -198,6 +216,9 @@ class Batch {
   bool finalize(OriginalOrderedPublish&& originalPublish,bool lockHeld) {
     if(phase_!=Phase::Building || !lockHeld ||
        writer_.recordCount()==0)return false;
+    if(!queueGate_.authenticated(grant_.blockSequence,grant_.leaseId)){
+      phase_=Phase::Poisoned;return false;
+    }
     uint32_t body=0;
     if(!writer_.seal(&body)){phase_=Phase::Poisoned;return false;}
     Envelope proof{};
@@ -229,6 +250,9 @@ class Batch {
   template<class OriginalCancel>
   bool cancel(OriginalCancel&& cancelOriginal,bool lockHeld) {
     if(phase_!=Phase::Building || !lockHeld)return false;
+    if(!queueGate_.authenticated(grant_.blockSequence,grant_.leaseId)){
+      phase_=Phase::Poisoned;return false;
+    }
     if(!writer_.cancel([&](const Grant&){return cancelOriginal();}))
       return false;
     phase_=Phase::Cancelled;
@@ -247,6 +271,7 @@ class Batch {
   Writer writer_{};
   Grant grant_{};
   TrustedIdentity identity_{};
+  OriginalQueueGate queueGate_{};
   std::array<uint32_t,m100::MaxRecords> uids_{};
   uint8_t* physical_=nullptr;
   uint32_t physicalCapacity_=0,maxUids_=0,metadataOffset_=0;
