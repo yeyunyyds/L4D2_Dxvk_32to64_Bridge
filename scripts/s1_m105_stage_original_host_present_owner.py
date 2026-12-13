@@ -96,10 +96,10 @@ def patch_owner(text):
     one("  uint32_t installedOriginalX86DeviceHandle_=0;\npublic:",
         "  uint32_t installedOriginalX86DeviceHandle_=0;\n"
         "  // S1 read-only original FIFO reader identity; never global Endpoint.\n"
-        "  std::atomic<DWORD> presentingOriginalReaderThread_{0};\npublic:")
+        "  std::atomic<DWORD> presentingOriginalReaderThread_{0};\n  // Borrowed, NOT refcounted; S3 retains the exact original COM Device9.\n  IDirect3DDevice9* originalPresenterExpectedDevice_=nullptr;\npublic:")
     one("    loanFence_=std::move(verifiedLoans);\n    return true;",
         "    loanFence_=std::move(verifiedLoans);\n"
-        "    presentingOriginalReaderThread_.store(GetCurrentThreadId(),\n"
+        "    originalPresenterExpectedDevice_=realHostDevice;\n    presentingOriginalReaderThread_.store(GetCurrentThreadId(),\n"
         "        std::memory_order_release);\n    return true;")
     method="""  // Read-side only: same serialized original Host FIFO reader owns
   // the original CreateDevice, V2 head, Reset and this sampled Present.
@@ -131,12 +131,28 @@ def patch_owner(text):
     out=installedKey_;
     return true;
   }
+  // Split-phase provenance: read Owner/DeviceKey on original FIFO Reader,
+  // but execute all D3D9 COM getters INSIDE the already-existing backend
+  // callback. The original reader waits synchronously, so Reset/detach
+  // cannot retire this S3-owned borrowed COM device until it completes.
+  bool sampledOriginalPresenterClaimOnReader(
+      IDirect3DDevice9*& expected,
+      ldb_m105::DeviceKey& key) const noexcept {
+    expected=nullptr;key={};
+    if(!originalPresenterOnQueueReaderThread() || !installed() ||
+       loanFence_->closed() ||
+       !s3_->isFor(installedKey_,originalPresenterExpectedDevice_))
+      return false;
+    expected=originalPresenterExpectedDevice_;
+    key=installedKey_;
+    return true;
+  }
 """
     one("  // Called from the actual original Host64 DeviceBridge queue loop, AFTER\n",
         method+"  // Called from the actual original Host64 DeviceBridge queue loop, AFTER\n")
     one("    installedOriginalX86DeviceHandle_=0;return true;",
         "    installedOriginalX86DeviceHandle_=0;\n"
-        "    presentingOriginalReaderThread_.store(0,std::memory_order_release);\n"
+        "    originalPresenterExpectedDevice_=nullptr;\n    presentingOriginalReaderThread_.store(0,std::memory_order_release);\n"
         "    return true;")
     if text.count("originalPresenterOnQueueReaderThread()")!=2:
         raise ValueError("S1 reader gate duplicated or disabled")
