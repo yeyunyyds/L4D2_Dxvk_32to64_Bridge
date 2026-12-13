@@ -7,7 +7,7 @@ No raw log content, no names, no cross-process total event order, and no
 claim of updating pixels. Source-only; unrelated to game installation.
 """
 from __future__ import annotations
-from collections import Counter, defaultdict
+from collections import defaultdict
 import re
 from typing import Optional
 
@@ -38,13 +38,12 @@ def _side(text: str,side: str) -> dict:
         for event in PRESENT.finditer(line):
             if event.group(1).lower()!=side:
                 continue
-            path=(event.group(2) or "CLIENT") if side=="host" else "CLIENT"
-            count=int(event.group(3))
+            path=(event.group(3) or "DEVICE") if side=="host" else "CLIENT"
+            kind=event.group(2).lower()
+            count=int(event.group(4))
             if count>100000000:
                 continue
-            entries[path][count][event.group(4).lower() if False else
-                 event.group(0).split("_PRESENT_")[1].split()[0].lower()].append(
-                     _clock_ms(line))
+            entries[path][count][kind].append(_clock_ms(line))
             total+=1
 
     streams={}
