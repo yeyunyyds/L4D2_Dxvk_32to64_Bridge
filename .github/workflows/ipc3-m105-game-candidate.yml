@@ -12,6 +12,7 @@ on:
       - 'scripts/prepare_m105_original_create_device_runtime.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
       - 'scripts/prepare_m105_original_client_resource_callsites.py'
+      - 'scripts/prepare_m105_original_host_v2_dispatch.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_session_bundle.h'
       - 'config/bridge.conf'
@@ -144,6 +145,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'M105 actual game source missing opt-in or still guessing Host frontier'}
           python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'if(s.enabled && s.faulted && originalDeviceSourceId!=0' in h and 's.faulted=true;' in h and 'return IndexedDrawRoute::StopNoReplay;' in h; print('M105_GAME_RESET_FAULT_TERMINAL_NO_NATIVE_REPLAY_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'M105 game source allowed Native Draw replay after poisoned Reset'}
+          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED')==1; print('M105_GAME_FIRST_ORIGINAL_V2_ACCEPT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game first verified Host V2 block observation missing'}
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
