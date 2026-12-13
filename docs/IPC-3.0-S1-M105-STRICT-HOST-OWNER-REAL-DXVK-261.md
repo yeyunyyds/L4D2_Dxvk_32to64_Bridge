@@ -32,3 +32,21 @@ Required ordered assertions:
 **CI** [official261 Windows x64 MSVC/Vulkan #49064923535](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064923535): started, **not yet terminal success** as of initial commit. Parent newer-S3 wrapper [#49064047771](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064047771) failed **at pre-S3 public-v2 vs scalar exact pixels**, *before* checked S3 new path, and is not proof of new S3 failure; parent [instrumented exact first pixel-difference rerun #49064841560](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064841560) in progress. The child inherits the unchanged fail-closed pixel gate; **no pixel tolerance, suppression, or success without complete native tests**.
 
 This test is **neither actual game activation nor real-game vtable/first-frame/P99 evidence**. M #76 owns x86 handle vs x64 DeviceKey and authenticated original FIFO NEXT UID/ordinal/old control fences/Client arm, actual Host loaded DLL SHA and real game frame, Reset/exit and M106 decision. M100/M90/M99/v1.3.8 and official original source remain unchanged.
+
+
+## Final genuine DXVK261 strict original Host owner verdict
+
+[Windows MSVC x64 actual official261 + Vulkan CI #49064923535 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064923535), original job #150924872733. The **real M original `OriginalD3D9S3Device` and its Host ResourceApi**, running against native official261 `IDirect3DDevice9` with real VB/IB/non-null Texture2D, emitted:
+
+```
+S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS real_dxvk_d3d9_com=1 vb_ib_texture=3 live_slot_refusal=1 retired_pin_refusal=1 no_double_detach=1 same_module=1 no_game_arm=1
+S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS same_module=1 public_uid_v2=1 vtable_owner=1 original_and_checked=1 true_d3d9_reset=1 epoch=3 generation=5 fullframe_equal=1 float_constants_equal=1 stale_no_effect=1
+S1_M103_S3_PUBLIC_V2_SAME_DEVICE_RESET_REPLACE_PASS epoch=3 vb_generation=5 real_pixels=1 original_pins=5392 verified_pins=5390 verified_registration_checks=10 busy_reset_refusal=1 old_epoch_no_pin=1 stale_generation_no_state=1
+S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN
+```
+
+Strict owner semantics proven in a native fixture on the *same* actual Win64 Device9: registered 3 real resources without Pin→old detach rejects; retire all while one real VB Pin remains→still rejects; final Pin release/COM return→epoch2→3 transition succeeds; second detach rejects. Ordinary renderer `reset` is intentionally still used by the existing synthetic Renderer lifecycle gate. All old M105 Host/UploadPool/C62/M79 source tests remain green.
+
+Paired checked S3 local submit wall per 128 Draw: stable original **226.800 μs** vs checked **290.200 μs**, paired checked saving **-30.459% (0/6)**; true texture churn original **220.450 μs** vs checked **288.450 μs**, **-33.884% (0/6)**; **not** demonstrated performance gain, no game FPS/P99 inference.
+
+**Important version boundary:** The #84 test source is still an earlier M Host control-fence signature and checked cookie adapter. M's latest production experimental branch had already imported `releasingPins` and the new `observedCompletedOriginalControlFence` Host signature, as well as strict owner. [S1 Draft PR #86](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/86) runs this same source-complete native strict proof directly against **M's current source**, instead of treating old SHA green as equivalent. #84 itself **does not prove actual game CreateDevice or game first frame**.
