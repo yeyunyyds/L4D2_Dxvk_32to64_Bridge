@@ -75,4 +75,44 @@ class Join(unittest.TestCase):
   d["runs"].append(another);rows=m.audit(d)["runs"]
   self.assertEqual(rows[0]["stage"],"SUBMITTED_RESET_AND_DISPLAY_EVIDENCE_REQUIRES_INDEPENDENT_REVIEW")
   self.assertEqual(rows[1]["stage"],"SAME_SESSION_NOT_PROVEN")
+class LatestMResetAdversarial(unittest.TestCase):
+ def stage(self,mutate):
+  d=fixture();mutate(d["runs"][0])
+  return m.audit(d)["runs"][0]
+ def test_empty_frozen_not_legacy_open(self):
+  x=self.stage(lambda r:r["reset"].update(source_reset_phase="Frozen",
+       source_active_resources=0,source_legacy_reopened=True))
+  self.assertEqual(x["stage"],"FROZEN_EMPTY_PREMATURE_LEGACY_REOPEN")
+  self.assertFalse(x["full_reset_claim_chain_present"])
+ def test_empty_host_revoked_not_legacy_open(self):
+  x=self.stage(lambda r:r["reset"].update(source_reset_phase="HostRevoked",
+       source_active_resources=0,source_legacy_reopened=True))
+  self.assertTrue(x["frozen_empty_reopen_contradiction"])
+ def test_empty_normal_after_real_backend_submitted(self):
+  x=self.stage(lambda r:r["reset"].update(source_reset_phase="Normal",
+       source_active_resources=0,source_legacy_reopened=True))
+  self.assertFalse(x["frozen_empty_reopen_contradiction"])
+  self.assertEqual(x["stage"],"SUBMITTED_RESET_AND_DISPLAY_EVIDENCE_REQUIRES_INDEPENDENT_REVIEW")
+  self.assertFalse(x["reset_in_game_independently_proven"])
+ def test_zero_public_still_original_ticket_outstanding(self):
+  x=self.stage(lambda r:r["reset"].update(host_public_resources=0,
+       host_outstanding_original_loans=1,s3_owner_retired=True))
+  self.assertEqual(x["stage"],"PUBLIC_ZERO_PENDING_RETURN_PREMATURE_S3_RETIRE")
+ def test_zero_public_still_native_com_release_callback(self):
+  x=self.stage(lambda r:r["reset"].update(host_public_resources=0,
+       host_pending_native_com_callbacks=1,s3_owner_retired=True))
+  self.assertTrue(x["public_zero_pending_return_contradiction"])
+ def test_missing_native_callback_number_is_not_zero(self):
+  x=self.stage(lambda r:r["reset"].update(host_public_resources=0,
+       host_pending_native_com_callbacks=None,s3_owner_retired=True))
+  self.assertFalse(x["public_zero_pending_return_contradiction"])
+  self.assertFalse(x["reset_in_game_independently_proven"])
+ def test_s1_owner_only_not_screen_motion(self):
+  x=self.stage(lambda r:r["display"].update(s1_present_owner_authenticated=True,
+       physical_digest_changes=0))
+  self.assertEqual(x["stage"],"PRESENT_OR_ACK_NOT_VISUAL_CONTINUITY")
+  self.assertTrue(x["s1_present_owner_authenticated"])
+ def test_invalid_pending_negative(self):
+  d=fixture();d["runs"][0]["reset"]["host_pending_native_com_callbacks"]=-1
+  with self.assertRaises(m.Invalid):m.audit(d)
 if __name__=="__main__":unittest.main()
