@@ -16,7 +16,9 @@ ORIGINAL=ROOT/"work/ipc-full-build.json"
 TYPED=ROOT/"work/m105-source-typed-bridge-overlay.json"
 OUT=ROOT/"work/m105-host-original-head-v2-overlay.json"
 NEW={
- "m105_host_ordered_v2_runtime.h":"19ba8b41e07fefbd48d3c5abe8dc45b04dc96a32",
+ "m105_host_ordered_v2_runtime.h":"cc9d9e477477a2a308955477cc37555b25be3669",
+ "m105_host_source_lifecycle_receipts.h":"50bb94d1da2d043eb9b4e695f2e807695114c88c",
+ "m105_original_lifecycle_reply_wire.h":"70a24703efb3869cff1bed98ca2b144d2f7b0887",
  "m105_original_host_head_probe.inl":"269223d1666c2807b034d91dddb617972706a048",
 }
 COPY=(
@@ -27,6 +29,8 @@ COPY=(
  "m105_host_dxvk_v2_adapter.h",
  "m105_host_original_queue_dxvk_dispatch.h",
  "m105_host_ordered_v2_runtime.h",
+ "m105_host_source_lifecycle_receipts.h",
+ "m105_original_lifecycle_reply_wire.h",
 )
 def sha(b):return hashlib.sha256(b).hexdigest()
 def gitblob(b):
