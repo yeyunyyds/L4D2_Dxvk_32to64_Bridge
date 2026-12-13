@@ -86,6 +86,11 @@ public:
     installed_=true;return true;
   }
   bool ready()const noexcept{return installed_&&!faulted_;}
+  bool quiescent()const noexcept {
+    if(!installed_)return false;
+    for(const auto& slot:slots_)if(slot.active || slot.poisoned)return false;
+    return true;
+  }
   bool matches(const DeviceKey& d,const ResourceApi& api)const noexcept {
     return scope(d) && api.context==api_.context &&
       api.onRegister==api_.onRegister && api.onRetire==api_.onRetire &&
@@ -155,9 +160,7 @@ public:
   // Only after Client publication is disabled, original queue is drained
   // and all verified S3 refs are retired. NEVER forcibly clear live state.
   bool clearAfterDrain() noexcept {
-    if(!installed_)return false;
-    for(const auto& s:slots_)
-      if(s.active || s.poisoned)return false;
+    if(!quiescent())return false;
     slots_={};key_={};api_={};reply_={};agreement_={};
     installed_=false;faulted_=false;return true;
   }
