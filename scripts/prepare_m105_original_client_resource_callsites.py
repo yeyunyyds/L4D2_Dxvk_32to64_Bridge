@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"f7cfee76dd5cfa65e2c1a2d1193f2e4b1aebb2a8",
+ "m105_original_client_resource_callsites.h":"e9d417df0b18fdf2a6e0c4130c4dc3e5c6de7e31",
  "m105_original_client_receipt_bridge_methods.inl":"0470f5f79a11b649a626abc27a4a800d6e079038",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
