@@ -110,7 +110,7 @@ public:
        nextEpoch<=key_.deviceEpoch || !binding_.quiescent())return false;
     const HostDeviceIdentity next{key_.sessionNonce,key_.streamId,
                                   nextEpoch,key_.hostDeviceId};
-    if(verified_.reset(identity_,next)!=ldb_m102::Status::Ok)
+    if(verified_.resetAfterRetirement(identity_,next)!=ldb_m102::Status::Ok)
       return false; // Busy on live Pin OR in-flight COM Release/drop
     retiredEpoch_=true;
     return true;
