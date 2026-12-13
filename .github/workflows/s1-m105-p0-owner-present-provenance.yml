@@ -1,0 +1,42 @@
+name: S1 M105 P0 original reader-owned Present provenance (default unattached)
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-owner-present-provenance]
+    paths:
+      - experiments/ipc-3.0/direct-span/m105_original_create_device_host.h
+      - tests/test_m105_original_host_real_s3_link.cpp
+      - .github/workflows/s1-m105-p0-owner-present-provenance.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-original-host-source-compile:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and exercise genuine M105 original Host Owner + S3 COM source
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_real_s3_link.cpp experiments\\ipc-3.0\\direct-span\\m102_registry.cpp /Fe:s1_m105_owner_provenance.exe /link d3d9.lib ole32.lib user32.lib
+          if errorlevel 1 exit /b 1
+          s1_m105_owner_provenance.exe
+          if errorlevel 1 exit /b 1
+      - name: Enforce source-level reader-before-Owner access ordering and default-unattached scope
+        shell: pwsh
+        run: |
+          $src = Get-Content experiments/ipc-3.0/direct-span/m105_original_create_device_host.h -Raw
+          $start = $src.IndexOf('IDirect3DDevice9* sampledOriginalPresentDeviceOnReader(')
+          $end = $src.IndexOf('// Called from the actual original Host64 DeviceBridge queue loop', $start)
+          if ($start -lt 0 -or $end -le $start) { throw 'S1 original Owner reader gate absent' }
+          $method = $src.Substring($start, $end-$start)
+          $thread = $method.IndexOf('GetCurrentThreadId()!=owner')
+          $installed = $method.IndexOf('!installed()')
+          $verified = $method.IndexOf('s3_->isFor(installedKey_,actualPresentDevice)')
+          if ($thread -lt 0 -or $installed -le $thread -or $verified -le $installed) { throw 'S1 source gate must refuse foreign callbacks before S3/Owner lookup' }
+          if ($method.Contains('ldb_m105_host_runtime::active()')) { throw 'S1 false global active session attribution' }
+          if (!$src.Contains('presentingOriginalReaderThread_.store(GetCurrentThreadId(),') -or !$src.Contains('presentingOriginalReaderThread_.store(0,std::memory_order_release)')) { throw 'missing genuine accepted/retired reader session publication' }
+          Write-Host 'S1_M105_P0_ORIGINAL_HOST_READ_THREAD_SOURCE_LOCK_PASS'
