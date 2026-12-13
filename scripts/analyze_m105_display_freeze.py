@@ -33,10 +33,13 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     config=enabled[-1] if enabled else None
     if config!="True":
         stage="M105_NOT_CONFIRMED_ENABLED"
-    elif not all(phase.values()):
-        stage="HANDSHAKE_OR_FIRST_BLOCK_NOT_CONFIRMED"
+    elif not phase["client_armed"] or not phase["host_accepted"]:
+        stage="HANDSHAKE_NOT_CONFIRMED"
     elif mode is None:
-        stage="FIRST_BLOCK_ACCEPTED_BUT_PRESENT_UNINSTRUMENTED"
+        stage=("FIRST_BLOCK_ACCEPTED_BUT_PRESENT_UNINSTRUMENTED"
+               if phase["first_v2_accepted"] else "PRESENT_UNINSTRUMENTED_SOURCE_UNKNOWN")
+    elif mode==0 and phase["first_v2_accepted"]:
+        stage="MODE0_UNEXPECTED_DIRECT_V2_BLOCK"
     else:
         c,h=present["client"],present["host"]
         if not c["enter"]:
@@ -51,6 +54,7 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
             stage="CLIENT_PRESENT_RETURN_OBSERVED_HOST_NOT_OBSERVED"
     return {
         "effective_m105_config":config,"configured_draw_mode_logged":mode,
+        "mode0_requires_no_direct_v2":(mode==0),
         "markers":phase,"sampled_present":present,
         "display_frozen_user_report":observed_frozen,"evidence_stage":stage,
         "pixels_updated_proven":False,"frames_per_second_proven":False,
