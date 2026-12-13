@@ -32,7 +32,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 48b51230f8c6a91974b47cd7713956b945959123
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .deps/s1-source-overlay
+      - name: Copy ONLY S1 additive instrumentation into pinned latest M true original source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=(git rev-parse HEAD).Trim()
+          if ($base -ne '48b51230f8c6a91974b47cd7713956b945959123') { throw 'wrong M source base for S1 integration' }
+          $files=@(
+            'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h',
+            'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h',
+            'scripts/s1_m105_stage_original_host_present_owner.py',
+            'tests/test_s1_m105_p0_original_host_present_stage.py',
+            'tests/s1_m105_p0_present_tag_smoke.cpp'
+          )
+          foreach ($p in $files) {
+            if (Test-Path $p) { throw "M already contains $p; refuse overwrite" }
+            $target=Split-Path $p
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item (Join-Path '.deps/s1-source-overlay' $p) $p
+          }
+          $tracked=(git diff --name-only)
+          if ($tracked) { throw "S1 accidentally changed M tracked files: $tracked" }
+          Write-Host 'S1_M105_PINNED_LATEST_M_ORIGINAL_SOURCE_UNTOUCHED_PASS'
       - uses: actions/checkout@v4
         with:
           repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
