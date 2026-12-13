@@ -28,7 +28,8 @@ static Token tok(uint32_t slot,uint32_t gen,uint32_t epoch,Kind k){
  Token t{}; t.slot=slot;t.generation=gen;t.deviceEpoch=epoch;
  t.kind=uint16_t(k);return t;
 }
-static void eq(Status a,Status b){if(a!=b){std::printf("status %u != %u\n",unsigned(a),unsigned(b));std::abort();}}
+static void eqImpl(Status a,Status b,int line){if(a!=b){std::printf("M102_STATUS_FAIL line=%d actual=%u expected=%u\n",line,unsigned(a),unsigned(b));std::abort();}}
+#define eq(a,b) eqImpl((a),(b),__LINE__)
 static std::vector<uint8_t> readHex(const std::string& path){
  std::ifstream in(path); assert(in.good());
  std::string s((std::istreambuf_iterator<char>(in)),{});
