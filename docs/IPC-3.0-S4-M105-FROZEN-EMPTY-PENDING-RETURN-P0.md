@@ -26,3 +26,16 @@ Native test: `tests/ipc-3.0/direct-span/s4_m105_empty_frozen_pending_return.cpp`
 ## M/S1/S3 ownership
 
 M uniquely integrates source Writer STOP, same physical 0xfffc ACK and actual backend Reset once; S3 native callback completion is necessary even when public resource count=0; S1 PR #100 positive `authenticated=1` for Host Device/Swapchain Present attests **Device9 owner**, not moving displayed pixels. S4 combines physical evidence only after actual run; `authenticated=0`, absent swapchain, or static physical pixels must remain UNKNOWN / FROZEN. Mode0/1/2 and FPS/P99/M106 retest remain suspended.
+
+
+## Integrated same-build Reset + display review (new)
+
+The existing `scripts/s4_m105_reset_display_evidence_join.py` now optionally consumes `reset.source_reset_phase` (`Normal` / `Frozen` / `HostRevoked`), `reset.source_active_resources`, `reset.host_public_resources`, `reset.host_outstanding_original_loans`, `reset.host_pending_native_com_callbacks`, and `display.s1_present_owner_authenticated`. Optional `reset.actual_fifo_positive_witness` and `reset.native_com_callbacks_returned` are reported as source claims, not independently certified by S4. Explicit contradictions are detected even when other field booleans appear positive:
+
+- `FROZEN_EMPTY_PREMATURE_LEGACY_REOPEN`: phase is Frozen/HostRevoked, active count=0, but old legacy has been reported reopened.
+- `PUBLIC_ZERO_PENDING_RETURN_PREMATURE_S3_RETIRE`: public Host resources=0, old loan outstanding or native COM callback unreturned, yet S3 retired is claimed true.
+- `PRESENT_OR_ACK_NOT_VISUAL_CONTINUITY`: S1 authenticated Device/Swapchain Host Present owner alone is insufficient when the actual physical displayed pixels do not change.
+
+Unknown native callback counts are **not** silently converted to zero and never independently prove S3 COM quiescence. The script always withholds game Reset/visual/FPS/M106 certification. Eight new regression cases in `tests/test_s4_m105_reset_display_evidence_join.py` run along with its original 16 Windows/Linux tests. Latest join workflow is `ipc-3-s4-m105-reset-display-join.yml`.
+
+This is a source-neutral verdict over submitted evidence, **not a new original Client/Host instrumented capture** and not a substitute for S3 real COM callback and device pixel tests.
