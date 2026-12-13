@@ -99,14 +99,22 @@ public:
       IDirect3DDevice9* actualHostDevice,HMODULE actualDxvkModule,
       const ResourceApi& realS3Verified,
       const ldb_m105::Negotiated& agreed,
-      bool originalClientReadyAndStoppedAtBarrier) {
+      bool originalClientReadyAndStoppedAtBarrier,
+      bool observedCompletedOriginalControlFence=false) {
     if(installed_ || !originalClientReadyAndStoppedAtBarrier ||
        !ldb_m105::v1Ready(agreed,ldb_m105::CanonicalM100V1Fingerprint) ||
        !actualHostDevice || !actualDxvkModule ||
        ldb_m105_host_runtime::active().load(std::memory_order_acquire))
       return false;
-    if(!uid_.arm(trusted,originalX86DeviceHandle,nextOriginalUid,
-                 nextOriginalOrdinal,true))
+    // A real CreateDevice Offer is an already-observed FIFO command,
+    // not a claim about NEXT source UID/ordinal. Future resource UIDs must
+    // exceed its committed UID; never assume +1 (UID gaps/Present reset).
+    const bool uidReady=observedCompletedOriginalControlFence ?
+       uid_.armAfterObservedOriginalFence(trusted,originalX86DeviceHandle,
+           nextOriginalUid,nextOriginalOrdinal,true) :
+       uid_.arm(trusted,originalX86DeviceHandle,
+           nextOriginalUid,nextOriginalOrdinal,true);
+    if(!uidReady)
       return false;
     authority_.key=trusted;authority_.original=&uid_;
     authority_.verifiedS3=realS3Verified;
