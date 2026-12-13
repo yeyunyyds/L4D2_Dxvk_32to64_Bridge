@@ -25,3 +25,19 @@ The first completed Windows MSVC x64/official261/Vulkan run is marked **FAILURE 
 - [First Reset CI #49049675003](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49049675003) real official261 Windows log: `S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS` followed by `S1_M103_S3_PUBLIC_V2_SAME_DEVICE_RESET_REPLACE_PASS epoch=3 vb_generation=5 real_pixels=1 original_pins=5392 verified_pins=5390 verified_registration_checks=10 busy_reset_refusal=1 old_epoch_no_pin=1 stale_generation_no_state=1`. Both scopes balanced independently; counts need not be identical because the bad-generation test intentionally pins a different number of preceding old resources.
 - The original independent old M105 regression afterwards failed with **usage** because the workflow omitted the obligatory x86 source golden argument. This does NOT itself disprove Reset, but the overall CI is not terminal-green. [Corrected complete rerun #49053291705](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49053291705) **in progress at this report**.
 - The checked-V2 Reset acceptance is limited to the native original COM/Vulkan fixture: real game original Create/Destroy/Reset and authenticated reply/ACK remains M-owned and unproven.
+
+
+## Final terminal Windows DXVK261 Reset acceptance
+
+**Whole workflow now GREEN:** [CI #49053291705](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49053291705), exact tested workflow-fix commit `ca6af9a5d5b431444ec31a2ac9ecb0b4d61d8b07`, job #150887162618. The inherited original M105 raster fixture now receives both DXVK DLL and original x86 M101 304-byte source file. The corrected pipeline keeps all original M105 Host/UploadPool original UID/lease, S1 v3/v4/v5/C62/M79 and same-device checked Reset gates; all passed.
+
+Actual independent full real official261 V2 original-vs-checked same-device Reset receipt:
+
+```
+S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS static_registration_checks=6 original_pins=5382 checked_pins=5382 actual_dxvk261=1 internal_path=0
+S1_M103_S3_PUBLIC_V2_SAME_DEVICE_RESET_REPLACE_PASS epoch=3 vb_generation=5 real_pixels=1 original_pins=5392 verified_pins=5390 verified_registration_checks=10 busy_reset_refusal=1 old_epoch_no_pin=1 stale_generation_no_state=1
+```
+
+Every Registry has independently balanced its own Pin/Release count. The different old and checked total counts result from intentionally different fail-closed negative paths; they are not COM leaks. This validates genuine native same D3D9 device Reset, both real S3 registries Busy until in-flight Pins drain, epoch2→3 and token re-registration, actual VB/IB/Texture/Shader recreation, new original UID-V2 fully colored exact pixel/float-state matches, and live old VB COM ref preserved across generation4→5 replacement, with old epoch/gen zero effect.
+
+A second 24-route cost sample collected in the successful Reset run also showed checked slower, **static 254.450→280.100 μs/128 Draw, paired -20.462% (1/6 wins)**; **true texture churn 265.350→300.350 μs, -18.646% (1/6 wins)**. These are uninstrumented QPC submit wall, not CPU or FPS. The *native full source fixture* and Windows CI are successful; **original game lifecycle and Present P99 remain unproven** and M-owned. Checked registry stays DEFAULT OFF; this test isn't authority to change the public game bridge or M106.
