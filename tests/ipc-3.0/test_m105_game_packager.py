@@ -60,7 +60,7 @@ class M105GamePackageTests(unittest.TestCase):
         self.assertFalse(self.out.exists())
     def test_unmodified_dxvk_cannot_pass(self):
         self.dxvk.write_bytes(fake_pe(0x8664,b"Direct3DCreate9"))
-        with self.assertRaisesRegex(ValueError, "receiver absent"):self.build()
+        with self.assertRaisesRegex(ValueError, "export absent"):self.build()
     def test_configuration_must_be_false_by_default_and_unique(self):
         self.cfg.write_text(self.cfg.read_text().replace("= False","= True"))
         with self.assertRaisesRegex(ValueError, "default game mode"):self.build()
