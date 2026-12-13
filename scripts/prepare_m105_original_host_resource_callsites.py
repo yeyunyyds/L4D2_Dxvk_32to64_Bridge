@@ -22,7 +22,7 @@ WITNESS_BLOB="f76f9c05d5796f563bb024cdc00f0a2d9c09106c"
 SENDER="m105_original_host_reply_sender.h"
 SENDER_BLOB="84dba4881cc934ca49769afd75307e2604199253"
 SESSION="m105_original_host_session_bundle.h"
-SESSION_BLOB="59e04308a235ffcfd55dd1bb2f5a796273095c28"
+SESSION_BLOB="667eb3d7adb19f2f7fef641faa45cb9882f70f86"
 GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(v):return hashlib.sha256(v).hexdigest()
 def gitblob(v):
