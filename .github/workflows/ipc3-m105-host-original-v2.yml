@@ -189,6 +189,10 @@ jobs:
               ($l.Split('M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_HOST64_PASS').Count - 1) -ne 2) {
             throw 'M105 same original session second MUP1 after Present counter reset failed'
           }
+          if (($l.Split('M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS').Count - 1) -ne 2) {
+            throw 'M105 original CreateDevice offer UID and Host 56B negative S_FALSE contract absent'
+          }
           Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
       - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
         shell: pwsh
