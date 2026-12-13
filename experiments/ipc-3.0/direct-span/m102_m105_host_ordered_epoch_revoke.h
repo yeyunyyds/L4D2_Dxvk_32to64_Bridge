@@ -16,7 +16,8 @@ enum class Status : uint8_t {
   UnprovenPreflight=0,
   ClosedBorrowStillOutstanding=1,
   IrreversibleFailure=2,
-  Retired=3
+  Retired=3,
+  AlreadyRetired=4
 };
 // This function must run on the authenticated SINGLE original Host reader
 // while it owns exactly this session's original 0xfffc final control head.
@@ -35,8 +36,13 @@ Status revokeAndRetireOriginalEpoch(
     StrictRetire&& detachActualOriginalHostS3Epoch) {
   if(!exact.sessionNonce || !exact.streamId || !exact.deviceEpoch ||
      !exact.hostDeviceId ||
-     !ldb_m102_original_loan::exactKey(fence.trustedKey(),exact) ||
-     !independentlyVerifyHeadAndStopAndLoans())
+     !ldb_m102_original_loan::exactKey(fence.trustedKey(),exact))
+    return Status::UnprovenPreflight;
+  const auto old=fence.snapshot();
+  if(old.poisoned)return Status::IrreversibleFailure;
+  // A second caller never receives a fresh successful retirement receipt.
+  if(old.committed)return Status::AlreadyRetired;
+  if(!independentlyVerifyHeadAndStopAndLoans())
     return Status::UnprovenPreflight;
 
   // Monotonic CAS frontier: new 0xfffe borrowed V2 cannot pass this point.
