@@ -1,0 +1,56 @@
+name: IPC3 S3 source-locked actual M Host D3D9 pending native COM Release preflight
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'scripts/s3_m105_stage_real_m_pre_drop_guard.py'
+      - '.github/workflows/ipc-3-s3-m105-latest-m-real-host-predrop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-m-host-d3d9-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 418d6c34f0fa1b984f73779ed8bdca6251e30285
+          path: m
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Source lock actual M latest Client Host reset and stage only S3 COM owner preflight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C m rev-parse HEAD).Trim() -ne "418d6c34f0fa1b984f73779ed8bdca6251e30285") {throw "M source commit drift"}
+          $p="experiments/ipc-3.0/direct-span"
+          New-Item -ItemType Directory "stage/$p" -Force | Out-Null
+          New-Item -ItemType Directory stage/tests -Force | Out-Null
+          Copy-Item "m/$p/*.h" "stage/$p/"
+          Copy-Item m/tests/test_m105_original_host_real_s3_link.cpp stage/tests/
+          python s3/scripts/s3_m105_stage_real_m_pre_drop_guard.py m s3 stage | Tee-Object -FilePath stage_pre_drop.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path stage_pre_drop.log -Pattern "S3_M105_LATEST_M_REAL_HOST_PREDROP_PATCH_STAGE_PASS" -Quiet)) {throw "preflight source gate missing"}
+      - name: Compile exact original M Host D3D9 S3/UID owner and real S3 COM Registry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX stage/tests/test_m105_original_host_real_s3_link.cpp stage/experiments/ipc-3.0/direct-span/m102_registry.cpp /Fe:s3_latest_m_real_com_pre_drop.exe /link d3d9.lib ole32.lib user32.lib
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_latest_m_real_com_pre_drop.exe | Tee-Object -FilePath s3_latest_m_real_com_pre_drop.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_latest_m_real_com_pre_drop.log -Pattern "M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_PASS" -Quiet)) {throw "Actual M Host COM owner proof missing"}
+          Write-Host 'S3_M105_LATEST_M_REAL_HOST_PREDROP_NATIVE_WIN64_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-LATEST-M-ACTUAL-HOST-D3D9-PREDROP-WIN64
+          if-no-files-found: error
+          path: |
+            stage_pre_drop.log
+            s3_latest_m_real_com_pre_drop.log
+            stage/experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h
+            stage/tests/test_m105_original_host_real_s3_link.cpp
