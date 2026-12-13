@@ -118,7 +118,19 @@ public:
       return false;
     // No new borrow can be admitted between drained() and ownerReset:
     // Closed is monotonic, and the completed token count is already zero.
-    const bool safe=drained() && ownerReset();
+    // An exception may occur AFTER a native COM/Host callback has partly
+    // mutated the old device. Treat the outcome as UNKNOWN, not retryable
+    // BUSY: do not reopen tickets or invoke the finalizer a second time.
+    // Keep the public bool contract so the original Host FIFO still fails
+    // closed (never fabricate a successful Reset ACK).
+    bool safe=false;
+    try {
+      safe=drained() && ownerReset();
+    }catch(...) {
+      state_.fetch_or(Poisoned,std::memory_order_acq_rel);
+      committing_.store(false,std::memory_order_release);
+      return false;
+    }
     if(safe)committed_.store(true,std::memory_order_release);
     committing_.store(false,std::memory_order_release);
     return safe;
