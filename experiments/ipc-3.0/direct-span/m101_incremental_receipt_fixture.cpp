@@ -363,9 +363,11 @@ int main(int argc,char** argv) {
       large.startRegister=12;large.registerCount=16;
       large.vectors=vectors.data();
       std::vector<uint8_t> pool(prefixBytes(K)+MaxBlockBytes);
+      auto fullGrant=grant(id,502,14,300);
+      fullGrant.capacity=MaxBlockBytes;
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,502,14,300),K,id,true),"full original grant");
+                  fullGrant,K,id,true),"full original grant");
       for(uint32_t i=0;i<29;++i)
         chk(b.append(large,1000+i,authority,id,true)==
             AppendResult::Appended,"29 max-size shader calls append");
