@@ -2,6 +2,7 @@
 // Compile+execute the real M-owned HostDxvkV2 + S3 ResourceApi attachable
 // original-queue-head runtime. Do not synthesize a receiver or game endpoint.
 #include "../experiments/ipc-3.0/direct-span/m105_host_ordered_v2_runtime.h"
+#include "../experiments/ipc-3.0/direct-span/m105_original_host_resource_callsites.h"
 #include <cstdio>
 #include <type_traits>
 static_assert(std::is_same<decltype(&ldb_m105::HostDxvkV2::consume),
@@ -35,6 +36,17 @@ int main() {
   // registry before attach; no DXVK version fallback is implied here.
   if(active().load(std::memory_order_acquire)!=nullptr)
     return 4;
+  if(ldb_m105_host_runtime::onOriginalCreated(
+       42,101,ldb_m100::Kind::VertexBuffer,
+       reinterpret_cast<void*>(uintptr_t(1)),0)!=
+       ldb_m105_host_runtime::OriginalLifetimeResult::LegacyUnarmed)
+    return 5;
+  if(ldb_m105_host_runtime::onOriginalRetired(101,1)!=
+     ldb_m105_host_runtime::OriginalLifetimeResult::LegacyUnarmed ||
+     ldb_m105_host_runtime::originalResetMustStop() ||
+     ldb_m105_host_runtime::installOriginalLifecycleIngress(
+        &unbound,nullptr,nullptr,true))
+    return 6;
   std::puts("M105_HOST_V2_RUNTIME_DEFAULT_CLOSED_PASS endpoint_missing=1 source_locked=1");
   return 0;
 }
