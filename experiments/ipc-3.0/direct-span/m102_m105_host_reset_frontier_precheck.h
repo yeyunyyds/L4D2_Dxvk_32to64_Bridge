@@ -85,6 +85,44 @@ inline Result checkStopAndHead(const Stop& s,const Head& h) noexcept {
     return Result::FuturePublication;
   return Result::ReadOnlyConsistent;
 }
+inline bool equalHead(const Head& a,const Head& b) noexcept {
+  return a.sessionNonce==b.sessionNonce && a.hostDeviceId==b.hostDeviceId &&
+    a.streamId==b.streamId && a.deviceEpoch==b.deviceEpoch &&
+    a.originalX86Device==b.originalX86Device &&
+    a.originalUid==b.originalUid &&
+    a.originalOrdinal==b.originalOrdinal &&
+    a.readerBlockSequence==b.readerBlockSequence &&
+    a.producerPublished==b.producerPublished &&
+    a.opcode==b.opcode &&
+    a.actualOwnedHead==b.actualOwnedHead &&
+    a.finalRecord==b.finalRecord &&
+    a.writerSide==b.writerSide &&
+    a.externalBorrow==b.externalBorrow;
+}
+// PREFERRED future M/S2 interface: re-read BOTH the original Host reader
+// (current 0xfffc head + real producer.published acquire) and the original
+// mapped Source STOP witness around the actual UploadPool/reader-ref scan.
+// This catches a later native publication even if a buggy stop-generation
+// record appears unchanged. Reads must come from the SAME owned Host reader;
+// never poll m_current/m_refs from a different thread or perform a second
+// waitForCommand()/queue peek. ReadOnlyConsistent is NOT Reset permission.
+template<class ReadHostHead,class ReadMappedStop,class ScanPool>
+Result auditBothFrontiers(ReadHostHead&& readOriginalHostHead,
+                          ReadMappedStop&& readMappedStop,
+                          ScanPool&& scanActualOriginalPool) {
+  Head h1{},h2{};
+  Stop s1{},s2{};
+  if(!readOriginalHostHead(h1) || !readMappedStop(s1))
+    return Result::Incomplete;
+  const auto first=checkStopAndHead(s1,h1);
+  if(first!=Result::ReadOnlyConsistent)return first;
+  if(!scanActualOriginalPool())return Result::ResourceBusy;
+  if(!readOriginalHostHead(h2) || !readMappedStop(s2))
+    return Result::Incomplete;
+  if(!equalHead(h1,h2) || !equalStop(s1,s2))
+    return Result::ChangedDuringScan;
+  return checkStopAndHead(s2,h2);
+}
 // S3 does not obtain ownership of the original C53 writer or its mutex.
 // Calls supplied by M/S2 MUST read the actual Host mapping with acquire
 // semantics, on the original single-owner Host reader thread. HostPool
