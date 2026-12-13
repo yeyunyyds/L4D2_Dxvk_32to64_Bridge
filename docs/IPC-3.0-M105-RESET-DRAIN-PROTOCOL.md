@@ -17,7 +17,7 @@
 - `prepare_m105_original_client_resource_callsites.py`：在临时准备的原 `util_bridgecommand.cpp` 注入构造器入口检查，并在原 `m105SubmitOriginalDirect` 插入相同屏障。新版 typed M101 PSCS publisher 也在相同 writer mutex 内检查；防止仅阻断传统命令、却遗漏直通 UploadPool/UID 发布。
 - 原始 Client 生命周期回执 `m105ApplyOriginalLifecycleReply` 和 `m105FenceOriginalRetire` 同样在封闭后拒绝更新凭据/墓碑，防止同步后的资源表重新被迟到回执污染。
 - `m105_original_client_resource_callsites.h`：现保留原 `CreateDevice` 认证回执的 **opaque Host Device ID**，供精确 old-epoch Reset Offer 使用；不尝试传送/解引用 x64 COM 指针。
-- `m105_original_create_device_client.h`：已准备好 `requestResetDrainOnOriginalQueue`，从原 Writer 捕获 UID 和 frame-local ordinal，发送真实 `0xfffc`，读 UID 相关的原 `Bridge_Response`，对 72B ACK/Challenge/Epoch/Host ID 做严格验证，成功后在同一 writer mutex 内先 disarm，再解封。**仍未连接实际 Reset/ResetEx callsite**；Host 无真实 Loan 证明时仍固定拒绝。
+- `m105_original_create_device_client.h`：已准备好 `requestResetDrainOnOriginalQueue`，从原 Writer 捕获 UID 和 frame-local ordinal，发送真实 `0xfffc`，读 UID 相关的原 `Bridge_Response`，对 72B ACK/Challenge/Epoch/Host ID 做严格验证，成功后在同一 writer mutex 内先 disarm，再解封。**现由后续 CreateDevice source overlay 接到真实 Reset/ResetEx 两个 Client32 调用点**；只有 72B 同 UID ACK 严格通过后才能继续原后端 Reset。Host 无真实 Source Stop 证明仍固定拒绝，不能宣称游戏恢复。
 - `m105_original_create_device_host.h`: `OriginalHostCreateDeviceOwner::receiveOriginalResetDrain()` 在确认本轮原 FIFO head 归属、Client 出版停机证据、原 UploadPool loan 退回及真实 S3/ledger 退役之后，**才**生成 Host 同 UID Reset ACK。该方法现在由原 Host `0xfffc` switch **REFUSE-ONLY** 接入，同一个 `OriginalHostCreateDeviceOwner` 同时负责 `0xfffd` CreateDevice 和 `0xfffc` Reset；在原 Client Writer stop、Host UploadPool loan drain 的真实证明未接入前固定传 `false,false`，因此不会发出 Reset S_OK。所有布尔证明必须来自实际原队列状态，不能信任客户端载荷。
 
 
@@ -59,10 +59,10 @@ Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original
 
 ## 下一步必须完成的真实游戏接线
 
-1. **S2 / M Client Writer**：上述 Source Seal、Command 构造器、Direct/Typed PSCS、迟到回执拦截均已注入实验源码，并准备了同 UID Reset ACK 客户端函数；仍需严格验证真实 x86 编译与并发时的原队列封闭，且**尚未从真实 Reset/ResetEx 调用函数**。原 Source Stop 证明不能由客户端负载中的布尔字段伪造。
+1. **S2 / M Client Writer**：Source Seal、Command 构造器、Direct/Typed/Native PSCS、迟到回执拦截和同 UID Reset ACK 客户端函数均已注入实验源码；实际 Reset/ResetEx 两个调用点现已接入请求。新源码仍须通过同源 x86 编译验证。原 Source Stop 证明不能由客户端负载中的布尔字段伪造。
 2. **M / S2 Host ordered reader**：`0xfffc` 已接到原 Host switch，且与 `0xfffd` CreateDevice 共用 `originalGameOwner<DeviceBridge>()`。当前 `0xfffc` **固定拒绝未被真实证明的排空请求**（原 Client Writer stop 和 Host UploadPool loan drain 两个参数为 `false`，返回同 UID `S_FALSE`）；下一步必须以实际队列和 source-stop 证明替换，且原 Client 对 `S_FALSE` 必须终止，不得落到旧 Reset。
 3. **S3 / Host epoch**：证明真实 Host ledger 无已登记 live resource、VerifiedRegistry 无未完结 COM Pin/Release callback，严格完成 old epoch retirement；任何 BUSY 均拒绝，而非把 D3DERR_DEVICELOST 改写成 S_OK。
-4. **M / Client Reset**：原队列请求/ACK 及同锁先 disarm 后开闸的源级函数已准备，待 Host 真实 Loan/S3 gate 成立后再注入 Reset/ResetEx callsite。只有真实 UID 相关的 `Bridge_Response` + 精确 72B ACK 才可继续旧 D3D9 Reset；初期先返回传统渲染，不自动重启 MUP1。
+4. **M / Client Reset**：原队列请求/ACK 及同锁先 disarm 后开闸已接到实验版 Reset/ResetEx 调用点；Host 真实 Loan/S3 gate 未放行，因而仍失败并保持封闭。只有真实 UID 相关的 `Bridge_Response` + 精确 72B ACK 才可继续旧 D3D9 Reset；初期先返回传统渲染，不自动重启 MUP1。
 5. **S1 / S4 实际画面**：在菜单连续帧变化和后续一次 Reset 成功被确认为真实的动态画面之前，不重新开启 Mode1/2，不开展 FPS/P99/M106。
 
 ## 验收与发布限制

@@ -13,6 +13,7 @@ from prepare_pscs_bridge_adapter import ROOT, UTIL, once
 SRC=ROOT/"experiments/ipc-3.0/direct-span"
 DEST=UTIL/"ipc_full"
 CLIENT=UTIL.parent/"client/d3d9_device_base.cpp"
+CLIENT_DEVICE=UTIL.parent/"client/d3d9_device.cpp"
 HOST=UTIL.parent/"server/main.cpp"
 S3=ROOT/"work/m105-original-s3-verified-host-overlay.json"
 PREV=ROOT/"work/m105-original-client-create-destroy-overlay.json"
@@ -195,6 +196,46 @@ def main():
   client=once(client,anchor,injection)
   CLIENT.write_text(client,encoding="utf-8",newline="\n")
   updates[clientKey]={"before":sha(clientBefore),"after":sha(CLIENT.read_bytes())}
+  # Connect source-sealed 0xfffc Reset to actual x86 Client32 D3D9
+  # Reset/ResetEx callsites.  The Host still refuses without independently
+  # authenticated source stop plus all original UploadPool loan returns.
+  deviceKey=CLIENT_DEVICE.relative_to(ROOT).as_posix()
+  deviceBefore=CLIENT_DEVICE.read_bytes()
+  if sha(deviceBefore)!=a["source_sha"][deviceKey]["after"]:
+    raise RuntimeError("real original Client Reset callsite source drift")
+  device=deviceBefore.decode("utf-8")
+  device=once(device,'#include "ipc_full/m105_original_client_resource_callsites.h"',
+    '#include "ipc_full/m105_original_client_resource_callsites.h"\n'
+    '#include "ipc_full/m105_original_create_device_client.h"')
+  for method in ("Reset","ResetEx"):
+    blocked=(
+      '  if(ldb_m105_client_lifecycle::originalResetMustStop(uint64_t(getId()))) {\n'
+      f'    Logger::info("M105_GAME_CLIENT_RESET_BLOCKED method={method} draw_mode="+\n'
+      '                 std::to_string(ldb_m105_client_lifecycle::runtime().drawMode.load(\n'
+      '                     std::memory_order_acquire)));\n'
+      '    return D3DERR_DEVICELOST; // M105 epoch migration not yet bound\n'
+      '  }')
+    wired=(
+      '  if(ldb_m105_client_lifecycle::wasOriginalGameDevice(uint64_t(getId()))) {\n'
+      '    const auto m105Drain=\n'
+      '      ldb_m105_create_device::requestResetDrainOnOriginalQueue<DeviceBridge>(\n'
+      '          uint32_t(getId()));\n'
+      '    if(m105Drain!=ldb_m105_create_device::OriginalResetOpen::OldEpochDrained) {\n'
+      f'      Logger::info("M105_GAME_CLIENT_RESET_BLOCKED method={method} draw_mode="+\n'
+      '          std::to_string(ldb_m105_client_lifecycle::runtime().drawMode.load(\n'
+      '              std::memory_order_acquire))+" reason=unverified-drain");\n'
+      '      return D3DERR_DEVICELOST;\n'
+      '    }\n'
+      f'    Logger::info("M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method={method}");\n'
+      '  }')
+    device=once(device,blocked,wired)
+  if device.count('requestResetDrainOnOriginalQueue<DeviceBridge>')!=2 or \
+     device.count('M105_GAME_CLIENT_RESET_BLOCKED method=')!=2 or \
+     device.count('M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method=')!=2:
+    raise RuntimeError("M105 did not wire exactly two original Reset callsites")
+  CLIENT_DEVICE.write_text(device,encoding="utf-8",newline="\n")
+  updates[deviceKey]={"before":sha(deviceBefore),
+                      "after":sha(CLIENT_DEVICE.read_bytes())}
   result={
     "schema":"ldb.ipc3.m105.original-create-device-same-fifo-hello-v1",
     "original_client_create_device_success_hook_count":1,
@@ -215,6 +256,8 @@ def main():
     "original_reset_host_upload_pool_snapshot_real":True,
     "original_host_persistent_s3_ticket_before_global_endpoint":True,
     "original_host_s3_ticket_close_before_epoch_retire":True,
+    "real_client_reset_drain_callsites":2,
+    "host_reset_source_stop_authenticated":False,
     "reset_protocol_runtime_gameplay_enabled":False,
     "default_legacy":True,
     "source_sha":updates,
