@@ -120,6 +120,7 @@ public:
                    uint32_t uid)const noexcept {
     return matches(d)&&seen_&&ordinal==lastOrdinal_&&uid==lastUid_;
   }
+  uint32_t sourceDeviceHandle()const noexcept{return originalX86Device_;}
   bool faulted()const noexcept{return fault_;}
   bool armed()const noexcept{return armed_&&!fault_;}
   static bool lookup(void* ctx,const ldb_m105::DeviceKey& d,
