@@ -246,9 +246,26 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(witness.arm(hostKey,42u,replyUid-1,
                          uint64_t(replyUid-1),true),
               "original test handshake seed after prior FIFO control");
-    m105Check(witness.observe(
-             hostKey,replyUid,resourceId,Kind::VertexBuffer,
-             ldb_m105_control::Event::Create,rawHint,hintBytes),
+    ldb_m105_control::Hint receivedHint{};
+    const bool parsedHint=ldb_m105_control::parse(
+        rawHint,hintBytes,receivedHint);
+    const bool witnessed=witness.observe(
+        hostKey,replyUid,resourceId,Kind::VertexBuffer,
+        ldb_m105_control::Event::Create,rawHint,hintBytes);
+    if(!witnessed) {
+      std::fprintf(stderr,
+         "M105_ORIGINAL_HINT_DIAG parsed=%u bytes=%llu expected_uid=%u"
+         " expected_source=%u seen_uid=%u seen_dev=%u seen_source=%u"
+         " seen_kind=%u seen_event=%u seen_ord=%llu"
+         " witness_faulted=%u\n",
+         unsigned(parsedHint),static_cast<unsigned long long>(hintBytes),
+         replyUid,resourceId,receivedHint.originalUid,
+         receivedHint.originalX86DeviceHandle,receivedHint.originalResourceId,
+         unsigned(receivedHint.resourceKind),unsigned(receivedHint.event),
+         static_cast<unsigned long long>(receivedHint.originalOrdinal),
+         unsigned(witness.faulted()));
+    }
+    m105Check(witnessed,
               "original Host UID/ordinal proof in same CreateVB queue head");
     uint64_t observedOrdinal=0;
     m105Check(ldb_m105_control::OriginalOrderedWitness::lookup(
