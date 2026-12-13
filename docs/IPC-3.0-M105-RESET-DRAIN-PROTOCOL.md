@@ -119,3 +119,9 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 复用 S2 #96 新 source blob `0fbd65f81b7e232296d50e72c8cba4e3dc41f52d`，其中 `Receipts::quiescent()` 除了检查 active/retiring，必须要求 `ResetPhase::Normal`。M 原导入版 `f4d06b...` 没有检查 frozen phase，可能将 zero-active 已冻结源错误地当可在 Host ACK 阶段直接 disarm。补 M 新跨阶段联合回归：空源 Normal→Frozen→HostRevoked 时 quiescent 必须 false，只有真实 backend Reset S_OK 后重新打开新 epoch。
 
 原 Native+C53 `MessageQueue` 增加 `m105OriginalResetStopAndLoansStable`：同一个 Host reader、同一个实际 0xfffc head，读取真实映射的原 Producer 缓存行 STOP 与最后 published frontier，扫描真实 UploadPool 的 reader ref/lease/active pin 及最终 block，再重读同 source UID / device / ordinal / session / epoch / challenge 与 producer frontier。新测试在真正 Client32→Host64 原 FIFO 两种顺序执行此双检查和错 UID 负例；不复用 mock STOP 作为授权，不新增第二个 peek、队列、UID、M100 wire，也不修改 stable。Host 正向 0xfffc gate 依旧 false；此检查不是实际游戏 Reset 权限或屏幕动态像素证明。
+
+## M 源码级接受 S1 Host Presenter / SwapChain 归属审查（2026-12-13）
+
+本次严格按 S1 [PR #100](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/100) 已实现完整 Windows Client32+Host64 source build [#49102408819 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49102408819) 的**精确已验证提交 `ea265d3ded5745378c6f50e5a304ed811009dd1a`**导入 4 个纯附加文件（2 Host headers + 1 staging script + 1 test）。当前 S1 分支可能继续增加 tag/日志，M 不自动采入未经当前 CI 验证的变更。与 M Owner / Reset / S3 的所有现有跟踪文件完全不冲突，不更改稳定版、原 FIFO、M100 数据或默认编译参数，也不新建游戏玩家包。
+
+独立 Win/Linux 轻量 CI 只断言 S1 的 post-M source staging 在**当前 M Owner** 的源码中唯一可定位，且拒绝 M 原 Owner/Host Present source drift、重复/missing backend Present、非 Host 设备来源；诊断默认编译开关 `LDB_M105_P0_OWNER_PRESENT_AUDIT=0`，不会改变旧 M 正向 Reset=false。**本提交仅导入 S1 文件并确认它们可以在源码准备后阶段应用，不声称已将附加 Stage 运行到当前 M 游戏编译，也不宣称有任何用户游戏 Present/动态像素。** 等当前 M 真正物理 STOP/Pool/Host CI 完成后，下一阶段在 `prepare_m105_original_create_device_runtime.py` 之后执行此 Staging，与最新 M 客户端/宿主完整构建统一验证，避免重复跑独立 S1 fixture。
