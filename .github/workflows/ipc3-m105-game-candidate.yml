@@ -212,11 +212,11 @@ jobs:
         shell: pwsh
         run: |
           $client = '.deps/dxvk-remix/bridge/_m105_x86_proof/src/client/d3d9.dll'
-          $host = '.deps/dxvk-remix/bridge/_m105_x64_proof/src/server/L4D2Bridge64.exe'
-          if (!(Test-Path $client) -or !(Test-Path $host)) { throw 'M105 real matched PE outputs absent' }
+          $hostBinary = '.deps/dxvk-remix/bridge/_m105_x64_proof/src/server/L4D2Bridge64.exe'
+          if (!(Test-Path $client) -or !(Test-Path $hostBinary)) { throw 'M105 real matched PE outputs absent' }
           New-Item -ItemType Directory -Force -Path 'm105-compiled-bridge/bin/.l4d2bridge' | Out-Null
           Copy-Item $client 'm105-compiled-bridge/bin/dxvk_d3d9.dll'
-          Copy-Item $host 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
+          Copy-Item $hostBinary 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
           Write-Host "M105_REAL_MATCHED_CLIENT_X86_HOST_X64_BINARY_STAGE_PASS"
       - uses: actions/upload-artifact@v4
         if: success()
