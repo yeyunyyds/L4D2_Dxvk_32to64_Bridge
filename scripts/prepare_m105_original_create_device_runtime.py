@@ -22,7 +22,7 @@ GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_
 GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
-  "m105_original_create_device_client.h":"c7c5cd9db4b8cc1ec20ea9cf9c0a7e39a87dd2c7",
+  "m105_original_create_device_client.h":"7d6c5d9656bfc8ffdad2f70761b4f293db813705",
   "m105_original_create_device_host.h":"7b71c467edbb5069473b933da514505461687da9",
   "m102_m105_original_host_loan_fence.h":"176374f3d28c1cbffde36ea4b5d091d632b43cf0",
   "m105_original_reset_drain_protocol.h":"9c24f272a49d5a235f6bcbb24f74cf8559320713",
@@ -89,17 +89,28 @@ def main():
     "        const auto& m105ActualReader=DeviceBridge::getReaderChannel();\n"
     "        const bool m105LoansReturned=m105ActualReader.commands &&\n"
     "          m105ActualReader.commands->m105AllOriginalLoansReturnedAtResetHead();\n"
-    "        // Never fabricate authenticated Client source-stop: still OFF.\n"
+    "        // Observe the real physical producer witness at the same 0xfffc\n"
+    "        // original queue head, but do NOT authorize Reset until the\n"
+    "        // independent old resource-lifetime gate is positive.\n"
+    "        const bool m105StopObserved=m105ResetFrame &&\n"
+    "          m105ActualReader.commands &&\n"
+    "          m105ActualReader.commands->m105HostSeesOriginalResetStop(\n"
+    "            uint32_t(currentUID),m105ResetSource,\n"
+    "            m105ResetOffer.originalCommandOrdinal,\n"
+    "            m105ResetOffer.oldSessionNonce,m105ResetOffer.oldEpoch,\n"
+    "            m105ResetOffer.sourceChallenge);\n"
+    "        const bool m105ResetPositiveGateEnabled=false; // still fail closed\n"
     "        const bool m105ResetAccepted=m105ResetFrame &&\n"
     "          m105Owner.receiveOriginalResetDrain(m105ResetOffer,\n"
-    "              uint32_t(currentUID),m105ResetSource,true,false,\n"
+    "              uint32_t(currentUID),m105ResetSource,true,\n"
+    "              m105ResetPositiveGateEnabled && m105StopObserved,\n"
     "              m105LoansReturned,m105ResetAck);\n"
     "        {\n"
     "          ServerMessage reply(Commands::Bridge_Response,currentUID);\n"
     "          reply.send_data(HRESULT(m105ResetAccepted?S_OK:S_FALSE));\n"
     "          if(m105ResetAccepted)reply.send_data(uint32_t(sizeof(m105ResetAck)),&m105ResetAck);\n"
     "        }\n"
-    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN loans_returned=\"+std::to_string(uint32_t(m105LoansReturned)));\n"
+    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN loans_returned=\"+std::to_string(uint32_t(m105LoansReturned))+\" stop_observed=\"+std::to_string(uint32_t(m105StopObserved)));\n"
     "        break;\n"
     "      }\n"
   )
@@ -282,6 +293,8 @@ def main():
     "original_host_s3_ticket_close_before_epoch_retire":True,
     "real_client_reset_drain_callsites":2,
     "host_reset_source_stop_authenticated":False,
+    "real_original_producer_stop_witness_readonly":True,
+    "host_stop_witness_positive_gate_enabled":False,
     "backend_reset_ack_window_sealed":True,
     "reset_hooks_after_original_implicit_release":True,
     "reset_protocol_runtime_gameplay_enabled":False,
