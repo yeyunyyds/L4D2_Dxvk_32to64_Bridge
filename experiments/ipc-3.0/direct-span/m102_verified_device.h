@@ -114,31 +114,21 @@ public:
     }
     return registry_.acquire(t,out);
   }
+  // Reset is a general renderer Reset primitive. It may retire still-live
+  // resources once all CPU Pins and pending COM callbacks have drained.
+  // The M105 ORIGINAL Host session must instead call resetAfterRetirement:
+  // it is forbidden to detach an old session while any resource is still
+  // registered in the Host S3 table, even when all Pins are released.
   Status reset(const HostDeviceIdentity& expectedOld,
                const HostDeviceIdentity& next) noexcept {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(closed_)return Status::Closed;
-      if(resetting_||activeOperations_)return Status::Busy;
-      if(!sameHostDevice(key_,expectedOld) ||
-         next.sessionNonce!=key_.sessionNonce ||
-         next.streamId!=key_.streamId ||
-         next.hostDeviceId!=key_.hostDeviceId ||
-         next.deviceEpoch<=key_.deviceEpoch){
-        ++counts_.deviceKeyFailures;return Status::Refusal;
-      }
-      resetting_=true;
-    }
-    // The lower Registry independently fences outstanding Pins, pending
-    // native COM drops, new deviceLoss, and the old->new epoch transition.
-    const Status rc=registry_.reset(next.deviceEpoch);
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(rc==Status::Ok && !closed_)key_=next;
-      resetting_=false;
-      if(closed_)return Status::Closed;
-    }
-    return rc;
+    return resetImpl(expectedOld,next,false);
+  }
+  // Strict one-way old-session proof, for M105 Host teardown only.
+  // Atomic with wrapper operation exclusion; a separate preflight liveSlots
+  // check at the callsite would suffer a TOCTOU race against Create/Retire.
+  Status resetAfterRetirement(const HostDeviceIdentity& expectedOld,
+                              const HostDeviceIdentity& next) noexcept {
+    return resetImpl(expectedOld,next,true);
   }
   void deviceLost() noexcept {
     // Device-loss must be able to race an ongoing Reset and win as a NEW loss.
@@ -160,6 +150,38 @@ public:
     return registry_.counters();
   }
 private:
+  Status resetImpl(const HostDeviceIdentity& expectedOld,
+                   const HostDeviceIdentity& next,
+                   bool requireRetired) noexcept {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if(closed_)return Status::Closed;
+      if(resetting_||activeOperations_)return Status::Busy;
+      if(!sameHostDevice(key_,expectedOld) ||
+         next.sessionNonce!=key_.sessionNonce ||
+         next.streamId!=key_.streamId ||
+         next.hostDeviceId!=key_.hostDeviceId ||
+         next.deviceEpoch<=key_.deviceEpoch){
+        ++counts_.deviceKeyFailures;return Status::Refusal;
+      }
+      resetting_=true;
+    }
+    // All registration/retirement operations are fenced for this epoch.
+    // Recheck live resource slots NOW, inside the exclusive Reset window,
+    // not via the caller's unlocked liveSlots/outstandingPins snapshots.
+    Status rc=Status::Busy;
+    if(!requireRetired || registry_.counters().liveSlots==0)
+      rc=registry_.reset(next.deviceEpoch);
+    // The lower Registry independently waits for last CPU Pin/native COM
+    // Release (including pendingDrops) and tracks new DeviceLost events.
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if(rc==Status::Ok && !closed_)key_=next;
+      resetting_=false;
+      if(closed_)return Status::Closed;
+    }
+    return rc;
+  }
   mutable std::mutex mutex_;
   HostDeviceIdentity key_{};
   Registry registry_;
