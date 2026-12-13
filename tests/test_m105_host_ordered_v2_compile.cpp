@@ -23,6 +23,17 @@ int main() {
   if(unbound.ready() || install(&unbound) ||
      active().load(std::memory_order_acquire)!=nullptr)
     return 2;
+  ldb_m105::HostDxvkV2 receiver{};
+  ldb_m105::ResourceApi noRegistry{};
+  const auto fakeDxvk=GetModuleHandleW(L"kernel32.dll");
+  if(attachVerifiedGameDevice(
+      unbound,receiver,unbound.trusted,nullptr,fakeDxvk,
+      noRegistry,unbound.negotiated))
+    return 3;
+  // A real Host MUST provide its actual D3D9 COM device and checked S3
+  // registry before attach; no DXVK version fallback is implied here.
+  if(active().load(std::memory_order_acquire)!=nullptr)
+    return 4;
   std::puts("M105_HOST_V2_RUNTIME_DEFAULT_CLOSED_PASS endpoint_missing=1 source_locked=1");
   return 0;
 }
