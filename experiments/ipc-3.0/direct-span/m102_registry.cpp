@@ -103,9 +103,12 @@ Status Registry::registerExact(const Token& t,void* p) noexcept {
    else if(it==s->slots.end() && s->slots.size()>=maxSlots_)
      status=Status::OutOfSlots;
    else if(it==s->slots.end()){
-     Slot slot;slot.generation=t.generation;slot.kind=Kind(t.kind);
+     // Allocate the empty map node first. If allocation throws there is no
+     // in-lock Slot destructor containing a live COM reference.
+     auto placed=s->slots.try_emplace(t.slot);
+     auto& slot=placed.first->second;
+     slot.generation=t.generation;slot.kind=Kind(t.kind);
      slot.obj=std::move(fresh);
-     s->slots.emplace(t.slot,std::move(slot));
      ++s->counts.liveSlots;
    } else {
      auto& slot=it->second;
