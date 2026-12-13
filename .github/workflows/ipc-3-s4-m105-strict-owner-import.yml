@@ -1,0 +1,51 @@
+name: IPC3 S4 strict M Host-owner import audit
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_strict_owner_import_gate.py
+      - tests/test_s4_m105_strict_owner_import_gate.py
+      - .github/workflows/ipc-3-s4-m105-strict-owner-import.yml
+  workflow_dispatch:
+jobs:
+  original-owner-import:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Guard negative/positive import fixtures
+        run: python -m unittest discover -s tests -p test_s4_m105_strict_owner_import_gate.py -v
+      - name: Checkout pinned M branch commit
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 7e04090c48ee824cf9b67fe397a797c8445ee129
+          path: pinned-m
+          persist-credentials: false
+      - name: Checkout pinned S3 branch commit
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: c53846596e270b3def55e3a41a29fe987a74fac9
+          path: pinned-s3
+          persist-credentials: false
+      - name: Verify pinned original source HEADs
+        shell: python
+        run: |
+          import subprocess
+          for path,expected in (("pinned-m","7e04090c48ee824cf9b67fe397a797c8445ee129"),
+                                ("pinned-s3","c53846596e270b3def55e3a41a29fe987a74fac9")):
+              assert subprocess.check_output(["git","-C",path,"rev-parse","HEAD"],text=True).strip()==expected
+      - name: Inspect actual original owner and strict S3 source
+        run: python scripts/s4_m105_strict_owner_import_gate.py --m-checkout pinned-m --s3-checkout pinned-s3 --m-commit 7e04090c48ee824cf9b67fe397a797c8445ee129 --s3-commit c53846596e270b3def55e3a41a29fe987a74fac9 --out S4-M105-OWNER-IMPORT-RESULT.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-STRICT-OWNER-${{ matrix.os }}
+          path: S4-M105-OWNER-IMPORT-RESULT.json
