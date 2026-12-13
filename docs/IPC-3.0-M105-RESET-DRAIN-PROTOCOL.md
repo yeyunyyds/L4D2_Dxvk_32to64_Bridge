@@ -13,7 +13,7 @@
 - `m105_original_host_session_bundle.h`: `canDetachAfterOriginalQueueDrained()` 验证全原 Host endpoint/UID witness、ledger、ingress 仍与同一活跃对象匹配。
 - `m105_original_s3_device_binding.h`: 先执行 Host 只读 preflight，再调用可能**不可逆**的 S3 `proveOldEpochDrained()`，避免明显的半退役顺序问题。
 - `m105_original_reset_drain_protocol.h`: 保留原 `DeviceBridge` FIFO 的控制命令 `0xfffc`，固定 **72B Offer + 72B Accept**。UID 和独立帧内 ordinal、source device ID、Host opaque ID、session nonce、old epoch、**exact next epoch=old+1**、M100 指纹、一次性 challenge 都要匹配。验证 Client 真实原 UID 响应，不接受外部复制的旧 ACK、猜测的设备指针、跳过 epoch。
-- `m105_original_reset_source_barrier.h`、`m105_original_client_receipt_bridge_methods.inl`：现在有同一原 `DeviceBridge` Writer mutex 下的 `seal→single 0xfffc offer→authenticated ACK+disarm→open` 状态机。接入了真正原 `Command` 构造器的发布许可判断；封闭后的非 Reset 命令会让原 Bridge 终止发送，不可无声重试。
+- `m105_original_reset_source_barrier.h`、`m105_original_client_receipt_bridge_methods.inl`：现在有同一原 `DeviceBridge` Writer mutex 下的 `seal→single 0xfffc offer→authenticated ACK+disarm→open` 状态机。接入了真正原 `Command` 构造器的发布许可判断；封闭后的非 Reset 命令会调用 C53 原 `Command::abort()` 拒绝发布，不会伪造新 UID/重放；不会粗暴修改全局 `gbBridgeRunning`。
 - `prepare_m105_original_client_resource_callsites.py`：在临时准备的原 `util_bridgecommand.cpp` 注入构造器入口检查，并在原 `m105SubmitOriginalDirect` 插入相同屏障。新版 typed M101 PSCS publisher 也在相同 writer mutex 内检查；防止仅阻断传统命令、却遗漏直通 UploadPool/UID 发布。
 - 原始 Client 生命周期回执 `m105ApplyOriginalLifecycleReply` 和 `m105FenceOriginalRetire` 同样在封闭后拒绝更新凭据/墓碑，防止同步后的资源表重新被迟到回执污染。
 - `m105_original_client_resource_callsites.h`：现保留原 `CreateDevice` 认证回执的 **opaque Host Device ID**，供精确 old-epoch Reset Offer 使用；不尝试传送/解引用 x64 COM 指针。
@@ -30,6 +30,24 @@ C53 的原 `DeviceBridge::Command` 构造器是经过重构的 timed-lock + `Com
 Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original_upload_transport.py` 现在增加 `m105NoOutstandingOriginalLoans()`，在真实共享 `Lease` 数组读原子状态；状态 `1=producer` 或 `2=published/borrowed` 均视为未归还，`0=free` 与 `3=reader-released` 才允许“贷款快照无在途”。`MessageQueue::m105AllOriginalLoansReturnedAtResetHead()` 限定 Host 正在消费自己的 **0xfffc 当前原 FIFO 头**（且不存在当前 external borrow）；游戏 Host case 使用真实队列实例读取并记录 `loans_returned=0/1`。
 
 **这仍是快照而非安全 Reset 授权。** 原 Client Writer 必须被真实 fence 阻止后续所有原 Native/Direct/Typed 出版，才可将 Host `authenticatedClientPublicationStopped` 置为真；目前 Host case 仍明确传入 `false` 并 **始终返回原同 UID `S_FALSE`**。不得将一次 SharedPool 读数或客户端自报停止当成 Host 的 epoch 权限，不得偷换为成功的 `Reset`。新的原 x86/x64/MSVC 与 DXVK261 同源 CI 编译完成前，不标注该快照为实际 Host 运行通过。
+
+## 已落地的原 FIFO 正向头归属与 S3 HostLoanFence 整合（2026-12-13）
+
+[原 x86 Client32 → x64 Host64 真实 C53 FIFO CI #49090005489 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49090005489) 在初始零队列 / Native→M100 两种原共享流均通过 `0xfffc`：
+- x86 取得原 Writer mutex，对原本可入队的 Client Writer Seal，只允许一次 72B Reset Offer 的原 UID + 帧内 ordinal。
+- x64 在**同一原 FIFO 最后实际拥有的 `0xfffc` 控制头**，确认旧原 UploadPool Lease(共享 1/2 不允许)、reader-local `m_refs`、`m_pins`、读缓冲消费完成、最后发布的 FIFO frontier 一致。测试使用真实 Channel 和原池，未替换成测试队列。此前 S3 对 `0xfffc` 仅负向覆盖；M 本轮补齐正向。
+- 由于该跨进程测试**没有安装实际 S3 COM 会话**，x64 必须以同 UID `S_FALSE` 应答，Client 不解除已封闭 Writer；绝不声称这是成功 Reset。
+
+审计再次找到 C53 **第四条**绕开 `Command` 的直接发布入口 `submitNativeScalar`：它绕开普通 Constructor、M101 Typed、M105 Direct，持有同一个原 Writer mutex 后直接递增原 UID/发行原 Native；现 `prepare_m105_original_client_resource_callsites.py` 也在该调用的原 mutex 获取之后、原 `pbCmdInProgress` 和 UID 发放之前拒绝已封闭状态。原实 x86/Host fixture 新增负面证据：Reset 收到 Host `S_FALSE` 后 Native shortcut 发包失败，原 UID 未推进（未把被拒命令变成新的合法 Native）。**此第四路径最新原始 x86/x64/MSVC CI 正在进行，不在完成前称为终态绿色。**
+
+原 S3 [PR #67](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/67) 已通过测试的 `HostLoanFence` 被实质性导入 M：
+- 每个真实 Host `OriginalHostCreateDeviceOwner` 随 S3 会话保活一个基于准确 `DeviceKey` 的原子 LoanFence；`0xfffe` Host 实际读取必须先赢取 Ticket **再**读取 `active()`/Endpoint，防止与 Reset detach 竞争。
+- 只有原 `m105ReadOriginalDirect` 成功走完 `m105FinishOriginal→finishRead` 返回原池信用，Ticket 才算归还，MUP1 `Accepted` 不算 GPU 完成或真正 Credit。
+- 在严格 Host 原 Head + Client Stop + Pool 全量旧贷款证明齐备后，原 Owner 的一次性最终退役先 `closeToNewBorrows`，再用 `tryOneFinalDrain` 验证无旧 Ticket、并调用真实 S3/ledger 退役。COM 忙、异常旧信用或模糊借用不会重新开放队列或二次退役。
+- 源码门禁也要求真正 Host V2 队列 `0xfffe` 分派使用带 Ticket 的 **同一个 Owner**，而不是只拷贝/独测 HostLoanFence 头文件。来源：S3 原交付 `m102_m105_original_host_loan_fence.h`；M 当前编译与源接线工作已提交，正在原始 x86/x64 + 官方261 完整 CI 核查。
+- M 的独立原 C++ LoanFence 并发/Busy/Poison/单次退役门禁 [#49090653112 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49090653112)。
+
+**未突破的授权边界：** 以上仍未在游戏中对旧 Source STOP 给出 Host 可独立核验的最终真实 session/UID 认证，也未运行真实 Reset/ResetEx 调用，Host 原 `0xfffc` switch 保持 `authenticatedClientPublicationStopped=false`，即使 Host 原池归还也只能拒绝 Reset。还有需独立调查的 Reset 之前 Client Swapchain Present 约 9.7 秒断层和用户实际显示静止。Host Present S_OK 与 S1 本地 Native 的动态 backbuffer 均不等于游戏真正画面恢复。
 
 ## 已通过的否定门禁
 
