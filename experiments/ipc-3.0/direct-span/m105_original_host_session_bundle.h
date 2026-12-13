@@ -82,6 +82,13 @@ class OriginalHostSession {
   OriginalHostSession& operator=(const OriginalHostSession&)=delete;
 public:
   OriginalHostSession()=default;
+  // This is a POINTER TO AN UNARMED, Host-owned witness for S3 only;
+  // the M102 VerifiedBinding must reference this exact object for its
+  // original UID oracle, not a separately allocated surrogate. Merely
+  // obtaining this pointer does NOT arm the witness or the device.
+  OriginalOrderedWitness* originalWitnessForS3Binding() noexcept {
+    return (!installed_ && !uid_.armed()) ? &uid_ : nullptr;
+  }
   // All readiness and original source-cursor fields MUST come from M's
   // authenticated, drained original FIFO protocol handshake, not env vars.
   // The module handle must be verified as owning the actual COM device
