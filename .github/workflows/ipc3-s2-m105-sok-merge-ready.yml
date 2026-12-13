@@ -1,0 +1,75 @@
+name: IPC3 S2 M105 original Client S_OK strict merge ready
+on:
+  push:
+    branches: [research/ipc3-s2-m105-lifecycle-strict-sok-ready]
+    paths:
+      - '.github/workflows/ipc3-s2-m105-sok-merge-ready.yml'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
+      - 'scripts/prepare_m105_original_client_resource_callsites.py'
+  workflow_dispatch:
+jobs:
+  original-client-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x86
+          - os: windows-latest
+            arch: x64
+          - os: ubuntu-latest
+            arch: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Source-lock M old header, S2 overlay and exact native code
+        shell: bash
+        run: |
+          mkdir -p s2-m105-stage
+          git fetch --no-tags origin research/ipc3-s2-m105-client-activation-reply-order
+          git show FETCH_HEAD:scripts/s2_m105_original_lifecycle_sok_overlay.py > s2-m105-stage/s2_m105_original_lifecycle_sok_overlay.py
+          git show FETCH_HEAD:tests/ipc-3.0/direct-span/s2_m105_staged_original_lifecycle_sok_native.cpp > s2-m105-stage/s2_m105_staged_original_lifecycle_sok_native.cpp
+          git fetch --no-tags origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h > s2-m105-stage/original_m105_client.h
+          test "$(git hash-object s2-m105-stage/original_m105_client.h)" = "ca68197cb82ccaba298c5373f84918dd774cdddc"
+          python3 s2-m105-stage/s2_m105_original_lifecycle_sok_overlay.py --input s2-m105-stage/original_m105_client.h --output s2-m105-stage/m105_staged_sok_client.h --report s2-m105-stage/strict_sok_manifest.json
+          test "$(git hash-object s2-m105-stage/m105_staged_sok_client.h)" = "1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c"
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h)" = "1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c"
+          cmp s2-m105-stage/m105_staged_sok_client.h experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          header=Path("experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h").read_text()
+          builder=Path("scripts/prepare_m105_original_client_resource_callsites.py").read_text()
+          proof=json.loads(Path("s2-m105-stage/strict_sok_manifest.json").read_text())
+          assert builder.count('"m105_original_client_resource_callsites.h":"1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c"')==1
+          assert header.count('if(hr!=S_OK) {')==2
+          assert header.count('OriginalBridge::waitForCommand(')==2
+          assert proof["old_original_read_credit_pop_count_unchanged"]
+          assert proof["original_Create_legitimate_failed_hresult_preserved"]
+          assert proof["new_or_modified_ipc_queues"]==0
+          print("M105_S2_REAL_M_SOURCE_LOCKED_STRICT_S_OK_MERGE_READY")
+          PY
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Native original M Client Create/Retire templates
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /O2 /W4 /WX /std:c++17 /Is2-m105-stage /Iexperiments\ipc-3.0\direct-span s2-m105-stage\s2_m105_staged_original_lifecycle_sok_native.cpp /Fe:s2_real_original_status.exe
+          if errorlevel 1 exit /b 1
+          s2_real_original_status.exe
+          if errorlevel 1 exit /b 1
+      - name: Record exact M source hash proof
+        shell: bash
+        run: |
+          cat s2-m105-stage/strict_sok_manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M105-STRICT-RESOURCE-SOK-${{ matrix.arch }}
+          path: s2-m105-stage/strict_sok_manifest.json
+          if-no-files-found: error
