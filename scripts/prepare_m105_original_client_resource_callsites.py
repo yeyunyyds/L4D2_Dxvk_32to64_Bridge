@@ -247,9 +247,12 @@ def main():
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
   start=s.index(anchor);br=s.index("{\n",start)+2
   s=s[:br]+(GUARD+
-    '\n  if(ldb_m105_client_lifecycle::originalResetMustStop(uint64_t(getId())))\n'
+    '\n  if(ldb_m105_client_lifecycle::originalResetMustStop(uint64_t(getId()))) {\n'
+    f'    Logger::info("M105_GAME_CLIENT_RESET_BLOCKED method={function} draw_mode="+\n'
+    '                 std::to_string(ldb_m105_client_lifecycle::runtime().drawMode.load(\n'
+    '                     std::memory_order_acquire)));\n'
     '    return D3DERR_DEVICELOST; // M105 epoch migration not yet bound\n'
-    '#endif\n')+s[br:]
+    '  }\n#endif\n')+s[br:]
  CLIENT.write_text(s,encoding="utf-8",newline="\n")
  updates[CLIENT.relative_to(ROOT).as_posix()]={
     "before":sha(oldClient),"after":sha(CLIENT.read_bytes())}
