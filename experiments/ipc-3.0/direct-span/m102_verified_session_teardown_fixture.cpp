@@ -4,6 +4,7 @@
 // This is a native controlled race harness, NOT a real game transport.
 #include "m102_verified_device.h"
 #include "m102_m105_verified_adapter.h"
+#include "m102_m105_p0_resource_progress.h"
 #include "m105_original_lifecycle_reply_wire.h"
 #include <atomic>
 #include <cassert>
@@ -271,6 +272,81 @@ static void testM105CookieDrainedButComStillReleasing(){
   std::puts("M102_M105_COOKIE_RELEASE_QUIESCENCE_BARRIER_PASS map_empty_during_last_release=1 detached_pin_still_busy=1 outstanding_pin=1 strict_reset_busy=1 final_com_return=1");
 }
 
+// Two native synthetic phases isolate the P0 question: in Mode0 S3
+// Create/Retire may run, but NO official V2 resource Pin callback is legal.
+// In a one-shot V2, an unfinished final COM callback is diagnosable with
+// lock-free stage skew without making the render thread wait for a log mutex.
+static bool authenticUidForProbe(void*,const M::DeviceKey&,
+                                  uint64_t ordinal,uint32_t uid){
+  return ordinal==7 && uid==19;
+}
+static void testP0PassiveResourceProbe(){
+  const M::DeviceKey device{key.sessionNonce,key.streamId,key.deviceEpoch,key.hostDeviceId};
+  // Mode0: original Native Set/Draw is not simulated by this harness.
+  // Only the actual M105 checked Host Create/Retire ResourceApi is exercised.
+  {
+    VerifiedDeviceRegistry reg(key,refs);
+    Obj o{};o.owner=&reg;
+    Verify v{&reg};
+    M105VerifiedBinding binding{};
+    binding.identity=device;binding.verified=&reg;
+    binding.staticVerifier=&verify;binding.staticContext=&v;
+    binding.originalUid=&authenticUidForProbe;
+    ldb_m102_p0::ResourceProgressProbe probe(m105VerifiedResourceApi(&binding));
+    const auto observed=probe.observed();
+    assert(observed.context && observed.onRegister && observed.verifyOriginalUid);
+    assert(observed.onRegister(observed.context,device,token(1),&o));
+    assert(observed.verifyOriginalUid(observed.context,device,7,19));
+    assert(!observed.verifyOriginalUid(observed.context,device,8,19));
+    assert(observed.onRetire(observed.context,device,token(1)));
+    const auto phase=probe.snapshot();
+    assert(phase.registrationsEntered==1 && phase.registrationsReturned==1);
+    assert(phase.retiresEntered==1 && phase.retiresReturned==1);
+    assert(phase.pinsEntered==0 && phase.pinsReturned==0);
+    assert(phase.releasesEntered==0 && phase.releasesReturned==0);
+    assert(phase.uidsEntered==2 && phase.uidsRejected==1);
+    assert(reg.resetAfterRetirement(key,next)==Status::Ok);
+    assert(o.refs==1);
+  }
+  // Mode1: one optional V2 resource Pin call is represented with REAL M105
+  // checked ResourceApi + S3 Registry, using synthetic blocked COM Release.
+  {
+    VerifiedDeviceRegistry reg(key,refs);
+    Obj o{};o.owner=&reg;
+    Verify v{&reg};
+    M105VerifiedBinding binding{};
+    binding.identity=device;binding.verified=&reg;
+    binding.staticVerifier=&verify;binding.staticContext=&v;
+    binding.originalUid=&authenticUidForProbe;
+    ldb_m102_p0::ResourceProgressProbe probe(m105VerifiedResourceApi(&binding));
+    const auto observed=probe.observed();
+    assert(observed.onRegister(observed.context,device,token(1),&o));
+    M::PinnedResource rejected{};
+    assert(!observed.resolveAndPin(observed.context,device,token(9),&rejected));
+    M::PinnedResource held{};
+    assert(observed.resolveAndPin(observed.context,device,token(1),&held));
+    assert(held.hostLocalObject==&o && held.referenceCookie);
+    assert(observed.onRetire(observed.context,device,token(1)));
+    o.driverRelease.arm();
+    std::thread releasing([&]{observed.releasePin(observed.context,device,&held);});
+    o.driverRelease.wait();
+    const auto busy=probe.snapshot();
+    assert(busy.registrationsEntered==1 && busy.registrationsReturned==1);
+    assert(busy.retiresEntered==1 && busy.retiresReturned==1);
+    assert(busy.pinsEntered==2 && busy.pinsReturned==2 && busy.pinsRejected==1);
+    assert(busy.releasesEntered==1 && busy.releasesReturned==0);
+    assert(!binding.quiescent());
+    assert(reg.resetAfterRetirement(key,next)==Status::Busy);
+    o.driverRelease.unblock();releasing.join();
+    const auto finished=probe.snapshot();
+    assert(finished.releasesEntered==1 && finished.releasesReturned==1);
+    assert(binding.quiescent());
+    assert(reg.resetAfterRetirement(key,next)==Status::Ok);
+    assert(o.refs==1);
+  }
+  std::puts("M102_M105_P0_RESOURCE_PROBE_PASS mode0_resource_create_retire=1 mode0_v2_pins=0 one_shot_v2_pin=1 unfinished_com_release_visible=1 no_probe_mutex=1");
+}
+
 static void testLateOriginalRepliesAfterRebuild(){
   // Actual original M Source Receipt class and exact 64-byte reply Wire.
   const M::DeviceKey hostOld{key.sessionNonce,key.streamId,2,key.hostDeviceId};
@@ -317,6 +393,7 @@ int main(){
   testShutdownReentry();std::puts("M102_VERIFIED_REENTRY_SHUTDOWN_PASS");
   testStrictRetiredOnlyConcurrent();
   testM105CookieDrainedButComStillReleasing();
+  testP0PassiveResourceProbe();
   testLateOriginalRepliesAfterRebuild();std::puts("M102_M105_REAL_SOURCE_LATE_REPLY_REBUILD_PASS original_wire_bytes=64 epochs=2_to_3");
   std::puts("M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS");
   return 0;
