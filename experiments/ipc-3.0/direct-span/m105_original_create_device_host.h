@@ -12,6 +12,7 @@
 #include "m105_original_s3_device_binding.h"
 #include "m102_m105_original_host_loan_fence.h"
 #include <Windows.h>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -52,6 +53,11 @@ class OriginalHostCreateDeviceOwner {
   std::unique_ptr<ldb_m102_original_loan::HostLoanFence> loanFence_{};
   ldb_m105::DeviceKey installedKey_{};
   uint32_t installedOriginalX86DeviceHandle_=0;
+  // Published only after successful real original Host CreateDevice install.
+  // Snapshot methods MUST reject foreign callback threads before accessing
+  // non-atomic session_, s3_, or installedKey_. The original queue Reader
+  // owns all three and is the only thread authorized to retire them.
+  std::atomic<DWORD> presentingOriginalReaderThread_{0};
 public:
   OriginalHostCreateDeviceOwner()=default;
   OriginalHostCreateDeviceOwner(const OriginalHostCreateDeviceOwner&)=delete;
@@ -120,12 +126,38 @@ public:
     session_=std::move(session);
     s3_=std::move(verified);
     loanFence_=std::move(verifiedLoans);
+    presentingOriginalReaderThread_.store(GetCurrentThreadId(),
+        std::memory_order_release);
     return true;
   }
   bool installed()const noexcept {
     return session_ && session_->ready() && s3_ && loanFence_ &&
       installedKey_.hostDeviceId!=0 &&
       installedOriginalX86DeviceHandle_!=0;
+  }
+  // S1 P0 original Presenter provenance: no new IPC, COM reference, query,
+  // background worker or default game logger. ONLY call on the same actual
+  // original ordered Host FIFO reader thread as accepted 0xfffd CreateDevice,
+  // 0xfffe Draw and 0xfffc Reset. On other callback threads return UNKNOWN.
+  // Original Host S3 retains the actual D3D9 device and checks all four
+  // authenticated DeviceKey fields; a global active()!=nullptr alone is NOT
+  // authority to attribute any Host Present to the original game device.
+  // Returned pointer is BORROWED only for the immediately enclosing reader
+  // callback; do not cache or use after that callback or concurrent teardown.
+  bool originalPresenterOnQueueReaderThread() const noexcept {
+    const DWORD owner=presentingOriginalReaderThread_.load(
+        std::memory_order_acquire);
+    return owner && GetCurrentThreadId()==owner;
+  }
+  IDirect3DDevice9* sampledOriginalPresentDeviceOnReader(
+      IDirect3DDevice9* actualPresentDevice) const noexcept {
+    if(!originalPresenterOnQueueReaderThread() || !actualPresentDevice)
+      return nullptr;
+    // Session and S3 are accessed ONLY after same-reader proof; the one
+    // original queue reader serializes offer, Present sampling, and detach.
+    if(!installed() ||
+       !s3_->isFor(installedKey_,actualPresentDevice))return nullptr;
+    return actualPresentDevice;
   }
   // Called from the actual original Host64 DeviceBridge queue loop, AFTER
   // waitForCommand owns a genuine 0xfffe head. The Ticket is acquired
@@ -217,7 +249,9 @@ public:
            originalClientStopped,allOriginalLoansReturned))
       return false;
     session_.reset();s3_.reset();installedKey_={};
-    installedOriginalX86DeviceHandle_=0;return true;
+    installedOriginalX86DeviceHandle_=0;
+    presentingOriginalReaderThread_.store(0,std::memory_order_release);
+    return true;
   }
 };
 // One and only Host Owner instance for BOTH the original 0xfffd Create
