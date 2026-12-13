@@ -224,26 +224,45 @@ public:
   // A timeout, disconnect or ambiguous original Bridge_Response must
   // fence this entire same-epoch source session. Original Host may already
   // have created a COM resource, so never re-arm/reset before full drain.
-  void poisonOnUnconfirmedOriginalReply(bool originalWriterMutexHeld)noexcept {
+  template<class PoisonRealSource>
+  void poisonOnUnconfirmedOriginalReply(bool originalWriterMutexHeld,
+                                        PoisonRealSource&& fenceActualSource)noexcept {
     if(originalWriterMutexHeld && phase_==Phase::Armed &&
-       pending_.active)phase_=Phase::Poisoned;
+       pending_.active) {
+      phase_=Phase::Poisoned;
+      // M's actual ldb_m105_client_lifecycle::poison() stops its
+      // previously armed runtime. Gate status alone cannot stop the
+      // already-existing legacy OriginalIndexedDraw M105 hook.
+      try {fenceActualSource();}catch(...) { /* gate remains poisoned */ }
+    }
   }
   // Start shutdown while the original Client Writer lock still fences
   // new Typed writes. Do NOT clear receipts before the Host S3 lifetime
   // and old UploadPool credit have drained.
-  bool stopPublication(bool originalWriterMutexHeld)noexcept {
+  template<class FenceRealSource>
+  bool stopPublication(bool originalWriterMutexHeld,
+                       FenceRealSource&& fenceActualSource)noexcept {
     if(!originalWriterMutexHeld || phase_!=Phase::Armed ||
        pending_.active)return false;
-    phase_=Phase::Quiescing;return true;
+    // Invoke M's existing original Client runtime fence under the SAME
+    // original Writer lock, not a second shadow gate. The original
+    // CreateDevice/Draw/Reset wiring must honor both gate + runtime states.
+    phase_=Phase::Quiescing;
+    try {
+      if(fenceActualSource())return true;
+    }catch(...) { /* unknown partial fence: never re-open */ }
+    phase_=Phase::Poisoned;return false;
   }
   // Old Reply arriving after new-session rearm MUST match current epoch
   // and UID+ordinal of a current pending original control. The old
   // source cache must not carry tokens across epoch teardown.
+  template<class DisarmRealSource>
   bool completeDisarmAfterDrain(ldb_m105_source::Receipts<N>& receipts,
           bool originalWriterMutexHeld,bool clientStoppedPublishing,
           bool originalUploadLoansReturned,bool oldS3PinsReleased,
           bool oldHostLedgerRetired,bool oldHostEndpointDetached,
-          bool originalReplyLoansDrained)noexcept {
+          bool originalReplyLoansDrained,
+          DisarmRealSource&& disarmActualMClientRuntime)noexcept {
     if(!originalWriterMutexHeld ||
        (phase_!=Phase::Quiescing && phase_!=Phase::Poisoned) ||
        !clientStoppedPublishing ||
@@ -251,6 +270,12 @@ public:
        !oldHostLedgerRetired || !oldHostEndpointDetached ||
        !originalReplyLoansDrained)
       return false;
+    // M's actual Source Runtime stays enabled until its *own*
+    // disarmAfterQuiescence() succeeds; clearing the S2 gate or its
+    // receipt cache alone could leave existing M105 Draw hook armed.
+    try {
+      if(!disarmActualMClientRuntime())return false;
+    }catch(...) {return false;}
     receipts.reset();identity_={};host_={};pending_={};
     seenControl_=false;lastControlUid_=0;
     firstArmUid_=UINT32_MAX;firstArmOrdinal_=UINT64_MAX;
