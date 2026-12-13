@@ -30,8 +30,10 @@
        ldb_m101_callsite::preflightBatch(
          calls,count,identity,authority)!=ldb_m101_callsite::Result::FastEligible)
       return Result::Failure;
-    if(s_pWriterChannel->pbCmdInProgress->exchange(
-         true,std::memory_order_relaxed))return Result::Failure;
+    bool expectedNotBusy=false;
+    if(!s_pWriterChannel->pbCmdInProgress->compare_exchange_strong(
+         expectedNotBusy,true,std::memory_order_acq_rel))
+      return Result::Failure;
     s_commandOwned=true;
     using OriginalSpan=typename ldb_full::MessageQueue::M105OriginalSpan;
     OriginalSpan span{};
