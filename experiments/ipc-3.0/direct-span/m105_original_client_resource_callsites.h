@@ -101,8 +101,17 @@ HRESULT originalCreateResponse(uint32_t sourceId,ldb_m100::Kind kind,
   }
   if(originalResponded)*originalResponded=true;
   const HRESULT hr=HRESULT(OriginalBridge::get_data());
-  if(FAILED(hr)) {
+  if(hr!=S_OK) {
     OriginalBridge::pop_front();
+    // A failed original Create legitimately returns its old HRESULT
+    // without any ResourceToken. A non-S_OK *positive* response,
+    // including S_FALSE, is an ambiguous Host registration and must
+    // terminally fault this original Client epoch rather than creating
+    // a token from a plausible-looking 64-byte receipt.
+    if(SUCCEEDED(hr)) {
+      poison();
+      return D3DERR_DEVICELOST;
+    }
     return hr;
   }
   void* raw=nullptr;
@@ -142,7 +151,10 @@ bool originalRetireResponse(uint32_t sourceId,
     poison();return false;
   }
   const HRESULT hr=HRESULT(OriginalBridge::get_data());
-  if(FAILED(hr)) {
+  if(hr!=S_OK) {
+    // Retire is only verified by S_OK + the exact original 64-byte
+    // token/UID/ordinal reply. Never release source tombstone for
+    // S_FALSE or another non-S_OK success code.
     OriginalBridge::pop_front();poison();return false;
   }
   void* raw=nullptr;
