@@ -22,16 +22,21 @@ class FreezeTests(unittest.TestCase):
     def test_off_is_not_m105_evidence(self):
         r=m.summarize_session("client.m105OriginalGameSession = False",HOST)
         self.assertEqual(r["evidence_stage"],"M105_NOT_CONFIRMED_ENABLED")
-    def test_diagnostic_mode_logged_but_no_present(self):
-        r=m.summarize_session(CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n",HOST)
+    def test_mode0_no_direct_mup1_is_expected_and_violation_is_flagged(self):
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        r=m.summarize_session(c,h)
         self.assertEqual(r["evidence_stage"],"CLIENT_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG")
+        self.assertTrue(r["mode0_requires_no_direct_v2"])
+        self.assertEqual(m.summarize_session(c,HOST)["evidence_stage"],"MODE0_UNEXPECTED_DIRECT_V2_BLOCK")
     def test_present_enter_without_return_and_backend_return(self):
         c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
         c+="M105_GAME_CLIENT_PRESENT_ENTER count=1\n"
-        self.assertEqual(m.summarize_session(c,HOST)["evidence_stage"],
+        self.assertEqual(m.summarize_session(c,host)["evidence_stage"],
                          "CLIENT_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
         c+="M105_GAME_CLIENT_PRESENT_RETURN count=1 hr=0\n"
-        h=HOST+"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
+        h=host+"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
         self.assertEqual(m.summarize_session(c,h)["evidence_stage"],
                          "HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
         h+="M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\n"
