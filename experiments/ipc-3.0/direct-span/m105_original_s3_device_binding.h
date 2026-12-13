@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// M105 original Host x64 concrete S3 device owner / canonical D3D9 verifier.
+// Pinned S3 PR67 VerifiedDeviceRegistry + M105VerifiedBinding are used here,
+// NOT a simulated ResourceApi. Default OFF until real CreateDevice negotiation.
+#pragma once
+#if !defined(_WIN64)
+#error "Original M105 verified D3D9 S3 owner is Host x64 only"
+#endif
+#include "m105_original_host_session_bundle.h"
+#include "m102_d3d9_attestation.h"
+#include "m102_m105_verified_adapter.h"
+#include <cstdint>
+namespace ldb_m105_s3 {
+using ldb_m105::DeviceKey;
+using ldb_m105_control::OriginalOrderedWitness;
+using ldb_m102::HostDeviceIdentity;
+
+// Host COM device must outlive VerifiedRegistry + every returned S3 COM Pin.
+struct OwnedHostDevice {
+  IDirect3DDevice9* value=nullptr;
+  explicit OwnedHostDevice(IDirect3DDevice9* p) noexcept:value(p) {
+    if(value)value->AddRef();
+  }
+  OwnedHostDevice(const OwnedHostDevice&)=delete;
+  OwnedHostDevice& operator=(const OwnedHostDevice&)=delete;
+  ~OwnedHostDevice()noexcept{if(value)value->Release();}
+};
+inline void comAddRef(void* p)noexcept {
+  if(p)reinterpret_cast<IUnknown*>(p)->AddRef();
+}
+inline void comRelease(void* p)noexcept {
+  if(p)reinterpret_cast<IUnknown*>(p)->Release();
+}
+inline bool same(const DeviceKey& a,const DeviceKey& b)noexcept {
+  return a.sessionNonce==b.sessionNonce && a.streamId==b.streamId &&
+         a.deviceEpoch==b.deviceEpoch && a.hostDeviceId==b.hostDeviceId;
+}
+
+class OriginalD3D9S3Device {
+  // Order is important: binding Pins released before Registry, Registry
+  // destroyed before the retained actual Host COM IDirect3DDevice9.
+  OwnedHostDevice device_;
+  const DeviceKey key_;
+  const HostDeviceIdentity identity_;
+  ldb_m102::D3D9StaticIdentityContext attestation_{};
+  ldb_m102::VerifiedDeviceRegistry verified_;
+  ldb_m102::M105VerifiedBinding binding_{};
+  OriginalOrderedWitness* originalWitness_=nullptr;
+public:
+  OriginalD3D9S3Device(const DeviceKey& key,IDirect3DDevice9* actualHostDevice)
+      :device_(actualHostDevice),key_(key),
+       identity_(ldb_m102::fromM105(key)),
+       attestation_{identity_,device_.value},
+       verified_(identity_,{&comAddRef,&comRelease},4096) {
+    binding_.identity=key_;
+    binding_.verified=&verified_;
+    binding_.staticVerifier=&ldb_m102::verifyD3D9StaticIdentity;
+    binding_.staticContext=&attestation_;
+  }
+  OriginalD3D9S3Device(const OriginalD3D9S3Device&)=delete;
+  OriginalD3D9S3Device& operator=(const OriginalD3D9S3Device&)=delete;
+  // Original Host DeviceKey.hostDeviceId is not an original x86 handle.
+  bool isFor(const DeviceKey& k,IDirect3DDevice9* dev)const noexcept {
+    return device_.value && dev && device_.value==dev &&
+      key_.sessionNonce && key_.streamId && key_.deviceEpoch &&
+      key_.hostDeviceId && same(key_,k);
+  }
+  bool bindOriginalWitness(OriginalOrderedWitness* witness,
+                           const DeviceKey& trusted,
+                           IDirect3DDevice9* actualDevice)noexcept {
+    if(!witness||!isFor(trusted,actualDevice) ||
+       (originalWitness_ && originalWitness_!=witness))
+      return false;
+    // The witness is owned and subsequently armed by OriginalHostSession;
+    // refuse another witness or an unrelated device. It is NOT an
+    // independent source verification oracle.
+    originalWitness_=witness;
+    binding_.originalUid=&OriginalOrderedWitness::verify;
+    binding_.uidContext=witness;
+    return true;
+  }
+  ldb_m105::ResourceApi actualVerifiedApi() noexcept {
+    if(!device_.value || !originalWitness_)return {};
+    return ldb_m102::m105VerifiedResourceApi(&binding_);
+  }
+  bool quiescent()const noexcept {
+    const auto counts=verified_.registryCounters();
+    return binding_.quiescent() &&
+      counts.outstandingPins==0 && counts.liveSlots==0;
+  }
+  const HostDeviceIdentity& identity()const noexcept{return identity_;}
+  const ldb_m102::VerifiedDeviceRegistry& registry()const noexcept {
+    return verified_;
+  }
+};
+
+// One S2+S3 onboarding call. Caller must own both objects beyond all
+// original Host traffic and must have authenticated the original control
+// source cursor and official DXVK261 COM/module on the original stream.
+// This does NOT invent the handshake or arm the Client source.
+template<class OriginalBridge>
+bool installRealS3OriginalSession(
+    ldb_m105_host_session::OriginalHostSession<OriginalBridge>& session,
+    OriginalD3D9S3Device& s3,const DeviceKey& trusted,
+    uint32_t originalX86DeviceHandle,
+    uint32_t nextOriginalUid,uint64_t nextOriginalOrdinal,
+    IDirect3DDevice9* actualHostDevice,HMODULE actualDxvkModule,
+    const ldb_m105::Negotiated& agreement,
+    bool originalClientReadyAndStoppedAtBarrier) {
+  if(!originalClientReadyAndStoppedAtBarrier ||
+     !s3.isFor(trusted,actualHostDevice))return false;
+  auto* witness=session.originalWitnessForS3Binding();
+  if(!s3.bindOriginalWitness(witness,trusted,actualHostDevice))return false;
+  return session.installAfterAuthenticatedOriginalHandshake(
+      trusted,originalX86DeviceHandle,
+      nextOriginalUid,nextOriginalOrdinal,
+      actualHostDevice,actualDxvkModule,s3.actualVerifiedApi(),
+      agreement,originalClientReadyAndStoppedAtBarrier);
+}
+} // namespace ldb_m105_s3
