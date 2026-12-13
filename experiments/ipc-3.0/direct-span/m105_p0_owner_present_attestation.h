@@ -11,6 +11,27 @@
 #include "m105_p0_present_surface_probe.h"
 
 namespace ldb_m105_p0_owner_present {
+// Lifetime: one Host64 process. The HWND comparison token must remain
+// stable through genuine old-epoch Reset/re-CreatedDevice (unlike SessionTag).
+// The random salt itself is never logged, sent over wire or used for auth.
+// A failed entropy source returns zero: metadata correlation stays UNKNOWN.
+inline uint64_t processComparisonSalt() noexcept {
+  static const uint64_t salt=[]() noexcept -> uint64_t {
+    uint64_t random=0;
+    return ldb_m105_create_device::originalHostSecureNonce(random)?
+           random:uint64_t(0);
+  }();
+  return salt;
+}
+inline void annotateSession(
+    ldb_m105_p0_surface::Snapshot& result,
+    const ldb_m105::DeviceKey& key) noexcept {
+  if(!result.presentBelongsToAuthenticatedSession)return;
+  result.sessionTag=ldb_m105_p0_surface::opaqueComparisonTag(
+      key.hostDeviceId,key.sessionNonce);
+  result.streamId=key.streamId;
+  result.deviceEpoch=key.deviceEpoch;
+}
 
 template<class OriginalBridge>
 ldb_m105_p0_surface::Snapshot deviceOnOriginalReader(
@@ -20,11 +41,13 @@ ldb_m105_p0_surface::Snapshot deviceOnOriginalReader(
   auto& owner=ldb_m105_create_device::originalGameOwner<OriginalBridge>();
   // Real S3 Owner will be accessed only after the same old FIFO reader check.
   if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};
-  IDirect3DDevice9* proven=
-     owner.sampledOriginalPresentDeviceOnReader(actualDevice);
-  if(!proven)return Snapshot{}; // unknown, not a negative visual pixel finding
-  return ldb_m105_p0_surface::inspect(actualDevice,nullptr,
-                                      destination,proven);
+  ldb_m105::DeviceKey verifiedKey{};
+  if(!owner.sampledOriginalPresentKeyOnReader(actualDevice,verifiedKey))
+    return Snapshot{}; // unknown: NEVER a negative displayed-frame finding
+  Snapshot result=ldb_m105_p0_surface::inspect(
+      actualDevice,nullptr,destination,actualDevice,processComparisonSalt());
+  annotateSession(result,verifiedKey);
+  return result;
 }
 
 template<class OriginalBridge>
@@ -42,11 +65,13 @@ ldb_m105_p0_surface::Snapshot swapchainOnOriginalReader(
     if(device)device->Release();
     return Snapshot{};
   }
-  const auto* proven=owner.sampledOriginalPresentDeviceOnReader(device);
+  ldb_m105::DeviceKey verifiedKey{};
   Snapshot result{};
-  if(proven)
-    result=ldb_m105_p0_surface::inspect(device,actualChain,
-                                        destination,device);
+  if(owner.sampledOriginalPresentKeyOnReader(device,verifiedKey)) {
+    result=ldb_m105_p0_surface::inspect(
+        device,actualChain,destination,device,processComparisonSalt());
+    annotateSession(result,verifiedKey);
+  }
   device->Release(); // GetDevice's original COM reference always returned
   return result;
 }
