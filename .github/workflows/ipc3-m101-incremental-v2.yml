@@ -22,6 +22,8 @@ jobs:
           git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
           test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h > experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h)" = "947dbe9c2d367c9e7f118041bb539cb690033b77"
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
@@ -37,6 +39,8 @@ jobs:
         run: |
           cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_incremental_receipt_fixture.cpp /Fe:m101_incremental.exe
           m101_incremental.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_original_cursor_m105_receipts_fixture.cpp /Fe:m101_source_cursor.exe
+          m101_source_cursor.exe experiments\ipc-3.0\direct-span\m100-golden.hex
       - name: Default OFF independent source regression
         shell: cmd
         run: |
@@ -51,6 +55,8 @@ jobs:
           git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
           test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h > experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h)" = "947dbe9c2d367c9e7f118041bb539cb690033b77"
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
@@ -64,6 +70,8 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp -o m101_incremental
           ./m101_incremental experiments/ipc-3.0/direct-span/m100-golden.hex
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_original_cursor_m105_receipts_fixture.cpp -o m101_source_cursor
+          ./m101_source_cursor experiments/ipc-3.0/direct-span/m100-golden.hex
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_legacy
           ./m101_legacy experiments/ipc-3.0/direct-span/m100-golden.hex
   cost-paired:
@@ -89,6 +97,8 @@ jobs:
           git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
           test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h > experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h)" = "947dbe9c2d367c9e7f118041bb539cb690033b77"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -127,6 +137,7 @@ jobs:
           mkdir -p stage
           cp experiments/ipc-3.0/direct-span/m101_incremental_original_lease_v2.h stage/
           cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/
+          cp experiments/ipc-3.0/direct-span/m101_original_cursor_m105_receipts_fixture.cpp stage/
           cp experiments/ipc-3.0/direct-span/m101_incremental_policy_bench.cpp stage/
           cp docs/IPC-3.0-S2-M101-INCREMENTAL-V2-LEASE.md stage/
           (cd stage && sha256sum * > SHA256SUMS)
