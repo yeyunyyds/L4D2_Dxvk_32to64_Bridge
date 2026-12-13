@@ -9,6 +9,7 @@
 #include "ipc_full/m105_source_resource_receipts.h"
 #include "ipc_full/m105_pscs_original_uid_receipt.h"
 #include "ipc_full/m105_original_lifecycle_reply_wire.h"
+#include "ipc_full/m105_original_host_reply_sender.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -215,15 +216,13 @@ int wmain(int argc,wchar_t** argv) {
     ldb_m105_lifecycle_wire::Wire w{};
     m105Check(ldb_m105_lifecycle_wire::encode(registered,&w),
               "Host constructs S3 token original reply payload");
-    {
-      M105Device::Command response(Commands::Bridge_Response,replyUid);
-      response.send_data(uint32_t(0));
-      response.send_data(uint32_t(sizeof(w)),&w);
-    }
+    m105Check(ldb_m105_host_reply::publishOriginal<M105Device>(
+       nullptr,registered),
+       "real original Host Bridge_Response HRESULT+64B publisher");
     m105Check(M105Device::flushCommands(),"Host original UID reply flush");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
     std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6 trailing_native=1 original_head_probe=1\n");
-    std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS original_uid=%u wire64=1\n",firstOriginalBlock?6u:7u);
+    std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS original_uid=%u wire64=1 real_reply_publisher=1\n",firstOriginalBlock?6u:7u);
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"
               " first_queue=%u\n",firstOriginalBlock?1u:0u);
