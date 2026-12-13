@@ -49,8 +49,9 @@ def main():
  if gitblob(probe)!=NEW["m105_original_host_head_probe.inl"] or gitblob(runtime)!=NEW["m105_host_ordered_v2_runtime.h"]:
   raise RuntimeError("M105 host contract drift")
  # Append the Host-only probe INSIDE original DeviceBridge specialization.
- client=once(oldClient.decode("utf-8"),"  static Result m105SubmitOriginalDirect(",
-             probe.decode("utf-8")+"\n  static Result m105SubmitOriginalDirect(")
+ client=once(oldClient.decode("utf-8"),
+             "// The original x64 DeviceBridge reader remains the only legal queue owner.",
+             probe.decode("utf-8")+"\n// The original x64 DeviceBridge reader remains the only legal queue owner.")
  CLIENT.write_text(client,encoding="utf-8",newline="\n")
  # Add the original-queue gate before original Native/generic dispatch.
  host=once(oldHost.decode("utf-8"),'#include "ipc_full/c53_host_resource_snapshot.h"',
