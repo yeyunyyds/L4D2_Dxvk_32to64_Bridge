@@ -110,8 +110,12 @@ public:
     return true;
   }
   // Requires old queue drained and Host resource epoch invalidated first.
-  void reset() noexcept {entries_={};identity_={};ready_=false;
-    resetPhase_=ResetPhase::Normal;}
+  void reset() noexcept {
+    // Legacy teardown is not a Reset authorization. In quarantine, a
+    // unilateral reset() must NEVER reopen old epoch lookup/publication.
+    if(resetPhase_!=ResetPhase::Normal)return;
+    entries_={};identity_={};ready_=false;
+  }
   bool start(const TrustedIdentity& id) noexcept {
     if(ready_ || resetPhase_!=ResetPhase::Normal || !id.negotiatedFullV1 || !id.sessionNonce ||
        !id.sourceDeviceIdentity || !id.streamId || !id.deviceEpoch)return false;
