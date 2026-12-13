@@ -38,6 +38,14 @@ inline bool armedForDevice(uint64_t originalDeviceSourceId) noexcept {
   return ready() && originalDeviceSourceId!=0 &&
     s.identity.sourceDeviceIdentity==originalDeviceSourceId;
 }
+// Once the original MUP1 epoch is faulted, Create must not silently write
+// unextended legacy commands to the SAME Host stream. Other original D3D9
+// devices have independent compatibility lifetimes.
+inline bool mustStopOriginalDevice(uint64_t originalDeviceSourceId) noexcept {
+  const auto& s=runtime();
+  return s.enabled && s.faulted && originalDeviceSourceId!=0 &&
+     s.identity.sourceDeviceIdentity==originalDeviceSourceId;
+}
 inline bool arm(const Identity& originalVerifiedIdentity,
                 bool originalHostV2AndReplyConsumerReady) {
   auto& s=runtime();
