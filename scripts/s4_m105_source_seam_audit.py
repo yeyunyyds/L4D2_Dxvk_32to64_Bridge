@@ -22,7 +22,7 @@ RULES = {
         ("opt_in", "LDB_M105_EXPERIMENTAL_QUEUE_HOOK"),
         ("original_lock", "std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex)"),
         ("typed_preflight", "preflightBatch("),
-        ("source_uid", "s_cmdUID"),
+        ("source_uid", "const uint64_t uidStart="),
         ("original_seq", "m105WriterQueueSequence()"),
         ("pool_reserve", "m105ReserveOriginal("),
         ("typed_append", "appendBatchAuthorized("),
