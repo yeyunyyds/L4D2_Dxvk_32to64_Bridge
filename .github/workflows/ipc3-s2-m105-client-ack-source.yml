@@ -1,0 +1,46 @@
+name: S2 M105 original Client ACK / epoch source-only gate
+on:
+  push:
+    branches:
+      - research/ipc3-s2-m105-client-ack-sync-gates
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_protocol.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_lifecycle_reply_wire.h'
+      - 'experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h'
+      - 'tests/test_m105_client_original_ack_barrier.cpp'
+      - '.github/workflows/ipc3-s2-m105-client-ack-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-source-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile and execute source only original Client guard
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\test_m105_client_original_ack_barrier.cpp /Fe:m105_s2_ack_source.exe
+          if errorlevel 1 exit /b 1
+          m105_s2_ack_source.exe
+          if errorlevel 1 exit /b 1
+  original-source-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and execute original Client guard without game source
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 -pthread \
+            tests/test_m105_client_original_ack_barrier.cpp \
+            -o m105_s2_ack_source
+          ./m105_s2_ack_source
