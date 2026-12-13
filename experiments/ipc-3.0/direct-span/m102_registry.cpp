@@ -32,6 +32,7 @@ public:
   // A Reset cannot race final COM Release from an in-flight Pin or from an
   // ordered Host unregister/replace/deviceLost. No COM callback under mutex.
   uint64_t pendingDrops=0;
+  uint64_t lossEvents=0; // distinguishes pre-Reset loss from concurrent new loss
   Counters counts;
   explicit State(uint32_t e):epoch(e){}
 };
@@ -188,6 +189,7 @@ Status Registry::acquire(const Token& t,Pin& out) noexcept {
 }
 Status Registry::reset(uint32_t nextEpoch) noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
+ uint64_t lossBefore=0;
  {
   std::lock_guard<std::mutex> lock(s->mutex);
   ++s->counts.resetAttempts;
@@ -197,6 +199,7 @@ Status Registry::reset(uint32_t nextEpoch) noexcept {
   if(s->counts.outstandingPins || s->pendingDrops){
     ++s->counts.resetBusy;return Status::Busy;
   }
+  lossBefore=s->lossEvents;
   s->resetting=true; // block concurrent create/acquire until all COM releases return
   prior.swap(s->slots);s->counts.liveSlots=0;
  }
@@ -205,7 +208,7 @@ Status Registry::reset(uint32_t nextEpoch) noexcept {
   std::lock_guard<std::mutex> lock(s->mutex);
   s->resetting=false;
   if(s->closed)return Status::Closed; // concurrent shutdown wins
-  if(s->lost)return Status::DeviceLost; // concurrent deviceLost wins
+  if(s->lossEvents!=lossBefore)return Status::DeviceLost; // only NEW loss wins
   s->epoch=nextEpoch;s->lost=false;
  }
  return Status::Ok;
@@ -214,7 +217,7 @@ void Registry::deviceLost() noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  {
   std::lock_guard<std::mutex> lock(s->mutex);
-  s->lost=true;prior.swap(s->slots);s->counts.liveSlots=0;
+  s->lost=true;++s->lossEvents;prior.swap(s->slots);s->counts.liveSlots=0;
   ++s->pendingDrops;
  }
  prior.clear();
