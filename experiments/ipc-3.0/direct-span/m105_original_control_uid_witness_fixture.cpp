@@ -66,6 +66,29 @@ int main(){
      "Host accepts real Present frame-counter reset with monotone UID");
   ck(OriginalOrderedWitness::verify(&w,device,0,135),
      "exact UID and reset ordinal authorize current resource only");
+  // Real CreateDevice Offer was already observed by the Host at UID300,
+  // frame-local ordinal 12. It is a floor, not guessed NEXT 301/13.
+  OriginalOrderedWitness completedFence{};
+  ck(completedFence.armAfterObservedOriginalFence(
+        device,x86Device,300,12,true),
+     "observed original FIFO fence may arm with its actual UID");
+  Hint oldFence{};
+  ck(create(x86Device,87,ldb_m100::Kind::IndexBuffer,
+            Event::Create,300,12,oldFence),"old fence resource hint");
+  ck(!completedFence.observe(device,300,87,ldb_m100::Kind::IndexBuffer,
+          Event::Create,&oldFence,sizeof(oldFence)),
+     "already-consumed offer UID must never authorize a resource");
+  OriginalOrderedWitness afterFence{};
+  ck(afterFence.armAfterObservedOriginalFence(
+        device,x86Device,300,12,true),"separate valid observed fence");
+  Hint afterPresent{};
+  ck(create(x86Device,87,ldb_m100::Kind::IndexBuffer,
+            Event::Create,304,0,afterPresent),"real UID gap plus Present");
+  ck(afterFence.observe(device,304,87,ldb_m100::Kind::IndexBuffer,
+          Event::Create,&afterPresent,sizeof(afterPresent)),
+     "higher true UID with frame-local ordinal reset is accepted");
+  ck(afterFence.originalOrdinal(device,304,&out) && out==0,
+     "real ordinal is observed from same original resource command");
   OriginalOrderedWitness sameCursor{};
   ck(sameCursor.arm(device,x86Device,200,4,true),
      "authenticated immediate next cursor");
