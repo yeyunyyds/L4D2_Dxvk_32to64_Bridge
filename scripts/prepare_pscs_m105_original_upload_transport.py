@@ -38,9 +38,13 @@ def original_receipt():
         exp=receipt.get("source_hashes",{}).get(name)
         if exp is None or exp!=sha(file.read_bytes()):
             raise RuntimeError("M105 must start from source-locked original "+name)
-    canonical=ROOT/"experiments/ipc-v2/transport.h"
-    if sha(TRANSPORT.read_bytes())!=sha(canonical.read_bytes()):
-        raise RuntimeError("M105 old shared ProducerState source drift before opt-in witness")
+    # Native+C53 deliberately carries a different compiled ipc_v2 transport
+    # than the base experiments/ipc-v2 template. Bind to the actual prepared
+    # original source SHA in the already verified Native build receipt.
+    key=TRANSPORT.relative_to(ROOT).as_posix()
+    expected=receipt.get("source_hashes",{}).get(key)
+    if not expected or sha(TRANSPORT.read_bytes())!=expected:
+        raise RuntimeError("M105 old shared ProducerState prepared native source drift")
     return receipt
 
 def main():
