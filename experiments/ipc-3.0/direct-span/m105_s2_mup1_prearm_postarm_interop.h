@@ -61,11 +61,20 @@ bool completeOriginalAckAndArmOnce(
         ExistingMClientArm&& armExistingMClientRuntime,
         FenceActualMRuntime&& poisonActualMRuntime) {
   if(pre.phase()!=Phase::WaitingOriginalReply ||
-     client.phase()!=ldb_m105_s2_client_gate::Phase::Off ||
-     !originalUidCorrelatedReplyActuallyConsumed ||
-     !originalSourceWriterMutexHeld || !realOriginalControlBarrierDrained ||
-     dequeuedOriginalReplyUid!=originalOffer.originalCommandUid)
+     client.phase()!=ldb_m105_s2_client_gate::Phase::Off)
     return false;
+  if(!originalUidCorrelatedReplyActuallyConsumed)
+    return false; // no reply owned yet: let original wait/timeout decide
+  // If the source has consumed an actual original response, a wrong UID
+  // is FATAL, never an innocuous "not ready yet". Feed it to PR82's
+  // original witness so its WaitingOriginalReply state gets poisoned.
+  if(dequeuedOriginalReplyUid!=originalOffer.originalCommandUid) {
+    (void)pre.onOriginalReply(dequeuedOriginalReplyUid,true,0,
+                              &oldReplyAccept);
+    return false;
+  }
+  if(!originalSourceWriterMutexHeld || !realOriginalControlBarrierDrained)
+    return false; // M must arrange a real original barrier before commit
   // This must be the actually dequeued old Bridge_Response S_OK+80B,
   // never a cloned later positive payload or a second confirmation lane.
   if(!pre.onOriginalReply(dequeuedOriginalReplyUid,true,0,
