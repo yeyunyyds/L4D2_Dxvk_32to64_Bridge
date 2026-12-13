@@ -14,6 +14,10 @@
         (q && q->m105Ready()?4u:0u) |
         (q && q->healthy()?8u:0u);
   }
+  static uint16_t m105OriginalHeadOpcode() {
+    auto& q=getReaderChannel().commands;
+    return q?q->m105CurrentOriginalOpcode():0xffffu;
+  }
   static bool m105OriginalHeadReady() {
     auto& q=getReaderChannel().commands;
     return q && s_readActive.load(std::memory_order_acquire) &&
