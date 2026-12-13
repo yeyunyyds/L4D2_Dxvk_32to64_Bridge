@@ -130,6 +130,21 @@ public:
                               const HostDeviceIdentity& next) noexcept {
     return resetImpl(expectedOld,next,true);
   }
+  // M105 original Host RESET preflight only. Unlike public registryCounters,
+  // this observes the private pendingDrops native COM callback frontier,
+  // plus in-flight Verified wrapper operations, without retiring any token.
+  // After this returns Ok the single Host original reader and authenticated
+  // Source STOP must still prevent new operations; Reset rechecks everything.
+  Status preflightOriginalHostRevocation(
+      const HostDeviceIdentity& expectedOld) const noexcept {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if(closed_)return Status::Closed;
+      if(resetting_||activeOperations_)return Status::Busy;
+      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
+    }
+    return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
+  }
   void deviceLost() noexcept {
     // Device-loss must be able to race an ongoing Reset and win as a NEW loss.
     // Never hold mutex_ while the Registry destroys native COM owners.
