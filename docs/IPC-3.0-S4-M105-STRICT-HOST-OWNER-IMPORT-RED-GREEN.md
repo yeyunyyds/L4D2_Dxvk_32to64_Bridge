@@ -26,3 +26,10 @@ py -3 scripts/s4_m105_strict_owner_import_gate.py --m-checkout pinned-m --s3-che
 ```
 
 `tests/test_s4_m105_strict_owner_import_gate.py` includes 7 RED/GREEN source mutations; CI `.github/workflows/ipc-3-s4-m105-strict-owner-import.yml` checks actual pinned Git commits and saves report on Windows/Ubuntu. **A green CI means the reviewer succeeded**, not that the old M owner imported strict reset; `result=BLOCKED_M_IMPORT_REQUIRED` must be honored. This is intentionally source-only, M106 remains unapproved, stable/M100/M90/M99 untouched, no player install.
+
+## 2026-12-13 05:47Z exact actual M RED→GREEN upgrade
+
+Earlier section describes the **historical M pinned RED** at `7e04090c48ee824cf9b67fe397a797c8445ee129`; it must not be used as the status of the latest M. M original #76 head `fd02618b397b1776916bf0751eed873d0ac71415` now actually imports `verified_.resetAfterRetirement(identity_,next)` in `m105_original_s3_device_binding.h` (Git blob `e1256e5b989823d93ca780b53686f8fc03d8c22f`), with `m102_verified_device.h` blob `0a3cd5bba9345eaf7d17ccc186f784ff6ac468de` supplying the API.
+
+S4 updated independent CI `.github/workflows/ipc-3-s4-m105-strict-owner-import.yml` to source-check **both** exact M commits with a pinned S3 implementation: old method must report `BLOCKED_M_IMPORT_REQUIRED`; new method must report `SOURCE_READY_FOR_M_REBUILD` and require nonidentical owner SHA. Ubuntu CI #49073323621 has printed `S4_M105_OLD_OWNER_RED_FIXED_OWNER_GREEN_PASS source_only=1` (Windows status must be verified separately before claiming complete dual-OS pass). Thus the one-line *source* blocker is resolved by M, while M-owned full build/official DXVK261 pixels and the actual game session/frames/P99 remain separate and must not inherit this source success.
+
