@@ -23,6 +23,9 @@ def pair(paths,first):
         for p in tasks:
             logs.append(p.communicate(timeout=45)[0])
         print("\n".join(logs),flush=True)
+        marker="M105_PHYSICAL_ORIGINAL_X86_TO_HOST64_STOP_WITNESS_PASS"
+        if logs[0].count(marker)!=1 or "wrong_uid_device_nonce_epoch_rejected=1" not in logs[0]:
+            raise RuntimeError("M105 original shared producer STOP witness missing in real Host64 FIFO")
         if any(p.returncode!=0 for p in tasks):
             raise RuntimeError(
                 "M105 actual original Bridge Client32/Host64 failed "+
@@ -39,7 +42,9 @@ def pair(paths,first):
                 "original_first_uid":begin,
                 "original_first_block_sequence":begin,
                 "source_lock_x86":True,"physical_lease_x64":True,
-                "original_fifo_credit_released":True}
+                "original_fifo_credit_released":True,
+                "physical_producer_stop_witness_host64":True,
+                "physical_stop_negative_authentication":True}
     finally:
         for p in tasks:
             if p.poll() is None:p.kill()

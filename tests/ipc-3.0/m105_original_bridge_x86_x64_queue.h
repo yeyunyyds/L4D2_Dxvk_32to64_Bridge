@@ -171,6 +171,9 @@ int wmain(int argc,wchar_t** argv) {
           seen.epoch,seen.challenge),
         "Host actual ProducerState cross-process stop witness");
     m105Check(!channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device,seen.ordinal,seen.session+1,
+          seen.epoch,seen.challenge) &&
+        !channel.commands->m105HostSeesOriginalResetStop(
           seen.uid+1,seen.device,seen.ordinal,seen.session,
           seen.epoch,seen.challenge) &&
         !channel.commands->m105HostSeesOriginalResetStop(
