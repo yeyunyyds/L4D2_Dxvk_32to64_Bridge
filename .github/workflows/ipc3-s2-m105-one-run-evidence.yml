@@ -1,0 +1,74 @@
+name: IPC3 S2 M105 one-game-run evidence classifier
+on:
+  push:
+    branches: [research/ipc3-s2-m105-single-field-evidence]
+    paths:
+      - 'scripts/s2_m105_one_run_evidence.py'
+      - 'tests/ipc-3.0/test_s2_m105_one_run_evidence.py'
+      - 'docs/IPC-3.0-S2-M105-ONE-RUN-EVIDENCE.md'
+      - '.github/workflows/ipc3-s2-m105-one-run-evidence.yml'
+  workflow_dispatch:
+jobs:
+  source-locked-m105:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Lock exact current M-owned original Client/Host marker origins
+        shell: bash
+        run: |
+          mkdir -p s2-m105-source
+          git fetch --no-tags origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:scripts/prepare_m105_original_create_device_runtime.py > s2-m105-source/create_device_runtime.py
+          git show FETCH_HEAD:scripts/prepare_m105_original_host_v2_dispatch.py > s2-m105-source/host_v2_dispatch.py
+          test "$(git hash-object s2-m105-source/create_device_runtime.py)" = "e69af85759021652e3dc02ecc4b7252b74ea2629"
+          test "$(git hash-object s2-m105-source/host_v2_dispatch.py)" = "dbb9d05bfeff97cd3b28fc49f568401d094e74be"
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          client=Path('s2-m105-source/create_device_runtime.py').read_text()
+          host=Path('s2-m105-source/host_v2_dispatch.py').read_text()
+          import sys
+          sys.path.insert(0,'scripts')
+          import s2_m105_one_run_evidence as cls
+          for n,marker in cls.EVENTS.items():
+              src=host if n=='host_first_v2_accepted' else client
+              assert src.count(marker)==1,(n,marker)
+          print('M105_S2_SOURCE_LOCKED_ACTUAL_CLIENT_HOST_LOG_MARKERS_PASS')
+          PY
+      - name: Strict Python unified-capture negative matrix
+        shell: bash
+        run: |
+          python -m py_compile scripts/s2_m105_one_run_evidence.py tests/ipc-3.0/test_s2_m105_one_run_evidence.py
+          python -m unittest discover -s tests/ipc-3.0 -p test_s2_m105_one_run_evidence.py -v
+      - name: Source-only manifest
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('scripts/s2_m105_one_run_evidence.py')
+          print('M105_S2_ONE_RUN_SOURCE_SHA256',hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
+  source-only:
+    runs-on: ubuntu-latest
+    needs: source-locked-m105
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone offline-only tool archive
+        run: |
+          mkdir -p m105_one_run_evidence
+          cp scripts/s2_m105_one_run_evidence.py m105_one_run_evidence/
+          cp tests/ipc-3.0/test_s2_m105_one_run_evidence.py m105_one_run_evidence/
+          cp docs/IPC-3.0-S2-M105-ONE-RUN-EVIDENCE.md m105_one_run_evidence/
+          (cd m105_one_run_evidence && sha256sum * > SHA256SUMS && zip -q ../S2-M105-ONE-RUN-EVIDENCE-SOURCE-ONLY.zip *)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M105-ONE-RUN-EVIDENCE-SOURCE-ONLY
+          path: S2-M105-ONE-RUN-EVIDENCE-SOURCE-ONLY.zip
+          if-no-files-found: error
