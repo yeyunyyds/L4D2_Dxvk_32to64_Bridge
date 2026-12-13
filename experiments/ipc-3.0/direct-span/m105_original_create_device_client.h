@@ -25,6 +25,13 @@ inline std::atomic<uint64_t>& externallyAuthorizedForOneCreate() {
   static std::atomic<uint64_t> requested{0};
   return requested;
 }
+// Prevent a second CreateDevice from stealing the single-stream opt-in
+// while the first original Host handshake is still pending. Default false;
+// only the explicit bridge.conf option may spend this one-shot permission.
+inline std::atomic<bool>& originalGameCreateAttempted() {
+  static std::atomic<bool> once{false};
+  return once;
+}
 inline void authorizeOneOriginalCreate(uint32_t streamId,
                                       uint32_t epoch) noexcept {
   const uint64_t packed=(streamId && epoch)?
