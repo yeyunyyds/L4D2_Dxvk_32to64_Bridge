@@ -53,6 +53,20 @@ def main():
     source=once(old,"  uint32_t capacity() const { return m_capacity; }",'''  // M105: original UploadPool is authoritative for the real acquired
   // capacity. Never accept a capacity supplied by an untrusted wire header.
 #if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  // This is a READ-ONLY snapshot of the existing shared UploadPool.
+  // Lease state 1=producer and 2=published/borrowed are outstanding.
+  // State 3 is already returned by the reader (writer has not reaped it).
+  // It is necessary but NOT sufficient for epoch Reset: a real source
+  // Writer stop/fence must prevent new loans after this snapshot.
+  bool m105NoOutstandingOriginalLoans() const {
+    if(m_writer || m_header.ready.load(std::memory_order_acquire)!=1)
+      return false;
+    for(uint32_t i=0;i<Slots;++i) {
+      const auto state=m_leases[i].state.load(std::memory_order_acquire);
+      if(state!=0 && state!=3)return false;
+    }
+    return true;
+  }
   uint32_t m105GrantedBytes(const Descriptor& d) const {
     if(d.slot>=Slots)throw std::runtime_error("M105 original slot bounds");
     const auto& l=m_leases[d.slot];
@@ -170,6 +184,14 @@ def main():
   }
   // Call only AFTER DXVK has stopped reading the borrowed UploadPool region.
   // This is not GPU completion; the resource registry retains GPU refs.
+  // Host must already own THIS real original 0xfffc FIFO head.
+  // A true result certifies only the current shared UploadPool snapshot,
+  // not remote Client publication stop or S3 COM callback quiescence.
+  bool m105AllOriginalLoansReturnedAtResetHead() const {
+    return !m_writerSide && m_current &&
+       static_cast<uint16_t>(m_header.command)==0xfffcu &&
+       !m_readExternal && m_pool.m105NoOutstandingOriginalLoans();
+  }
   void m105FinishOriginal() {
     if(!m105Ready())throw std::runtime_error("M105 original queue head");
     m_readCursor=m_readBytes;
