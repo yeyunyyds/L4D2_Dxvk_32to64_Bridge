@@ -23,7 +23,9 @@ struct M105Float {
 static_assert(sizeof(M105Float)==20,"M105 original FloatRange ABI");
 int wmain(int argc,wchar_t** argv) {
   try {
-    m105Check(argc==2,"fixture unique GUID required");
+    m105Check(argc==2 || (argc==3 && std::wstring(argv[2])==L"first"),
+             "fixture unique GUID and optional original first-block mode");
+    const bool firstOriginalBlock=(argc==3);
     m105Check(gUniqueIdentifier.setGuid(&argv[1]),"Bridge unique GUID");
     constexpr size_t Budget=2*1024*1024;
 #ifdef REMIX_BRIDGE_CLIENT
@@ -41,15 +43,17 @@ int wmain(int argc,wchar_t** argv) {
     HANDLE completed=CreateEventW(nullptr,TRUE,FALSE,eventName.c_str());
     m105Check(completed!=nullptr,"original completion event");
 #ifdef REMIX_BRIDGE_CLIENT
-    // First real Native command produces original queue publication 0,
-    // so subsequent M100 publication is original sequence 1, not a minted ID.
-    uint32_t nativeUid=UINT32_MAX;
-    m105Check(M105Device::submitNativeScalar(
-      Commands::IDirect3DDevice9Ex_SetRenderState,42u,
-      std::array<uint32_t,2>{{7,8}},nativeUid)==bridge_util::Result::Success &&
-      nativeUid==0,"old source native UID 0");
-    m105Check(M105Device::flushCommands(),
-              "source old Native barrier");
+    // Independent modes: first-block is authentic StreamWriter seq0 UID0;
+    // mixed-control first emits original Native seq0/UID0 then M100 seq1.
+    if(!firstOriginalBlock) {
+      uint32_t nativeUid=UINT32_MAX;
+      m105Check(M105Device::submitNativeScalar(
+        Commands::IDirect3DDevice9Ex_SetRenderState,42u,
+        std::array<uint32_t,2>{{7,8}},nativeUid)==bridge_util::Result::Success &&
+        nativeUid==0,"old source native UID 0");
+      m105Check(M105Device::flushCommands(),
+                "source old Native barrier");
+    }
     BindVB vb{{7,3,Epoch,uint16_t(Kind::VertexBuffer),0},0,0,32};
     BindIB ib{{8,2,Epoch,uint16_t(Kind::IndexBuffer),0}};
     BindTexture tx{{9,5,Epoch,uint16_t(Kind::Texture2D),0},0};
@@ -66,27 +70,31 @@ int wmain(int argc,wchar_t** argv) {
     uint32_t first=UINT32_MAX;
     m105Check(M105Device::m105SubmitOriginalDirect(
          Session,Stream,Epoch,calls.data(),uint32_t(calls.size()),first)==
-         bridge_util::Result::Success && first==1,
+         bridge_util::Result::Success &&
+         first==(firstOriginalBlock?0u:1u),
          "actual original DeviceBridge s_cmdUID/M101 original queue publication");
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
               "x64 host original FIFO completion timeout");
     m105Check(dw.commands->healthy(),"original x86 queue healthy");
-    std::puts("M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS"
-              " records=6 original_uid_begin=1 new_queue=0");
+    std::printf("M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS"
+              " records=6 original_uid_begin=%u first_queue=%u new_queue=0\n",
+              first,firstOriginalBlock?1u:0u);
 #else
-    m105Check(M105Device::waitForCommand(
-         Commands::Bridge_Any,30000)==bridge_util::Result::Success,
-         "Host original first Native");
-    const int received=M105Device::drainNativeScalar(
-      [&](const pscs_core::Header& h,const uint8_t* body) {
-        uint32_t a[2]{};
-        if(h.bytes!=8)return false;
-        std::memcpy(a,body,8);
-        return h.uid==0 && h.opcode==
-          Commands::IDirect3DDevice9Ex_SetRenderState &&
-          a[0]==7 && a[1]==8;
-      },1);
-    m105Check(received==1,"Host original old Native before M105");
+    if(!firstOriginalBlock) {
+      m105Check(M105Device::waitForCommand(
+           Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+           "Host original first Native");
+      const int received=M105Device::drainNativeScalar(
+        [&](const pscs_core::Header& h,const uint8_t* body) {
+          uint32_t a[2]{};
+          if(h.bytes!=8)return false;
+          std::memcpy(a,body,8);
+          return h.uid==0 && h.opcode==
+            Commands::IDirect3DDevice9Ex_SetRenderState &&
+            a[0]==7 && a[1]==8;
+        },1);
+      m105Check(received==1,"Host original old Native before M105");
+    }
     m105Check(M105Device::waitForCommand(
        Commands::Bridge_Any,30000)==bridge_util::Result::Success,
        "Host original M105 queue-head marker");
@@ -94,8 +102,8 @@ int wmain(int argc,wchar_t** argv) {
     const auto state=M105Device::m105ReadOriginalDirect(
       Session,Stream,Epoch,[&](const ldb_m105_provenance::Borrowed& b) {
         if(b.blockBytes!=304 || b.origin.uidCount!=6 ||
-           b.origin.blockSequence!=1 ||
-           b.origin.firstSequence!=1)return false;
+           b.origin.blockSequence!=(firstOriginalBlock?0u:1u) ||
+           b.origin.firstSequence!=(firstOriginalBlock?0u:1u))return false;
         BlockHeader h{};
         std::memcpy(&h,b.block,sizeof(h));
         if(h.recordCount!=6 || h.leaseId!=b.origin.leaseId ||
@@ -106,7 +114,7 @@ int wmain(int argc,wchar_t** argv) {
         if(decodeOnce(b.block,b.blockBytes,h,d)!=Delivery::Accepted ||
            d.count!=6)return false;
         for(uint32_t i=0;i<6;++i) {
-          if(d.records[i].uid!=i+1 ||
+          if(d.records[i].uid!=i+(firstOriginalBlock?0u:1u) ||
              !ldb_m105_provenance::originalUid(
                b,h.firstSequence+i,d.records[i].uid))
             return false;
@@ -117,8 +125,9 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(state==bridge_util::Result::Success && verified,
               "original x64 queue lease/UID+one-decoder/credit");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
-    std::puts("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
-              " records=6 ordered=1 credits=original decode=1");
+    std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
+              " records=6 ordered=1 credits=original decode=1"
+              " first_queue=%u\n",firstOriginalBlock?1u:0u);
 #endif
     CloseHandle(completed);
     return 0;
