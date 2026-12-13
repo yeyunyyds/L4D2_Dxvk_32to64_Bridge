@@ -4,11 +4,13 @@ import io
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location(
     "s2_m105_evidence", ROOT / "scripts/s2_m105_one_run_evidence.py")
 assert spec and spec.loader
@@ -39,7 +41,7 @@ class M105OneRunEvidenceTests(unittest.TestCase):
             entries = list(m._iter_input([p]))
             report = m.classify(entries)
             self.assertEqual(report["evidence_tier"],
-                             "three_markers_present_not_proven_pixels")
+                             "three_markers_across_capture_session_unlinked")
             self.assertEqual(report["missing_for_basic_marker_chain"], [])
             for x in ["gameplay_proof", "pixel_equivalence_proof",
                       "fps_or_p99_proof", "reset_recovery_proof"]:
