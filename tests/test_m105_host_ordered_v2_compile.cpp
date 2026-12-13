@@ -25,10 +25,11 @@ int main() {
     return 2;
   ldb_m105::HostDxvkV2 receiver{};
   ldb_m105::ResourceApi noRegistry{};
+  ldb_m105_host_lifecycle::Ledger<4096> noLifecycle{};
   const auto fakeDxvk=GetModuleHandleW(L"kernel32.dll");
   if(attachVerifiedGameDevice(
       unbound,receiver,unbound.trusted,nullptr,fakeDxvk,
-      noRegistry,unbound.negotiated))
+      noRegistry,noLifecycle,unbound.negotiated))
     return 3;
   // A real Host MUST provide its actual D3D9 COM device and checked S3
   // registry before attach; no DXVK version fallback is implied here.
