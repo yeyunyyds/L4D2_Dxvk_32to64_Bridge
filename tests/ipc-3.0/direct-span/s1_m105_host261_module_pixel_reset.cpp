@@ -344,7 +344,39 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
            SUCCEEDED(HRESULT(results[i].hresult)),"M103 UID/HRESULT original parity");
     checked(d->EndScene(),"M103 end");
     const auto direct=pixels(d.p,rt.p,readback.p);
-    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");
+    if(direct!=original) {
+      // This check runs BEFORE any checked S3 adapter is initialized.
+      // A failed full-frame baseline is neither evidence of a S3 deadlock
+      // nor a valid reason to loosen the pixel equality acceptance gate.
+      uint32_t changes=0,expectedNonBg=0,actualNonBg=0;
+      size_t first=original.size();
+      for(size_t i=0;i<original.size();++i) {
+        if(original[i]!=Background)++expectedNonBg;
+        if(direct[i]!=Background)++actualNonBg;
+        if(original[i]!=direct[i]) {
+          ++changes;if(first==original.size())first=i;
+        }
+      }
+      const uint32_t firstBaseline=first<original.size()?original[first]:0u;
+      const uint32_t firstDirect=first<direct.size()?direct[first]:0u;
+      float checkedVs[4]{},checkedPs[4]{};
+      checked(d->GetVertexShaderConstantF(3,checkedVs,1),
+              "S1 pre-S3 failure read VS constant");
+      checked(d->GetPixelShaderConstantF(5,checkedPs,1),
+              "S1 pre-S3 failure read PS constant");
+      std::fprintf(stderr,
+        "S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF "
+        "pixels=%u changed=%u first_pixel=%u expected_argb=%08x actual_argb=%08x "
+        "baseline_non_bg=%u public_non_bg=%u "
+        "vs_float_match=%d ps_float_match=%d "
+        "m100_uid_accepted=1 executed=6 native_s3_checked_uninitialized=1\n",
+        Side*Side,changes,unsigned(first),firstBaseline,firstDirect,
+        expectedNonBg,actualNonBg,
+        std::memcmp(checkedVs,a,sizeof(a))==0,
+        std::memcmp(checkedPs,b,sizeof(b))==0);
+    }
+    require(direct==original,
+       "M103 direct output vs ordinary full pixel mismatch (PRE-S3; see S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF)");
     float vsRead[4]{},psRead[4]{};
     checked(d->GetVertexShaderConstantF(3,vsRead,1),"read applied VS float");
     checked(d->GetPixelShaderConstantF(5,psRead,1),"read applied PS float");
@@ -430,6 +462,165 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
     std::puts("M105_HOST_LEASE_REAL_S3_DXVK261_UID_V2_FULL_PIXELS_PASS "
               "records=6 host_body_scans=0 host_snapshot=0 host_scalar_replay=0 "
               "consume=1 ack=1 duplicated=0");
+
+    // P0 frozen-image 2/2: old Draw -> exactly ONE fresh original UID-V2
+    // typed Draw -> repeatedly old Draw, all on the SAME Device9 + implicit
+    // swapchain. Full backbuffer pixels MUST advance and each Present return.
+    // This is native Vulkan/D3D9 backend continuity, NOT proof the game HWND
+    // compositor displayed the image or that the game Client/Host progresses.
+    {
+      Com<IDirect3DSurface9> backBuffer;
+      Com<IDirect3DSwapChain9> swapchain;
+      checked(d->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,backBuffer.out()),
+              "P0 same D3D9 device implicit swapchain backbuffer");
+      checked(d->GetSwapChain(0,swapchain.out()),
+              "P0 original D3D9 implicit swapchain");
+      checked(d->SetRenderTarget(0,backBuffer.p),
+              "P0 render real implicit swapchain instead of offscreen fixture RT");
+      const D3DVIEWPORT9 fullViewport{0,0,Side,Side,0.f,1.f};
+      checked(d->SetViewport(&fullViewport),"P0 full swapchain viewport");
+      checked(d->SetVertexDeclaration(decl.p),"P0 bind native declaration");
+      checked(d->SetVertexShader(vs.p),"P0 bind real VS");
+      checked(d->SetPixelShader(ps.p),"P0 bind real PS");
+      checked(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),
+              "P0 sampler MIN point");
+      checked(d->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_POINT),
+              "P0 sampler MAG point");
+      checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"P0 cull off");
+      checked(d->SetRenderState(D3DRS_ZENABLE,FALSE),"P0 Z off");
+      checked(d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE),"P0 alpha off");
+      // Never reuse an earlier accepted original UID, ordinal, lease, or
+      // block sequence. The same old source callback checks a NEW six-UID
+      // contiguous range; packet body is signed by the unchanged M100 FNV.
+      auto singleV2=packet;
+      auto singleHeader=expected;
+      singleHeader.firstSequence=9000000ULL;
+      singleHeader.blockSequence=expected.blockSequence+900000ULL;
+      singleHeader.leaseId=expected.leaseId+900000ULL;
+      const uint32_t freshUid=900000u;
+      size_t recordOffset=sizeof(BlockHeader);
+      for(uint32_t r=0;r<6;++r) {
+        RecordHeader record{};
+        std::memcpy(&record,singleV2.data()+recordOffset,sizeof(record));
+        record.uid=freshUid+r;
+        std::memcpy(singleV2.data()+recordOffset,&record,sizeof(record));
+        recordOffset+=sizeof(record)+record.payloadBytes;
+      }
+      require(recordOffset==singleV2.size() &&
+              singleV2.size()==304,
+              "P0 single fresh typed Draw must keep original M100 wire shape");
+      singleHeader.fnv1aPayload=fnv1a(
+          singleV2.data()+sizeof(BlockHeader),
+          uint32_t(singleV2.size()-sizeof(BlockHeader)));
+      std::memcpy(singleV2.data(),&singleHeader,sizeof(singleHeader));
+      std::array<std::vector<uint32_t>,2> nativeReference{};
+      std::vector<uint32_t> previousFrame;
+      uint64_t completedPresents=0,completedOldAfterV2=0;
+      for(unsigned frame=0;frame<9;++frame) {
+        // Existing fixture has no game message loop. Dispatch Win32 window
+        // messages so the native swapchain is not artificially starved.
+        MSG message{};
+        while(PeekMessageW(&message,window,0,0,PM_REMOVE)){
+          TranslateMessage(&message);DispatchMessageW(&message);
+        }
+        const bool typed=frame==2;
+        const bool alternateTexture=(frame&1u)!=0;
+        checked(d->SetVertexShader(vs.p),"P0 frame VS");
+        checked(d->SetPixelShader(ps.p),"P0 frame PS");
+        checked(d->SetVertexDeclaration(decl.p),"P0 frame declaration");
+        checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
+                "P0 clear implicit backbuffer");
+        if(typed) {
+          checked(d->SetVertexShaderConstantF(3,wrong,1),
+                  "P0 poison pre V2 VS");
+          checked(d->SetPixelShaderConstantF(5,wrong,1),
+                  "P0 poison pre V2 PS");
+          checked(d->SetStreamSource(0,nullptr,0,0),
+                  "P0 unbind VB before one V2");
+          checked(d->SetIndices(nullptr),"P0 unbind IB before one V2");
+          checked(d->SetTexture(0,nullptr),"P0 unbind texture before one V2");
+        }else{
+          checked(d->SetVertexShaderConstantF(3,a,1),"P0 native VS float");
+          checked(d->SetPixelShaderConstantF(5,b,1),"P0 native PS float");
+          checked(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),
+                  "P0 legacy stream");
+          checked(d->SetIndices(ib.p),"P0 legacy index");
+          checked(d->SetTexture(0,alternateTexture?alternate.p:tx.p),
+                  "P0 legacy texture");
+        }
+        checked(d->BeginScene(),"P0 real swapchain BeginScene");
+        if(typed) {
+          state.ab=true;state.abSeq=singleHeader.firstSequence;
+          state.abUid=freshUid;
+          const auto delivery=ldb_m105::HostDxvkV2::consume(
+              &host,realKey,singleV2.data(),uint32_t(singleV2.size()),
+              singleHeader,resourceApi);
+          state.ab=false;
+          require(delivery==Delivery::Accepted && host.lastExecuted==6,
+                  "P0 single new original UID-V2 block failed during swapchain");
+        }else{
+          checked(d->DrawIndexedPrimitive(
+              D3DPT_TRIANGLELIST,0,0,3,0,1),
+              "P0 actual legacy Draw failed after original V2");
+          if(frame>2)++completedOldAfterV2;
+        }
+        checked(d->EndScene(),"P0 real swapchain EndScene");
+        const auto current=pixels(d.p,backBuffer.p,readback.p);
+        uint32_t coloredPixels=0,difference=0;
+        for(size_t i=0;i<current.size();++i){
+          if(current[i]!=Background)++coloredPixels;
+          if(!previousFrame.empty()&&current[i]!=previousFrame[i])
+             ++difference;
+        }
+        require(coloredPixels>500,
+                "P0 real swapchain frame rendered without colored geometry");
+        if(frame<2)
+          nativeReference[alternateTexture?1:0]=current;
+        else require(current==nativeReference[alternateTexture?1:0],
+                "P0 single V2 changed subsequent legacy real backbuffer pixels");
+        if(frame>0)
+          require(difference>500,
+                  "P0 implicit swapchain pixels froze between alternating frames");
+        const uint32_t hash=fnv1a(
+            reinterpret_cast<const uint8_t*>(current.data()),
+            uint32_t(current.size()*sizeof(uint32_t)));
+        LARGE_INTEGER begin{},end{},frequency{};
+        require(QueryPerformanceFrequency(&frequency)&&frequency.QuadPart>0,
+                "P0 native Present QPC unavailable");
+        QueryPerformanceCounter(&begin);
+        const HRESULT presentResult=(frame&1u)?
+            swapchain->Present(nullptr,nullptr,nullptr,nullptr,0):
+            d->Present(nullptr,nullptr,nullptr,nullptr);
+        QueryPerformanceCounter(&end);
+        require(presentResult==D3D_OK,
+                "P0 real DXVK261 implicit swapchain Present did not return D3D_OK");
+        ++completedPresents;
+        std::printf(
+           "S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN "
+           "frame=%u route=%s v2_blocks=%u completed_presents=%llu "
+           "backbuffer_fnv=%08x changed_pixels=%u colored=%u "
+           "present_hr=%08lx present_qpc_us=%.3f "
+           "displayed_pixels_proven=0 game_process=0\n",
+           frame,typed?"single_v2":"legacy",typed?1u:0u,
+           static_cast<unsigned long long>(completedPresents),
+           hash,difference,coloredPixels,
+           static_cast<unsigned long>(presentResult),
+           double(end.QuadPart-begin.QuadPart)*1.e6/
+              double(frequency.QuadPart));
+        previousFrame=current;
+      }
+      require(completedPresents==9&&completedOldAfterV2==6&&
+              state.table.counters().outstandingPins==0,
+              "P0 native old->single V2->six old frames or COM Pin drain failed");
+      std::puts("S1_M105_P0_NATIVE_V2_TO_LEGACY_PRESENT_CONTINUITY_PASS "
+                "frames=9 pre_legacy=2 unique_v2=1 post_legacy=6 "
+                "same_d3d9_device=1 device_present_return=1 "
+                "swapchain_present_return=1 moving_backbuffer=1 "
+                "displayed_pixels_proven=0 game_process=0");
+      checked(d->SetRenderTarget(0,rt.p),
+              "P0 restore original offscreen render target");
+      checked(d->SetViewport(&fullViewport),"P0 restore fixture viewport");
+    }
 
     // New S3 opt-in verified ResourceApi: QI/GetDevice/canonical IUnknown
     // check happens ONCE at Host resource registration, not per Draw.
@@ -745,6 +936,62 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
          static_cast<unsigned long long>(registrations),
          static_cast<unsigned long long>(state.table.counters().pins),
          static_cast<unsigned long long>(attested.registryCounters().pins));
+
+
+    // M current native original Host teardown proof; use the REAL
+    // OriginalD3D9S3Device on the SAME official DXVK261 Device9 and real
+    // COM VB/IB/Texture, with independent inactive witness. Original game
+    // CreateDevice authorization is M-owned and NOT asserted here.
+    {
+      ldb_m105_control::OriginalOrderedWitness unarmedWitness{};
+      ldb_m105_s3::OriginalD3D9S3Device originalOwner(realKey,d.p);
+      require(originalOwner.isFor(realKey,d.p) &&
+              originalOwner.bindOriginalWitness(&unarmedWitness,realKey,d.p),
+              "S1 actual DXVK Host S3 original owner identity binding refused");
+      const auto ownerApi=originalOwner.actualVerifiedApi();
+      const ResourceToken hostVB{31,11,2,uint16_t(Kind::VertexBuffer),0};
+      const ResourceToken hostIB{32,13,2,uint16_t(Kind::IndexBuffer),0};
+      const ResourceToken hostTex{33,17,2,uint16_t(Kind::Texture2D),0};
+      require(ownerApi.onRegister &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostVB,vb.p) &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostIB,ib.p) &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostTex,tx.p),
+              "S1 latest S3 actual original owner native COM registration failed");
+      // All owner slots still live, no active Pin. This was the S3 RED.
+      require(!originalOwner.proveOldEpochDrained(3) &&
+              originalOwner.registry().registryCounters().liveSlots==3,
+              "S1 original Host owner prematurely accepted live unretired COM slots");
+      ldb_m105::PinnedResource stillBorrowed{};
+      require(ownerApi.resolveAndPin(ownerApi.context,realKey,hostVB,
+                                     &stillBorrowed) &&
+              stillBorrowed.hostLocalObject==vb.p &&
+              stillBorrowed.referenceCookie!=0,
+              "S1 true original Host owner VB Pin failed");
+      require(ownerApi.onRetire(ownerApi.context,realKey,hostVB) &&
+              ownerApi.onRetire(ownerApi.context,realKey,hostIB) &&
+              ownerApi.onRetire(ownerApi.context,realKey,hostTex),
+              "S1 true original Host owner COM retire failed");
+      const auto retiredWithPin=originalOwner.registry().registryCounters();
+      require(retiredWithPin.liveSlots==0 &&
+              retiredWithPin.outstandingPins==1 &&
+              !originalOwner.proveOldEpochDrained(3),
+              "S1 original Host owner allowed final Reset before COM Pin drain");
+      ownerApi.releasePin(ownerApi.context,realKey,&stillBorrowed);
+      require(!stillBorrowed.hostLocalObject &&
+              !stillBorrowed.referenceCookie &&
+              originalOwner.proveOldEpochDrained(3) &&
+              originalOwner.quiescent() &&
+              !originalOwner.proveOldEpochDrained(4),
+              "S1 latest strict S3 Host owner drain/double-detach proof invalid");
+      const auto counts=originalOwner.registry().registryCounters();
+      require(counts.liveSlots==0 && counts.outstandingPins==0 &&
+              counts.pins==counts.releases,
+              "S1 real D3D9 Host strict S3 owner final COM ref/Pin leak");
+      std::puts("S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS "
+                "real_dxvk_d3d9_com=1 vb_ib_texture=3 "
+                "live_slot_refusal=1 retired_pin_refusal=1 "
+                "no_double_detach=1 same_module=1 no_game_arm=1");
+    }
 
     // A malformed final Draw still has a valid FNV checksum. No prior
     // bindings or constants may change (preflight must reject whole span).
