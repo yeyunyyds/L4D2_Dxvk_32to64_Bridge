@@ -43,3 +43,24 @@ The Python native receipt reviewer additionally enforces exact one-line marker, 
 Only if M chooses to add **one** read-only sample to its existing original Host backend `M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN|DEVICE count=1/2/3/16/60/120/600` sampling, use *that exact current* Host presentation caller: Device path supply the real Host Device9; SwapChain path supply the actual current SwapChain9 and acquire its real Device9 using `GetDevice`, then call `inspect` with the original `hwnd` override argument if present. Log just booleans, dimensions, HRESULTs with the **existing** sampled `Logger::info`, never HWND pointers or personal paths. Sample **before** existing `l4d2_api_wait::backend` Present; do not change this wait wrapper or its call order. M must pin staged source SHA and compile its real original Client32/Host64 separately, rather than importing S1's test EXE or an out-of-date staging script.
 
 Actual consumer policy remains **Mode0 frozen old build is not safe to rerun**; M/S2/S3 are designing same-original-FIFO Reset stop/drain/ACK. This probe has no effect on the proven Reset block and does not substitute for the user's screen movement, actual game present chronology or post-Reset rearm. Pause Mode1/2, performance P99/FPS and M106 until safe reset and dynamic displayed-image evidence are demonstrated. Stable v1.3.8, M100 wire, M90/M99 and default OFF untouched.
+
+
+## Additional P0 source finding: global active endpoint is NOT Presenter identity
+
+A direct review of the **actual M original Host source-staging script** `scripts/prepare_m105_original_create_device_runtime.py` (M branch source SHA/git blob as inspected on 2026-12-13) showed the existing original Device/SwapChain Present log gates both use:
+
+```cpp
+const bool m105PresentEnabled =
+    ldb_m105_host_runtime::active().load(std::memory_order_acquire) != nullptr;
+const uint64_t m105PresentNum = m105PresentEnabled ? ++m105PresentCount : 0;
+```
+
+The two paths have independent counters, but **neither above line verifies the current `pD3DDevice` or `pSwapChain->GetDevice()` equals the actual original authenticated M105 `Endpoint.receiver->actualDevice`**. The observation `M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=600 hr=S_OK` therefore proves that sampled Host Present calls occurred **while some original Endpoint existed**, NOT necessarily that they all belonged to the particular frozen original game Device9. It does not prove a wrong Device was actually present and it is *not* evidence of this freeze's root cause.
+
+The **newer** [Draft PR #92](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/92), based on PR #90, extends `inspect` by a **fourth, optional** `IDirect3DDevice9* authenticatedSessionDevice` parameter. The result differentiates `authenticatedSessionDeviceSupplied` from `presentBelongsToAuthenticatedSession`. Unknown expected session/device and another actual object MUST NOT count as authenticated game-host output. Its official261 true Device9 Win64 test requires actual match, wrong-device refusal and unknown-sentinel refusal, with strict full native old/V2 pixel and Present gates. The additional marker `authenticated_session_device=1 wrong_session_refused=1 unknown_session_not_inferred=1` is **not** a substitute for observing real game pixels.
+
+**Integration lifetime constraint:** `active()` currently returns an unowned raw Endpoint pointer. The Host may detach/Reset while another thread samples a Present. Do **not** dereference `active()->receiver->actualDevice` merely because a prior atomic load was nonnull; that would create a potential use-after-free. M must either use a *per-callback already-validated and lifetime-held* original Host Owner/DeviceKey+Device9 or build a separately verified read-side lease. `inspect` never dereferences the expected device, but the *caller* must ensure it was sourced safely and that it identifies the correct stream/epoch.
+
+If M cannot prove that matching identity for a sample, output **`present_session_identity=unknown`**, not `true`. Keep the original raw Host Present/SwapChain samples for chronology, but do not join them with the original Client frame or conclude actual displayed pixels moved. RT0/backbuffer/HWND liveness, same expected Host device and user-visible pixel movement are **distinct fields** with independent evidence standards.
+
+[PR #90 first native target-only CI #49087735013](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49087735013) and [PR #92 actual authenticated-device-gate CI #49088364640](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49088364640) are separate genuine official261 Windows jobs; do not inherit either one's terminal result for the other. Neither runs the original L4D2 game.
