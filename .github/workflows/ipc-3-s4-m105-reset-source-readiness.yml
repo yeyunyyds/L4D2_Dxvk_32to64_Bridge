@@ -1,0 +1,47 @@
+name: IPC3 S4 M105 P0 Reset source readiness
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_reset_transport_readiness.py
+      - tests/test_s4_m105_reset_transport_readiness.py
+      - .github/workflows/ipc-3-s4-m105-reset-source-readiness.yml
+  workflow_dispatch:
+jobs:
+  original-reset-readiness:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Synthetic source readiness regressions
+        run: python -m unittest discover -s tests -p test_s4_m105_reset_transport_readiness.py -v
+      - name: Checkout exact currently inspected M original source
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d
+          path: pinned-m
+          persist-credentials: false
+      - name: Inspect actual M original Reset transport state
+        run: python scripts/s4_m105_reset_transport_readiness.py --m-checkout pinned-m --m-commit 3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d --out S4-RESET-READINESS.json
+      - name: Enforce known M default-deny negative control
+        shell: python
+        run: |
+          import json,pathlib,subprocess
+          assert subprocess.check_output(["git","-C","pinned-m","rev-parse","HEAD"],text=True).strip()=="3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d"
+          x=json.loads(pathlib.Path("S4-RESET-READINESS.json").read_text())
+          assert x["status"]=="STAGED_DEFAULT_DENY_NO_GAME_RESET",x
+          assert x["host_hardcoded_unproven_refusal"] is True
+          assert x["reset_success_in_real_game_proven"] is False
+          print("S4_M105_P0_REAL_ORIGINAL_RESET_DEFAULT_DENY_CONFIRMED")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-M105-RESET-SOURCE-${{ matrix.os }}
+          path: S4-RESET-READINESS.json
