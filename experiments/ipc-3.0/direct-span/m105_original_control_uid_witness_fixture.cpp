@@ -54,6 +54,27 @@ int main(){
      "old original Create UID not reused as Destroy proof");
   ck(OriginalOrderedWitness::verify(&w,device,211,109),
      "current original Destroy UID authority");
+  // LDB's patched Present() calls ClientMessage::reset_counter().
+  // UID remains global, but original source ordinal restarts at frame 0.
+  Hint frameTwo{};
+  ck(create(x86Device,0xf5000002u,ldb_m100::Kind::VertexBuffer,
+            Event::Create,135,0,frameTwo),
+     "next frame Create carries first in-frame ordinal0");
+  ck(w.observe(device,135,0xf5000002u,
+       ldb_m100::Kind::VertexBuffer,Event::Create,
+       &frameTwo,sizeof(frameTwo)),
+     "Host accepts real Present frame-counter reset with monotone UID");
+  ck(OriginalOrderedWitness::verify(&w,device,0,135),
+     "exact UID and reset ordinal authorize current resource only");
+  OriginalOrderedWitness sameCursor{};
+  ck(sameCursor.arm(device,x86Device,200,4,true),
+     "authenticated immediate next cursor");
+  Hint tampered{};
+  ck(create(x86Device,123,ldb_m100::Kind::VertexBuffer,Event::Create,
+            200,3,tampered),"mismatched immediate ordinal");
+  ck(!sameCursor.observe(device,200,123,ldb_m100::Kind::VertexBuffer,
+                         Event::Create,&tampered,sizeof(tampered)),
+     "immediate next original UID must match its exact cursor ordinal");
   Hint bad=retire;bad.originalUid=110; // wrong original FIFO header UID
   ck(!w.observe(device,109,0xf5000001u,ldb_m100::Kind::Texture2D,
                 Event::Retire,&bad,sizeof(bad)) && w.faulted(),
@@ -79,7 +100,7 @@ int main(){
   ck(!replay.observe(device,102,77,ldb_m100::Kind::IndexBuffer,
                      Event::Create,&wrong,sizeof(wrong)),
      "same original FIFO UID ordinal may not be replayed");
-  std::puts("M105_ORIGINAL_CONTROL_UID_WITNESS_PASS wire32=1 first_seq0_ordinal0=1 source_lock_evidence=1 host_fifo_uid=1 sparse_ids=1 replay_poison=1");
+  std::puts("M105_ORIGINAL_CONTROL_UID_WITNESS_PASS wire32=1 first_seq0_ordinal0=1 source_lock_evidence=1 host_fifo_uid=1 present_counter_reset=1 sparse_ids=1 replay_poison=1");
   return 0;
  }catch(const std::exception& e){
   std::fprintf(stderr,"M105_ORIGINAL_CONTROL_UID_WITNESS_FAIL %s\n",e.what());
