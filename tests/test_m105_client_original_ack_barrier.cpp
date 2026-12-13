@@ -62,6 +62,12 @@ int main(){
      declined.phase()==B::Phase::Poisoned &&
      !declined.legacyAllowed(),
      "S_FALSE with foreign original UID fails closed");
+  B::OriginalAckGate ambiguousDecline{};
+  ck(ambiguousDecline.begin(o,true,true) &&
+     !ambiguousDecline.onOriginalReply(11,true,1,&accept) &&
+     ambiguousDecline.phase()==B::Phase::Poisoned &&
+     !ambiguousDecline.legacyAllowed(),
+     "S_FALSE plus a positive Host accept payload is ambiguous and fatal");
   B::OriginalAckGate legitimateDecline{};
   ck(legitimateDecline.begin(o,true,true) &&
      legitimateDecline.onOriginalReply(11,true,1) &&
