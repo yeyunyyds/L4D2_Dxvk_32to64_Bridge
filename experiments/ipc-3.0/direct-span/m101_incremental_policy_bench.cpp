@@ -165,7 +165,8 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
   mc::ResourceAuthority auth{&source,&Source::resolve};
   const mc::TrustedIdentity identity{0xabcabbcc1234ULL,3,1,2,true};
   Dataset data(draws);
-  std::mutex simulatedOriginalMutex{};\n  ProxyQueue originalQueueProxy{};
+  std::mutex simulatedOriginalMutex{};
+  ProxyQueue originalQueueProxy{};
   std::array<uint8_t,10000> region{};
   std::array<uint32_t,mm::MaxRecords> uids{};
   Measurement m{};m.draws=uint64_t(draws)*iterations;
