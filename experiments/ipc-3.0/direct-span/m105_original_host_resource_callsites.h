@@ -7,6 +7,7 @@
 // the original ordinal oracle, every call returns LegacyUnarmed.
 #pragma once
 #include "m105_host_ordered_v2_runtime.h"
+#include "m105_original_control_uid_witness.h"
 #include <cstdint>
 namespace ldb_m105_host_runtime {
 enum class OriginalLifetimeResult:uint8_t {
@@ -17,6 +18,7 @@ using OriginalOrdinalFn=bool(*)(void*,const ldb_m105::DeviceKey&,
 struct OriginalLifecycleIngress {
   void* context=nullptr;
   OriginalOrdinalFn originalUidOrdinal=nullptr;
+  ldb_m105_control::OriginalOrderedWitness* observedOriginalUid=nullptr;
   uint32_t originalX86DeviceHandle=0; // original GET_RES handle, not Host COM identity
   Endpoint* exactEndpoint=nullptr;
   bool sourceConsumesExtendedReply=false;
@@ -32,12 +34,17 @@ inline OriginalLifecycleIngress& ingress() {
 }
 inline bool installOriginalLifecycleIngress(
     Endpoint* e,uint32_t originalX86DeviceHandle,
-    void* context,OriginalOrdinalFn ordinal,
+    ldb_m105_control::OriginalOrderedWitness* observedOriginalUid,
     bool originalClientReceiptConsumerAuthenticated) {
   if(!e || !e->ready() || active().load(std::memory_order_acquire)!=e ||
-     ingress().exactEndpoint || !originalX86DeviceHandle || !ordinal ||
+     ingress().exactEndpoint || !originalX86DeviceHandle ||
+     !observedOriginalUid ||
+     !observedOriginalUid->matches(e->trusted) ||
+     observedOriginalUid->sourceDeviceHandle()!=originalX86DeviceHandle ||
      !originalClientReceiptConsumerAuthenticated)return false;
-  ingress()={context,ordinal,originalX86DeviceHandle,e,true};return true;
+  ingress()={observedOriginalUid,
+      &ldb_m105_control::OriginalOrderedWitness::lookup,
+      observedOriginalUid,originalX86DeviceHandle,e,true};return true;
 }
 inline bool uninstallOriginalLifecycleIngress(Endpoint* e) {
   // Caller MUST disable x86 publication and drain original FIFO before
@@ -48,8 +55,27 @@ inline bool uninstallOriginalLifecycleIngress(Endpoint* e) {
 inline bool admitted(const Endpoint* e) {
   return e && ingress().exactEndpoint==e &&
     ingress().sourceConsumesExtendedReply && ingress().originalUidOrdinal &&
-    e->ready() && e->lifecycle &&
+    ingress().observedOriginalUid &&
+    ingress().observedOriginalUid->matches(e->trusted) && e->ready() && e->lifecycle &&
     e->lifecycle->matches(e->trusted,e->verifiedS3);
+}
+// The source appended this 32-byte proof within the SAME original
+// DeviceBridge::Command before its destructor published the old command.
+// Host reads it only after the genuine ordered head and original UID were
+// already consumed. It is deliberately not a second IPC channel.
+inline bool originalControlHintRequired() {
+  auto* e=active().load(std::memory_order_acquire);
+  return e && admitted(e);
+}
+inline bool observeOriginalControlHint(
+    uint32_t currentOriginalUid,uint32_t originalSourceResourceId,
+    ldb_m100::Kind kind,ldb_m105_control::Event event,
+    const void* originalDataQueue,size_t originalBytes) {
+  auto* e=active().load(std::memory_order_acquire);
+  if(!admitted(e))return false;
+  return ingress().observedOriginalUid->observe(
+      e->trusted,currentOriginalUid,originalSourceResourceId,
+      kind,event,originalDataQueue,originalBytes);
 }
 inline OriginalLifetimeResult onOriginalCreated(
     uint64_t originalHostDeviceHandle,uint32_t sourceId,
