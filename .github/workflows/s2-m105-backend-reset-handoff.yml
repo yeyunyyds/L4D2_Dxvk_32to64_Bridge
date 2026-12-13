@@ -1,0 +1,32 @@
+name: S2 M105 Backend Reset Writer Fence
+on:
+  push:
+    branches:
+      - research/ipc3-s2-m105-reset-backend-handoff
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h'
+      - 'tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp'
+      - '.github/workflows/s2-m105-backend-reset-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and execute exact S2 source fence
+        shell: bash
+        run: |
+          mkdir -p out
+          if [ "${{ runner.os }}" = Windows ]; then
+            clang++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp -o out/s2_reset.exe
+            ./out/s2_reset.exe
+          else
+            g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp -o out/s2_reset
+            ./out/s2_reset
+          fi
