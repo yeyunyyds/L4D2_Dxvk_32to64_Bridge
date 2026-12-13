@@ -85,6 +85,62 @@ void negativeAndPositive(){
   {auto x=s;x.producerPublished++;
    assert(test(x,h)==Result::FuturePublication);}
 }
+void twoSidedHeadAndStopDrift(){
+  const auto s=sealed();
+  const auto h=actualHead();
+  int hostReads=0,stopReads=0,poolScans=0;
+  // Stable genuine original Host head and stable mapped stop structure:
+  // read-only structural success, NOT a verified real writer stop.
+  auto result=auditBothFrontiers(
+    [&](Head& out){++hostReads;out=h;return true;},
+    [&](Stop& out){++stopReads;out=s;return true;},
+    [&](){++poolScans;return true;});
+  assert(result==Result::ReadOnlyConsistent &&
+         hostReads==2 && stopReads==2 && poolScans==1);
+  // Source shared witness remains unchanged but the ORIGINAL producer has
+  // published a new block during the pool scan: forbid stale authorization.
+  hostReads=0;stopReads=0;poolScans=0;
+  result=auditBothFrontiers(
+    [&](Head& out){
+      out=h;
+      if(++hostReads==2)out.producerPublished++;
+      return true;
+    },
+    [&](Stop& out){++stopReads;out=s;return true;},
+    [&](){++poolScans;return true;});
+  assert(result==Result::ChangedDuringScan &&
+         hostReads==2 && stopReads==2 && poolScans==1);
+  // The Host reader no longer owns this exact 0xfffc Reset head after scan.
+  hostReads=0;
+  result=auditBothFrontiers(
+    [&](Head& out){
+      out=h;
+      if(++hostReads==2)out.actualOwnedHead=false;
+      return true;
+    },
+    [&](Stop& out){out=s;return true;},[]{return true;});
+  assert(result==Result::ChangedDuringScan);
+  // A busy original pool is an immediate refusal; don't read subsequent
+  // frontier observations and invent a usable stop proof.
+  hostReads=0;stopReads=0;poolScans=0;
+  result=auditBothFrontiers(
+    [&](Head& out){++hostReads;out=h;return true;},
+    [&](Stop& out){++stopReads;out=s;return true;},
+    [&](){++poolScans;return false;});
+  assert(result==Result::ResourceBusy &&
+         hostReads==1 && stopReads==1 && poolScans==1);
+  // The second shared-memory acquire read can fail, never reuse first read.
+  hostReads=0;stopReads=0;
+  result=auditBothFrontiers(
+    [&](Head& out){++hostReads;out=h;return true;},
+    [&](Stop& out){
+      if(++stopReads==2)return false;
+      out=s;return true;
+    },
+    []{return true;});
+  assert(result==Result::Incomplete && stopReads==2);
+}
+
 void twoSnapshotDrift(){
   auto s=sealed();auto h=actualHead();
   int count=0;
@@ -115,10 +171,10 @@ void twoSnapshotDrift(){
 }
 } // namespace
 int main(){
-  negativeAndPositive();twoSnapshotDrift();
+  negativeAndPositive();twoSnapshotDrift();twoSidedHeadAndStopDrift();
   std::puts("S3_M105_HOST_RESET_FRONTIER_READONLY_PRECHECK_PASS"
             " original_head=1 four_publishers_required=1"
-            " second_snapshot_drift_rejected=1 future_queue_rejected=1"
+            " second_snapshot_drift_rejected=1 host_frontier_reread=1 future_queue_rejected=1"
             " source_offer_untrusted=1 read_only=1"
             " authenticated_source_stop=0 game_reset=0");
 }
