@@ -19,6 +19,7 @@ struct Entry {
   uint32_t stream=0;
   ResourceToken token{};
   bool active=false;
+  bool retiring=false; // blocks all fast-path lookups before Host ACK
 };
 // A bounded cache of *receipts*, not an authority minting slots or generations.
 // It fails closed when full; never guesses a missing / reused token.
@@ -57,25 +58,39 @@ public:
                        bool hostRegistered) noexcept {
     if(!scope(id) || !hostRegistered || !sourceId || !valid(id,token) ||
        token.kind!=uint16_t(kind))return false;
-    // No live duplicate source ID or aliased live token permitted.
-    for(const auto& e:entries_)if(e.active &&
-      (e.sourceId==sourceId || (e.token.slot==token.slot &&
-       e.token.generation==token.generation && e.token.kind==token.kind)))
+    // An in-flight retirement still owns its source ID and Host slot.
+    // Never admit a new generation while the older slot could be in flight.
+    for(const auto& e:entries_)if((e.active || e.retiring) &&
+      (e.sourceId==sourceId || e.token.slot==token.slot))
       return false;
-    for(auto& e:entries_)if(!e.active) {
-      e={sourceId,id.sourceDeviceIdentity,id.sessionNonce,id.streamId,token,true};
+    for(auto& e:entries_)if(!e.active && !e.retiring) {
+      e={sourceId,id.sourceDeviceIdentity,id.sessionNonce,id.streamId,token,true,false};
       return true;
     }
     return false;
   }
-  // Must follow original ordered Host retire/Destroy success.
-  bool confirmedRetire(const TrustedIdentity& id,uint32_t sourceId,
-                       const ResourceToken& token,bool hostRetired) noexcept {
-    if(!scope(id)||!hostRetired||!sourceId)return false;
+  // Called at the ORIGINAL source Destroy/Release boundary, BEFORE any
+  // later state/Draw publication. Do not wait for x64 Host ACK to make the
+  // old token unreachable. Caller holds the same original writer mutex.
+  bool beginRetire(const TrustedIdentity& id,uint32_t sourceId,
+                   const ResourceToken& token) noexcept {
+    if(!scope(id)||!sourceId)return false;
     for(auto& e:entries_)if(e.active&&e.sourceId==sourceId &&
       e.token.slot==token.slot && e.token.generation==token.generation &&
       e.token.deviceEpoch==token.deviceEpoch && e.token.kind==token.kind) {
-      e.active=false;return true;
+      e.active=false;e.retiring=true;return true;
+    }
+    return false;
+  }
+  // After ordered Host retire/Destroy ACK release the tombstone. A failed
+  // Host operation keeps the ID/slot fenced until whole-session Reset.
+  bool confirmedRetire(const TrustedIdentity& id,uint32_t sourceId,
+                       const ResourceToken& token,bool hostRetired) noexcept {
+    if(!scope(id)||!hostRetired||!sourceId)return false;
+    for(auto& e:entries_)if(e.retiring&&e.sourceId==sourceId &&
+      e.token.slot==token.slot && e.token.generation==token.generation &&
+      e.token.deviceEpoch==token.deviceEpoch && e.token.kind==token.kind) {
+      e={};return true;
     }
     return false;
   }
