@@ -7,6 +7,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m101_d3d9_typed_mapper.h'
       - 'experiments/ipc-3.0/direct-span/m105_s2_mapper_original_writer_fixture.cpp'
       - 'experiments/ipc-3.0/direct-span/m105_source_resource_receipts*'
+      - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts*'
       - '.github/workflows/ipc3-m105-s2-mapper-compat.yml'
   workflow_dispatch:
 jobs:
@@ -20,6 +21,8 @@ jobs:
           ./m105_s2_mapper
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_source_resource_receipts_fixture.cpp -o m105_resource_receipts
           ./m105_resource_receipts
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts_fixture.cpp -o m105_host_lifecycle
+          ./m105_host_lifecycle
   windows:
     runs-on: windows-latest
     strategy:
@@ -38,3 +41,5 @@ jobs:
           m105_s2_mapper.exe
           cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_source_resource_receipts_fixture.cpp /Fe:m105_resource_receipts.exe
           m105_resource_receipts.exe
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_host_source_lifecycle_receipts_fixture.cpp /Fe:m105_host_lifecycle.exe
+          m105_host_lifecycle.exe
