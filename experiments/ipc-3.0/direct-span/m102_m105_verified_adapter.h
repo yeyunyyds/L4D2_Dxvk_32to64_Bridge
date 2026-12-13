@@ -40,8 +40,12 @@ struct M105VerifiedBinding {
   uint64_t nextCookie=1;
   uint64_t releaseRefusals=0;
   uint64_t allocationFailures=0;
+  // A cookie disappears from inFlight BEFORE its native COM Release returns.
+  // Detached-but-releasing Pins must still block Host session teardown.
+  uint64_t releasingPins=0;
   bool quiescent() const noexcept {
-    std::lock_guard<std::mutex> lock(pinMutex);return inFlight.empty();
+    std::lock_guard<std::mutex> lock(pinMutex);
+    return inFlight.empty() && releasingPins==0;
   }
 };
 inline bool m105KeyMatches(const M105VerifiedBinding* b,
@@ -109,10 +113,16 @@ inline void m105VerifiedReleasePin(void* p,const ldb_m105::DeviceKey& d,
     }
     owned=std::move(it->second);
     b->inFlight.erase(it);
+    ++b->releasingPins;
     *out={};
   }
   // COM resource release and any Host callback execute outside pinMutex.
+  // The Host must not consider this binding quiescent until Release returns.
   owned.reset();
+  {
+    std::lock_guard<std::mutex> lock(b->pinMutex);
+    --b->releasingPins;
+  }
 }
 inline bool m105VerifiedOriginalUid(void* p,const ldb_m105::DeviceKey& d,
                                       uint64_t ordinal,uint32_t uid) {
