@@ -30,10 +30,12 @@ struct Registry {
   uint64_t session=0xa1a2a3a4a5a6a7a8ULL,device=887;
   uint32_t epoch=2,generationAdd=0;
   bool registered=true;
+  uint32_t resolves=0;
 };
 static bool resolve(void* context,const TrustedIdentity& id,
                     uint32_t rid,Kind kind,ResourceToken* out) {
   auto* reg=static_cast<Registry*>(context);
+  if(reg)++reg->resolves;
   if(!reg || !reg->registered || id.sessionNonce!=reg->session ||
      id.sourceDeviceIdentity!=reg->device || id.deviceEpoch!=reg->epoch ||
      !out)return false;
@@ -341,6 +343,47 @@ int main(int argc,char** argv) {
           !b.finalize([](uint32_t,const Envelope&){return true;},true) &&
           !b.cancel([]{return true;},true),
           "duplicate UID fail closed without scalar replay or refund");
+    }
+    // Source-locked one-lookup optimized API: input pointers may be gone
+    // as soon as each public D3D9 method returns.  No UID is requested on
+    // rejected routing; there is NO duplicate resource-table lookup.
+    {
+      std::vector<uint8_t> pool(prefixBytes(6)+MaxBlockBytes);
+      Batch b{};
+      const uint32_t priorResolves=source.resolves;
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+         grant(id,0x1122334455667788ULL,42,1000),6,id,true,
+         testGate(42,0x1122334455667788ULL)),
+         "single-pass original queue lease");
+      uint32_t nextUid=500,uidMintCount=0;
+      auto issue=[&](uint32_t& out)->bool{
+        out=nextUid++;++uidMintCount;return true;
+      };
+      Call unsupported{};
+      unsupported.kind=CallKind::SetTexture;
+      unsupported.originalResourceId=0; // old null-texture unbind
+      uint32_t assigned=UINT32_MAX;
+      chk(b.appendSourceCall(unsupported,authority,id,true,issue,assigned)==
+          AppendResult::LegacyBeforeUid &&
+          assigned==UINT32_MAX && uidMintCount==0 && b.count()==0,
+          "no original UID before invalid/legacy path");
+      for(uint32_t i=0;i<6;++i) {
+        chk(b.appendSourceCall(c.calls[i],authority,id,true,issue,
+                               assigned)==AppendResult::Appended &&
+            assigned==500+i,"source UID callback exactly once per API");
+        if(i==3)c.vs[0]=91.0f; // mutate original caller memory AFTER copy
+        if(i==4)c.ps[0]=92.0f;
+      }
+      chk(source.resolves-priorResolves==3u &&
+          uidMintCount==6 && b.counters().originalUidCallbacks==6,
+          "single-pass resource lookup: exactly VB/IB/Tex 3, UID6");
+      chk(b.finalize([](uint32_t committed,const Envelope& e){
+         return committed==392 && e.uidCount==6;},true),
+         "original source-owned single publication");
+      checkBorrow(pool,392,uint32_t(pool.size()),6,id,
+                  0x1122334455667788ULL,42,1000,goldenBytes,
+                  std::vector<uint32_t>{500,501,502,503,504,505});
+      c.vs[0]=1;c.ps[0]=0.5f;
     }
     // Case E0: exact original pool credit projection must reject a
     // *legitimate* next D3D9 call BEFORE the old source UID is issued.
