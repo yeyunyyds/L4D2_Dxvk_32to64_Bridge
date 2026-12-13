@@ -69,7 +69,8 @@
        !s_pWriterChannel->data)return false;
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
     if(s_commandOwned ||
-       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire) ||
+       m105OriginalResetWriterBarrier().isBlocked())
       return false;
     return ldb_m105_lifecycle_wire::applyAuthenticated(
        source,trust,&wire,sizeof(wire),expectedUid,expectedOrdinal,true);
@@ -83,7 +84,8 @@
     if(!token || !s_pWriterChannel || !sourceId)return -1;
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
     if(s_commandOwned ||
-       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire) ||
+       m105OriginalResetWriterBarrier().isBlocked())
       return -1;
     if(!source.lookup(trust,sourceId,kind,token))
       return 0; // legacy-only untracked resource, not a fast-path token
