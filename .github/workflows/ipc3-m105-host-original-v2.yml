@@ -33,6 +33,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_original_client_receipt_bridge_methods.inl'
       - 'tests/test_m105_host_ordered_v2_compile.cpp'
       - '.github/workflows/ipc3-m105-host-original-v2.yml'
+      - 'scripts/prepare_pscs_m105_original_upload_transport.py'
   workflow_dispatch:
 # Only the newest source-locked original-game integration matters;
 # avoid 40-minute obsolete x86/x64 rebuilds after each reviewed patch.
