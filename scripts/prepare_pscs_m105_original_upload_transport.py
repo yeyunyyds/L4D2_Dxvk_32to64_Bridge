@@ -179,7 +179,18 @@ def main():
     # It does NOT modify any production gameplay callsite.
     p=CLIENT
     old=p.read_text(encoding="utf-8")
-    snippet=(M105/"m105_original_bridge_client_methods.inl").read_text(encoding="utf-8")
+    original_m105=(M105/"m105_original_bridge_client_methods.inl"
+                  ).read_bytes().replace(bytes([13,10]),bytes([10]))
+    m105_original_sha=hashlib.sha1(
+        b"blob "+str(len(original_m105)).encode()+bytes([0])+original_m105
+    ).hexdigest()
+    if m105_original_sha!="0844eb1726d5e1fe63fbdeb9afa4455bcd4dd82a":
+        raise RuntimeError("M105 original Bridge method staged source drift")
+    snippet=original_m105.decode("utf-8")
+    # Remove only the experimental sender's false guard against ORIGINAL
+    # FIFO first publication 0. No on-wire M100/UID/lease indexing change.
+    snippet=once(snippet,"if(!originalBlock || originalBlock==UINT64_MAX)",
+                   "if(originalBlock==UINT64_MAX)")
     diagnostic='#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n#include "ipc_full/m101_direct_writer.h"\n#endif\n'
     source=diagnostic+old
     source=once(source,"  static void apiEntry();",
@@ -241,6 +252,8 @@ def main():
       "original_writer_only_experimental_entry":True,
       "m101_original_import_git_sha":source_git_sha,
       "m101_staged_original_queue_zero_safe_gate":True,
+      "m105_original_bridge_entry_sha":m105_original_sha,
+      "m105_staged_original_queue_zero_entry":True,
       "original_writer_new_gameplay_callsite":False,
       "host_dispatch_connected":False,
       "source_sha":changes
