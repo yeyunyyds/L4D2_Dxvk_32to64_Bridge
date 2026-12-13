@@ -10,6 +10,7 @@
 #include "ipc_full/m105_pscs_original_uid_receipt.h"
 #include "ipc_full/m105_original_lifecycle_reply_wire.h"
 #include "ipc_full/m105_original_host_reply_sender.h"
+#include "ipc_full/m105_original_control_uid_witness.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -109,6 +110,27 @@ int wmain(int argc,wchar_t** argv) {
          std::array<uint32_t,3>{{0,1,2}},trailingUid)==bridge_util::Result::Success &&
          trailingUid==first+6,"original trailing Native UID must follow typed records");
     m105Check(M105Device::flushCommands(),"flush trailing Native control order");
+    uint32_t createUid=UINT32_MAX;
+    uint64_t createOrdinal=UINT64_MAX;
+    {
+      // Real original Client32 Command constructor owns s_cmdUID/Counter.
+      // No surrogate counter or second IPC command is synthesized.
+      M105Device::Command c(
+           Commands::IDirect3DDevice9Ex_CreateVertexBuffer,42u);
+      createUid=uint32_t(c.get_uid());
+      createOrdinal=uint64_t(c.get_counter()-1);
+      c.send_many(32u,0u,0u,0u,223u); // original five CreateVB args
+      ldb_m105_control::Hint hint{};
+      m105Check(ldb_m105_control::create(
+          42u,223u,Kind::VertexBuffer,ldb_m105_control::Event::Create,
+          createUid,createOrdinal,hint),
+          "real original Create must capture UID and ordinal while owned");
+      c.send_data(uint32_t(sizeof(hint)),&hint);
+    }
+    m105Check(createUid==trailingUid+1,
+              "next original source UID follows mixed Native and typed");
+    m105Check(M105Device::flushCommands(),
+              "flush actual original legacy Create UID/ordinal proof");
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
               "x64 host original FIFO completion timeout");
     m105Check(dw.commands->healthy(),"original x86 queue healthy");
@@ -116,7 +138,7 @@ int wmain(int argc,wchar_t** argv) {
     // callback. HRESULT is read FIRST, the 64-byte source token is
     // the subsequent original DataQueue blob in the SAME original reply.
     m105Check(M105Device::waitForCommand(
-       Commands::Bridge_Response,30000,nullptr,true,trailingUid)
+       Commands::Bridge_Response,30000,nullptr,true,createUid)
        ==bridge_util::Result::Success,
        "original x86 exact-UID Create control reply");
     const uint32_t hr=M105Device::get_data();
@@ -125,7 +147,7 @@ int wmain(int argc,wchar_t** argv) {
     ldb_m105_source::Receipts<3> authenticated{};
     m105Check(authenticated.start(trust),"source post-original-reply scope");
     m105Check(hr==0 && ldb_m105_lifecycle_wire::applyAuthenticated(
-         authenticated,trust,raw,bytes,trailingUid,trailingUid,true),
+         authenticated,trust,raw,bytes,createUid,createOrdinal,true),
          "original reply UID plus authenticated 64-byte Create token");
     M105Device::pop_front();
     ResourceToken echoed{};
@@ -133,7 +155,7 @@ int wmain(int argc,wchar_t** argv) {
                echoed.slot==111 && echoed.generation==9,
                "original roundtrip made externally confirmed token visible");
     std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_CLIENT32_PASS original_uid=%u wire64=1\n",
-                trailingUid);
+                createUid);
     std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1 preflight_no_uid=1 trailing_native=1\n");
     std::printf("M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS"
               " records=6 original_uid_begin=%u first_queue=%u new_queue=0\n",
@@ -202,16 +224,45 @@ int wmain(int argc,wchar_t** argv) {
           a[0]==0 && a[1]==1 && a[2]==2;
       },1);
     m105Check(trailing==1,"Host preserved trailing Native after typed M100");
-    // Host body is an original Bridge_Response command, with the SAME
-    // UID as the earlier Client request and HRESULT followed by 64B.
-    // This fixture synthesizes a registered resource token; game Host
-    // gpD3DResources and S3 real Create are separate integration gates.
-    const uint32_t replyUid=firstOriginalBlock?6u:7u;
+    // Original Host64 reads an actual legacy CreateVB command from the
+    // SAME original PSCS FIFO, consumes source UID + FIVE old args and a
+    // final 32B Source Command ordinal hint, then sends its real reply.
+    m105Check(M105Device::waitForCommand(
+        Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+        "Host original CreateVB head");
+    const uint32_t replyUid=M105Device::get_data();
+    const uint32_t length=M105Device::get_data();
+    const uint32_t usage=M105Device::get_data();
+    const uint32_t fvf=M105Device::get_data();
+    const uint32_t pool=M105Device::get_data();
+    const uint32_t resourceId=M105Device::get_data();
+    void* rawHint=nullptr;
+    const auto hintBytes=M105Device::get_data(&rawHint);
+    m105Check(length==32 && !usage && !fvf && !pool &&
+              resourceId==223 && replyUid==(firstOriginalBlock?7u:8u),
+              "Host original legacy CreateVB arguments and UID");
     const ldb_m105::DeviceKey hostKey{Session,Stream,Epoch,42};
+    ldb_m105_control::OriginalOrderedWitness witness{};
+    m105Check(witness.arm(hostKey,42u,replyUid-1,
+                         uint64_t(replyUid-1),true),
+              "original test handshake seed after prior FIFO control");
+    m105Check(witness.observe(
+             hostKey,replyUid,resourceId,Kind::VertexBuffer,
+             ldb_m105_control::Event::Create,rawHint,hintBytes),
+              "original Host UID/ordinal proof in same CreateVB queue head");
+    uint64_t observedOrdinal=0;
+    m105Check(ldb_m105_control::OriginalOrderedWitness::lookup(
+             &witness,hostKey,replyUid,&observedOrdinal) &&
+             ldb_m105_control::OriginalOrderedWitness::verify(
+             &witness,hostKey,observedOrdinal,replyUid),
+              "Host S3 original source UID oracle real Create witness");
+    M105Device::pop_front();
+    // Fixture supplies a synthetic S3 registry token only; the original
+    // transport and UID/ordinal evidence are real cross-bitness sources.
     const ResourceToken hostToken{111,9,Epoch,
                                   uint16_t(Kind::VertexBuffer),0};
     const ldb_m105_host_lifecycle::Receipt registered{
-       hostKey,223,replyUid,uint64_t(replyUid),
+       hostKey,resourceId,replyUid,observedOrdinal,
        hostToken,ldb_m105_host_lifecycle::Event::Created};
     ldb_m105_lifecycle_wire::Wire w{};
     m105Check(ldb_m105_lifecycle_wire::encode(registered,&w),
@@ -222,7 +273,7 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(M105Device::flushCommands(),"Host original UID reply flush");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
     std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6 trailing_native=1 original_head_probe=1\n");
-    std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS original_uid=%u wire64=1 real_reply_publisher=1\n",firstOriginalBlock?6u:7u);
+    std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS original_uid=%u wire64=1 real_reply_publisher=1 original_source_uid_ordinal_witness=1\n",replyUid);
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"
               " first_queue=%u\n",firstOriginalBlock?1u:0u);
