@@ -25,22 +25,28 @@ def original():
 
 
 class S1OptionalOwnerStageTests(unittest.TestCase):
-    def test_exact_two_old_backend_calls_unchanged_and_optin_only(self):
+    def test_exactly_one_original_backend_dispatch_per_present_with_backend_thread_metadata(self):
         source=original()
         out=stage.patch(source)
-        self.assertEqual(out.count(stage.GUARD),3)
+        self.assertEqual(out.count(stage.GUARD),7)
         self.assertIn(stage.FLAG,stage.GUARD)
         self.assertEqual(out.count("S1_M105_GAME_HOST_PRESENT_OWNER path="),2)
-        self.assertEqual(out.count("sampled"),0)
         self.assertGreaterEqual(out.count("m105P0OwnerPresent"),20)
         for label in ("session_tag=", "stream=", "epoch=",
-                      "swapchain_tag=", "window_tag=", "phase=PRE_BACKEND"):
+                      "swapchain_tag=", "window_tag=", "phase=BEFORE_PRESENT_ON_BACKEND"):
             self.assertEqual(out.count(label),2, "each existing Present sample path")
-        for method,path,_ in stage.PRESENT:
-            original_backend='        const auto hresult = l4d2_api_wait::backend([&]() { return '+method+'; });'
-            self.assertEqual(out.count(original_backend),1)
-            self.assertLess(out.index('S1_M105_GAME_HOST_PRESENT_OWNER path='+path),
-                            out.index(original_backend))
+        self.assertEqual(out.count('const auto hresult = l4d2_api_wait::backend([&]() {'),2)
+        self.assertEqual(out.count('captureOnOriginalReader<DeviceBridge>()'),2)
+        self.assertEqual(out.count('BorrowedOriginalPresentClaim{}'),2)
+        for method,path,call in stage.PRESENT:
+            self.assertEqual(out.count('          return '+method+';'),1,
+                             "exactly one original real Present per backend closure")
+            self.assertEqual(out.count('m105P0OwnerPresent='+call+';'),1)
+            self.assertLess(out.index('captureOnOriginalReader<DeviceBridge>()'),
+                            out.index('l4d2_api_wait::backend([&]() {'))
+            self.assertGreater(out.index('S1_M105_GAME_HOST_PRESENT_OWNER path='+path),
+                               out.index('          return '+method+';'))
+        self.assertNotIn('l4d2_api_wait::backend([&]() { return p',out)
         self.assertNotIn('GetRenderTargetData',out)
         self.assertNotIn('Flush(',out)
 
@@ -69,6 +75,10 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         self.assertIn('sampledOriginalPresentDeviceOnReader(',after)
         self.assertIn('originalPresenterOnQueueReaderThread()',after)
         self.assertIn('sampledOriginalPresentKeyOnReader(',after)
+        self.assertIn('sampledOriginalPresenterClaimOnReader(',after)
+        self.assertIn('originalPresenterExpectedDevice_=realHostDevice;',after)
+        self.assertIn('originalPresenterExpectedDevice_=nullptr;',after)
+        self.assertIn('loanFence_->closed()',after)
         self.assertIn('out=installedKey_;',after)
         self.assertIn('out={};',after)
         self.assertIn('s3_->isFor(installedKey_,actualPresentDevice)',after)
@@ -109,11 +119,13 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
 
     def test_uninstalled_owner_has_no_global_active_reader_escape(self):
         text=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h').read_text()
-        self.assertNotIn('active()',text)
-        self.assertGreaterEqual(text.count('if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};'),2)
-        self.assertIn('if(owner.sampledOriginalPresentKeyOnReader(device,verifiedKey))',text)
-        self.assertIn('if(!owner.sampledOriginalPresentKeyOnReader(actualDevice,verifiedKey))',text)
-        self.assertIn('annotateSession(result,verifiedKey)',text)
+        self.assertNotIn('ldb_m105_host_runtime::active()',text)
+        self.assertIn('owner.sampledOriginalPresenterClaimOnReader(claim.expected,claim.key)',text)
+        self.assertIn('if(!claim || !actualChain)return Snapshot{};',text)
+        self.assertIn('claim.expected!=actualDevice',text)
+        self.assertIn('claim.expected',text)
+        self.assertIn('annotateSession(result,claim.key)',text)
+        self.assertIn('device->Release()',text)
         self.assertIn('processComparisonSalt()',text)
         self.assertIn('device->Release()',text)
         self.assertNotIn('GetRenderTargetData',text)
