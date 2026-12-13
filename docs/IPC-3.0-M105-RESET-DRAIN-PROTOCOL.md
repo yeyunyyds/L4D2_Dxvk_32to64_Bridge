@@ -13,7 +13,10 @@
 - `m105_original_host_session_bundle.h`: `canDetachAfterOriginalQueueDrained()` 验证全原 Host endpoint/UID witness、ledger、ingress 仍与同一活跃对象匹配。
 - `m105_original_s3_device_binding.h`: 先执行 Host 只读 preflight，再调用可能**不可逆**的 S3 `proveOldEpochDrained()`，避免明显的半退役顺序问题。
 - `m105_original_reset_drain_protocol.h`: 保留原 `DeviceBridge` FIFO 的控制命令 `0xfffc`，固定 **72B Offer + 72B Accept**。UID 和独立帧内 ordinal、source device ID、Host opaque ID、session nonce、old epoch、**exact next epoch=old+1**、M100 指纹、一次性 challenge 都要匹配。验证 Client 真实原 UID 响应，不接受外部复制的旧 ACK、猜测的设备指针、跳过 epoch。
-- `m105_original_create_device_host.h`: `OriginalHostCreateDeviceOwner::receiveOriginalResetDrain()` 在确认本轮原 FIFO head 归属、Client 出版停机证据、原 UploadPool loan 退回及真实 S3/ledger 退役之后，**才**生成 Host 同 UID Reset ACK。该方法目前**未接到原 Host switch**；所有 booleans 必须由实际原队列状态生成，不能信任客户端载荷。
+- `m105_original_create_device_host.h`: `OriginalHostCreateDeviceOwner::receiveOriginalResetDrain()` 在确认本轮原 FIFO head 归属、Client 出版停机证据、原 UploadPool loan 退回及真实 S3/ledger 退役之后，**才**生成 Host 同 UID Reset ACK。该方法现在由原 Host `0xfffc` switch **REFUSE-ONLY** 接入，同一个 `OriginalHostCreateDeviceOwner` 同时负责 `0xfffd` CreateDevice 和 `0xfffc` Reset；在原 Client Writer stop、Host UploadPool loan drain 的真实证明未接入前固定传 `false,false`，因此不会发出 Reset S_OK。所有布尔证明必须来自实际原队列状态，不能信任客户端载荷。
+
+
+- `m105_original_create_device_host.h` + 原 Host `prepare_m105_original_create_device_runtime.py`：Create/Reset 使用同一个真实 Host S3 Owner，原 DeviceBridge `0xfffc` switch 已存在，**尚未接入有效 writer-stop/loan-drain 证明**，所以始终拒绝 Reset 且不会向客户端谎报成功。
 
 ## 已通过的否定门禁
 
@@ -26,7 +29,7 @@
 ## 下一步必须完成的真实游戏接线
 
 1. **S2 / M Client Writer**：在原 DeviceBridge writer mutex 下建立 Reset fence，阻止该设备之后再发任何原 typed/legacy 命令；此处必须从原队列获得真实 UID、ordinal。检查 Client receipts `quiescent()`，不能只靠向 Host 发送一个 Reset Offer 便宣称 x86 停止发命令。
-2. **M / S2 Host ordered reader**：把 `0xfffc` 接入原 DeviceBridge switch，与现有 `0xfffd` CreateDevice Owner 使用同一个实际 singleton。原队列 head 所有权、UploadPool credit / in-flight lease、原 Host reply 在此与 `receiveOriginalResetDrain` 的真实证明相连。
+2. **M / S2 Host ordered reader**：`0xfffc` 已接到原 Host switch，且与 `0xfffd` CreateDevice 共用 `originalGameOwner<DeviceBridge>()`。当前 `0xfffc` **固定拒绝未被真实证明的排空请求**（原 Client Writer stop 和 Host UploadPool loan drain 两个参数为 `false`，返回同 UID `S_FALSE`）；下一步必须以实际队列和 source-stop 证明替换，且原 Client 对 `S_FALSE` 必须终止，不得落到旧 Reset。
 3. **S3 / Host epoch**：证明真实 Host ledger 无已登记 live resource、VerifiedRegistry 无未完结 COM Pin/Release callback，严格完成 old epoch retirement；任何 BUSY 均拒绝，而非把 D3DERR_DEVICELOST 改写成 S_OK。
 4. **M / Client Reset**：只有收到真实原队列 `Bridge_Response` 与精确 72B ACK，才调用旧设备 `disarmAfterQuiescence`、正常 D3D9 Reset；其后旧 epoch 一律失效。初期可以先 **退回传统渲染，不重新开启 MUP1**；重新 V2 arm 必须是下一步带新的 epoch 的独立协商，不能隐式自动复用旧 UID。
 5. **S1 / S4 实际画面**：在菜单连续帧变化和后续一次 Reset 成功被确认为真实的动态画面之前，不重新开启 Mode1/2，不开展 FPS/P99/M106。
