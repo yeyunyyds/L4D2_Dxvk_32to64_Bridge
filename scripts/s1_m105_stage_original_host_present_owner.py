@@ -173,7 +173,7 @@ def patch_owner(text):
         "    installedOriginalX86DeviceHandle_=0;\n"
         "    originalPresenterExpectedDevice_=nullptr;\n    presentingOriginalReaderThread_.store(0,std::memory_order_release);\n"
         "    return true;")
-    if text.count("originalPresenterOnQueueReaderThread()")!=2:
+    if text.count("originalPresenterOnQueueReaderThread()")!=3:
         raise ValueError("S1 reader gate duplicated or disabled")
     return text
 
