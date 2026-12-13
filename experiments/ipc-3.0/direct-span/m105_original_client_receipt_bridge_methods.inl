@@ -88,4 +88,70 @@
       return 0; // legacy-only untracked resource, not a fast-path token
     return source.beginRetire(trust,sourceId,*token)?1:-1;
   }
+  // The original writer constructor and typed-PSCS publication share this
+  // one state machine. Per-device source identity is captured at the fenced
+  // transition, but ALL original DeviceBridge commands are blocked until
+  // the authenticated Reset ACK: resource commands use independent handles.
+  static ldb_m105_reset::OriginalSourceWriterBarrier&
+  m105OriginalResetWriterBarrier() noexcept {
+    static ldb_m105_reset::OriginalSourceWriterBarrier barrier{};
+    return barrier;
+  }
+  template<class SourceQuiescence>
+  static bool m105SealOriginalWriterForReset(
+      uint64_t exactOriginalDevice,uint32_t& nextUid,
+      uint64_t& priorOrdinal,SourceQuiescence&& sourceIsQuiescent) {
+    nextUid=UINT32_MAX;priorOrdinal=UINT64_MAX;
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
+       !exactOriginalDevice || !s_pWriterChannel || s_commandOwned)
+      return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    auto& q=s_pWriterChannel->commands;
+    if(!q || !healthy() || s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire) ||
+       m105OriginalResetWriterBarrier().isBlocked())
+      return false;
+    if(q->pending() && !q->flush()) {
+      reportFault("m105-reset-writer-pending-flush",0,0);return false;
+    }
+    if(uint64_t(s_cmdUID)>=UINT32_MAX ||
+       uint64_t(s_cmdCounter)==UINT64_MAX ||
+       !sourceIsQuiescent())
+      return false;
+    nextUid=uint32_t(s_cmdUID);
+    priorOrdinal=uint64_t(s_cmdCounter);
+    return m105OriginalResetWriterBarrier().seal(
+        exactOriginalDevice,nextUid,priorOrdinal,true,true,true);
+  }
+  // Must execute only AFTER the true original DeviceBridge writer mutex
+  // is acquired by Bridge<BridgeId::Device>::Command's constructor.
+  static bool m105AdmitOriginalCommandUnderWriterLock(
+       Commands::D3D9Command command) noexcept {
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value)return true;
+    return m105OriginalResetWriterBarrier().admitOriginalCommand(
+        uint16_t(command),uint32_t(s_cmdUID),true);
+  }
+  static bool m105OriginalResetWriterSealedForDevice(
+       uint64_t exactOriginalDevice) {
+    if(!s_pWriterChannel || !exactOriginalDevice)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    return m105OriginalResetWriterBarrier().matchesSource(
+        exactOriginalDevice);
+  }
+  template<class Disarm>
+  static bool m105FinishOriginalResetAfterAck(
+       uint64_t exactOriginalDevice,uint32_t resetOfferUid,
+       bool sameOriginalUidAckAuthenticated,Disarm&& disarm) {
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
+       !s_pWriterChannel || !exactOriginalDevice)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    if(!healthy() || s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+      return false;
+    return m105OriginalResetWriterBarrier().completeAfterVerifiedAck(
+        exactOriginalDevice,resetOfferUid,uint32_t(s_cmdUID),
+        sameOriginalUidAckAuthenticated,true,
+        [&]() {return disarm();});
+  }
+
 #endif
