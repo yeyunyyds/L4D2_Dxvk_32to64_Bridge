@@ -68,7 +68,7 @@ void liveResourcesPinBusyThenSafeReset(){
   assert(ledger.current(k,0xf0000001u,&t));
   ldb_m102::Pin pinned;
   assert(callback.registry.acquire(t,pinned)==ldb_m102::Status::Ok);
-  assert(vb.refs==3); // initial + Registry + Pin
+  assert(vb.refs==2); // Registry's one COM AddRef; Pin shares owner without an extra AddRef
   // Source-provided booleans cannot grant a Reset. This fixture only tests
   // necessary negative gates; in game M must independently authenticate STOP.
   assert(ledger.revokeLiveForAuthenticatedReset(k,false,true)
