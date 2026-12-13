@@ -147,4 +147,38 @@ inline bool appendOriginalUid(ldb_m101::Writer& writer,
   if(!in.bytes || in.bytes>MaxFloatPayload)return false;
   return writer.append(in.opcode,originalUid,in.body.data(),in.bytes);
 }
+
+inline Result preflightBatch(const Call* calls,uint32_t count,
+                             const TrustedIdentity& identity,
+                             const ResourceAuthority& authority) {
+  // MUST run BEFORE source UID allocation or original UploadPool credit.
+  // No second record packet: one temporary Prepared object is reused.
+  if(!calls || !count || count>ldb_m100::MaxRecords)
+    return Result::LegacyBeforePublish;
+  Prepared one{};
+  for(uint32_t i=0;i<count;++i) {
+    const Result r=prepare(calls[i],identity,authority,one);
+    if(r!=Result::FastEligible)return r;
+  }
+  return Result::FastEligible;
+}
+inline bool appendBatchAuthorized(ldb_m101::Writer& writer,
+                           const Call* calls,uint32_t count,
+                           const TrustedIdentity& identity,
+                           const ResourceAuthority& authority,
+                           uint32_t originalUidFirst) {
+  // ORIGINAL Writer lock and UID receipt are the authority. No new counter.
+  // A changing resource identity between preflight and append is a hard
+  // failure: never replay a potentially published block on the scalar lane.
+  if(!calls || !count || count>ldb_m100::MaxRecords ||
+     originalUidFirst>UINT32_MAX-count || !writer.active() ||
+     writer.recordCount()!=0)return false;
+  Prepared one{};
+  for(uint32_t i=0;i<count;++i) {
+    if(prepare(calls[i],identity,authority,one)!=Result::FastEligible ||
+       !appendOriginalUid(writer,originalUidFirst+i,one))
+      return false;
+  }
+  return writer.recordCount()==count;
+}
 } // namespace ldb_m101_callsite
