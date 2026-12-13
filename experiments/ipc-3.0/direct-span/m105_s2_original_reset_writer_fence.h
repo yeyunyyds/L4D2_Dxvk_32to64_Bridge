@@ -8,6 +8,7 @@
 #pragma once
 #include "m105_original_reset_drain_protocol.h"
 #include "m105_source_resource_receipts.h"
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 #include <limits>
@@ -52,7 +53,7 @@ struct OriginalWriterBinding {
 };
 
 class OriginalWriterFence {
-  Phase phase_=Phase::Unarmed;
+  std::atomic<Phase> phase_{Phase::Unarmed};
   DeviceKey host_{};
   TrustedIdentity source_{};
   uint32_t sourceHandle_=0;
@@ -78,7 +79,7 @@ class OriginalWriterFence {
   }
   void failClosed() noexcept { phase_=Phase::Poisoned; }
 public:
-  Phase phase()const noexcept {return phase_;}
+  Phase phase()const noexcept {return phase_.load(std::memory_order_acquire);}
   uint64_t checkedWriterAdmissions()const noexcept {return resetGuardCalls_;}
   uint32_t resetOfferUid()const noexcept{return offerUid_;}
   uint64_t resetOfferOrdinal()const noexcept{return offerOrdinal_;}
@@ -144,9 +145,13 @@ public:
       uint64_t actualCounterBeforeIncrement) noexcept {
     ++resetGuardCalls_;
     if(phase_==Phase::Unarmed || phase_==Phase::LegacySafe)
-      return true;  // no experimental epoch: ordinary legacy unchanged.
+      // The Reset control opcode is RESERVED for the authenticated stopped
+      // source, never legal as a speculative Command in an unarmed epoch.
+      return kind==CommandKind::Ordinary ||
+             kind==CommandKind::State ||
+             (phase_==Phase::LegacySafe && kind==CommandKind::BackendReset);
     if(phase_==Phase::Live)
-      return true;
+      return kind==CommandKind::Ordinary || kind==CommandKind::State;
     if(phase_==Phase::Stopped && kind==CommandKind::ResetDrainControl &&
        actualOriginalDevice==sourceHandle_ && actualUid==offerUid_ &&
        actualCounterBeforeIncrement+1==offerOrdinal_) {
@@ -185,9 +190,15 @@ public:
 
   // Actual old UID-matched Bridge_Response/S_OK+72B Accept must be fully
   // consumed on the original Reply queue BEFORE calling this. No retries.
-  bool verifyOriginalResetReply(const OriginalDrainAccept& ack,
+  bool verifyOriginalResetReply(const OriginalWriterBinding& w,
+         const OriginalDrainAccept& ack,
          uint32_t actuallyDequeuedUid,int32_t oldHresult,
-         bool actualReplyFullyConsumed)noexcept {
+         bool actualReplyFullyConsumed) {
+    if(!w.valid())return false;
+    // The old Host wait and Reply dequeue occurred BEFORE this call,
+    // outside the original Writer mutex. Only the terminal state change
+    // itself must be serialized with Command/StateMessage admission.
+    std::unique_lock<std::mutex> lock(*w.actualWriterMutex);
     if(phase_!=Phase::AwaitingOldReply)return false;
     uint32_t next=0;
     if(!actualReplyFullyConsumed || oldHresult!=0 ||
@@ -198,7 +209,9 @@ public:
     }
     phase_=Phase::VerifiedHostDetached;return true;
   }
-  void oldReplyTimeoutOrDisconnect()noexcept {
+  void oldReplyTimeoutOrDisconnect(const OriginalWriterBinding& w) {
+    if(!w.valid())return;
+    std::unique_lock<std::mutex> lock(*w.actualWriterMutex);
     if(phase_!=Phase::LegacySafe && phase_!=Phase::Unarmed)
       failClosed();
   }
@@ -240,8 +253,13 @@ public:
 
   // Genuine original normal Reset response has been awaited, verified,
   // and its original Reply loan returned. Cannot rearm prior M105 epoch.
-  bool completeBackendReset(uint32_t genuineBackendReplyUid,
-          bool originalBackendSOk,bool realBackendReplyConsumed)noexcept {
+  bool completeBackendReset(const OriginalWriterBinding& w,
+          uint32_t genuineBackendReplyUid,bool originalBackendSOk,
+          bool realBackendReplyConsumed) {
+    if(!w.valid())return false;
+    // Backend Reset Host wait and HRESULT dequeue MUST be complete
+    // before acquiring this mutex, exactly as with the 0xfffc ACK.
+    std::unique_lock<std::mutex> lock(*w.actualWriterMutex);
     if(phase_!=Phase::AwaitingBackendResult)return false;
     if(!realBackendReplyConsumed || !originalBackendSOk ||
        genuineBackendReplyUid!=backendUid_) {
@@ -253,11 +271,20 @@ public:
   // A completed epoch can be reset for independent future opt-in only
   // AFTER M separately proves all old Host and Client objects destroyed.
   // Do not treat LegacySafe as implicit re-authorization for MUP1.
-  bool resetAfterAllOldLifetimeGone(bool actualHostDetached,
-                                   bool oldClientSourceGone)noexcept {
+  bool resetAfterAllOldLifetimeGone(const OriginalWriterBinding& w,
+          bool actualHostDetached,bool oldClientSourceGone) {
+    if(!w.valid())return false;
+    std::unique_lock<std::mutex> lock(*w.actualWriterMutex);
     if(phase_!=Phase::LegacySafe || !actualHostDetached ||
-       !oldClientSourceGone)return false;
-    *this=OriginalWriterFence{};return true;
+       !oldClientSourceGone ||
+       w.commandInProgressLocked(w.actualBridgeContext))
+      return false;
+    host_={};source_={};sourceHandle_=0;offerUid_=UINT32_MAX;
+    offerOrdinal_=UINT64_MAX;challenge_=0;offer_={};
+    backendUid_=UINT32_MAX;backendOrdinal_=UINT64_MAX;
+    resetGuardCalls_=0;
+    phase_.store(Phase::Unarmed,std::memory_order_release);
+    return true;
   }
 };
 
