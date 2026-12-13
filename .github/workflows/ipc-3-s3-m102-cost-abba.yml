@@ -3,6 +3,7 @@ on:
   push:
     branches: [research/ipc3-s3-m102-persistent-registry]
     paths:
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_m105_pair_cost.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_m105_verified_adapter.h'
       - '.github/workflows/ipc-3-s3-m102-cost-abba.yml'
