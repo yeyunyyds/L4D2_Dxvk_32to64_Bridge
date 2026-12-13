@@ -130,6 +130,15 @@ struct ProxyQueue {
     };
   }
 };
+static mi::Mup2Negotiation simulatedNegotiation(
+            const mc::TrustedIdentity& id,uint32_t cap) {
+  mi::Mup2Negotiation w{};
+  w.sessionNonce=id.sessionNonce;w.originalHostDeviceId=42;
+  w.streamId=id.streamId;w.deviceEpoch=id.deviceEpoch;
+  w.uidCapacity=cap;w.metadataVersion=mi::Version;
+  w.originalClientAndHostConfirmed=true; // CPU fixture only
+  return w;
+}
 struct Measurement {
   uint64_t cycles=0,wall=0,waitNs=0,blocks=0,mutexLocks=0,records=0;
   uint64_t committed=0,reserved=0,nominalCreditPages4096=0;
@@ -251,7 +260,8 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
           originalQueueProxy.lease=g.leaseId;
           originalQueueProxy.owner=true;
           must(b.begin(region.data(),uint32_t(region.size()),
-                       g,k,identity,true,originalQueueProxy.callbacks()),
+                       g,k,identity,true,originalQueueProxy.callbacks(),
+                       simulatedNegotiation(identity,k)),
                "MUP2 begin with exclusive original FIFO frontier");
         });
         while(first<count){
