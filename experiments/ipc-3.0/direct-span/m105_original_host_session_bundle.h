@@ -52,7 +52,10 @@ struct OriginalVerifiedAuthority {
   }
   static void release(void* opaque,const DeviceKey& d,PinnedResource* p) {
     auto* s=static_cast<OriginalVerifiedAuthority*>(opaque);
-    if(s && s->ready() && same(s->key,d))
+    // Teardown must never depend on witness liveness: a later malformed
+    // original UID can poison the stream while a previous record still
+    // holds a checked S3 COM pin. Always release its verified owner.
+    if(s && same(s->key,d) && s->verifiedS3.releasePin)
       s->verifiedS3.releasePin(s->verifiedS3.context,d,p);
   }
   static bool uid(void* opaque,const DeviceKey& d,
