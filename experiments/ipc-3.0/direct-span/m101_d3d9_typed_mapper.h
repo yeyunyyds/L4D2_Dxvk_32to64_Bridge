@@ -166,17 +166,18 @@ inline bool appendBatchAuthorized(ldb_m101::Writer& writer,
                            const Call* calls,uint32_t count,
                            const TrustedIdentity& identity,
                            const ResourceAuthority& authority,
-                           uint32_t originalUidFirst) {
-  // ORIGINAL Writer lock and UID receipt are the authority. No new counter.
-  // A changing resource identity between preflight and append is a hard
-  // failure: never replay a potentially published block on the scalar lane.
-  if(!calls || !count || count>ldb_m100::MaxRecords ||
-     originalUidFirst>UINT32_MAX-count || !writer.active() ||
-     writer.recordCount()!=0)return false;
+                           const uint32_t* originalUids) {
+  // ORIGINAL Writer lock and original per-call UID receipt are the authority.
+  // UID gaps are legal, ordinal positions are NOT UIDs. No new counter.
+  // Changing identity after preflight is a hard failure; no scalar replay.
+  if(!calls || !originalUids || !count || count>ldb_m100::MaxRecords ||
+     !writer.active() || writer.recordCount()!=0)return false;
   Prepared one{};
   for(uint32_t i=0;i<count;++i) {
-    if(prepare(calls[i],identity,authority,one)!=Result::FastEligible ||
-       !appendOriginalUid(writer,originalUidFirst+i,one))
+    if(originalUids[i]==UINT32_MAX ||
+       (i && originalUids[i]<=originalUids[i-1]) ||
+       prepare(calls[i],identity,authority,one)!=Result::FastEligible ||
+       !appendOriginalUid(writer,originalUids[i],one))
       return false;
   }
   return writer.recordCount()==count;
