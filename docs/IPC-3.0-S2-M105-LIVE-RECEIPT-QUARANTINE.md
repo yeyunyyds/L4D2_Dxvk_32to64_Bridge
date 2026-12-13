@@ -21,7 +21,7 @@ The new opt-in `freezeForHostEpochRevocation` makes the *source-side registratio
 - Live source VB, IB and Tex all remain registered while frozen; lookups are denied and no COM release is attempted.
 - Wrong original device, session or epoch rejects Host-revocation completion. Unauthenticated ACK and failed backend Reset cannot finalize.
 - Pending retire tombstones stop quarantine; never convert their unconsumed ACK to an invented success.
-- Calling legacy `Receipts::reset()` while quarantined does nothing; prevents accidental re-enablement via legacy cleanup.
+- Calling legacy `Receipts::reset()` while quarantined does nothing; prevents accidental re-enablement via legacy cleanup. **Even an empty-but-frozen receipt table must report `quiescent()==false`**, otherwise the preexisting `disarmAfterQuiescence()` can accidentally bypass the authenticated Host revocation and backend Reset handoff.
 - No automatic remap of Managed resources. Source D3DPOOL metadata is not represented by the existing ResourceToken. S3/M must inventory actual creation usage and decide which object survives according to D3D9 semantics, rather than infer pool from VB/IB/Texture kind.
 - Positive Host source-stop witness remains **unproved** until M receives independently checked same-session original FIFO publication frontier. A wire claim from Client cannot authenticate itself. We do NOT propose changing shared M100 ABI, claiming real-game pixels or FPS.
 
