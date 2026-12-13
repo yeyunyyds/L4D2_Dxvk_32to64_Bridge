@@ -47,5 +47,10 @@ jobs:
              "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip()
           assert path,"Windows C++ compiler not installed"
           setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
-          cmd=f'call "{setup}" && cl /nologo /std:c++17 /EHsc /W4 /WX /I pinned-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_ack_window.exe && s4_ack_window.exe'
-          subprocess.run(["cmd","/c",cmd],check=True)
+          build=pathlib.Path("s4_build.cmd")
+          build.write_text('call "'+str(setup)+'"\n'
+             'if errorlevel 1 exit /b 1\n'
+             'cl /nologo /std:c++17 /EHsc /W4 /WX /I pinned-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_ack_window.exe\n'
+             'if errorlevel 1 exit /b 1\n'
+             's4_ack_window.exe\n',encoding="ascii")
+          subprocess.run(["cmd","/c",str(build)],check=True)
