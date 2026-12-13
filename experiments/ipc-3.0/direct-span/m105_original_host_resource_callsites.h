@@ -17,6 +17,7 @@ using OriginalOrdinalFn=bool(*)(void*,const ldb_m105::DeviceKey&,
 struct OriginalLifecycleIngress {
   void* context=nullptr;
   OriginalOrdinalFn originalUidOrdinal=nullptr;
+  uint32_t originalX86DeviceHandle=0; // original GET_RES handle, not Host COM identity
   Endpoint* exactEndpoint=nullptr;
   bool sourceConsumesExtendedReply=false;
 };
@@ -30,12 +31,13 @@ inline OriginalLifecycleIngress& ingress() {
   return bound;
 }
 inline bool installOriginalLifecycleIngress(
-    Endpoint* e,void* context,OriginalOrdinalFn ordinal,
+    Endpoint* e,uint32_t originalX86DeviceHandle,
+    void* context,OriginalOrdinalFn ordinal,
     bool originalClientReceiptConsumerAuthenticated) {
   if(!e || !e->ready() || active().load(std::memory_order_acquire)!=e ||
-     ingress().exactEndpoint || !ordinal ||
+     ingress().exactEndpoint || !originalX86DeviceHandle || !ordinal ||
      !originalClientReceiptConsumerAuthenticated)return false;
-  ingress()={context,ordinal,e,true};return true;
+  ingress()={context,ordinal,originalX86DeviceHandle,e,true};return true;
 }
 inline bool uninstallOriginalLifecycleIngress(Endpoint* e) {
   // Caller MUST disable x86 publication and drain original FIFO before
@@ -54,7 +56,10 @@ inline OriginalLifetimeResult onOriginalCreated(
     ldb_m100::Kind kind,void* actualHostCom,uint32_t originalUid) {
   auto* e=active().load(std::memory_order_acquire);
   if(!e || !ingress().exactEndpoint ||
-     originalHostDeviceHandle!=e->trusted.hostDeviceId)
+     originalHostDeviceHandle!=ingress().originalX86DeviceHandle)
+    // Original Client wrapper ID is independent of trusted Host-local
+    // COM device registration identity; never compare those namespaces.
+
     return OriginalLifetimeResult::LegacyUnarmed;
   if(!admitted(e) || !sourceId || !actualHostCom)
     return OriginalLifetimeResult::StopNoReplay;
