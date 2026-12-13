@@ -18,11 +18,11 @@ OUT=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HEADER="m105_original_host_resource_callsites.h"
 BLOB="1c8dcf42e257ab3ceeda97af7a755c13496140c7"
 WITNESS="m105_original_control_uid_witness.h"
-WITNESS_BLOB="f76f9c05d5796f563bb024cdc00f0a2d9c09106c"
+WITNESS_BLOB="07a38e69bf68a35c0bc53b10b872c7caf4aecbd3"
 SENDER="m105_original_host_reply_sender.h"
 SENDER_BLOB="84dba4881cc934ca49769afd75307e2604199253"
 SESSION="m105_original_host_session_bundle.h"
-SESSION_BLOB="667eb3d7adb19f2f7fef641faa45cb9882f70f86"
+SESSION_BLOB="86e9252d37d587c1a243e08405796f2a4aae06d9"
 GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(v):return hashlib.sha256(v).hexdigest()
 def gitblob(v):
