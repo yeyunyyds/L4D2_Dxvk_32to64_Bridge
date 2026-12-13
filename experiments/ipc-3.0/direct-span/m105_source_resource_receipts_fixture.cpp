@@ -35,11 +35,19 @@ int main(){
   ck(!r.lookup(wrong,101,Kind::VertexBuffer,&got),"epoch");
   wrong=id;wrong.sourceDeviceIdentity++;
   ck(!r.lookup(wrong,101,Kind::VertexBuffer,&got),"device");
-  ck(!r.confirmedRetire(id,101,vb,false),"no unconfirmed Host retire");
-  ck(prepare(c,id,a,p)==Result::FastEligible,"failed retire retains original token");
   auto stale=vb;stale.generation++;
+  ck(!r.beginRetire(id,101,stale),"wrong generation cannot start retire");
+  ck(r.beginRetire(id,101,vb),"source immediately fences release");
+  ck(prepare(c,id,a,p)==Result::LegacyBeforePublish,"no draw after source Destroy");
+  ck(!r.confirmedRetire(id,101,vb,false),"no unconfirmed Host retire");
+  ck(!r.confirmedCreate(id,101,Kind::VertexBuffer,
+       {7,4,2,uint16_t(Kind::VertexBuffer),0},true),
+       "same source and slot fenced until ordered Host ACK");
+  ck(!r.confirmedCreate(id,104,Kind::VertexBuffer,
+       {7,4,2,uint16_t(Kind::VertexBuffer),0},true),
+       "different source cannot recycle retiring Host slot");
   ck(!r.confirmedRetire(id,101,stale,true),"wrong-generation retire");
-  ck(r.confirmedRetire(id,101,vb,true),"confirmed retire");
+  ck(r.confirmedRetire(id,101,vb,true),"ordered confirmed retire");
   ck(prepare(c,id,a,p)==Result::LegacyBeforePublish,"retired blocked");
   ck(!r.confirmedCreate(id,101,Kind::VertexBuffer,vb,false),"reuse needs Host receipt");
   const ResourceToken newvb{7,4,2,uint16_t(Kind::VertexBuffer),0};
@@ -51,7 +59,7 @@ int main(){
   ck(r.start(next),"fresh session");
   ck(!r.lookup(next,101,Kind::VertexBuffer,&got),"old tokens absent");
   ck(!r.confirmedCreate(next,101,Kind::VertexBuffer,newvb,true),"stale epoch rejected");
-  std::puts("M105_SOURCE_RESOURCE_RECEIPTS_PASS original_host_ack=1 typed_mapper=1 retire_reset=1 fail_closed=1");
+  std::puts("M105_SOURCE_RESOURCE_RECEIPTS_PASS original_host_ack=1 typed_mapper=1 retire_reset=1 pre_ack_fence=1 fail_closed=1");
   return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"M105_SOURCE_RESOURCE_RECEIPTS_FAIL %s\n",e.what());return 1;}
 }
