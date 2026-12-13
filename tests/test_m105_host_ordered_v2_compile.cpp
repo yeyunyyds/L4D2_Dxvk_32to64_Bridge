@@ -43,7 +43,11 @@ int main() {
     return 5;
   if(ldb_m105_host_runtime::onOriginalRetired(101,1)!=
      ldb_m105_host_runtime::OriginalLifetimeResult::LegacyUnarmed ||
-     ldb_m105_host_runtime::originalResetMustStop() ||
+     ldb_m105_host_runtime::originalResetMustStop(42u) ||
+     ldb_m105_host_runtime::originalResetMustStop(43u) ||
+     ldb_m105_host_runtime::originalCreateHintRequired(42u) ||
+     ldb_m105_host_runtime::originalCreateHintRequired(43u) ||
+     ldb_m105_host_runtime::originalRetireHintRequired(101u) ||
      ldb_m105_host_runtime::installOriginalLifecycleIngress(
         &unbound,0,nullptr,true))
     return 6;
