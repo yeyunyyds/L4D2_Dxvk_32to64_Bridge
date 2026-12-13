@@ -129,3 +129,9 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 ## M105 真原 C53 双进程同一轮闭环负例（新独立实验）
 
 之前 M 的原 x86 Client32→x64 Host 物理 STOP、72B Reset/S_FALSE、S2 活资源冻结和 Host pool 各自独立验证，但尚未在**同一次**带真实三类活 Token 的 C53 原 Writer/FIFO 会话中合并验证。本轮新增专用、不触发 DXVK261 重建的 `m105_original_reply_reset_fenced_x86_x64_queue.h`、复用原提取机的 fixture preparer、以及 2 模式 Windows native source CI。Client 在真 Writer mutex 持有时冻结 VB/IB/Tex 三类 Token，同原 UID 0xfffc 带真实 Producer 缓存行 STOP release/acquire；Host 真读头按 72B 身份、完整原 Pool、读前后 STOP/producer frontier，拒绝错 UID；没有 DXVK261/S3 真实已安装会话，因此**必须**返回同 UID `S_FALSE`，Client 不清旧 Token、不重新开放 Native/Typed/Direct。这**不是** Host/Backend Reset 正向成功，更不是可见屏幕动态像素；它只补齐原真实跨进程链上的一个此前独立证据未覆盖的组合负例。由于改动只在新增实验文件，不触发已有已绿的 M 游戏/Host 官方 DXVK261 workflow。
+
+## M S3 真实 Host COM pre-drop 预检查（2026-12-13）
+
+S3 [PR #67](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/67) [最新真实 M Host64 独立 CI #49167963753 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49167963753) 新增只读 `Registry::preflightHostEpochRevocation` / `VerifiedDeviceRegistry::preflightOriginalHostRevocation`，读取 private `pendingDrops`、active operations、旧 epoch 和 Reset 状态。M 实现以前只检查 `binding_.quiescent()` / `counters.outstandingPins==0`，有 COM Release 回调已计数消失而尚未返回的潜在窗口。此轮导入 S3 三个**实际 Registry** 头/CPP 的指定 blob `29bf2853...`, `b28e6c04...`, `2f6fd0c...`，将真 `OriginalD3D9S3Device::canBeginOriginalHostEpochRevocation` 直接连到新的 private preflight。之前合法 DeviceLost 状态下仍可 Reset-recover，真实晚到 callback 必须拒绝直至完成；S3 最终 `resetAfterRetirement` 仍重复强校验。真实 Host 的一次性 `HostLoanFence`/S3 revoke 只在所有只读 preflight OK 后调用，不变 M100、v1.3.8、原队列或默认 false 的 game 正向 0xfffc Reset gate。
+
+M 的 `prepare_m105_original_s3_verified_host.py` 和 `scripts/s1_m105_host261_source_lock.py` 跟踪本次 S3 source SHA，`tests/test_m105_original_host_real_s3_link.cpp` 增加可链接的原 Win64 D3D9 COM 与 S3 registry preflight 断言。S3 的专门 pending-release 多线程回归已经独立 Win/Linux 通过，M 不复制其夹具：当前任务是确保真正的 M Host/DXVK261 源仍能完整构建。

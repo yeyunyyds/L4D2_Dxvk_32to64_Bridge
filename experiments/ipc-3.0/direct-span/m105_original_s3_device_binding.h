@@ -101,14 +101,15 @@ public:
     if(!device_.value || !originalWitness_)return {};
     return ldb_m102::m105VerifiedResourceApi(&binding_);
   }
-  // Non-mutating LIVE-registration revoke preflight: native S3 pins must
-  // be returned before dropping the registry's additional COM AddRef.
-  // pendingDrops and callbacks are still checked by resetAfterRetirement.
+  // Real S3 PRE-MUTATION proof: counters do not observe pending COM Release.
+  // Look inside verified Registry for pendingDrops, active operations, and
+  // old epoch state. A PREEXISTING DeviceLost can still be Reset-recovered.
+  // The strict resetAfterRetirement rechecks native callbacks; source STOP
+  // and original FIFO/UploadPool proof are separate mandatory Host gates.
   bool canBeginOriginalHostEpochRevocation() const noexcept {
-    if(!device_.value || retiredEpoch_ || !binding_.quiescent())
-      return false;
-    const auto counters=verified_.registryCounters();
-    return counters.outstandingPins==0;
+    return device_.value && !retiredEpoch_ && binding_.quiescent() &&
+      verified_.preflightOriginalHostRevocation(identity_)==
+        ldb_m102::Status::Ok;
   }
   // S3 Reset alone observes the private pendingDrops counter, which
   // covers COM Release callbacks still executing outside the Registry

@@ -187,6 +187,20 @@ Status Registry::acquire(const Token& t,Pin& out) noexcept {
  out=Pin(s,slot.obj);
  return Status::Ok;
 }
+Status Registry::preflightHostEpochRevocation(
+    uint32_t expectedOldEpoch) const noexcept {
+  auto s=state_;
+  std::lock_guard<std::mutex> lock(s->mutex);
+  if(s->closed)return Status::Closed;
+  // A PRIOR DeviceLost is precisely why an original Reset may be needed.
+  // Registry::reset(nextEpoch) accepts a pre-existing lost epoch, but rejects
+  // a NEW loss racing the one-way Reset via lossEvents. Preserve that policy.
+  // Native Release from deviceLost still blocks through private pendingDrops.
+  if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;
+  if(s->resetting || s->counts.outstandingPins || s->pendingDrops)
+    return Status::Busy;
+  return Status::Ok; // resources may still be live and will be retired later
+}
 Status Registry::reset(uint32_t nextEpoch) noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  uint64_t lossBefore=0;

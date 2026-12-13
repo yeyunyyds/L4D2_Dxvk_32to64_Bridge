@@ -17,14 +17,14 @@ MESON=SERVER/"meson.build"
 PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 CLIENT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 OUT=ROOT/"work/m105-original-s3-verified-host-overlay.json"
-S3_SOURCE_COMMIT="a5a442ca826a2bd6280bdc02d6fee4597cdc6850"
+S3_SOURCE_COMMIT="ea414c12676fdad4f74f5933ad98fdb1c8cac751"
 LOCK={
-  "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
-  "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
-  "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
+  "m102_registry.h":"29bf2853bbdc6b390b2131d4b6a6c36c8ececcb5",
+  "m102_registry.cpp":"b28e6c0443dbd2af2f6ebf3da824535336d51cff",
+  "m102_verified_device.h":"2f6fd0c0b7fcfd9612f306780064f6e518baefd4",
   "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
   "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
-  "m105_original_s3_device_binding.h":"6a43a6662f40f7b49f664a64910b2da2c00fbef5",
+  "m105_original_s3_device_binding.h":"e66a0be61944ede4fd5f07baa2b1bc91b9eef4ef",
 }
 GUARD="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 def sha(v):return hashlib.sha256(v).hexdigest()

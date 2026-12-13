@@ -15,12 +15,12 @@ from pathlib import Path
 M100_SHA="1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff"
 UPSTREAM_DXVK="2b1a284f8453baa2bd193709b67e5183074c74ba"
 EXPECTED_BLOBS={
- "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
- "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
- "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
+ "m102_registry.cpp":"b28e6c0443dbd2af2f6ebf3da824535336d51cff",
+ "m102_registry.h":"29bf2853bbdc6b390b2131d4b6a6c36c8ececcb5",
+ "m102_verified_device.h":"2f6fd0c0b7fcfd9612f306780064f6e518baefd4",
  "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
  "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
- "m105_original_s3_device_binding.h":"6a43a6662f40f7b49f664a64910b2da2c00fbef5",
+ "m105_original_s3_device_binding.h":"e66a0be61944ede4fd5f07baa2b1bc91b9eef4ef",
  "m105_host_dxvk_v2_adapter.h":"3035410ffc7bc9eb1a3af585f354fe21c44cbc37",
  "m105_dxvk_uid_v2.h":"8850152d9d58937ee188d0da14c9ab0c0a8483bf",
 }
@@ -58,12 +58,13 @@ def main():
             raise RuntimeError("S3 ordered COM Release/Reset race fix missing")
     # Do not mislabel ordinary renderer reset as an old-session drain.
     # Pin both the S3 strict API and production M Host owner callsite.
-    if "resetAfterRetirement" not in (source/"m102_verified_device.h").read_text(encoding="utf-8") or "releasingPins==0" not in (source/"m102_m105_verified_adapter.h").read_text(encoding="utf-8") or "verified_.resetAfterRetirement(identity_,next)" not in host:
+    if "resetAfterRetirement" not in (source/"m102_verified_device.h").read_text(encoding="utf-8") or "preflightOriginalHostRevocation" not in (source/"m102_verified_device.h").read_text(encoding="utf-8") or "releasingPins==0" not in (source/"m102_m105_verified_adapter.h").read_text(encoding="utf-8") or "verified_.resetAfterRetirement(identity_,next)" not in host:
         raise RuntimeError("M original Host strict COM Release/old-slot drain barrier missing")
     for needle in ("actualDxvkModuleOwnsHostDevice",
                    "GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS",
                    "proveOldEpochDrained","installRealS3OriginalSession",
-                   "canBeginOriginalHostEpochRevocation"):
+                   "canBeginOriginalHostEpochRevocation",
+                   "verified_.preflightOriginalHostRevocation(identity_)"):
         if needle not in host:
             raise RuntimeError("M original actual Host module/session gate missing")
     output={

@@ -96,6 +96,9 @@ int main(){
   needs(!api.verifyOriginalUid(api.context,key,1,7) &&
         !api.verifyOriginalUid(api.context,key,0,8),
         "S3 refuses guessed/non-matching UID or ordinal");
+  needs(verified.preflightOriginalHostRevocation(
+       S::fromM105(key))==S::Status::Ok,
+        "S3 unbound slot reset preflight confirms no in-flight native Release");
   needs(api.onRegister(api.context,key,token,&good),
         "real S3 verified registry register actual Host-local slot");
   needs(good.references==2,"real registry acquired one reference");
@@ -105,12 +108,16 @@ int main(){
         "real S3 pin/Host record works under original UID witness");
   needs(api.onRetire(api.context,key,token),
         "real verified S3 retire holds checked COM until pin releases");
+  needs(verified.preflightOriginalHostRevocation(S::fromM105(key))
+       ==S::Status::Busy,
+       "Host live revoke preflight refuses retained COM Pin");
   needs(verified.reset(S::fromM105(key),
         {key.sessionNonce,key.streamId,key.deviceEpoch+1,key.hostDeviceId})
         ==S::Status::Busy,"S3 Reset refuses retained COM pin");
   api.releasePin(api.context,key,&pin);
-  needs(binding.quiescent() && good.references==1,
-        "real S3 COM Pin fully released and old reference quiescent");
+  needs(binding.quiescent() && good.references==1 &&
+        verified.preflightOriginalHostRevocation(S::fromM105(key))==S::Status::Ok,
+        "real S3 COM Pin fully returned before native callback preflight");
   needs(verified.reset(S::fromM105(key),
         {key.sessionNonce,key.streamId,key.deviceEpoch+1,key.hostDeviceId})
         ==S::Status::Ok,"S3 reset honors final COM release before new epoch");
@@ -188,6 +195,8 @@ int main(){
         needs(!real.proveOldEpochDrained(key.deviceEpoch+1),
               "S3 refuses Reset while last receiver pin owns COM");
         actual.releasePin(actual.context,key,&realPin);
+        needs(real.canBeginOriginalHostEpochRevocation(),
+              "actual D3D9 Host pre-revoke waits S3 native COM callback frontier");
         needs(real.proveOldEpochDrained(key.deviceEpoch+1) &&
               real.quiescent(),
               "real COM Release fully returned before trusted epoch barrier");
@@ -206,7 +215,7 @@ int main(){
     std::puts("M105_ORIGINAL_HOST_REAL_WIN_D3D9_COM_UNAVAILABLE_NOT_POSITIVE");
   std::puts("M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_PASS"
             " verified_registry=1 original_uid=1 pin_release=1"
-            " reset_busy=1 s3_pending_drop_gate=1"
+            " reset_busy=1 s3_native_predrop=1 s3_pending_drop_gate=1"
             " com_module_owner_gate=1 fail_closed_com=1 no_game_bind=1");
   return 0;
  }catch(const std::exception& e) {
