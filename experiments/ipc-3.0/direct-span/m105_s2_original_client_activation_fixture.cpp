@@ -264,7 +264,7 @@ int main() {
   }
   // Correct UID but wrong ordinal, wrong source ID or kind, missing
   // original authentication and timeout must not create new tokens.
-  for(unsigned negative=0;negative<5;++negative){
+  for(unsigned negative=0;negative<8;++negative){
     Gate gate{};Receipts cache{};NativeCursor cur{};
     check(start(gate,cache,cur),"negative fresh arm");
     check(gate.noteOriginalCommand(identity().sourceDeviceIdentity,
@@ -274,18 +274,53 @@ int main() {
                           Event::Create,token(m::Kind::VertexBuffer,7,3));
     auto replyUid=100u;
     bool auth=true;
+    int32_t hr=0;
     if(negative==0)bad.originalOrdinal=1;
     if(negative==1)bad.sourceId=102;
     if(negative==2)bad.token.kind=uint16_t(m::Kind::IndexBuffer);
     if(negative==3)replyUid=101;
     if(negative==4)auth=false;
+    if(negative==5)hr=1; // S_FALSE, valid 64B Wire is ambiguous
+    if(negative==6)hr=2; // positive non-S_OK status
+    if(negative==7)hr=0x103; // positive waiting status
     check(gate.consumeOriginalReply(cache,identity().sourceDeviceIdentity,
-         replyUid,0,&bad,sizeof(bad),auth,true,&fakeRuntimePoison)==Reply::RejectedPoisoned &&
+         replyUid,hr,&bad,sizeof(bad),auth,true,&fakeRuntimePoison)==Reply::RejectedPoisoned &&
          gate.phase()==Phase::Poisoned &&
          absent(cache,101,m::Kind::VertexBuffer),
-         "wrong old UID/ordinal/source/kind/auth always rejects");
+         "old UID/ordinal/source/kind/auth or positive non-S_OK always rejects");
     check(!gate.stopPublication(true,&fakeSourceStop),"cannot quiesce poisoned via false success");
     cleanAfter(gate,cache); // full old Host/Client drain is GIVEN in fixture
+  }
+  // A genuine S_OK Create followed by S_FALSE Retire with valid 64B
+  // receipt must never un-fence the original retired source token.
+  {
+    Gate gate{};Receipts cache{};NativeCursor cur{};
+    check(start(gate,cache,cur),"non-S_OK retired original source setup");
+    check(gate.noteOriginalCommand(identity().sourceDeviceIdentity,
+         101,m::Kind::VertexBuffer,Event::Create,100,0,true),
+         "source Create prior to ambiguous Retire");
+    const auto vb=token(m::Kind::VertexBuffer,7,3);
+    const auto created=genuineWire(100,0,101,m::Kind::VertexBuffer,
+                                  Event::Create,vb);
+    check(gate.consumeOriginalReply(cache,identity().sourceDeviceIdentity,
+         100,0,&created,sizeof(created),true,true,
+         &fakeRuntimePoison)==Reply::AppliedCreate,
+         "original S_OK Create registration");
+    check(cache.beginRetire(identity(),101,vb),
+          "original old source token fenced before Retire");
+    check(gate.noteOriginalCommand(identity().sourceDeviceIdentity,
+         101,m::Kind::VertexBuffer,Event::Retire,101,1,true,&vb),
+         "old Retire command already assigned source UID");
+    const auto retired=genuineWire(101,1,101,m::Kind::VertexBuffer,
+                                  Event::Retire,vb);
+    check(gate.consumeOriginalReply(cache,identity().sourceDeviceIdentity,
+         101,1,&retired,sizeof(retired),true,true,
+         &fakeRuntimePoison)==Reply::RejectedPoisoned &&
+         gate.phase()==Phase::Poisoned &&
+         absent(cache,101,m::Kind::VertexBuffer) &&
+         gate.hasUnconfirmedControl(),
+         "S_FALSE Retire cannot complete source lifetime or allow replay");
+    cleanAfter(gate,cache); // drain is explicitly assumed in this fixture
   }
   // Timeout with an outstanding original Create requires entire old epoch
   // drain before clearing orphan pending and enabling next device.
