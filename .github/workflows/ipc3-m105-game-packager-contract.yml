@@ -10,6 +10,8 @@ on:
       - 'tests/ipc-3.0/direct-span/test_m105_reset_receipt_quiescence.cpp'
       - 'tests/ipc-3.0/direct-span/test_m105_reset_drain_protocol.cpp'
       - 'tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp'
+      - 'tests/ipc-3.0/direct-span/test_m105_original_host_loan_fence_owner.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
       - 'tests/ipc-3.0/test_m105_reset_c53_ordinal_contract.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_create_device_client.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h'
@@ -43,6 +45,8 @@ jobs:
           /tmp/m105_reset_protocol
           c++ -std=c++17 -O2 tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp -o /tmp/m105_reset_source_barrier
           /tmp/m105_reset_source_barrier
+          c++ -std=c++17 -O2 tests/ipc-3.0/direct-span/test_m105_original_host_loan_fence_owner.cpp -o /tmp/m105_real_host_loan_owner
+          /tmp/m105_real_host_loan_owner
           python -m unittest discover -s tests/ipc-3.0 -p test_m105_reset_c53_ordinal_contract.py -v
           echo M105_ORIGINAL_C53_PREDESTRUCTOR_ORDINAL_CONTRACT_PASS
           echo M105_ORIGINAL_SOURCE_RESET_DRAIN_CONTRACT_PASS
