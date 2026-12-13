@@ -74,17 +74,22 @@ def main():
     "        if(m105ResetFrame)std::memcpy(&m105ResetOffer,m105ResetBytes,sizeof(m105ResetOffer));\n"
     "        auto& m105Owner=ldb_m105_create_device::originalGameOwner<DeviceBridge>();\n"
     "        ldb_m105_reset::OriginalDrainAccept m105ResetAck{};\n"
-    "        // REQUIRE original Client writer-stop + Host UploadPool-drain proofs.\n"
-    "        // Both proofs are deliberately UNWIRED: NEVER fabricate S_OK.\n"
+    "        // Original Host owns the real FIFO Reset head; inspect its real\n"
+    "        // shared UploadPool states. This is a snapshot, NOT source stop.\n"
+    "        const auto& m105ActualReader=DeviceBridge::getReaderChannel();\n"
+    "        const bool m105LoansReturned=m105ActualReader.commands &&\n"
+    "          m105ActualReader.commands->m105AllOriginalLoansReturnedAtResetHead();\n"
+    "        // Never fabricate authenticated Client source-stop: still OFF.\n"
     "        const bool m105ResetAccepted=m105ResetFrame &&\n"
     "          m105Owner.receiveOriginalResetDrain(m105ResetOffer,\n"
-    "              uint32_t(currentUID),m105ResetSource,true,false,false,m105ResetAck);\n"
+    "              uint32_t(currentUID),m105ResetSource,true,false,\n"
+    "              m105LoansReturned,m105ResetAck);\n"
     "        {\n"
     "          ServerMessage reply(Commands::Bridge_Response,currentUID);\n"
     "          reply.send_data(HRESULT(m105ResetAccepted?S_OK:S_FALSE));\n"
     "          if(m105ResetAccepted)reply.send_data(uint32_t(sizeof(m105ResetAck)),&m105ResetAck);\n"
     "        }\n"
-    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN\");\n"
+    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN loans_returned=\"+std::to_string(uint32_t(m105LoansReturned)));\n"
     "        break;\n"
     "      }\n"
   )
@@ -198,6 +203,7 @@ def main():
     "one_device_one_attempt":True,
     "original_reset_drain_host_switch_staged_refuse_only":True,
     "original_reset_requires_real_source_stop_and_pool_loan_proof":True,
+    "original_reset_host_upload_pool_snapshot_real":True,
     "reset_protocol_runtime_gameplay_enabled":False,
     "default_legacy":True,
     "source_sha":updates,
