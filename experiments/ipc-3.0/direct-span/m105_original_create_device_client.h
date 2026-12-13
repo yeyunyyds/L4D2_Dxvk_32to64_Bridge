@@ -18,12 +18,18 @@ enum class SourceOpen : uint8_t {
 };
 // Deliberately NO config/environment autostart. M must explicitly call this
 // after integrating its authenticated opt-in policy into the original game.
-inline std::atomic<bool>& externallyAuthorizedForOneCreate() {
-  static std::atomic<bool> requested{false};
+// One atomic (epoch,stream), not two independently observable settings.
+// Only M's existing opt-in config validation may call this API.
+// 0 means no experiment; no default-on mode, no env-driven activation.
+inline std::atomic<uint64_t>& externallyAuthorizedForOneCreate() {
+  static std::atomic<uint64_t> requested{0};
   return requested;
 }
-inline void authorizeOneOriginalCreate(bool allow) noexcept {
-  externallyAuthorizedForOneCreate().store(allow,std::memory_order_release);
+inline void authorizeOneOriginalCreate(uint32_t streamId,
+                                      uint32_t epoch) noexcept {
+  const uint64_t packed=(streamId && epoch)?
+      (uint64_t(epoch)<<32)|uint64_t(streamId):0;
+  externallyAuthorizedForOneCreate().store(packed,std::memory_order_release);
 }
 inline bool originalSecureNonce(uint64_t& out)noexcept {
   out=0;
@@ -36,11 +42,12 @@ inline bool originalSecureNonce(uint64_t& out)noexcept {
   return gen && gen(&out,ULONG(sizeof(out))) && out!=0;
 }
 template<class OriginalBridge>
-SourceOpen requestOnOriginalQueue(uint32_t exactOriginalX86Device,
-                                   uint32_t proposedStreamId,
-                                   uint32_t proposedEpoch) {
-  if(!externallyAuthorizedForOneCreate().exchange(
-        false,std::memory_order_acq_rel))return SourceOpen::Disabled;
+SourceOpen requestOnOriginalQueue(uint32_t exactOriginalX86Device) {
+  const uint64_t request=externallyAuthorizedForOneCreate().exchange(
+       0,std::memory_order_acq_rel);
+  if(!request)return SourceOpen::Disabled;
+  const uint32_t proposedStreamId=uint32_t(request);
+  const uint32_t proposedEpoch=uint32_t(request>>32);
   if(!exactOriginalX86Device || !proposedStreamId || !proposedEpoch ||
      ldb_m105_client_lifecycle::runtime().enabled)
     return SourceOpen::StopUncertain;
@@ -56,6 +63,10 @@ SourceOpen requestOnOriginalQueue(uint32_t exactOriginalX86Device,
                   proposedStreamId,proposedEpoch,true,offer)) {
       // A Command object has already reserved an original UID. Fail closed:
       // it must NOT accidentally send an unverified empty Hello.
+      // Consume this same original command's DataQueue framing even if
+      // UID/counter exhaustion prevents a valid offer. The caller still
+      // reports DEVICELOST, not a fallthrough to legacy.
+      command.send_data(uint32_t(0),nullptr);
       ldb_m105_client_lifecycle::poison();
       return SourceOpen::StopUncertain;
     }
