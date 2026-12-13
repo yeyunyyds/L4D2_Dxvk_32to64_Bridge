@@ -100,7 +100,7 @@ jobs:
           $ErrorActionPreference='Stop'
           python scripts/prepare_m105_original_s3_verified_host.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 Host source import/build glue drift' }
-          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-s3-verified-host-overlay.json').read_text()); assert m['imported_s3_commit']=='a5a442ca826a2bd6280bdc02d6fee4597cdc6850' and m['original_host_d3d9_static_com_attestation'] and m['actual_s3_verified_registry_cpp_in_original_host_meson'] and m['original_host_verified_uid_from_same_witness'] and m['original_host_s3_pin_cookie_owner'] and m['original_host_s3_release_linearization'] and not m['original_game_session_autoactivated'] and not m['original_source_client_auto_armed'] and m['runtime_default_off']; print('M105_REAL_S3_SOURCE_IN_ORIGINAL_HOST_BUILD_PASS')"
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-s3-verified-host-overlay.json').read_text()); assert m['imported_s3_commit']=='ea414c12676fdad4f74f5933ad98fdb1c8cac751' and m['original_host_d3d9_static_com_attestation'] and m['actual_s3_verified_registry_cpp_in_original_host_meson'] and m['original_host_verified_uid_from_same_witness'] and m['original_host_s3_pin_cookie_owner'] and m['original_host_s3_release_linearization'] and not m['original_game_session_autoactivated'] and not m['original_source_client_auto_armed'] and m['runtime_default_off']; print('M105_REAL_S3_SOURCE_IN_ORIGINAL_HOST_BUILD_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 verified Host game-off contract' }
       - name: Stage opt-in real original Client CreateDevice -> Host verified S3/DXVK261 negotiation
         shell: pwsh
