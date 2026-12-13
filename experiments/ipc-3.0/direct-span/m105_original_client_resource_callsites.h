@@ -10,6 +10,7 @@
 #error "M105 original source lifecycle is Client32 only"
 #endif
 #include "m105_original_lifecycle_reply_wire.h"
+#include "m105_original_control_uid_witness.h"
 #include <cstdint>
 #include <cstring>
 #include <d3d9.h>
@@ -44,6 +45,24 @@ inline bool arm(const Identity& originalVerifiedIdentity,
   s.enabled=true;return true;
 }
 inline void poison() noexcept {runtime().faulted=true;}
+inline bool makeOriginalControlHint(
+     uint32_t sourceId,ldb_m100::Kind kind,
+     ldb_m105_control::Event event,uint32_t originalUid,
+     uint64_t originalOrdinal,ldb_m105_control::Hint* hint) {
+  auto& state=runtime();
+  if(!hint || !ready() ||
+     state.identity.sourceDeviceIdentity==0 ||
+     state.identity.sourceDeviceIdentity>UINT32_MAX) {
+    poison();return false;
+  }
+  if(!ldb_m105_control::create(
+       uint32_t(state.identity.sourceDeviceIdentity),
+       sourceId,kind,event,originalUid,originalOrdinal,*hint)) {
+    poison();return false;
+  }
+  return true;
+}
+
 // Must only reset when old original Writer loan has fully drained and the
 // Host S3 ledger has been retired. Never revive a faulted same-epoch stream.
 inline bool disarmAfterQuiescence() noexcept {
