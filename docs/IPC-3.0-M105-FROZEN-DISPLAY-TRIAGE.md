@@ -10,6 +10,23 @@
 
 先冻结 Mode2 压测、Reset 强制测试、FPS/P99 比较、M106 晋级及正式发布。
 
+## 实机更新：Mode0 主菜单也冻结，Reset 拒绝已实证（12/12 23:48 PST）
+
+**暂停此前 Mode0 现场复测要求。** 用户上传真实同源实验包一份单会话完整 Client/Host 日志，确认为 `client.m105OriginalGameSession=True`、`client.m105OriginalDrawMode=0`，听觉/交互继续，但主菜单画面冻结。
+
+- `23:48:58.438`：原 Host Offer 接受，原 Client armed，Mode0。
+- `23:48:59.253`：Client 原 Device 和真实 SwapChain Present 入队/返回 S_OK，Host 同步返回 S_OK。
+- `23:49:08.993`：真实 Client SwapChain Present 第二次入队/返回 S_OK。
+- **`23:49:09.213`：`M105_GAME_CLIENT_RESET_BLOCKED method=Reset draw_mode=0`。** 不是推测，源代码 `originalResetMustStop()` 即使 Mode0 无 V2 block，仍返回 `D3DERR_DEVICELOST` 并标记整个 source epoch faulted；Host 自己也有严格的原设备 Reset 阻断。
+- `23:49:09–23:49:13`：Host 原 SwapChain backend Present 3/16/60/120/600 均返回 S_OK；不能证明画面像素更新。
+- 本轮不含首个 UID-V2 Accepted（Mode0 应当如此）。`23:51:51` 资源映射清理警告发生在正常发出 Terminate 之后，不是主菜单持续冻结的证据。
+
+**结论边界：** Reset 在 Mode0 被拒绝是已确认的实机功能缺陷，也是静止画面的高度可疑原因；但在首次 Reset 前两个 Present 相差约 9.7s，不能据此排除更早的资源/窗口/帧调度问题。由于此前的 Client Present 埋点只观察 `ready()` 状态，在 Reset 将 `runtime.faulted=true` 后它会误失踪。M 在实验分支修复诊断专用 `wasOriginalGameDevice()`，允许**已经 faulted 的同一设备仍输出 Present 轨迹**，但绝不解禁 old epoch 的 Create/Draw/Reset。
+
+**正式修复必需：** 在原 FIFO 控制与 Client/Host 两侧停止发布新 V2、确认所有原 UploadPool lease 返回、Verified S3 资源全部 retire、COM pins/Release callbacks quiescent、原 UID/ordinal ledger 排空之后，进行 Reset 并按新的 deviceEpoch 重新握手/绑定。不能只在 Client 的 `if(mode==0)` 放行——原 Host 仍有相同 Reset guard，且跨 epoch 的资源 token 可继续暴露。稳定 v1.3.8 未动，实验保持默认 OFF，暂停用户重复 Mode0/Mode1 测试，直至原游戏 Reset 迁移有完整离线门禁。
+
+**用户暂时恢复正常游戏：** 用备份恢复稳定包，或只将匹配实验包的 `client.m105OriginalGameSession=False` 并完全重启；后者仅是实验包传统路径，不代表可用的 M105。
+
 ## 1. 不重复测试的 A/B 定位
 
 仅使用 M 一份源码/二进制同源、**四项 CI 全绿**的诊断实验包。先备份 `bin/dxvk_d3d9.dll` 和完整 `bin/.l4d2bridge`，三端一起替换，禁止混用不同构建。普通游戏保持稳定包。设置必须是：
