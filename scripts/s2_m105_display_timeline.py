@@ -20,9 +20,9 @@ PRESENT = re.compile(
 )
 CLOCK = re.compile(r"(?<!\d)([0-2]\d):([0-5]\d):([0-5]\d)(?:\.(\d{1,6}))?(?!\d)")
 SWAP = re.compile(
-    r"(?<![\\w])M105_GAME_CLIENT_SWAP_PRESENT_"
-    r"(ENTER|ENQUEUED|SYNC_TIMEOUT|RETURN)\\s+count=(\\d+)"
-    r"(?:\\s+hr=(\\d+))?"
+    r"(?<![\w])M105_GAME_CLIENT_SWAP_PRESENT_"
+    r"(ENTER|ENQUEUED|SYNC_TIMEOUT|RETURN)\s+count=(\d+)"
+    r"(?:\s+hr=(\d+))?"
 )
 SAMPLED_MILESTONES = (1, 120, 600)
 SWAP_MILESTONES = (1, 2, 3, 16, 60, 120, 600)
