@@ -16,6 +16,7 @@ import zipfile
 FILES = {
     "bin/dxvk_d3d9.dll": ("client", 0x014c),
     "bin/.l4d2bridge/L4D2Bridge64.exe": ("host", 0x8664),
+    "bin/.l4d2bridge/L4D2Bridge32.exe": ("host32", 0x014c),
     "bin/.l4d2bridge/d3d9vk_x64.dll": ("dxvk", 0x8664),
 }
 EXPORT = b"LdbDxvkM105QueryDirectSpanReceiverV2"
@@ -34,10 +35,10 @@ def machine(data):
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
-def build(client, host, dxvk, config, output, source_commit, workflow_run):
+def build(client, host, host32, dxvk, config, output, source_commit, workflow_run):
     require(re.fullmatch(r"[a-f0-9]{40}", source_commit) is not None, "immutable source commit required")
     require(not output.exists(), "refuse to replace existing experiment")
-    source = {"client": client, "host": host, "dxvk": dxvk}
+    source = {"client": client, "host": host, "host32": host32, "dxvk": dxvk}
     entries = {}
     for dest, (kind, expected_machine) in FILES.items():
         data = source[kind].read_bytes()
@@ -64,6 +65,7 @@ def build(client, host, dxvk, config, output, source_commit, workflow_run):
         "official_dxvk_upstream": "2b1a284f8453baa2bd193709b67e5183074c74ba",
         "original_m100_sha256": "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff",
         "client_x86_host_x64": True,
+        "compat_host32_same_source_disabled_m105": True,
         "default_opt_in_enabled": False,
         "gameplay_validated": False,
         "real_game_create_device_accepted": None,
@@ -75,9 +77,10 @@ def build(client, host, dxvk, config, output, source_commit, workflow_run):
     }
     entries["M105-BUILD-INFO.json"] = (json.dumps(manifest, indent=2, sort_keys=True)+"\n").encode()
     entries["M105-READ-ME-FIRST.txt"] = (
-        "M105 original-game tri-end matched EXPERIMENT — NOT A RELEASE\n"
+        "M105 original-game matched EXPERIMENT — NOT A RELEASE\n"
         "This build passed only source/CI native tests. In-game activation, pixels, Reset and speed are not verified.\n"
         "It MUST NOT be mixed with a different bridge build or backend DLL.\n"
+        "The included x86 Host32 is source-matched legacy compatibility ONLY. M105 requires the x64 Host.\n"
         "No software is automatically installed. Back up the full existing bin/.l4d2bridge folder and bin/dxvk_d3d9.dll.\n"
         "The included bin/.l4d2bridge/bridge.conf keeps client.m105OriginalGameSession = False.\n"
         "To explicitly opt into a disposable LOCAL TEST only, replace that config with the separate\n"
@@ -96,10 +99,10 @@ def build(client, host, dxvk, config, output, source_commit, workflow_run):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
-    for key in ("client", "host", "dxvk", "config", "out"):
+    for key in ("client", "host", "host32", "dxvk", "config", "out"):
         parser.add_argument("--"+key, type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--run-id", required=True)
     args=parser.parse_args()
-    build(args.client, args.host, args.dxvk, args.config, args.out,
+    build(args.client, args.host, args.host32, args.dxvk, args.config, args.out,
           args.source_commit, args.run_id)
