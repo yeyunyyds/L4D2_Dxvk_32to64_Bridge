@@ -19,7 +19,7 @@ def classify(d):
     owner=("resetAfterRetirement" in s3)
     # This original Host call uses hardcoded non-proof booleans. An ordinary
     # reference to the name in prose or an unrelated test is not proof.
-    hard_false=(re.search(r"receiveOriginalResetDrain\\s*\\(\\s*m105ResetOffer\\s*,\\s*uint32_t\\(currentUID\\)\\s*,\\s*m105ResetSource\\s*,\\s*true\\s*,\\s*false\\s*,\\s*false\\s*,\\s*m105ResetAck\\s*\\)",host) is not None)
+    hard_false=(re.search(r"receiveOriginalResetDrain\s*\(\s*m105ResetOffer\s*,\s*uint32_t\(currentUID\)\s*,\s*m105ResetSource\s*,\s*true\s*,\s*false\s*,\s*false\s*,\s*m105ResetAck\s*\)",host) is not None)
     is_refuse_only=("M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN" in host and
                     hard_false)
     # The full real Client Reset handler must call original FIFO drain and
