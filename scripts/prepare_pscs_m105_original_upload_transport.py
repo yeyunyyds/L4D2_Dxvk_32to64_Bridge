@@ -196,6 +196,32 @@ def main():
         raw=(M105/h).read_bytes()
         target.write_bytes(raw)
         changes[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(raw)}
+    # Staged-only experimental M101 fix: the ORIGINAL PSCS StreamWriter's
+    # *first* publication index is 0. The source-pinned M101 v1 Writer
+    # correctly rejects zero for its prior independent test transport, but
+    # production M105 must preserve the authentic queue sequence without a
+    # fake priming command. Do NOT alter M-owned m100_contract.h or the
+    # canonical imported S2 M101 source in this repository.
+    original_s2=(M105/"m101_direct_writer.h").read_bytes().replace(b"\\r\\n",b"\\n")
+    source_git_sha=hashlib.sha1(
+        b"blob "+str(len(original_s2)).encode()+b"\\0"+original_s2).hexdigest()
+    if source_git_sha!="7f19b983a0332e611199b60f849703bcc5d275d2":
+        raise RuntimeError("M105 source-pinned original S2 Writer drift")
+    original_m101=original_s2.decode("utf-8")
+    staged_m101=once(original_m101,"class Writer {\\n public:",
+        """class Writer {
+ public:
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  static constexpr bool M105AllowZeroOriginalQueueHead=true;
+#else
+  static constexpr bool M105AllowZeroOriginalQueueHead=false;
+#endif""")
+    staged_m101=once(staged_m101,"g.blockSequence==0 ||",
+       "(g.blockSequence==0 && !M105AllowZeroOriginalQueueHead) ||")
+    m101_target=DEST/"m101_direct_writer.h"
+    m101_target.write_text(staged_m101,encoding="utf-8",newline="\\n")
+    changes[m101_target.relative_to(ROOT).as_posix()]["after"]=sha(
+       m101_target.read_bytes())
     if (QUEUE.read_text(encoding="utf-8").count("m105PublishOriginal(")!=1 or
         QUEUE.read_text(encoding="utf-8").count("m105BorrowOriginal(")!=1 or
         POOL.read_text(encoding="utf-8").count("m105GrantedBytes(")!=1 or
@@ -213,6 +239,8 @@ def main():
       "gameplay_callsites_connected":False,
       "original_source_uid_issuance_connected":True,
       "original_writer_only_experimental_entry":True,
+      "m101_original_import_git_sha":source_git_sha,
+      "m101_staged_original_queue_zero_safe_gate":True,
       "original_writer_new_gameplay_callsite":False,
       "host_dispatch_connected":False,
       "source_sha":changes
