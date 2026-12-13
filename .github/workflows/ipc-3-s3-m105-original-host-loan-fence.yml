@@ -5,6 +5,8 @@ on:
     paths:
       - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
       - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence_fixture.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_reset_frontier_precheck.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_reset_frontier_fixture.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_registry.*'
       - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
       - '.github/workflows/ipc-3-s3-m105-original-host-loan-fence.yml'
@@ -52,18 +54,28 @@ jobs:
           Copy-Item "$s3/m102_*.h" stage/
           Copy-Item "$s3/m102_registry.cpp" stage/
           Copy-Item "$s3/m102_m105_original_host_loan_fence_fixture.cpp" stage/
+          Copy-Item "$s3/m102_m105_host_reset_frontier_fixture.cpp" stage/
           cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I stage stage/m102_registry.cpp stage/m102_m105_original_host_loan_fence_fixture.cpp /Fe:s3_original_loan_fence.exe
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           ./s3_original_loan_fence.exe | Tee-Object -FilePath s3_original_loan_fence.log
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           if (-not (Select-String -Path s3_original_loan_fence.log -Pattern "M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS" -Quiet)) {throw "Fence evidence missing"}
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I stage stage/m102_m105_host_reset_frontier_fixture.cpp /Fe:s3_host_reset_frontier.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_host_reset_frontier.exe | Tee-Object -FilePath s3_host_reset_frontier.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_host_reset_frontier.log -Pattern "S3_M105_HOST_RESET_FRONTIER_READONLY_PRECHECK_PASS" -Quiet)) {throw "frontier evidence missing"}
       - uses: actions/upload-artifact@v4
         with:
           name: S3-M105-ORIGINAL-HOST-LOAN-FENCE-WIN64
           if-no-files-found: error
           path: |
             s3_original_loan_fence.exe
+            s3_host_reset_frontier.exe
             s3_original_loan_fence.log
+            s3_host_reset_frontier.log
+            stage/m102_m105_host_reset_frontier_precheck.h
+            stage/m102_m105_host_reset_frontier_fixture.cpp
             stage/m102_m105_original_host_loan_fence.h
             stage/m102_m105_original_host_loan_fence_fixture.cpp
   linux-gcc-x64:
@@ -100,9 +112,13 @@ jobs:
           mkdir stage
           cp "$original"/m100_*.h "$original"/m105_integration_seam.h stage/
           cp "$s3"/m102_*.h "$s3"/m102_registry.cpp "$s3"/m102_m105_original_host_loan_fence_fixture.cpp stage/
+          cp "$s3"/m102_m105_host_reset_frontier_fixture.cpp stage/
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I stage stage/m102_registry.cpp stage/m102_m105_original_host_loan_fence_fixture.cpp -o s3_original_loan_fence
           ./s3_original_loan_fence | tee s3_original_loan_fence.log
           grep -q M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS s3_original_loan_fence.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I stage stage/m102_m105_host_reset_frontier_fixture.cpp -o s3_host_reset_frontier
+          ./s3_host_reset_frontier | tee s3_host_reset_frontier.log
+          grep -q S3_M105_HOST_RESET_FRONTIER_READONLY_PRECHECK_PASS s3_host_reset_frontier.log
       - uses: actions/upload-artifact@v4
         with:
           name: S3-M105-ORIGINAL-HOST-LOAN-FENCE-LINUX-X64
