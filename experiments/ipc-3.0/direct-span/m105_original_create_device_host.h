@@ -99,8 +99,10 @@ public:
                    key,agreement,true,true,reply))return false;
     if(!ldb_m105_s3::installRealS3OriginalSession(
           *session,*verified,key,x86DeviceHandle,
-          offer.originalCommandUid+1,offer.originalCommandOrdinal+1,
-          realHostDevice,actualModule,agreement,true)) {
+          // These are the actual UID and frame-local ordinal of the
+          // already-owned original Offer command, NOT guessed NEXT values.
+          offer.originalCommandUid,offer.originalCommandOrdinal,
+          realHostDevice,actualModule,agreement,true,true)) {
       reply={};
       return false;
     }
