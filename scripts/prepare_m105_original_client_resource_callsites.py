@@ -67,6 +67,23 @@ def main():
     if(s_pWriterChannel->pbCmdInProgress->exchange(true,std::memory_order_relaxed))
       return Result::Failure;'''
  bridge=once(bridge,directOriginal,directGuard)
+ # C53's submitNativeScalar is ANOTHER writer-lock-only publisher that
+ # bypasses both the ordinary Command constructor AND M101/M105 typed
+ # paths. It can mint the original UID and call q->submitNative directly.
+ # For a real 0xfffc Stop, this check must execute AFTER its actual timed
+ # mutex lock and BEFORE pbCmdInProgress/UID/pool reservation.
+ nativeOriginal='''    if(!healthy()||s_pWriterChannel->pbCmdInProgress->exchange(true,std::memory_order_relaxed)) {
+      reportFault("native-ownership",static_cast<uint32_t>(c),0);return Result::Failure;
+    }'''
+ nativeGuard='''    if(!m105OriginalResetWriterBarrier()
+           .admitTypedPublicationUnderWriterLock()) {
+      reportFault("m105-reset-native-publisher-sealed",static_cast<uint32_t>(c),0);
+      return Result::Failure;
+    }
+    if(!healthy()||s_pWriterChannel->pbCmdInProgress->exchange(true,std::memory_order_relaxed)) {
+      reportFault("native-ownership",static_cast<uint32_t>(c),0);return Result::Failure;
+    }'''
+ bridge=once(bridge,nativeOriginal,nativeGuard)
  HEADER.write_text(bridge,encoding="utf-8",newline="\n")
  # Enforce the same reset barrier at the ACTUAL ordinary DeviceBridge
  # Command constructor, after acquiring its real writer mutex but before
