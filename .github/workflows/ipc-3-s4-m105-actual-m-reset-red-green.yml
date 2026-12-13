@@ -58,13 +58,13 @@ jobs:
           assert path,"VS C++ tools missing"
           setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
           batch=pathlib.Path("s4_actual_m_red_green.cmd")
-          batch.write_text('call "'+str(setup)+'"\\n'
-              'if errorlevel 1 exit /b 1\\n'
-              'cl /nologo /std:c++17 /EHsc /W4 /WX /I old-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_old_red.exe\\n'
-              'if errorlevel 1 exit /b 1\\n'
-              's4_old_red.exe\\n'
-              'if errorlevel 1 exit /b 1\\n'
-              'cl /nologo /std:c++17 /EHsc /W4 /WX /I new-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_m_imported_ack_reset_green.cpp /Fe:s4_new_green.exe\\n'
-              'if errorlevel 1 exit /b 1\\n'
-              's4_new_green.exe\\n',encoding="ascii")
+          batch.write_text('call "'+str(setup)+'"\n'
+              'if errorlevel 1 exit /b 1\n'
+              'cl /nologo /std:c++17 /EHsc /W4 /WX /I old-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_old_red.exe\n'
+              'if errorlevel 1 exit /b 1\n'
+              's4_old_red.exe\n'
+              'if errorlevel 1 exit /b 1\n'
+              'cl /nologo /std:c++17 /EHsc /W4 /WX /I new-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_m_imported_ack_reset_green.cpp /Fe:s4_new_green.exe\n'
+              'if errorlevel 1 exit /b 1\n'
+              's4_new_green.exe\n',encoding="ascii")
           subprocess.run(["cmd","/c",str(batch)],check=True)
