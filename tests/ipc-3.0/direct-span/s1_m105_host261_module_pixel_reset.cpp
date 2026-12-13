@@ -344,7 +344,39 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
            SUCCEEDED(HRESULT(results[i].hresult)),"M103 UID/HRESULT original parity");
     checked(d->EndScene(),"M103 end");
     const auto direct=pixels(d.p,rt.p,readback.p);
-    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");
+    if(direct!=original) {
+      // This check runs BEFORE any checked S3 adapter is initialized.
+      // A failed full-frame baseline is neither evidence of a S3 deadlock
+      // nor a valid reason to loosen the pixel equality acceptance gate.
+      uint32_t changes=0,expectedNonBg=0,actualNonBg=0;
+      size_t first=original.size();
+      for(size_t i=0;i<original.size();++i) {
+        if(original[i]!=Background)++expectedNonBg;
+        if(direct[i]!=Background)++actualNonBg;
+        if(original[i]!=direct[i]) {
+          ++changes;if(first==original.size())first=i;
+        }
+      }
+      const uint32_t firstBaseline=first<original.size()?original[first]:0u;
+      const uint32_t firstDirect=first<direct.size()?direct[first]:0u;
+      float checkedVs[4]{},checkedPs[4]{};
+      checked(d->GetVertexShaderConstantF(3,checkedVs,1),
+              "S1 pre-S3 failure read VS constant");
+      checked(d->GetPixelShaderConstantF(5,checkedPs,1),
+              "S1 pre-S3 failure read PS constant");
+      std::fprintf(stderr,
+        "S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF "
+        "pixels=%u changed=%u first_pixel=%u expected_argb=%08x actual_argb=%08x "
+        "baseline_non_bg=%u public_non_bg=%u "
+        "vs_float_match=%d ps_float_match=%d "
+        "m100_uid_accepted=1 executed=6 native_s3_checked_uninitialized=1\n",
+        Side*Side,changes,unsigned(first),firstBaseline,firstDirect,
+        expectedNonBg,actualNonBg,
+        std::memcmp(checkedVs,a,sizeof(a))==0,
+        std::memcmp(checkedPs,b,sizeof(b))==0);
+    }
+    require(direct==original,
+       "M103 direct output vs ordinary full pixel mismatch (PRE-S3; see S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF)");
     float vsRead[4]{},psRead[4]{};
     checked(d->GetVertexShaderConstantF(3,vsRead,1),"read applied VS float");
     checked(d->GetPixelShaderConstantF(5,psRead,1),"read applied PS float");
@@ -745,6 +777,62 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
          static_cast<unsigned long long>(registrations),
          static_cast<unsigned long long>(state.table.counters().pins),
          static_cast<unsigned long long>(attested.registryCounters().pins));
+
+
+    // M current native original Host teardown proof; use the REAL
+    // OriginalD3D9S3Device on the SAME official DXVK261 Device9 and real
+    // COM VB/IB/Texture, with independent inactive witness. Original game
+    // CreateDevice authorization is M-owned and NOT asserted here.
+    {
+      ldb_m105_control::OriginalOrderedWitness unarmedWitness{};
+      ldb_m105_s3::OriginalD3D9S3Device originalOwner(realKey,d.p);
+      require(originalOwner.isFor(realKey,d.p) &&
+              originalOwner.bindOriginalWitness(&unarmedWitness,realKey,d.p),
+              "S1 actual DXVK Host S3 original owner identity binding refused");
+      const auto ownerApi=originalOwner.actualVerifiedApi();
+      const ResourceToken hostVB{31,11,2,uint16_t(Kind::VertexBuffer),0};
+      const ResourceToken hostIB{32,13,2,uint16_t(Kind::IndexBuffer),0};
+      const ResourceToken hostTex{33,17,2,uint16_t(Kind::Texture2D),0};
+      require(ownerApi.onRegister &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostVB,vb.p) &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostIB,ib.p) &&
+              ownerApi.onRegister(ownerApi.context,realKey,hostTex,tx.p),
+              "S1 latest S3 actual original owner native COM registration failed");
+      // All owner slots still live, no active Pin. This was the S3 RED.
+      require(!originalOwner.proveOldEpochDrained(3) &&
+              originalOwner.registry().registryCounters().liveSlots==3,
+              "S1 original Host owner prematurely accepted live unretired COM slots");
+      ldb_m105::PinnedResource stillBorrowed{};
+      require(ownerApi.resolveAndPin(ownerApi.context,realKey,hostVB,
+                                     &stillBorrowed) &&
+              stillBorrowed.hostLocalObject==vb.p &&
+              stillBorrowed.referenceCookie!=0,
+              "S1 true original Host owner VB Pin failed");
+      require(ownerApi.onRetire(ownerApi.context,realKey,hostVB) &&
+              ownerApi.onRetire(ownerApi.context,realKey,hostIB) &&
+              ownerApi.onRetire(ownerApi.context,realKey,hostTex),
+              "S1 true original Host owner COM retire failed");
+      const auto retiredWithPin=originalOwner.registry().registryCounters();
+      require(retiredWithPin.liveSlots==0 &&
+              retiredWithPin.outstandingPins==1 &&
+              !originalOwner.proveOldEpochDrained(3),
+              "S1 original Host owner allowed final Reset before COM Pin drain");
+      ownerApi.releasePin(ownerApi.context,realKey,&stillBorrowed);
+      require(!stillBorrowed.hostLocalObject &&
+              !stillBorrowed.referenceCookie &&
+              originalOwner.proveOldEpochDrained(3) &&
+              originalOwner.quiescent() &&
+              !originalOwner.proveOldEpochDrained(4),
+              "S1 latest strict S3 Host owner drain/double-detach proof invalid");
+      const auto counts=originalOwner.registry().registryCounters();
+      require(counts.liveSlots==0 && counts.outstandingPins==0 &&
+              counts.pins==counts.releases,
+              "S1 real D3D9 Host strict S3 owner final COM ref/Pin leak");
+      std::puts("S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS "
+                "real_dxvk_d3d9_com=1 vb_ib_texture=3 "
+                "live_slot_refusal=1 retired_pin_refusal=1 "
+                "no_double_detach=1 same_module=1 no_game_arm=1");
+    }
 
     // A malformed final Draw still has a valid FNV checksum. No prior
     // bindings or constants may change (preflight must reject whole span).
