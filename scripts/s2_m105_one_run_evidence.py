@@ -18,8 +18,9 @@ import argparse
 from collections import Counter
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+from s2_m105_display_timeline import summarize as summarize_display_timeline
 import sys
 import zipfile
 
@@ -61,16 +62,19 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8-sig", errors="replace")
 
 
-def _safe_label(index: int, name: str) -> str:
-    # Do not place the original path or user's Windows username in JSON.
-    return "entry_" + str(index) + "_" + Path(name).suffix.lower().lstrip(".")
+def _safe_label(index: int, name: str, session: int, role: str) -> str:
+    # Only exact M original Bridge log basenames authorize side pairing.
+    # Unrelated logs may count markers but do NOT prove same session.
+    return (f"session_{session:04d}_{role}_{index:04d}_" +
+            PurePosixPath(name).suffix.lower().lstrip("."))
 
 
 def _iter_input(paths: list[Path]):
     seen = 0
     total = 0
+    known_sessions: dict[tuple[str, str], int] = {}
 
-    def add(data: bytes, name: str):
+    def add(data: bytes, name: str, namespace: str):
         nonlocal seen, total
         if not _readable(name):
             return None
@@ -80,9 +84,17 @@ def _iter_input(paths: list[Path]):
         total += len(data)
         if seen > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
             raise EvidenceError("unified log capture exceeds bounded budget")
-        return _safe_label(seen, name), data
+        filename=PurePosixPath(name.replace("\\\\", "/"))
+        parent=str(filename.parent)
+        group=(namespace, parent)
+        if group not in known_sessions:
+            known_sessions[group]=len(known_sessions)+1
+        base=filename.name.lower()
+        role=("client" if base=="bridge-client.log" else
+              "host" if base=="bridge-host-x64.log" else "other")
+        return _safe_label(seen, filename.name, known_sessions[group], role), data
 
-    def walk_zip(zipped: bytes | Path, depth: int):
+    def walk_zip(zipped: bytes | Path, depth: int, namespace: str):
         with zipfile.ZipFile(io.BytesIO(zipped) if isinstance(zipped, bytes)
                              else zipped) as zf:
             for info in zf.infolist():
@@ -97,32 +109,33 @@ def _iter_input(paths: list[Path]):
                     if depth >= MAX_DEPTH:
                         raise EvidenceError("nested ZIP depth exceeded")
                     raw = zf.read(info)
-                    yield from walk_zip(raw, depth + 1)
+                    yield from walk_zip(raw, depth + 1,namespace+'#'+name)
                 elif _readable(name):
-                    result = add(zf.read(info), name)
+                    result = add(zf.read(info), name,namespace)
                     if result is not None:
                         yield result
 
-    for source in paths:
+    for source_index,source in enumerate(paths):
+        namespace='input_'+str(source_index)
         if source.is_dir():
             for child in sorted(source.rglob("*")):
                 if child.is_symlink() or not child.is_file():
                     continue
                 if child.suffix.lower() == ".zip":
-                    yield from walk_zip(child, 0)
+                    yield from walk_zip(child, 0, namespace+'#'+str(child.relative_to(source)))
                 elif _readable(child.name):
                     if child.stat().st_size > MAX_SINGLE_BYTES:
                         raise EvidenceError("log entry exceeds size budget")
-                    result = add(child.read_bytes(), child.name)
+                    result = add(child.read_bytes(),str(child.relative_to(source)),namespace)
                     if result is not None:
                         yield result
         elif source.is_file():
             if source.suffix.lower() == ".zip":
-                yield from walk_zip(source, 0)
+                yield from walk_zip(source, 0,namespace)
             elif _readable(source.name):
                 if source.stat().st_size > MAX_SINGLE_BYTES:
                     raise EvidenceError("log entry exceeds size budget")
-                result = add(source.read_bytes(), source.name)
+                result = add(source.read_bytes(), source.name,namespace)
                 if result is not None:
                     yield result
             else:
@@ -131,16 +144,40 @@ def _iter_input(paths: list[Path]):
             raise EvidenceError("capture input not found")
 
 
-def classify(capture: list[tuple[str, bytes]]) -> dict:
+def classify(capture: list[tuple[str, bytes]], observed_frozen: bool | None = None) -> dict:
     total = Counter()
     per_file = []
+    session_logs: dict[str, dict[str, list[str]]] = {}
     for label, raw in capture:
-        counts = Counter(INVERSE[event.group()] for event in RE.finditer(_decode(raw)))
+        decoded=_decode(raw)
+        counts = Counter(INVERSE[event.group()] for event in RE.finditer(decoded))
+        session_match=re.match(r"^(session_\\d{4})_(client|host|other)_",label)
+        if session_match and session_match.group(2) in ("client","host"):
+            group=session_logs.setdefault(session_match.group(1),
+                                         {"client":[],"host":[]})
+            group[session_match.group(2)].append(decoded)
         if counts:
             total.update(counts)
             per_file.append({"log": label, "markers": {
                 name: counts[name] for name in EVENTS if counts[name]
             }})
+    sessions=[]
+    for sid,logs in sorted(session_logs.items()):
+        # Raw strings are temporary only and NEVER included in JSON.
+        if len(logs["client"])==1 and len(logs["host"])==1:
+            timeline=summarize_display_timeline(
+                logs["client"][0],logs["host"][0],observed_frozen)
+            timeline["session"]=sid
+            sessions.append(timeline)
+        else:
+            sessions.append({
+                "session":sid,
+                "client_log_count":len(logs["client"]),
+                "host_log_count":len(logs["host"]),
+                "first_missing_or_divergent_observation":"unpaired_or_duplicate_original_log",
+                "visible_frame_updates_proven":False,
+                "mode1_order_and_credit_verified":False,
+            })
     has = lambda name: total[name] > 0
     evidence = [key for key in EVENTS if has(key)]
     missing = [key for key in (
@@ -161,9 +198,18 @@ def classify(capture: list[tuple[str, bytes]]) -> dict:
         concerns.append("repeated_positive_markers_needs_session_correlation")
     if not evidence:
         tier = "no_m105_markers"
+    elif any(x.get("draw_mode_logged")==0 and
+              x.get("markers",{}).get("host_first_v2_accepted")
+              for x in sessions):
+        tier = "mode0_unexpected_v2_accept_marker"
+    elif any(x.get("markers",{}).get("host_offer_accepted") and
+             x.get("markers",{}).get("client_session_armed") and
+             x.get("markers",{}).get("host_first_v2_accepted")
+             for x in sessions):
+        tier = "three_markers_present_not_proven_pixels"
     elif has("host_offer_accepted") and has("client_session_armed") and (
             has("host_first_v2_accepted")):
-        tier = "three_markers_present_not_proven_pixels"
+        tier = "three_markers_across_capture_session_unlinked"
     elif has("host_offer_accepted") and has("client_session_armed"):
         tier = "host_and_client_markers_no_first_v2"
     elif has("client_legacy_declined") and not (
@@ -188,6 +234,10 @@ def classify(capture: list[tuple[str, bytes]]) -> dict:
         "missing_for_basic_marker_chain": missing,
         "review_flags": concerns,
         "per_log": per_file,
+        "per_original_session":sessions,
+        "display_frozen_user_report":observed_frozen,
+        "mode1_uid_reply_credit_original_source_proven":False,
+        "client_host_present_global_order_proven":False,
     }
 
 
@@ -195,11 +245,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--input", type=Path, action="append", required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--user-observed-frozen", action="store_true",
+                   help="Record explicit user visual symptom, not inferred from logs")
     args = p.parse_args(argv)
     try:
         if any(x.resolve() == args.output.resolve() for x in args.input):
             raise EvidenceError("refuse to replace input capture with report")
-        report = classify(list(_iter_input(args.input)))
+        report = classify(list(_iter_input(args.input)),
+                          observed_frozen=True if args.user_observed_frozen else None)
+
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n",
