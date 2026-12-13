@@ -19,7 +19,13 @@ PRESENT = re.compile(
     r"(?:\s+hr=(\d+))?"
 )
 CLOCK = re.compile(r"(?<!\d)([0-2]\d):([0-5]\d):([0-5]\d)(?:\.(\d{1,6}))?(?!\d)")
+SWAP = re.compile(
+    r"(?<![\\w])M105_GAME_CLIENT_SWAP_PRESENT_"
+    r"(ENTER|ENQUEUED|SYNC_TIMEOUT|RETURN)\\s+count=(\\d+)"
+    r"(?:\\s+hr=(\\d+))?"
+)
 SAMPLED_MILESTONES = (1, 120, 600)
+SWAP_MILESTONES = (1, 2, 3, 16, 60, 120, 600)
 
 
 def _clock_ms(line: str) -> Optional[int]:
@@ -80,6 +86,47 @@ def _side(text: str,side: str) -> dict:
     return {"marker_count":total,"paths":streams}
 
 
+def _swap(text: str) -> dict:
+    """Original SwapChain Present source old FIFO: only ENQUEUED, not Host ACK."""
+    samples=defaultdict(lambda:{"enter":[],"enqueued":[],
+                                   "sync_timeout":[],"return":[]})
+    for line_index,line in enumerate(text.splitlines()):
+        for m in SWAP.finditer(line):
+            count=int(m.group(2))
+            if count>100000000:
+                continue
+            samples[count][m.group(1).lower()].append(
+                (line_index,_clock_ms(line)))
+    result={"enter":[],"enqueued":[],"sync_timeout":[],"return":[],
+            "enter_without_observed_enqueue":[],
+            "enqueue_without_observed_return":[],
+            "order_violations":[],"duplicate_marker_counts":[],
+            "same_log_entry_to_enqueue_ms":[],"same_log_enqueue_to_return_ms":[]}
+    for count,events in sorted(samples.items()):
+        for event in ("enter","enqueued","sync_timeout","return"):
+            if events[event]:
+                result[event].append(count)
+            if len(events[event])>1 and count not in result["duplicate_marker_counts"]:
+                result["duplicate_marker_counts"].append(count)
+        if events["enter"] and not events["enqueued"]:
+            result["enter_without_observed_enqueue"].append(count)
+        if events["enqueued"] and not events["return"]:
+            result["enqueue_without_observed_return"].append(count)
+        for earlier,later in (("enter","enqueued"),("enqueued","return")):
+            if len(events[earlier])!=1 or len(events[later])!=1:
+                continue
+            a,ma=events[earlier][0]
+            b,mb=events[later][0]
+            if b<a:
+                if count not in result["order_violations"]:
+                    result["order_violations"].append(count)
+            elif ma is not None and mb is not None and mb>=ma:
+                result["same_log_"+("entry_to_enqueue" if earlier=="enter"
+                                    else "enqueue_to_return")+"_ms"].append(
+                    {"count":count,"duration_ms_logged":mb-ma})
+    return result
+
+
 def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->dict:
     client=client or ""
     host=host or ""
@@ -95,10 +142,15 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "client_legacy_declined":"M105_GAME_CLIENT_ORIGINAL_SESSION_DECLINED_LEGACY" in client,
     }
     source_present=_side(client,"client")
+    client_swap=_swap(client)
     host_present=_side(host,"host")
     issues=[]
     if len(set(modes))>1:
         issues.append("more_than_one_mode_logged_in_session")
+    if client_swap["order_violations"]:
+        issues.append("client_original_swap_fifo_marker_order_violation")
+    if client_swap["duplicate_marker_counts"]:
+        issues.append("client_original_swap_present_duplicate_sample_count")
     if enabled=="False" and marker["client_session_armed"]:
         issues.append("config_false_but_arm_marker")
     if mode==0 and marker["host_first_v2_accepted"]:
@@ -121,13 +173,20 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
     unpaired_client=cpaths.get("CLIENT",{}).get(
         "enter_without_observed_return",[])
     unpaired_host=any(v["enter_without_observed_return"] for v in hpaths.values())
+    have_swap=bool(client_swap["enter"])
     if mode is None:
         divergence="draw_mode_not_logged"
     elif not marker["host_offer_accepted"] or not marker["client_session_armed"]:
         divergence="session_markers_incomplete"
     elif mode==0 and marker["host_first_v2_accepted"]:
         divergence="mode0_violated_by_v2_accept_marker"
-    elif not cent:
+    elif client_swap["sync_timeout"]:
+        divergence="client_original_swap_sync_timeout_observed"
+    elif client_swap["enter_without_observed_enqueue"]:
+        divergence="client_swap_fifo_enqueue_not_observed_at_sampled_count"
+    elif client_swap["enqueue_without_observed_return"]:
+        divergence="client_swap_return_not_observed_at_sampled_count"
+    elif not cent and not have_swap:
         divergence="client_present_enter_not_observed"
     elif unpaired_client:
         divergence="client_present_return_not_observed_at_sampled_count"
@@ -148,6 +207,7 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "draw_mode_samples":modes,
         "markers":marker,
         "client_present":source_present,
+        "client_original_swap_present":client_swap,
         "host_present":host_present,
         "first_missing_or_divergent_observation":divergence,
         "review_flags":issues,
@@ -164,9 +224,11 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "rendering_fps_or_p99_proven":False,
         "gameplay_freeze_user_report":observed_frozen,
         "sampling_caveat":(
-            "Original Present sampled only at 1/120/600 separately "
-            "per Client and Host path. Absent marker means unknown, "
-            "not no work. Timed durations pair one path/count inside "
-            "ONE log only; cannot establish cross-process causal order."
+            "Client Device/Host Present sampled at 1/120/600; actual "
+            "Client original SwapChain Present at 1/2/3/16/60/120/600. "
+            "Swap ENQUEUED means ORIGINAL source FIFO publication only, "
+            "not Host delivery or displayed pixels. Absent sparse marker "
+            "means unknown, not no work. Durations use one log clock only; "
+            "cannot establish cross-process causal order."
         ),
     }
