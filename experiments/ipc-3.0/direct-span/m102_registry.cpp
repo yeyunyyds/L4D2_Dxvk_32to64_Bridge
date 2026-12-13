@@ -28,7 +28,10 @@ public:
   mutable std::mutex mutex;
   std::unordered_map<uint32_t,Slot> slots;
   uint32_t epoch;
-  bool lost=false, closed=false;
+  bool lost=false, closed=false, resetting=false;
+  // A Reset cannot race final COM Release from an in-flight Pin or from an
+  // ordered Host unregister/replace/deviceLost. No COM callback under mutex.
+  uint64_t pendingDrops=0;
   Counters counts;
   explicit State(uint32_t e):epoch(e){}
 };
@@ -54,14 +57,14 @@ void Pin::release() noexcept {
  auto object=std::move(object_);
  auto s=std::move(state_);
  if(s && object){
-   { std::lock_guard<std::mutex> lock(s->mutex);
-     if(s->counts.outstandingPins){--s->counts.outstandingPins;}
-     if(object->livePins.load(std::memory_order_relaxed))
-       object->livePins.fetch_sub(1,std::memory_order_relaxed);
-     ++s->counts.releases;
-   }
-   // Drop the final COM owner ref OUTSIDE lock, preventing callback reentry.
-   object.reset();
+   // The Pin remains counted as outstanding until the final Host COM Release
+   // callback has actually RETURNED. Otherwise concurrent Reset could
+   // advance the device epoch in the middle of native object destruction.
+   object->livePins.fetch_sub(1,std::memory_order_relaxed);
+   object.reset(); // never invoke the final COM callback with State locked
+   std::lock_guard<std::mutex> lock(s->mutex);
+   --s->counts.outstandingPins;
+   ++s->counts.releases;
  }
 }
 Registry::Registry(uint32_t deviceEpoch,Refs refs,uint32_t maxSlots)
@@ -77,45 +80,65 @@ Status Registry::registerExact(const Token& t,void* p) noexcept {
    std::lock_guard<std::mutex> lock(s->mutex);++s->counts.rejected;
    return Status::InvalidToken;
  }
+ // Constructing the COM owner and AddRef must be OUTSIDE the registry lock.
+ // In particular, an unordered_map allocation failure must not accidentally
+ // destroy a newly AddRef-ed COM object while still holding the mutex.
+ std::shared_ptr<Object> fresh;
+ try { fresh=std::make_shared<Object>(p,refs_); }
+ catch(const std::bad_alloc&) { return Status::OutOfSlots; }
+ Status status=Status::Ok;
  try {
   std::lock_guard<std::mutex> lock(s->mutex);
-  if(s->closed)return Status::Closed;
-  if(s->lost)return Status::DeviceLost;
-  if(t.deviceEpoch!=s->epoch)return Status::WrongEpoch;
-  auto it=s->slots.find(t.slot);
-  if(it!=s->slots.end()){
-    if(it->second.generation==std::numeric_limits<uint32_t>::max())
-      return Status::EpochExhausted;
-    if(t.generation<=it->second.generation)return Status::StaleGeneration;
-  } else if(s->slots.size()>=maxSlots_)return Status::OutOfSlots;
-  // Acquire the registry's COM reference while the Host ordered create still
-  // owns p. No pointer or callback is serialized into M100 shared bytes.
-  auto fresh=std::make_shared<Object>(p,refs_);
-  if(it==s->slots.end()){
-    Slot slot; slot.generation=t.generation;
-    slot.kind=Kind(t.kind);slot.obj=fresh;
-    s->slots.emplace(t.slot,std::move(slot));
-    ++s->counts.liveSlots;
-  } else {
-    auto& slot=it->second;
-    previous=std::move(slot.obj);
-    slot.generation=t.generation;slot.kind=Kind(t.kind);
-    slot.obj=std::move(fresh);
-    if(previous){++s->counts.replacements;
-      if(previous->livePins.load(std::memory_order_relaxed))
-        ++s->counts.retiredWhilePinned;
-    }else ++s->counts.liveSlots;
+  if(s->closed)status=Status::Closed;
+  else if(s->resetting)status=Status::Busy;
+  else if(s->lost)status=Status::DeviceLost;
+  else if(t.deviceEpoch!=s->epoch)status=Status::WrongEpoch;
+  else {
+   auto it=s->slots.find(t.slot);
+   if(it!=s->slots.end() &&
+      it->second.generation==std::numeric_limits<uint32_t>::max())
+     status=Status::EpochExhausted;
+   else if(it!=s->slots.end() && t.generation<=it->second.generation)
+     status=Status::StaleGeneration;
+   else if(it==s->slots.end() && s->slots.size()>=maxSlots_)
+     status=Status::OutOfSlots;
+   else if(it==s->slots.end()){
+     Slot slot;slot.generation=t.generation;slot.kind=Kind(t.kind);
+     slot.obj=std::move(fresh);
+     s->slots.emplace(t.slot,std::move(slot));
+     ++s->counts.liveSlots;
+   } else {
+     auto& slot=it->second;
+     previous=std::move(slot.obj);
+     slot.generation=t.generation;slot.kind=Kind(t.kind);
+     slot.obj=std::move(fresh);
+     if(previous){
+       ++s->counts.replacements;
+       if(previous->livePins.load(std::memory_order_relaxed))
+         ++s->counts.retiredWhilePinned;
+       ++s->pendingDrops;
+     }else ++s->counts.liveSlots;
+   }
+   if(status==Status::Ok){
+     ++s->counts.registrations;++s->counts.allocations;
+   }
   }
-  ++s->counts.registrations;++s->counts.allocations;
- }catch(const std::bad_alloc&) {return Status::OutOfSlots;}
- previous.reset(); // never call COM Release under registry mutex
- return Status::Ok;
+ }catch(const std::bad_alloc&) { status=Status::OutOfSlots; }
+ // Both old and unused new COM owners leave only AFTER mutex destruction.
+ const bool replaced=bool(previous);
+ previous.reset();
+ if(replaced){
+   std::lock_guard<std::mutex> lock(s->mutex);
+   --s->pendingDrops;
+ }
+ return status;
 }
 Status Registry::unregisterExact(const Token& t) noexcept {
  auto s=state_;std::shared_ptr<Object> old;
  {
   std::lock_guard<std::mutex> lock(s->mutex);
   if(s->closed)return Status::Closed;
+  if(s->resetting)return Status::Busy;
   if(s->lost)return Status::DeviceLost;
   if(!tokenShape(t))return Status::InvalidToken;
   if(t.deviceEpoch!=s->epoch)return Status::WrongEpoch;
@@ -129,8 +152,10 @@ Status Registry::unregisterExact(const Token& t) noexcept {
   if(old->livePins.load(std::memory_order_relaxed))
     ++s->counts.retiredWhilePinned;
   --s->counts.liveSlots;++s->counts.unregisters;
+  ++s->pendingDrops;
  }
  old.reset();
+ {std::lock_guard<std::mutex> lock(s->mutex);--s->pendingDrops;}
  return Status::Ok;
 }
 Status Registry::acquire(const Token& t,Pin& out) noexcept {
@@ -141,6 +166,7 @@ Status Registry::acquire(const Token& t,Pin& out) noexcept {
  ++s->counts.resolves;
  auto fail=[&](Status status) {++s->counts.resolveFailures;return status;};
  if(s->closed)return fail(Status::Closed);
+ if(s->resetting)return fail(Status::Busy);
  if(s->lost)return fail(Status::DeviceLost);
  if(!tokenShape(t))return fail(Status::InvalidToken);
  if(t.deviceEpoch!=s->epoch)return fail(Status::WrongEpoch);
@@ -163,12 +189,22 @@ Status Registry::reset(uint32_t nextEpoch) noexcept {
   std::lock_guard<std::mutex> lock(s->mutex);
   ++s->counts.resetAttempts;
   if(s->closed)return Status::Closed;
+  if(s->resetting)return Status::Busy;
   if(nextEpoch==0 || nextEpoch<=s->epoch)return Status::EpochExhausted;
-  if(s->counts.outstandingPins){++s->counts.resetBusy;return Status::Busy;}
+  if(s->counts.outstandingPins || s->pendingDrops){
+    ++s->counts.resetBusy;return Status::Busy;
+  }
+  s->resetting=true; // block concurrent create/acquire until all COM releases return
   prior.swap(s->slots);s->counts.liveSlots=0;
+ }
+ prior.clear(); // no COM Release callback is invoked while State locked
+ {
+  std::lock_guard<std::mutex> lock(s->mutex);
+  s->resetting=false;
+  if(s->closed)return Status::Closed; // concurrent shutdown wins
+  if(s->lost)return Status::DeviceLost; // concurrent deviceLost wins
   s->epoch=nextEpoch;s->lost=false;
  }
- prior.clear(); // release COM owners after dropping lock
  return Status::Ok;
 }
 void Registry::deviceLost() noexcept {
@@ -176,16 +212,20 @@ void Registry::deviceLost() noexcept {
  {
   std::lock_guard<std::mutex> lock(s->mutex);
   s->lost=true;prior.swap(s->slots);s->counts.liveSlots=0;
+  ++s->pendingDrops;
  }
  prior.clear();
+ {std::lock_guard<std::mutex> lock(s->mutex);--s->pendingDrops;}
 }
 void Registry::shutdown() noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  {
   std::lock_guard<std::mutex> lock(s->mutex);
   s->closed=true;prior.swap(s->slots);s->counts.liveSlots=0;
+  ++s->pendingDrops;
  }
- prior.clear(); // pins may outlive Registry object; State is shared
+ prior.clear();
+ {std::lock_guard<std::mutex> lock(s->mutex);--s->pendingDrops;}
 }
 Counters Registry::counters() const noexcept {
  std::lock_guard<std::mutex> lock(state_->mutex);return state_->counts;
