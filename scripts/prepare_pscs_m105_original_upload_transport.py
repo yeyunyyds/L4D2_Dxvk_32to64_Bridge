@@ -145,6 +145,11 @@ def main():
     return m_current && m_readExternal &&
        static_cast<uint16_t>(m_header.command)==0xfffe;
   }
+  // Read-only CURRENT original FIFO head discriminator for source-locked
+  // x86/x64 validation; no new peek, cursor advancement, lease or queue.
+  uint16_t m105CurrentOriginalOpcode() const {
+    return m_current?static_cast<uint16_t>(m_header.command):0xffffu;
+  }
   uint64_t m105ReaderQueueSequence() const {
     return m105Ready()?uint64_t(m_sequence):UINT64_MAX;
   }
