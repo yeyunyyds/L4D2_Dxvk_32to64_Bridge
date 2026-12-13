@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
-          ref: c56e57136a08075a5aae5491f611bebc9f1e3f0c
+          ref: 4300615cd45a239c6d266c0ccb1953c7a28282d0
           path: m105
       - uses: ilammy/msvc-dev-cmd@v1
         with:
