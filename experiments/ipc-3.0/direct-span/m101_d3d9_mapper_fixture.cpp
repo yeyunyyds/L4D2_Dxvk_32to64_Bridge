@@ -73,10 +73,8 @@ static std::array<Call,6> six(const float* vs,const float* ps) {
 static bool fullyEligible(const std::array<Call,6>& c,
                           const TrustedIdentity& d,
                           const ResourceAuthority& a) {
-  Prepared tmp{};
-  for(const auto& x:c)
-    if(prepare(x,d,a,tmp)!=Result::FastEligible)return false;
-  return true;
+  return preflightBatch(c.data(),uint32_t(c.size()),d,a)==
+         Result::FastEligible;
 }
 static uint32_t publishOne(const std::array<Call,6>& calls,
                            const TrustedIdentity& trust,
@@ -88,13 +86,9 @@ static uint32_t publishOne(const std::array<Call,6>& calls,
   g.mappedBytes=shared.data();
   Writer writer{};
   ck(writer.begin(g),"begin same old original shared region");
-  for(uint32_t i=0;i<6;++i) {
-    Prepared r{};
-    ck(prepare(calls[i],trust,authority,r)==Result::FastEligible,
-       "original source resource identity changed under lock");
-    ck(appendOriginalUid(writer,uidStart+i,r),
-       "append original s_cmdUID assigned by legacy source");
-  }
+  ck(appendBatchAuthorized(writer,calls.data(),uint32_t(calls.size()),
+                           trust,authority,uidStart),
+     "single-record-at-time mapping into original M101/PSCS writer");
   uint32_t bytes=0;ck(writer.seal(&bytes) && bytes==304,"M100 304 length");
   ck(writer.publish([](const Grant&,uint32_t committed){
     return committed==304;},bytes),"one original ordered publish");
@@ -172,7 +166,20 @@ int main(int argc,char** argv) {
     reg.retired=true;ck(!fullyEligible(calls,trust,authority),
                         "retired resource cannot publish");
     reg.retired=false;
-
+    // A resource retired AFTER preflight but BEFORE original reserve/append
+    // must not silently acquire a made-up token generation.
+    ck(fullyEligible(calls,trust,authority),"preflight initially valid");
+    auto probeGrant=g;probeGrant.blockSequence=43;probeGrant.leaseId=9870;
+    std::array<uint8_t,4096> failedSpan{};
+    probeGrant.mappedBytes=failedSpan.data();
+    Writer failed{};
+    ck(failed.begin(probeGrant),"pre-publish failure test begin");
+    reg.retired=true;
+    ck(!appendBatchAuthorized(failed,calls.data(),6,trust,authority,506) &&
+       failed.recordCount()==0,"identity retired after preflight");
+    ck(failed.cancel([](const Grant&){return true;}),
+       "original credit refund only BEFORE publish");
+    reg.retired=false;
     // Source sequence zero must NOT be replaced with artificial priming UID
     // or an added offset. It is allowed ONLY under M's opt-in macro.
     auto first=g;first.firstSequence=0;first.blockSequence=0;first.leaseId=9871;
