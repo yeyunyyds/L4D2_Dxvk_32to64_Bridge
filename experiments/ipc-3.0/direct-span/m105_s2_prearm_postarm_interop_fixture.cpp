@@ -235,6 +235,40 @@ int main() {
     ck(!I::maySubmitActualMup1(pre,post,0x8805,true,true),
       "declined Host must never satisfy typed MUP1 gate");
   }
+  // An already consumed original Bridge_Response with WRONG UID is
+  // not a pending reply that may be retried: PR82 must be poisoned.
+  {
+    B::OriginalAckGate pre{};Gate post{};Source source{};Cursor cursor{};
+    auto o=offer();auto a=accept(o);auto p=proof(o);
+    uint32_t arms=0;
+    ck(start(pre,o),"foreign old UID before source arm");
+    ck(!I::completeOriginalAckAndArmOnce(pre,post,o,a,
+           o.originalCommandUid+1,true,p,cursor.callback(),
+           21,0,true,true,
+           [&](const ldb_m101_callsite::TrustedIdentity&,bool){
+             ++arms;return true;
+           },&actualRuntimePoison) &&
+       pre.phase()==B::Phase::Poisoned && arms==0 &&
+       !I::maySubmitActualMup1(pre,post,0x8805,true,true),
+       "wrong CONSUMED old original Reply UID must poison, no second attempt");
+  }
+  // Original reply already consumed, but M cannot prove the original
+  // source Writer mutex or original queue drained. Poison rather than
+  // leaving a potentially reusable accepted Reply in WaitingOriginalReply.
+  {
+    B::OriginalAckGate pre{};Gate post{};Source source{};Cursor cursor{};
+    auto o=offer();auto a=accept(o);auto p=proof(o);
+    uint32_t arms=0;
+    ck(start(pre,o),"missing Source old lock setup");
+    ck(!I::completeOriginalAckAndArmOnce(pre,post,o,a,
+           o.originalCommandUid,true,p,cursor.callback(),
+           21,0,false,true,
+           [&](const ldb_m101_callsite::TrustedIdentity&,bool){
+             ++arms;return true;
+           },&actualRuntimePoison) &&
+       pre.phase()==B::Phase::Poisoned && arms==0,
+       "consumed old ACK with no source Writer lock must be terminal");
+  }
   // A mismatched source/Host frontier at original Writer mutex cannot be
   // 'corrected' from offerUID+1 or offer ordinal+1. PR #82 faults first.
   {
