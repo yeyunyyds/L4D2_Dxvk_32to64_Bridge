@@ -158,9 +158,9 @@ void __cdecl release(void* context,IUnknown* ref) {
 bool __cdecl originalUidAuthority(void* context,uint64_t ordinal,uint32_t uid) {
   auto& state=*static_cast<RegistryState*>(context);
   ++state.checkedUids;
-  const bool ok=s.ab ?
-        (ordinal>=s.abSeq && ordinal<s.abSeq+6 &&
-         uid==s.abUid+uint32_t(ordinal-s.abSeq)) :
+  const bool ok=state.ab ?
+        (ordinal>=state.abSeq && ordinal<state.abSeq+6 &&
+         uid==state.abUid+uint32_t(ordinal-state.abSeq)) :
         (ordinal>=1000 && ordinal<1006 &&
          uid==500u+uint32_t(ordinal-1000));
   if(!ok)++state.rejectedUids;
