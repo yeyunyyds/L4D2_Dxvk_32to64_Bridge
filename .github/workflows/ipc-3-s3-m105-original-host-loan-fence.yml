@@ -1,0 +1,113 @@
+name: IPC3 S3 M105 true original Host loan/reset strict COM fence
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence_fixture.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.*'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - '.github/workflows/ipc-3-s3-m105-original-host-loan-fence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d
+          path: m
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Source locked ORIGINAL M Host loan API, epoch and real S3 C++
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C m rev-parse HEAD) -ne "3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d") {throw "M source changed"}
+          $prefix="experiments/ipc-3.0/direct-span/"
+          $lock=@{
+            "m105_original_bridge_client_methods.inl"="0844eb1726d5e1fe63fbdeb9afa4455bcd4dd82a"
+            "m105_original_s3_device_binding.h"="e3b74b381f645b806a7f0229e428d53186bab323"
+            "m105_original_host_session_bundle.h"="1ca33f844adf353ab9c922536eca75fc49538da7"
+            "m105_integration_seam.h"="9ba7a3bfeb250bb41ff19029e310351bd47e0aad"
+            "m105_original_create_device_host.h"="3330ed4f82e4736f2badeee70d244dcef4dfcdf8"
+            "m105_original_reset_drain_protocol.h"="9c24f272a49d5a235f6bcbb24f74cf8559320713"
+          }
+          foreach ($item in $lock.GetEnumerator()) {
+            $f=$prefix+$item.Key
+            $got=(git -C m hash-object $f).Trim()
+            if ($got -ne $item.Value) {throw "M original Host source drift $f expected $($item.Value) got $got"}
+          }
+          $original="m/$prefix"
+          $s3="s3/$prefix"
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "$original/m100_*.h" stage/
+          Copy-Item "$original/m105_integration_seam.h" stage/
+          Copy-Item "$s3/m102_*.h" stage/
+          Copy-Item "$s3/m102_registry.cpp" stage/
+          Copy-Item "$s3/m102_m105_original_host_loan_fence_fixture.cpp" stage/
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I stage stage/m102_registry.cpp stage/m102_m105_original_host_loan_fence_fixture.cpp /Fe:s3_original_loan_fence.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_original_loan_fence.exe | Tee-Object -FilePath s3_original_loan_fence.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_original_loan_fence.log -Pattern "M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS" -Quiet)) {throw "Fence evidence missing"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ORIGINAL-HOST-LOAN-FENCE-WIN64
+          if-no-files-found: error
+          path: |
+            s3_original_loan_fence.exe
+            s3_original_loan_fence.log
+            stage/m102_m105_original_host_loan_fence.h
+            stage/m102_m105_original_host_loan_fence_fixture.cpp
+  linux-gcc-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d
+          path: m
+      - name: Source locked ORIGINAL M Host loan API, epoch and real S3 C++
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C m rev-parse HEAD)" = "3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d"
+          prefix=experiments/ipc-3.0/direct-span
+          for lock in \
+            "m105_original_bridge_client_methods.inl 0844eb1726d5e1fe63fbdeb9afa4455bcd4dd82a" \
+            "m105_original_s3_device_binding.h e3b74b381f645b806a7f0229e428d53186bab323" \
+            "m105_original_host_session_bundle.h 1ca33f844adf353ab9c922536eca75fc49538da7" \
+            "m105_integration_seam.h 9ba7a3bfeb250bb41ff19029e310351bd47e0aad" \
+            "m105_original_create_device_host.h 3330ed4f82e4736f2badeee70d244dcef4dfcdf8" \
+            "m105_original_reset_drain_protocol.h 9c24f272a49d5a235f6bcbb24f74cf8559320713"
+          do
+            read -r file expected <<< "$lock"
+            got=$(git -C m hash-object "$prefix/$file")
+            test "$got" = "$expected" || { echo "M source drift $file"; exit 1; }
+          done
+          original=m/$prefix
+          s3=s3/$prefix
+          mkdir stage
+          cp "$original"/m100_*.h "$original"/m105_integration_seam.h stage/
+          cp "$s3"/m102_*.h "$s3"/m102_registry.cpp "$s3"/m102_m105_original_host_loan_fence_fixture.cpp stage/
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I stage stage/m102_registry.cpp stage/m102_m105_original_host_loan_fence_fixture.cpp -o s3_original_loan_fence
+          ./s3_original_loan_fence | tee s3_original_loan_fence.log
+          grep -q M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS s3_original_loan_fence.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ORIGINAL-HOST-LOAN-FENCE-LINUX-X64
+          if-no-files-found: error
+          path: |
+            s3_original_loan_fence.log
+            stage/m102_m105_original_host_loan_fence.h
+            stage/m102_m105_original_host_loan_fence_fixture.cpp
