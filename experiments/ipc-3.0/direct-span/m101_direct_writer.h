@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // M101 additive client-side direct final-span writer. NOT wired to game runtime.
 // Existing PSCS allocator MUST grant the span, credit, epoch and ordered UID range.
+// M105 opt-in: original StreamWriter's initial queue block is index 0.
 #pragma once
 #include "m100_contract.h"
 #include <cstdint>
@@ -26,8 +27,15 @@ class Writer {
   // must NOT allocate credit, reorder UIDs or publish into a second queue.
   bool begin(const Grant& g) {
     reset();
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+    constexpr bool AllowOriginalZeroSequence=true;
+#else
+    constexpr bool AllowOriginalZeroSequence=false;
+#endif
     if (!g.mappedBytes || g.capacity<sizeof(BlockHeader)+sizeof(RecordHeader) ||
-        g.capacity>MaxBlockBytes || g.deviceEpoch==0 || g.leaseId==0 || g.blockSequence==0 ||
+        g.capacity>MaxBlockBytes || g.deviceEpoch==0 || g.leaseId==0 ||
+        (g.blockSequence==0 && !AllowOriginalZeroSequence) ||
+        g.blockSequence==UINT64_MAX ||
         g.capabilities!=SupportedCapabilities || g.firstSequence==UINT64_MAX) return reject();
     grant_=g; live_=true; return true;
   }
