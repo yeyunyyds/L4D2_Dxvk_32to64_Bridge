@@ -50,11 +50,11 @@ jobs:
           assert path,"Windows C++ compiler unavailable"
           setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
           build=pathlib.Path("s4_candidate_build.cmd")
-          build.write_text('call "'+str(setup)+'"\\n'
-             'if errorlevel 1 exit /b 1\\n'
-             'cl /nologo /std:c++17 /EHsc /W4 /WX /I experiments\\ipc-3.0\\s4-candidate tests\\ipc-3.0\\direct-span\\s4_m105_backend_reset_only_candidate_green.cpp /Fe:s4_backend_only.exe\\n'
-             'if errorlevel 1 exit /b 1\\n'
-             's4_backend_only.exe\\n',encoding="ascii")
+          build.write_text('call "'+str(setup)+'"\n'
+             'if errorlevel 1 exit /b 1\n'
+             'cl /nologo /std:c++17 /EHsc /W4 /WX /I experiments\\ipc-3.0\\s4-candidate tests\\ipc-3.0\\direct-span\\s4_m105_backend_reset_only_candidate_green.cpp /Fe:s4_backend_only.exe\n'
+             'if errorlevel 1 exit /b 1\n'
+             's4_backend_only.exe\n',encoding="ascii")
           subprocess.run(["cmd","/c",str(build)],check=True)
       - name: Compile and execute real original writer window repro (Linux)
         if: runner.os == 'Linux'
