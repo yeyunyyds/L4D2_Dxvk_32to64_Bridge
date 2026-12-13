@@ -74,3 +74,18 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 新 `m105_s2_original_client_activation_fixture.cpp` 是**同一份 M Source Receipts/64B Wire** 的负例矩阵：未 arm 不可见、完整三端能力和 Host same DXVK、旧回复确实消费、原锁/cursor、UID gap 与 Present ordinal0、真实64B编码/解码、延迟确认、错误 HRESULT 无虚构 Token、重复 UID/Reply、原 source retire 立即 fence、错 UID/Kind/SourceId/ordinal、旧 epoch 回复、回绕/多设备、超时 Pending、S3 Pin/Host Ledger/原 reply loan 未排空的 Reset/退出阻断。Native CI 运行 Windows x86/x64 和 Linux GCC，输出 `M105_S2_ORIGINAL_CLIENT_ACTIVATION_PASS`；不生成游戏 DLL。
 
 **未通过生产实机的独立剩余工作**：M 在原 CreateDevice 实际原 session handshake 的 UID-correlated old reply 与设备、同一个 official DXVK2.6.1 COM module、真实 S3 ledger、Source arm、首帧真实 Draw/Set、原旧帧/reset/退出及 P99，均由 M 负责。S2 交付的门禁不替代这些步骤。无 M106 / 玩家测试要求，旧正式版不变。
+
+## S2 PR #82 → PR #81 互操作：只有一处 M Source arm、不可把两个“ready”相加当认证
+
+中枢 03:21Z 下同一 S2 还有独立 [PR #82](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/82)，用原 `OriginalOffer(56B)`、`OriginalAccept(80B)` 和 `OriginalAckGate` 做 Host 原 CreateDevice UID/Challenge 认证；本 [PR #81](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/81) 则从认证后 Client `Runtime::arm`、原 64B 资源 Create/Retire Reply 到 Reset/Stop。**两者不可各自独立判定“现在可 Draw”**：#82 的 `sourceMaySubmitM100` 表示 `ReadyToArm`，不表示 M 现有 Runtime 已真正 arm 或已成功收到 Client token Ack。
+
+新增可包含的 `m105_s2_mup1_prearm_postarm_interop.h` 是**无独立 session 状态、无第二队列的组合门禁**：
+- `completeOriginalAckAndArmOnce` 必须在等待成功且**已实际消费的同一条旧 `Bridge_Response`** 上连续调用 #82 `onOriginalReply` → 原锁下 `commitOriginalSourceFrontier` → #81 `armAfterOriginalHostConfirmation`，最终由 #81 callback **只调用一次** M 现有 `Runtime::arm`。不会另建 Runtime 或自动产生 UID。
+- 同一个 `OriginalAccept` 同时用于 #82 的 Challenge/UID/HostKey 认证和 #81 的 `HostConfirmedBarrier` 核对。**为何必须同一个对象**：#82 `OriginalAckGate` 私有记录 HostKey，但没有对外导出 Host ID；如果把已经 ready 的 #82 Gate 和**另一个自行传入的 Accept/HostProof**在之后拼接，即使 source sessionNonce 相同也可能指向另一 Host COM Device。本 S2 入口在一条调用内绑定原旧回复与 HostDeviceID，明确拒绝同 Offer+Challenge、不同 Host Device ID。
+- `maySubmitActualMup1` 每次原 Draw/Set 都要求 **#82 前 arm 状态 + #81 真 Client 已 arm + M 原 Runtime ready + 同一个 Host Session alive + 原 source device 准确**；#82 单独 `ReadyToArm`、#81 callback 失败、Host 断开、另一个 Device、Reset 关闭后绝不判为可发。M 需要把此单一谓词接到自己现有 `originalIndexedDraw` 和后续 Setter 的原路由决策，任何一方不能绕过。
+- `shouldUseUnextendedLegacy` 只在 #82 明确 `Unarmed/HostDeclined` 且 #81 尚未 arm、M 证明没有任一 MUP1 已发布/不确定发号/共享块的情况下放行原 Native fallback。缺失 ACK/等待 ACK、已发布、结果不确定或 host-key 漂移全部禁止重放。
+- M 当前 `OriginalAccept` 依然缺 Host 独立 NEXT UID/ordinal 字段，因此该组合入口**必须额外拿到旧原队列中的独立认证 Host Next**；先调用原 source `OriginalCursor`，并在实际 `Runtime::arm` 前再查询一次。该数值绝不能从原 Offer `UID+1`、`ordinal+1` 或 `UID==ordinal` 推算。
+- 原回复在多个阶段读出、Host 与 Source 回调可能阻塞，M 仍必须单独保证 **旧真实 DeviceBridge Writer mutex、原 FIFO 和旧 reply ownership** 不死锁、不持锁等待 Host。这里的同步组合代表原 reply **已经消费**后由 M 进入最后的持锁短临界区，**不允许在持锁期间阻塞等待原 Host ACK**。
+- 新 Win x86/x64 + Linux CI 通过 `git show` 导入 #82 的真实 `m105_client_original_ack_barrier.h` Git blob `c0ee27acd3a03303a67521e7457a97c710c8811f`，不替换 #82 源码、不偷改另一工作分支。原 Host Offer/Accept 正是 M 的 `m105_original_create_device_protocol.h`，编译与运行完整 PR #82→#81 调用，不只引用两边测试结果。CI 中 Host 真正收到旧 UID 的认证布尔仍明确**模拟**，不证明真实 game CreateDevice。
+- 新互操作 fixture 覆盖：未确认旧 Reply 禁止 MUP1/Native 重放、单次实 M Runtime arm callback、pre-arm ready 但 callback 失败不能 Draw、HostDevice swap 同合法 Challenge 拒绝、原 Writer NEXT UID 漂移拒绝、S_FALSE 只有完全未发布时才可 legacy、Host 独立 Next 不符拒绝。仍不修改 M 原游戏 Client/Host CreateDevice 入口、v1.3.8/M90/M99/M100。
+
