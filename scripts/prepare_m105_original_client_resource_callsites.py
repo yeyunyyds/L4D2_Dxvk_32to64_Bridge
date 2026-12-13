@@ -74,7 +74,7 @@ def main():
     "\n"+GUARD+f"\n    m105OriginalSourceId=uint32_t({obj}->getId());\n#endif")
   section=once(section,"      currentUID = c.get_uid();",
      "      currentUID = c.get_uid();\n"+GUARD+
-     "\n      m105OriginalOrdinal=uint64_t(c.get_counter()-1);\n#endif")
+     "\n      m105OriginalOrdinal=uint64_t(c.get_counter());\n#endif")
   # Only the armed M105 stream serializes 32 bytes of ORIGINAL
   # Command UID/ordinal evidence after the existing CREATE arguments.
   # The regular unarmed LDB Create remains byte-for-byte identical.
@@ -171,7 +171,7 @@ def main():
     '  uint64_t m105Ordinal=0;\n'
     '  {\n'
     f'    ClientMessage c{{ {command}, getId() }};\n'
-    '    m105Uid=c.get_uid();m105Ordinal=uint64_t(c.get_counter()-1);\n'
+    '    m105Uid=c.get_uid();m105Ordinal=uint64_t(c.get_counter());\n'
     '    if(ldb_m105_client_lifecycle::ready()) {\n'
     '      ldb_m105_control::Hint m105Hint{};\n'
     '      (void)ldb_m105_client_lifecycle::makeOriginalControlHint(\n'
