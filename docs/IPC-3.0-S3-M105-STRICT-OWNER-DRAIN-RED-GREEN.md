@@ -52,3 +52,13 @@ The original live M Host experimental link failure `LNK2019 IID_IDirect3DTexture
 ## M action / remaining gates
 
 M #76 remains the only owner of production `server/meson.build`, original x86/Host Session CreateDevice negotiation, original UID/ordinal/reply authentication, full DXVK261 Public V2, GPU lifetime, original commands/exit and game performance. **Import S3 verified registry with `resetAfterRetirement` + the one-line owner callsite change**, ensure the Host build has one D3D9 IID definition source, then rebuild actual original Native+C53 x86/x64 and official DXVK261 module/pixel/Reset test with the resulting source hash. The proposed owner API is *not* an opt-in performance improvement: strict safety is the only claim. Keep experimental default OFF, no M106/game package authorization, no extra player tests.
+
+## Subsequent strict-Reset concurrency gate (both platforms genuinely GREEN)
+
+Added deterministic native test `testStrictRetiredOnlyConcurrent` in `m102_verified_session_teardown_fixture.cpp` (source commit **77782903d9b73f38fb9ae6a0b6eaa89faf893f06**). Actual [Windows MSVC x64 + Linux GCC CI #49064373935 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064373935), artifacts **16654759578** (Windows import module/EXE/results) and **16654749698** (Linux log). Both native runners printed this exact receipt:
+
+`M102_VERIFIED_STRICT_RETIRED_ONLY_RESET_PASS live_slot_refusal=1 pending_com_refusal=1 in_flight_create_refusal=1 normal_reset_unchanged=1`
+
+`M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS`
+
+Detailed gate: a synthetic COM verifier is intentionally blocked with Create in progress while strict Reset must report Busy; after Create finishes but before Host Retire, liveSlots==1 and zero Pins still must report Busy; during Retire's native COM Release callback, liveSlots has reached zero but pendingDrops remains in flight and strict Reset must **still** report Busy; only after callback returns may strict Reset succeed. A separate original **ordinary renderer Reset** from an unpinned still-live COM resource must continue to succeed exactly as before, showing no unintended regression in S1 device Reset semantics. This is S3 native API concurrency proof, not a real driver callback trace, GPU fence or original game session.
