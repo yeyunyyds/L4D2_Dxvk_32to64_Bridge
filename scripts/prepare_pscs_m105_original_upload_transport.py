@@ -61,9 +61,12 @@ def main():
   bool m105NoOutstandingOriginalLoans() const {
     if(m_writer || m_header.ready.load(std::memory_order_acquire)!=1)
       return false;
+    // Reader-local references stay owned until original finishRead().
+    // A shared Lease state alone is NOT sufficient proof of returned
+    // original credit: an active m_refs pin can outlive its descriptor.
     for(uint32_t i=0;i<Slots;++i) {
       const auto state=m_leases[i].state.load(std::memory_order_acquire);
-      if(state!=0 && state!=3)return false;
+      if(m_refs[i] || (state!=0 && state!=3))return false;
     }
     return true;
   }
@@ -188,9 +191,23 @@ def main():
   // A true result certifies only the current shared UploadPool snapshot,
   // not remote Client publication stop or S3 COM callback quiescence.
   bool m105AllOriginalLoansReturnedAtResetHead() const {
-    return !m_writerSide && m_current &&
-       static_cast<uint16_t>(m_header.command)==0xfffcu &&
-       !m_readExternal && m_pool.m105NoOutstandingOriginalLoans();
+    if(m_writerSide || !m_current || m_readExternal ||
+       !m_pins.empty() ||
+       static_cast<uint16_t>(m_header.command)!=0xfffcu ||
+       !m_pool.m105NoOutstandingOriginalLoans())
+      return false;
+    // Reading a reset offer from the original FIFO does not alone
+    // prove the Host consumed the LAST old-epoch record. The current
+    // block must have no future published packet and this must be its
+    // final parsed record. All values are read only from the original
+    // Host reader thread holding this same queue head.
+    const auto published=m_channel.shared().producer.published.load(
+        std::memory_order_acquire);
+    if(uint64_t(published)!=uint64_t(m_sequence)+1u)
+      return false;
+    const auto& block=m_channel.block(m_sequence);
+    return uint64_t(m_recordsRead)+1u==uint64_t(block.records) &&
+           m_readCursor==m_readBytes;
   }
   void m105FinishOriginal() {
     if(!m105Ready())throw std::runtime_error("M105 original queue head");
