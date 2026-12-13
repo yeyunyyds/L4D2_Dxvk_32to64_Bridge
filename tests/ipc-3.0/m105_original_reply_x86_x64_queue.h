@@ -260,6 +260,21 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(resetStatus==S_FALSE &&
        M105Device::m105OriginalResetWriterSealedForDevice(42u),
        "Host cannot fake S3 Reset ACK, x86 publication remains stopped");
+    // An ordinary C53 PSCS native Draw/State command bypasses Command
+    // construction. It MUST also refuse while this original Writer is
+    // sealed, without allocating another original UID after 0xfffc.
+    const uint32_t nativeUidBefore=
+        uint32_t(M105Device::Command::get_uid());
+    uint32_t deniedNativeUid=UINT32_MAX;
+    m105Check(M105Device::submitNativeScalar(
+       Commands::IDirect3DDevice9Ex_SetRenderState,42u,
+       std::array<uint32_t,2>{{13,14}},deniedNativeUid)
+          ==bridge_util::Result::Failure &&
+       uint32_t(M105Device::Command::get_uid())==nativeUidBefore &&
+       M105Device::m105OriginalResetWriterSealedForDevice(42u),
+       "native PSCS shortcut cannot publish after actual Reset Writer seal");
+    std::printf("M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS"
+      " original_uid_unchanged=1 c53_native_shortcode_closed=1\n");
     std::printf("M105_ORIGINAL_RESET_HEAD_CLIENT32_FAILCLOSED_PASS"
       " real_writer_mutex=1 original_uid=%u ordinal=%llu"
       " host_s_false=1 writer_sealed=1 game_reset=0\n",
