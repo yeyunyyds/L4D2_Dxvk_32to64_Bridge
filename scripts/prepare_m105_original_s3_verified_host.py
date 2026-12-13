@@ -21,10 +21,10 @@ S3_SOURCE_COMMIT="a5a442ca826a2bd6280bdc02d6fee4597cdc6850"
 LOCK={
   "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
   "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
-  "m102_verified_device.h":"53cdd0b4aa50f525fbd14db0700412fb4b5e9cf8",
+  "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
   "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
-  "m102_m105_verified_adapter.h":"cd00604e0355df61d7303cfc3204856844a0a344",
-  "m105_original_s3_device_binding.h":"893d9b0cbe64c785ef3a59dd1e635e82a9e1435b",
+  "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
+  "m105_original_s3_device_binding.h":"e1256e5b989823d93ca780b53686f8fc03d8c22f",
 }
 GUARD="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 def sha(v):return hashlib.sha256(v).hexdigest()
