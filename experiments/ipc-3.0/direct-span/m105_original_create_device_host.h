@@ -28,7 +28,8 @@ inline bool originalHostComModule(IDirect3DDevice9* p,
                                  HMODULE& owner) noexcept {
   owner=nullptr;
   if(!p)return false;
-  const void* const* const vtable=\n      *reinterpret_cast<const void* const* const*>(p);
+  const void* const* const vtable=
+      *reinterpret_cast<const void* const* const*>(p);
   if(!vtable || !vtable[0])return false;
   const DWORD flags=GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
