@@ -27,10 +27,10 @@ HEADERS = ("m105_p0_present_surface_probe.h",
 PRESENT = (
     ("pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags)",
      "SWAPCHAIN",
-     "ldb_m105_p0_owner_present::swapchainOnOriginalReader<DeviceBridge>(pSwapChain,hwnd)"),
+     "ldb_m105_p0_owner_present::swapchainOnBackend(m105PresentClaim,pSwapChain,hwnd)"),
     ("pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion)",
      "DEVICE",
-     "ldb_m105_p0_owner_present::deviceOnOriginalReader<DeviceBridge>(pD3DDevice,hwnd)")
+     "ldb_m105_p0_owner_present::deviceOnBackend(m105PresentClaim,pD3DDevice,hwnd)")
 )
 
 def digest(data):
@@ -45,15 +45,35 @@ def patch(host):
                         '#pragma message("S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED")\n'
                         "#endif", 1)
     for original, path, sample in PRESENT:
+        # Keep EXACTLY ONE original l4d2_api_wait::backend call and ONE
+        # unchanged real Device9/SwapChain9::Present call. Only the closure
+        # body gains a sparse, read-only metadata inspection BEFORE Present,
+        # on the existing actual backend execution thread. All original
+        # S3/Session/DeviceKey state is inspected on the FIFO reader BEFORE
+        # the synchronous backend() call, never from that backend thread.
         line = ("        const auto hresult = l4d2_api_wait::backend("
                 "[&]() { return " + original + "; });")
         if host.count(line) != 1:
             raise ValueError("S1 exact original Host " + path
                              + " backend Present source changed")
-        extra = (
+        reader=(
+            GUARD + "\n"
+            "        const auto m105PresentClaim=m105PresentSample?\n"
+            "            ldb_m105_p0_owner_present::captureOnOriginalReader<DeviceBridge>():\n"
+            "            ldb_m105_p0_owner_present::BorrowedOriginalPresentClaim{};\n"
+            "        ldb_m105_p0_surface::Snapshot m105P0OwnerPresent{};\n"
+            "#endif\n")
+        backend=(
+            "        const auto hresult = l4d2_api_wait::backend([&]() {\n"
+            +GUARD+"\n"
+            "          if(m105PresentSample)\n"
+            "            m105P0OwnerPresent="+sample+";\n"
+            "#endif\n"
+            "          return "+original+";\n"
+            "        });")
+        trace=(
             GUARD + "\n"
             "        if(m105PresentSample) {\n"
-            "          const auto m105P0OwnerPresent=" + sample + ";\n"
             "          Logger::info(\"S1_M105_GAME_HOST_PRESENT_OWNER path=" + path
             + " count=\"+std::to_string(m105PresentNum)"
             + "+\" authenticated=\"+std::to_string(uint32_t("
@@ -65,11 +85,16 @@ def patch(host):
             + "+\" hwnd_alive=\"+std::to_string(uint32_t("
             "m105P0OwnerPresent.presentWindowAlive))"
             + "+\" window_client_area=\"+std::to_string(uint32_t("
-            "m105P0OwnerPresent.presentWindowHasClientArea)));\n"
+            "m105P0OwnerPresent.presentWindowHasClientArea))"
+            "+\" session_tag=\"+std::to_string(m105P0OwnerPresent.sessionTag)"
+            "+\" stream=\"+std::to_string(m105P0OwnerPresent.streamId)"
+            "+\" epoch=\"+std::to_string(m105P0OwnerPresent.deviceEpoch)"
+            "+\" swapchain_tag=\"+std::to_string(m105P0OwnerPresent.swapchainTag)"
+            "+\" window_tag=\"+std::to_string(m105P0OwnerPresent.windowTag)"
+            "+\" phase=BEFORE_PRESENT_ON_BACKEND\");\n"
             "        }\n"
-            "#endif\n"
-        )
-        host=host.replace(line,extra+line,1)
+            "#endif")
+        host=host.replace(line,reader+backend+"\n"+trace,1)
     if host.count("S1_M105_GAME_HOST_PRESENT_OWNER path=")!=2:
         raise ValueError("S1 original Host sampled paths not exact")
     return host
@@ -90,10 +115,10 @@ def patch_owner(text):
     one("  uint32_t installedOriginalX86DeviceHandle_=0;\npublic:",
         "  uint32_t installedOriginalX86DeviceHandle_=0;\n"
         "  // S1 read-only original FIFO reader identity; never global Endpoint.\n"
-        "  std::atomic<DWORD> presentingOriginalReaderThread_{0};\npublic:")
+        "  std::atomic<DWORD> presentingOriginalReaderThread_{0};\n  // Borrowed, NOT refcounted; S3 retains the exact original COM Device9.\n  IDirect3DDevice9* originalPresenterExpectedDevice_=nullptr;\npublic:")
     one("    loanFence_=std::move(verifiedLoans);\n    return true;",
         "    loanFence_=std::move(verifiedLoans);\n"
-        "    presentingOriginalReaderThread_.store(GetCurrentThreadId(),\n"
+        "    originalPresenterExpectedDevice_=realHostDevice;\n    presentingOriginalReaderThread_.store(GetCurrentThreadId(),\n"
         "        std::memory_order_release);\n    return true;")
     method="""  // Read-side only: same serialized original Host FIFO reader owns
   // the original CreateDevice, V2 head, Reset and this sampled Present.
@@ -114,14 +139,41 @@ def patch_owner(text):
        !s3_->isFor(installedKey_,actualPresentDevice))return nullptr;
     return actualPresentDevice; // borrowed only within THIS reader callback
   }
+  // Diagnostic-only identity, read on the SAME original FIFO Reader
+  // after S3 checked this very IDirect3DDevice9 and current Host DeviceKey.
+  bool sampledOriginalPresentKeyOnReader(
+      IDirect3DDevice9* actualPresentDevice,
+      ldb_m105::DeviceKey& out) const noexcept {
+    out={};
+    if(!sampledOriginalPresentDeviceOnReader(actualPresentDevice))
+      return false;
+    out=installedKey_;
+    return true;
+  }
+  // Split-phase provenance: read Owner/DeviceKey on original FIFO Reader,
+  // but execute all D3D9 COM getters INSIDE the already-existing backend
+  // callback. The original reader waits synchronously, so Reset/detach
+  // cannot retire this S3-owned borrowed COM device until it completes.
+  bool sampledOriginalPresenterClaimOnReader(
+      IDirect3DDevice9*& expected,
+      ldb_m105::DeviceKey& key) const noexcept {
+    expected=nullptr;key={};
+    if(!originalPresenterOnQueueReaderThread() || !installed() ||
+       loanFence_->closed() ||
+       !s3_->isFor(installedKey_,originalPresenterExpectedDevice_))
+      return false;
+    expected=originalPresenterExpectedDevice_;
+    key=installedKey_;
+    return true;
+  }
 """
     one("  // Called from the actual original Host64 DeviceBridge queue loop, AFTER\n",
         method+"  // Called from the actual original Host64 DeviceBridge queue loop, AFTER\n")
     one("    installedOriginalX86DeviceHandle_=0;return true;",
         "    installedOriginalX86DeviceHandle_=0;\n"
-        "    presentingOriginalReaderThread_.store(0,std::memory_order_release);\n"
+        "    originalPresenterExpectedDevice_=nullptr;\n    presentingOriginalReaderThread_.store(0,std::memory_order_release);\n"
         "    return true;")
-    if text.count("originalPresenterOnQueueReaderThread()")!=2:
+    if text.count("originalPresenterOnQueueReaderThread()")!=3:
         raise ValueError("S1 reader gate duplicated or disabled")
     return text
 
@@ -161,6 +213,8 @@ def main():
        "requires_m105_original_queue_hook":True,
        "requires_explicit_compile_flag":FLAG,
        "backend_present_changed":False,
+       "same_backend_dispatch_count":True,
+       "d3d9_getters_only_inside_existing_backend":True,
        "new_ipc_or_gpu_readback":False,
        "real_game_pixels_proven":False,
        "actual_game_probe_compiled_or_executed":False,
