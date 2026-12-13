@@ -660,8 +660,12 @@ void run(HMODULE module,std::vector<uint8_t> packet) {
     std::printf("M105_REAL_X86_M101_M102_M103_DXVK261_UID_V2_PIXELS_PASS colored=%u "
        "records=6 pins=%u releases=%u stale_rejects=%u\n",colored,
        state.resolves,state.releases,state.rejects);
-    require(state.checkedUids>=13 && state.rejectedUids==1,
-      "M105 original UID probe was not fully exercised");
+    // Two independent negative paths traverse this old original-UID
+    // callback: the checked S3 Host forged UID and the original V2
+    // public-baseline forged UID. The physical UploadPool receipt's own
+    // negative is independently checked above, without using this counter.
+    require(state.checkedUids>=13 && state.rejectedUids==2,
+      "M105 both original UID callback forgery negatives not exercised");
     // Ensure no live fixture default-pool resources remain bound on teardown.
     checked(d->SetStreamSource(0,nullptr,0,0),"clear stream");
     checked(d->SetIndices(nullptr),"clear indices");
