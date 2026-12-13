@@ -30,7 +30,7 @@ struct OriginalWriterChannel {
 struct RealDeviceBridgeShape {
   static inline OriginalQueue queue{};
   static inline std::atomic<bool> busy{false};
-  static inline OriginalWriterChannel channel{std::mutex{},&queue,&busy};
+  static inline OriginalWriterChannel channel{};
   static inline OriginalWriterChannel* s_pWriterChannel=&channel;
   static inline bool s_commandOwned=false;
   static inline uint64_t s_cmdUID=200;
@@ -53,6 +53,8 @@ static ldb_m101_callsite::TrustedIdentity source(){
 int main(){
  try{
   using B=RealDeviceBridgeShape;
+  B::channel.commands=&B::queue;
+  B::channel.pbCmdInProgress=&B::busy;
   ms::Receipts<8> sourceReceipts{};
   ck(sourceReceipts.start(source()),"M original source Receipts armed");
   B::packetOpen=true;
