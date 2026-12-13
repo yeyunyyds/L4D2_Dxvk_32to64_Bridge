@@ -45,10 +45,37 @@ int main() {
     int n=0;
     ck(b.completeAfterVerifiedAck(originalDevice,9,10,true,true,
            [&](){++n;return true;}) && n==1 &&
+       b.state()==State::BackendResetOnly && !b.admitTypedPublicationUnderWriterLock(),
+       "Host drain ACK must NOT reopen original writer before backend Reset");
+    ck(b.backendResetUid()==10,
+       "old FIFO backend Reset must use exact next original UID");
+    ck(b.admitBackendResetCommand(originalDevice,0x0011,0x0011,10,true) &&
+       b.state()==State::BackendResetPublished,
+       "only authentic backend reset command may follow Host drain");
+    ck(b.completeAfterBackendReset(originalDevice,10,11,true,true,true) &&
        b.state()==State::Open && b.admitTypedPublicationUnderWriterLock(),
-       "authenticated exact UID ACK disarms inside lock BEFORE reopening");
-    ck(b.admitOriginalCommand(0x0042,10,true),
-       "new original Native writes allowed only after successful commit");
+       "only successful matching backend Reset reply reopens writer");
+    ck(b.admitOriginalCommand(0x0042,11,true),
+       "new original Native writes allowed only after real backend Reset");
+    OriginalSourceWriterBarrier premature{};
+    ck(premature.seal(originalDevice,40,0,true,true,true) &&
+       premature.admitOriginalCommand(0xfffc,40,true) &&
+       premature.completeAfterVerifiedAck(originalDevice,40,41,true,true,[](){return true;}),
+       "prepare backend-only gap");
+    ck(!premature.admitTypedPublicationUnderWriterLock(),
+       "typed must remain blocked in backend-only gap");
+    ck(!premature.admitOriginalCommand(0x0042,41,true) &&
+       premature.state()==State::Poisoned,
+       "arbitrary Native after Host ACK is terminal");
+    OriginalSourceWriterBarrier failedBackend{};
+    ck(failedBackend.seal(originalDevice,50,0,true,true,true) &&
+       failedBackend.admitOriginalCommand(0xfffc,50,true) &&
+       failedBackend.completeAfterVerifiedAck(originalDevice,50,51,true,true,[](){return true;}) &&
+       failedBackend.admitBackendResetCommand(originalDevice,0x0011,0x0011,51,true),
+       "prepare failed real backend Reset");
+    ck(!failedBackend.completeAfterBackendReset(originalDevice,51,52,true,false,true) &&
+       failedBackend.state()==State::Poisoned,
+       "failed backend Reset must poison, never reopen");
     OriginalSourceWriterBarrier p{};
     ck(p.seal(originalDevice,20,0,true,true,true),
        "second fresh barrier");
@@ -74,7 +101,7 @@ int main() {
        "unverified Host resource retire disarm cannot reopen writer");
     std::puts("M105_ORIGINAL_RESET_SOURCE_WRITER_BARRIER_PASS "
               "same_mutex=1 command_ctor_gate=1 typed_gate=1 "
-              "single_reset_offer=1 exact_uid_ack=1 source_disarm_before_open=1 "
+              "single_reset_offer=1 exact_uid_ack=1 backend_reset_only=1 backend_reply_before_open=1 "
               "postseal_native=terminal no_fake_source_stop=1");
     return 0;
   }catch(const std::exception& e) {
