@@ -6,13 +6,16 @@
 // Prevents LNK2001 on IID_IDirect3DTexture9/VertexBuffer9/IndexBuffer9.
 #include <initguid.h>
 #include "m103_dxvk_receiver.h"
+#include "d3d9_device.h"
 #include "m105_dxvk_uid_v2.h"
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <limits>
 #include <windows.h>
 
 namespace {
+std::atomic<uint32_t> g_m103PrivateMode{0}; // fixture opt-in, V2 only
 using namespace ldb_m100;
 using namespace ldb_s1m103;
 struct Pinned {
@@ -123,6 +126,29 @@ Delivery submitImpl(IDirect3DDevice9* device,
         return Delivery::PreflightRejectedNoEffects;
     }
   }
+  // Only strict original-UID-authorized V2 may enter this PRIVATE DXVK
+  // frontend route. V1 and default V2 still use public D3D9 for A/B parity.
+  if(requireOriginalUid &&
+     g_m103PrivateMode.load(std::memory_order_acquire)==1u) {
+    IUnknown* marker=nullptr;
+    const HRESULT markerHr=device->QueryInterface(
+        ldb_c45::DeviceMarker,reinterpret_cast<void**>(&marker));
+    if(FAILED(markerHr)||!marker)
+      return Delivery::PreflightRejectedNoEffects;
+    auto* concrete=static_cast<dxvk::D3D9DeviceEx*>(marker);
+    std::array<IUnknown*,MaxRecords> native{};
+    for(uint32_t j=0;j<pins.count;++j) native[j]=pins.values[j].typed;
+    Delivery result=Delivery::PartialExecutionStopNoReplay;
+    try {
+      result=concrete->M103ApplyPrivateDecoded(decoded,native.data(),
+                    resourceIndex.data(),results,executed);
+    }catch(...){
+      // May already have applied a prefix: forbid scalar replay.
+      result=Delivery::PartialExecutionStopNoReplay;
+    }
+    marker->Release();
+    return result;
+  }
   // No callback on this path has invoked any D3D9 mutating setter.
   for(uint32_t i=0;i<decoded.count;++i) {
     const auto& r=decoded.records[i];
@@ -223,4 +249,18 @@ LdbDxvkM105QueryDirectSpanReceiverV2(uint32_t abi,uint32_t fingerprint) {
     ldb_m100::MaxRecords,&submitM105V2};
   return abi==ldb_m105uid::NativeAbi &&
          fingerprint==ldb_m105uid::Fingerprint?&receiver:nullptr;
+}
+
+// Strict fixture-only A/B switch. Not a Host or bridge.conf setting;
+// production default remains public-setter baseline. Return 0xffffffff on
+// rejected op/value. No ABI or M100 wire change.
+extern "C" __declspec(dllexport) uint32_t __cdecl
+LdbDxvkM103PrivateExecutorControlV1(uint32_t operation,uint32_t value) {
+  if(operation==0u)
+    return g_m103PrivateMode.load(std::memory_order_acquire);
+  if(operation==1u && value<=1u) {
+    g_m103PrivateMode.store(value,std::memory_order_release);
+    return value;
+  }
+  return 0xffffffffu;
 }
