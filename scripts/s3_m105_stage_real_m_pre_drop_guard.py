@@ -34,7 +34,9 @@ AFTER='''  // PRE-MUTATION only: private pendingDrops and in-flight Verified
   }
 '''
 def gitblob(p):
- b=p.read_bytes()
+ # Windows GitHub checkout may materialize CRLF working-tree bytes.
+ # Pin the canonical repository blob (LF), not runner's core.autocrlf view.
+ b=p.read_bytes().replace(b"\r\n",b"\n")
  return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
 def source_lock(path,expected):
  found=gitblob(path)
