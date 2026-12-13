@@ -54,7 +54,9 @@ inline bool disarmAfterQuiescence() noexcept {
 }
 template<class OriginalBridge>
 HRESULT originalCreateResponse(uint32_t sourceId,ldb_m100::Kind kind,
-                               uint32_t uid,uint64_t ordinal) {
+                               uint32_t uid,uint64_t ordinal,
+                               bool* originalResponded=nullptr) {
+  if(originalResponded)*originalResponded=false;
   if(!ready() || !sourceId) {poison();return D3DERR_DEVICELOST;}
   const auto status=OriginalBridge::waitForCommand(
       Commands::Bridge_Response,GlobalOptions::getAckTimeout(),
@@ -62,6 +64,7 @@ HRESULT originalCreateResponse(uint32_t sourceId,ldb_m100::Kind kind,
   if(status!=bridge_util::Result::Success) {
     poison();return D3DERR_DEVICELOST;
   }
+  if(originalResponded)*originalResponded=true;
   const HRESULT hr=HRESULT(OriginalBridge::get_data());
   if(FAILED(hr)) {
     OriginalBridge::pop_front();
