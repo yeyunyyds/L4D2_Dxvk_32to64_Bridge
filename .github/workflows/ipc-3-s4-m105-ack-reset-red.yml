@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s4-evidence-harness]
     paths:
       - tests/ipc-3.0/direct-span/s4_m105_actual_ack_reset_window.cpp
+      - tests/ipc-3.0/direct-span/s4_m105_backend_reset_only_candidate_green.cpp
+      - experiments/ipc-3.0/s4-candidate/m105_original_reset_source_barrier_s4_candidate.h
       - .github/workflows/ipc-3-s4-m105-ack-reset-red.yml
   workflow_dispatch:
 jobs:
@@ -32,6 +34,28 @@ jobs:
           p=pathlib.Path("pinned-m/experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h")
           assert subprocess.check_output(["git","-C","pinned-m","hash-object",str(p.resolve())],text=True).strip()=="1668c60a21a09d925d2a482a80c51d08860447a1"
           print("S4_M105_EXACT_M_ORIGINAL_WRITER_HEADER_SOURCE_LOCK_PASS")
+      - name: Compile and execute independent S4 backend-only candidate GREEN (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I experiments/ipc-3.0/s4-candidate tests/ipc-3.0/direct-span/s4_m105_backend_reset_only_candidate_green.cpp -o s4_backend_only
+          ./s4_backend_only
+      - name: Compile and execute independent S4 backend-only candidate GREEN (MSVC)
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import os,subprocess,pathlib
+          vswhere=pathlib.Path(os.environ["ProgramFiles(x86)"])/"Microsoft Visual Studio"/"Installer"/"vswhere.exe"
+          path=subprocess.check_output([str(vswhere),"-latest","-products","*","-requires",
+             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip()
+          assert path,"Windows C++ compiler unavailable"
+          setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
+          build=pathlib.Path("s4_candidate_build.cmd")
+          build.write_text('call "'+str(setup)+'"\\n'
+             'if errorlevel 1 exit /b 1\\n'
+             'cl /nologo /std:c++17 /EHsc /W4 /WX /I experiments\\ipc-3.0\\s4-candidate tests\\ipc-3.0\\direct-span\\s4_m105_backend_reset_only_candidate_green.cpp /Fe:s4_backend_only.exe\\n'
+             'if errorlevel 1 exit /b 1\\n'
+             's4_backend_only.exe\\n',encoding="ascii")
+          subprocess.run(["cmd","/c",str(build)],check=True)
       - name: Compile and execute real original writer window repro (Linux)
         if: runner.os == 'Linux'
         run: |
