@@ -183,6 +183,7 @@ int main() {
     auto o=offer();auto a=accept(o);auto p=proof(o);
     const uint32_t beforePoison=realRuntimePoisonCallbacks;
     uint32_t armAttempt=0;
+    volatile bool throwAfterOriginalStart=true; // source-only negative
     ck(start(pre,o),"exceptional source callback setup");
     ck(!I::completeOriginalAckAndArmOnce(
            pre,post,o,a,o.originalCommandUid,true,p,
@@ -190,7 +191,9 @@ int main() {
            [&](const ldb_m101_callsite::TrustedIdentity& id,bool ok)->bool{
              ++armAttempt;
              ck(ok&&source.start(id),"partial real original Receipts start");
-             throw std::runtime_error("original M Source Runtime arm threw");
+             if(throwAfterOriginalStart)
+               throw std::runtime_error("original M Source Runtime arm threw");
+             return true;
            },&actualRuntimePoison) &&
        armAttempt==1 &&
        realRuntimePoisonCallbacks==beforePoison+1 &&
