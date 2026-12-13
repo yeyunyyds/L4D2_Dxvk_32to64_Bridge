@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
       - 'scripts/s3_m105_patch_real_original_loan_fixture.py'
+      - 'scripts/s3_m105_stage_real_pool_reset_proof.py'
       - '.github/workflows/ipc-3-s3-m105-real-original-pscs-loan.yml'
   workflow_dispatch:
 permissions:
@@ -61,6 +62,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'actual original Host/Client source audit failed'}
           python scripts/prepare_pscs_m105_original_upload_transport.py
           if ($LASTEXITCODE -ne 0) {throw 'actual original UploadPool source rejected'}
+          python ../s3/scripts/s3_m105_stage_real_pool_reset_proof.py --m-root .
+          if ($LASTEXITCODE -ne 0) {throw 'S3 actual Pool m_refs/lease states source stage failed'}
           python scripts/prepare_m105_original_pscs_process_fixture.py
           if ($LASTEXITCODE -ne 0) {throw 'actual original Client32 Host64 process extraction rejected'}
       - name: Stage only approved S3 header in native TEST extracted original Host (never production)
@@ -94,6 +97,7 @@ jobs:
           $logs=Get-Content work/s3-m105-real-original-host-loan.log -Raw
           $hits=([regex]::Matches($logs,'S3_M105_REAL_HOST_ORIGINAL_UPLOADPOOL_LOAN_RETURN_PASS')).Count
           if ($hits -ne 2) {throw 'real original Host lease not returned for BOTH original source modes'}
+          if ($logs -notmatch 'actual_pool_state=1 active_read_ref_was_seen=1') {throw 'real original Pool shared Lease state / reader ref proof absent'}
           if ($logs -notmatch 'M105_REAL_ORIGINAL_FIRST_BLOCK_SEQ0_UID0_NO_PRIMER_PASS') {
             throw 'real first original Source UID0/Queue0 proof missing'
           }
@@ -104,6 +108,7 @@ jobs:
           name: S3-M105-ACTUAL-ORIGINAL-PSCS-LOAN-WIN64-SOURCE-ONLY
           path: |
             m/work/s3-original-loan-stage.json
+            m/work/s3-real-original-host-all-pool-loans-stage.json
             m/work/s3-m105-real-original-host-loan.log
             m/work/ipc-full-native/m105-original-real-queue-result.json
             m/work/ipc-full-native/m105-original-production-fixture.json
