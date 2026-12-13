@@ -1,0 +1,29 @@
+name: IPC3 S4 M105 P0 displayed freeze continuity
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_visual_continuity_gate.py
+      - tests/test_s4_m105_visual_continuity_gate.py
+      - .github/workflows/ipc-3-s4-m105-visual-continuity.yml
+  workflow_dispatch:
+jobs:
+  visual-p0:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: P0 mode0/native and sampled Present fail-closed test
+        run: python -m unittest discover -s tests -p test_s4_m105_visual_continuity_gate.py -v
+      - name: Create unfilled M-owned evidence request
+        run: python scripts/s4_m105_visual_continuity_gate.py template --out S4-M105-P0-FREEZE-INPUT-TEMPLATE.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-M105-P0-VISUAL-INPUT-${{ matrix.os }}
+          path: S4-M105-P0-FREEZE-INPUT-TEMPLATE.json
