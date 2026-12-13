@@ -118,6 +118,8 @@ jobs:
         shell: pwsh
         run: |
           python scripts/prepare_m105_original_host_v2_dispatch.py
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/ipc_full'); source=(p/'m105_source_resource_receipts.h').read_text(); host=(p/'m105_host_source_lifecycle_receipts.h').read_text(); assert 'freezeForHostEpochRevocation(' in source and 'acknowledgeHostEpochRevocation(' in source and 'finishAfterBackendReset(' in source; assert 'revokeLiveForAuthenticatedReset(' in host and 'UnknownOrPartiallyCommitted' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m102_m105_original_host_loan_fence.h').read_text() if (p/'m102_m105_original_host_loan_fence.h').exists() else 'revokeLiveForAuthenticatedReset(' in host; print('M105_S2_S3_LIVE_RESET_AUTHORITY_API_IMPORTED_DEFAULT_OFF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 S2/S3 live resource Reset API source import missing' }
           if ($LASTEXITCODE -ne 0) { throw 'M105 original Host V2 runtime source injection failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-host-original-head-v2-overlay.json').read_text()); assert m['original_queued_reader'] and m['new_queue_count']==0 and m['host_opcode_body_scans']==0 and not m['host_scalar_fallback_after_publish'] and m['host_v2_binding_required_before_publication'] and not m['host_v2_binding_in_game'] and not m['runtime_compiled_by_default'];print('M105_REAL_HOST_QUEUE_HEAD_V2_SOURCE_GUARD_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 Host V2 source-lock/disabled-default regression' }
