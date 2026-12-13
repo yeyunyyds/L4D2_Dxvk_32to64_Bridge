@@ -164,4 +164,13 @@ public:
     installedOriginalX86DeviceHandle_=0;return true;
   }
 };
+// One and only Host Owner instance for BOTH the original 0xfffd Create
+// offer and original 0xfffc Reset drain. Two local statics in separate
+// switch cases would silently lose authenticated endpoint/registry identity.
+template<class OriginalBridge>
+inline OriginalHostCreateDeviceOwner<OriginalBridge>&
+originalGameOwner() noexcept {
+  static OriginalHostCreateDeviceOwner<OriginalBridge> owner{};
+  return owner;
+}
 } // namespace ldb_m105_create_device
