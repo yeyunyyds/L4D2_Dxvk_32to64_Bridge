@@ -189,9 +189,9 @@ int main(int argc,char** argv) {
     ck(publishOne(calls,trust,authority,gapGrant,gapped,gappedSpan)==304,
        "real original UID gaps preserved in M100 records");
     auto first=g;first.firstSequence=0;first.blockSequence=0;first.leaseId=9871;
-    const std::array<uint32_t,6> seq0Uids{{0,1,2,3,4,5}};
     std::array<uint8_t,4096> firstShared{};
 #if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+    const std::array<uint32_t,6> seq0Uids{{0,1,2,3,4,5}};
     ck(publishOne(calls,trust,authority,first,seq0Uids,firstShared)==304,
        "authentic StreamWriter seq0/UID0 without priming");
     reg.epoch=3;
