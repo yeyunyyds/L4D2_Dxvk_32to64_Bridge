@@ -112,8 +112,12 @@ def main():
     "          }\n"
     "        }\n"
     "#endif\n")
-  section=once(section,"        PULL_HND(pHandle);\n",
-               "        PULL_HND(pHandle);\n"+observed)
+  # The LDB CreateTexture source has already been transformed into
+  # TextureRequest::read2D and has NO old PULL_HND; its "pHandle" is
+  # decoded by that source. VB/IB still use the old PULL_HND macro.
+  oldTail=("        const auto Pool = static_cast<D3DPOOL>(request.pool);\n"
+           if suffix=="Texture" else "        PULL_HND(pHandle);\n")
+  section=once(section,oldTail,oldTail+observed)
   s=s[:start]+section+s[end:]
  for prefix,kind in (("IDirect3DTexture9","Texture2D"),
                      ("IDirect3DVertexBuffer9","VertexBuffer"),
