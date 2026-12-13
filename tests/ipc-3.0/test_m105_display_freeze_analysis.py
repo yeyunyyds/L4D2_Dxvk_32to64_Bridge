@@ -133,6 +133,30 @@ class FreezeTests(unittest.TestCase):
         self.assertEqual(r["client_draw_indexed_route_first_seen"][0]["all_replies"],True)
         self.assertFalse(r["markers"]["first_v2_accepted"])
         self.assertFalse(r["pixels_updated_proven"])
+    def test_mode0_real_menu_reset_blocked_while_host_keeps_presenting(self):
+        # The real user observed frozen pixels and working audio in menu.
+        # Host S_OK from Present proves only a backend COM return; it cannot
+        # cancel out the Client's earlier fail-closed Reset.
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=2\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=2\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=2 hr=0\n"
+        c+="M105_GAME_CLIENT_RESET_BLOCKED method=Reset draw_mode=0\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        for n in [1,2,3,16,60,120,600]:
+            host+=f"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count={n}\n"
+            host+=f"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count={n} hr=0\n"
+        result=m.summarize_session(c,host,True)
+        self.assertEqual(result["configured_draw_mode_logged"],0)
+        self.assertFalse(result["markers"]["first_v2_accepted"])
+        self.assertEqual(result["evidence_stage"],"M105_CLIENT_RESET_BLOCKED_DEVICELOST")
+        self.assertEqual(result["sampled_host_present_by_path"]["swapchain"]["return"][-1],600)
+        self.assertTrue(result["display_frozen_user_report"])
+        self.assertFalse(result["pixels_updated_proven"])
+
     def test_two_sessions_zip(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)/"bridge.zip"
