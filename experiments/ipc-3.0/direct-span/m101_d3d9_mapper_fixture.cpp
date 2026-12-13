@@ -120,6 +120,12 @@ int main(int argc,char** argv) {
     const std::array<float,4> ps{{0.5f,0.25f,0,1}};
     auto calls=six(vs.data(),ps.data());
     ck(fullyEligible(calls,trust,authority),"six source operations eligible");
+    Prepared scanOnly{};
+    scanOnly.body.fill(0xa5);
+    ck(prepare<false>(calls[3],trust,authority,scanOnly)==Result::FastEligible &&
+       scanOnly.bytes==20,"float payload metadata preflight");
+    for(uint8_t b:scanOnly.body)
+      ck(b==0xa5,"preflight never builds a second temporary payload packet");
     Grant g{};g.capacity=4096;
     g.sessionNonce=trust.sessionNonce;
     g.streamId=trust.streamId;g.deviceEpoch=trust.deviceEpoch;
