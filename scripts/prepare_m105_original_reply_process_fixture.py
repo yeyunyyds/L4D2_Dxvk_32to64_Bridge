@@ -31,7 +31,8 @@ def main():
     # includes. Restore only the source-locked M101 type before its class body.
     p.write_text('#include "ipc_full/m101_direct_writer.h"\n'
                  '#include "ipc_full/m101_d3d9_typed_mapper.h"\n'
-                 '#include "ipc_full/m105_source_resource_receipts.h"\n'+
+                 '#include "ipc_full/m105_source_resource_receipts.h"\n'
+                 '#include "ipc_full/m105_original_lifecycle_reply_wire.h"\n'+
                  code.replace(line,'#include "m105_original_reply_x86_x64_queue.h"'),
                  encoding="utf-8",newline="\n")
     shutil.copy2(SRC,OUT/SRC.name)
