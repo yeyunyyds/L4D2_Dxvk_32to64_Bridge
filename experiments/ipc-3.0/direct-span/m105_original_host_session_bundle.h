@@ -145,15 +145,31 @@ public:
     return installed_ && endpoint_.ready() && ledger_.ready() &&
       uid_.matches(endpoint_.trusted);
   }
+  // A read-only preflight BEFORE S3 advances its registry deviceEpoch.
+  // If any Host ingress pointer is foreign/stale, the owner must not mutate
+  // VerifiedRegistry or remove an active original queue endpoint.
+  // Source-stop and loan-drain booleans are NOT proof on their own: the
+  // original Host caller must derive both from its existing FIFO barrier.
+  bool canDetachAfterOriginalQueueDrained(bool originalClientStopped,
+                                          bool allOriginalLeasesReturned,
+                                          bool allVerifiedS3PinsReleased)const noexcept {
+    const auto* attached=ldb_m105_host_runtime::active().load(
+        std::memory_order_acquire);
+    const auto& control=ldb_m105_host_runtime::ingress();
+    return ready() && originalClientStopped && allOriginalLeasesReturned &&
+      allVerifiedS3PinsReleased && ledger_.quiescent() &&
+      attached==&endpoint_ && control.exactEndpoint==&endpoint_ &&
+      control.observedOriginalUid==&uid_ &&
+      control.originalX86DeviceHandle==uid_.sourceDeviceHandle();
+  }
   // Only after original Client publication is disabled, ALL its original
   // UploadPool loans have completed, and verified S3 Pin holders quiesced.
   // Refuse to detach live COM resources or forge a successful Reset.
   bool detachAfterOriginalQueueDrained(bool originalClientStopped,
                                         bool allOriginalLeasesReturned,
                                         bool allVerifiedS3PinsReleased) {
-    if(!ready() || !originalClientStopped ||
-       !allOriginalLeasesReturned || !allVerifiedS3PinsReleased ||
-       !ledger_.quiescent())return false;
+    if(!canDetachAfterOriginalQueueDrained(originalClientStopped,
+        allOriginalLeasesReturned,allVerifiedS3PinsReleased))return false;
     if(!ldb_m105_host_runtime::uninstallOriginalLifecycleIngress(&endpoint_))
       return false;
     if(!ldb_m105_host_runtime::detachVerifiedGameDevice(endpoint_))
