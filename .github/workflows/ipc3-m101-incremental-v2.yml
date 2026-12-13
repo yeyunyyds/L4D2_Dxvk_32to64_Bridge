@@ -1,0 +1,87 @@
+name: S2 M101 incremental fixed-prefix original lease (research only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/ipc3-s2-m101-incremental-fixed-receipt]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m101_*'
+      - '.github/workflows/ipc3-m101-incremental-v2.yml'
+      - 'docs/IPC-3.0-S2-M101-INCREMENTAL-V2-LEASE.md'
+jobs:
+  windows-native:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage exact original M-owned MUP1 V1 reader (source pinned)
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Verify M100 original contract unchanged
+        shell: pwsh
+        run: |
+          $dir='experiments/ipc-3.0/direct-span'
+          $txt=[IO.File]::ReadAllText("$dir/m100_contract.h").Replace("`r`n","`n")
+          $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($txt))).ToLowerInvariant()
+          if($digest -ne '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff'){throw "canonical M100 changed"}
+      - name: Actual native architecture C++17, M105-only opt-in
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_incremental_receipt_fixture.cpp /Fe:m101_incremental.exe
+          m101_incremental.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+      - name: Default OFF independent source regression
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_fixture.cpp /Fe:m101_legacy.exe
+          m101_legacy.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+  linux-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned M-owned V1 and original immutable SHA
+        run: |
+          git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('experiments/ipc-3.0/direct-span')
+          assert hashlib.sha256((p/'m100_contract.h').read_bytes().replace(b'\r\n',b'\n')).hexdigest()=='1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff'
+          raw=bytes.fromhex((p/'m100-golden.hex').read_text())
+          assert len(raw)==304
+          assert hashlib.sha256(raw).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'
+          PY
+      - name: Strict GCC standalone MUP2 and V1 rejection
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp -o m101_incremental
+          ./m101_incremental experiments/ipc-3.0/direct-span/m100-golden.hex
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_legacy
+          ./m101_legacy experiments/ipc-3.0/direct-span/m100-golden.hex
+  source-only:
+    needs: [windows-native, linux-native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bounded no game executable artifact
+        run: |
+          mkdir -p stage
+          cp experiments/ipc-3.0/direct-span/m101_incremental_original_lease_v2.h stage/
+          cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/
+          cp docs/IPC-3.0-S2-M101-INCREMENTAL-V2-LEASE.md stage/
+          (cd stage && sha256sum * > SHA256SUMS)
+          printf 's2_commit=%s\nM100_v1_unchanged=1\nMUP1_v1_unchanged=1\nMUP2_not_approved=1\n' "$(git rev-parse HEAD)" > stage/SOURCE_ID
+          (cd stage && zip -q ../M101-INCREMENTAL-MUP2-SOURCE-ONLY.zip *)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M101-INCREMENTAL-MUP2-SOURCE-ONLY
+          path: M101-INCREMENTAL-MUP2-SOURCE-ONLY.zip
+          if-no-files-found: error
