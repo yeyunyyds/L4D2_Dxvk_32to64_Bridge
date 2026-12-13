@@ -38,7 +38,7 @@ jobs:
           for folder,sha,blob in pairs:
               assert subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()==sha
               path=folder+"/experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h"
-              assert subprocess.check_output(["git","-C",folder,"hash-object",path.split("/",1)[1]],cwd=folder,text=True).strip()==blob
+              assert subprocess.check_output(["git","hash-object",path.split("/",1)[1]],cwd=folder,text=True).strip()==blob
           print("S4_ACTUAL_M_OLD_RED_NEW_GREEN_SOURCE_PIN_PASS")
       - name: GCC real pinned old RED and new imported GREEN
         if: runner.os == 'Linux'
