@@ -43,24 +43,20 @@ def main():
      ("pTexture","Texture2D"),
      ("pVertexBuffer","VertexBuffer"),
      ("pIndexBuffer","IndexBuffer")):
-  original=(f"          gpD3DResources[pHandle] = {name};\n"
-            "        }\n"
-            "        assert(SUCCEEDED(hresult));\n"
-            "        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);")
-  replacement=(f"          gpD3DResources[pHandle] = {name};\n"
+  # Match only the real resource-table assignment; C50/C53 may have
+  # legitimately rewritten response macros, which must remain preserved.
+  original=f"          gpD3DResources[pHandle] = {name};"
+  replacement=(original+"\n"
     +GUARD+"\n"
     +f"          const auto m105Created=ldb_m105_host_runtime::onOriginalCreated(\n"
     +f"              pD3DDeviceHandle,pHandle,ldb_m100::Kind::{kind},\n"
     +f"              {name},currentUID);\n"
     +"          if(m105Created==ldb_m105_host_runtime::OriginalLifetimeResult::StopNoReplay) {\n"
-    +"            done=true;break; // no old scalar/Create fallback after S3 side effects\n"
+    +"            done=true;break; // no legacy replay after S3 side effects\n"
     +"          }\n"
     +"          if(m105Created==ldb_m105_host_runtime::OriginalLifetimeResult::ExtendedReceiptSent)\n"
-    +"            break; // original authenticated reply has superseded HRESULT-only\n"
-    +"#endif\n"
-    +"        }\n"
-    +"        assert(SUCCEEDED(hresult));\n"
-    +"        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);")
+    +"            break; // authenticated reply already sent; no duplicate HRESULT\n"
+    +"#endif")
   s=once(s,original,replacement)
  for name,iface in (
      ("pTexture","IDirect3DTexture9"),
