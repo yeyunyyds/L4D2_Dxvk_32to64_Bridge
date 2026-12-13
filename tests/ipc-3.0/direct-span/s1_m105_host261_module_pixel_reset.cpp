@@ -25,6 +25,9 @@
 #include "m102_d3d9_attestation.h"
 #include "m102_m105_verified_adapter.h"
 #include "m105_host_original_queue_dxvk_dispatch.h"
+// This standalone DXVK261 test has no native C53 server/main.cpp.
+// Match the previously linked M Host S3 test's reply opcode test stub.
+namespace Commands {enum D3D9Command:uint16_t{Bridge_Response=0x100};}
 #include "m105_original_s3_device_binding.h"
 #include "m105_original_create_device_host.h"
 #include <cwchar>
