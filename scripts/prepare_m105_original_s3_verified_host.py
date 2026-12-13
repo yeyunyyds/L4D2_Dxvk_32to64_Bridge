@@ -64,13 +64,14 @@ def main():
   ms=before.decode("utf-8")
   ms=once(ms,"\t'main.cpp',","\t'main.cpp',\n\t'm105_s3_verified_registry.cpp',")
   # D3D9 canonical COM attestation uses IID_IDirect3DTexture9/VB9/IB9.
-  # The original Host linker does not otherwise resolve these IID symbols;
-  # link the Windows SDK D3D9 import library in this opt-in staged Host only.
+  # The GUID definitions live in DXGUID.LIB, not the D3D9 import library.
+  # Keep the SDK D3D9 import lib for ordinary D3D9 entrypoints, and link
+  # DXGUID only in this opt-in staged Host target.
   # Strict one-seam replacement prevents accidental changes to other targets.
   sdk_dep="bridge_compiler.find_library('ws2_32')"
   if ms.count(sdk_dep)!=1:
     raise RuntimeError("M105 Host Meson SDK dependency source drift")
-  ms=once(ms,sdk_dep,sdk_dep+", bridge_compiler.find_library('d3d9')")
+  ms=once(ms,sdk_dep,sdk_dep+", bridge_compiler.find_library('d3d9'), bridge_compiler.find_library('dxguid')")
   MESON.write_text(ms,encoding="utf-8",newline="\n")
   updates[MESON.relative_to(ROOT).as_posix()]={"before":sha(before),"after":sha(MESON.read_bytes())}
   manifest={
