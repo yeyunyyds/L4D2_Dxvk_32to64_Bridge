@@ -11,6 +11,7 @@ on:
 jobs:
   source-guard:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -19,5 +20,38 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Run fail-closed static guard mutation tests
+      - name: Run fail-closed source guard mutation tests
         run: python -m unittest discover -s tests -p test_s4_m105_source_seam_audit.py -v
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: c56e57136a08075a5aae5491f611bebc9f1e3f0c
+          path: m105-production-source
+          persist-credentials: false
+      - name: Source-locked original M105 typed Bridge audit
+        shell: python
+        run: |
+          import hashlib, json, pathlib, subprocess
+          root = pathlib.Path("m105-production-source")
+          expected = "c56e57136a08075a5aae5491f611bebc9f1e3f0c"
+          actual = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+          assert actual == expected, (actual, expected)
+          paths = {
+            "typed_client":"experiments/ipc-3.0/direct-span/m105_original_typed_bridge_methods.inl",
+            "source_receipts":"experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h",
+            "host_dispatch":"experiments/ipc-3.0/direct-span/m105_host_original_queue_dxvk_dispatch.h",
+            "uid_receipt":"experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h"
+          }
+          manifest = {key:hashlib.sha256((root / path).read_bytes()).hexdigest() for key,path in paths.items()}
+          pathlib.Path("M105-SOURCE-SHA256.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
+          pathlib.Path("M105-SOURCE-REF.txt").write_text(actual+"\n",encoding="utf-8")
+      - name: Check original source guards without claiming runtime proof
+        run: python scripts/s4_m105_source_seam_audit.py --checkout m105-production-source --sha-manifest M105-SOURCE-SHA256.json --out M105-S4-SOURCE-ONLY-RESULT.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s4-m105-source-review-${{ matrix.os }}
+          path: |
+            M105-SOURCE-SHA256.json
+            M105-SOURCE-REF.txt
+            M105-S4-SOURCE-ONLY-RESULT.json
