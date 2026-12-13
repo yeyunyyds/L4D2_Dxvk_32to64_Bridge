@@ -170,6 +170,7 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
     cret=cpaths.get("CLIENT",{}).get("sampled_return_counts",[])
     henter=any(v["sampled_enter_counts"] for v in hpaths.values())
     hreturn=any(v["sampled_return_counts"] for v in hpaths.values())
+    client_return_observed=bool(cret or client_swap["return"])
     unpaired_client=cpaths.get("CLIENT",{}).get(
         "enter_without_observed_return",[])
     unpaired_host=any(v["enter_without_observed_return"] for v in hpaths.values())
@@ -194,9 +195,9 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         divergence="host_present_return_not_observed_at_sampled_count"
     elif not henter:
         divergence="host_present_enter_not_observed"
-    elif cret and hreturn:
+    elif client_return_observed and hreturn:
         divergence="client_host_present_returns_seen_pixels_not_verified"
-    elif cret:
+    elif client_return_observed:
         divergence="client_present_returns_seen_host_return_unknown"
     else:
         divergence="insufficient_sparse_present_evidence"
