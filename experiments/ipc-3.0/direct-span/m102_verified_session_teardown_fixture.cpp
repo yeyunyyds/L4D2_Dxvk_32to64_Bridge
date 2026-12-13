@@ -3,6 +3,7 @@
 // reply / rebuild assertions against the unchanged original M105 types.
 // This is a native controlled race harness, NOT a real game transport.
 #include "m102_verified_device.h"
+#include "m102_m105_verified_adapter.h"
 #include "m105_original_lifecycle_reply_wire.h"
 #include <atomic>
 #include <cassert>
@@ -232,6 +233,43 @@ static void testStrictRetiredOnlyConcurrent(){
   std::puts("M102_VERIFIED_STRICT_RETIRED_ONLY_RESET_PASS live_slot_refusal=1 pending_com_refusal=1 in_flight_create_refusal=1 normal_reset_unchanged=1");
 }
 
+// The exact M105 opaque-cookie adapter removes its pin map entry BEFORE
+// final COM Release. quiescent()==true does not by itself prove COM drained.
+static void testM105CookieDrainedButComStillReleasing(){
+  VerifiedDeviceRegistry registry(key,refs);
+  Obj o{};o.owner=&registry;
+  Verify verifier{&registry};
+  M105VerifiedBinding binding{};
+  const M::DeviceKey device{key.sessionNonce,key.streamId,key.deviceEpoch,key.hostDeviceId};
+  binding.identity=device;
+  binding.verified=&registry;
+  binding.staticVerifier=&verify;
+  binding.staticContext=&verifier;
+  binding.dynamicVerifier=&dynamic;
+  binding.dynamicContext=&registry;
+  const auto api=m105VerifiedResourceApi(&binding);
+  const Token t=token(1);
+  assert(api.onRegister(api.context,device,t,&o));
+  M::PinnedResource pinned{};
+  assert(api.resolveAndPin(api.context,device,t,&pinned));
+  assert(pinned.referenceCookie!=0 && pinned.hostLocalObject==&o);
+  assert(api.onRetire(api.context,device,t));
+  o.driverRelease.arm();
+  std::thread releasing([&]{
+    api.releasePin(api.context,device,&pinned);
+  });
+  o.driverRelease.wait(); // adapter cookie removed but final native COM blocked
+  assert(binding.quiescent());
+  assert(registry.registryCounters().outstandingPins==1);
+  // M MUST use real strict S3 epoch Reset, not binding.quiescent() alone.
+  assert(registry.resetAfterRetirement(key,next)==Status::Busy);
+  o.driverRelease.unblock();releasing.join();
+  assert(pinned.referenceCookie==0 && pinned.hostLocalObject==nullptr);
+  assert(registry.resetAfterRetirement(key,next)==Status::Ok);
+  assert(o.refs.load()==1);
+  std::puts("M102_M105_COOKIE_EMPTY_NOT_COM_DRAINED_PASS map_empty_during_last_release=1 outstanding_pin=1 strict_reset_busy=1 final_com_return=1");
+}
+
 static void testLateOriginalRepliesAfterRebuild(){
   // Actual original M Source Receipt class and exact 64-byte reply Wire.
   const M::DeviceKey hostOld{key.sessionNonce,key.streamId,2,key.hostDeviceId};
@@ -277,6 +315,7 @@ int main(){
   testResetConcurrentNewLoss();std::puts("M102_VERIFIED_REENTRY_RESET_LOST_REBUILD_PASS");
   testShutdownReentry();std::puts("M102_VERIFIED_REENTRY_SHUTDOWN_PASS");
   testStrictRetiredOnlyConcurrent();
+  testM105CookieDrainedButComStillReleasing();
   testLateOriginalRepliesAfterRebuild();std::puts("M102_M105_REAL_SOURCE_LATE_REPLY_REBUILD_PASS original_wire_bytes=64 epochs=2_to_3");
   std::puts("M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS");
   return 0;
