@@ -92,7 +92,7 @@ jobs:
         run: |
           python scripts/prepare_pscs_m105_original_upload_transport.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
-          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==6 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==7 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
       - name: ACTUAL x86 DeviceBridge UID -> original shared UploadPool/FIFO -> x64 DeviceBridge reader
         shell: pwsh
