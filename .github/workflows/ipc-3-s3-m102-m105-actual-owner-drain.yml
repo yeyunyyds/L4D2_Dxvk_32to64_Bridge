@@ -4,6 +4,7 @@ on:
     branches: [research/ipc3-s3-m102-persistent-registry]
     paths:
       - 'experiments/ipc-3.0/direct-span/m102_m105_actual_host_owner_drain_win.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_d3d9_iid_owner_win.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
       - 'experiments/ipc-3.0/direct-span/m102_m105_verified_adapter.h'
@@ -45,10 +46,11 @@ jobs:
           Copy-Item "$m/*.inl" stage/ -ErrorAction SilentlyContinue
           Copy-Item "$s/m102_*.h" stage/
           Copy-Item "$s/m102_registry.cpp" stage/
+          Copy-Item "$s/m102_d3d9_iid_owner_win.cpp" stage/
           Copy-Item "$s/m102_m105_actual_host_owner_drain_win.cpp" stage/
           $owner=(Get-FileHash -Algorithm SHA256 "$m/m105_original_s3_device_binding.h").Hash
           Write-Host "ORIGINAL_M_OWNER_HEADER_RAW_SHA256=$owner"
-          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_m105_actual_host_owner_drain_win.cpp /Fe:m102_real_owner.exe /link d3d9.lib ole32.lib user32.lib
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_d3d9_iid_owner_win.cpp stage/m102_m105_actual_host_owner_drain_win.cpp /Fe:m102_real_owner.exe /link d3d9.lib ole32.lib user32.lib
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           ./m102_real_owner.exe | Tee-Object -FilePath m102_real_owner_native.log
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
@@ -63,6 +65,7 @@ jobs:
             stage/m100_contract.h
             stage/m102_registry.h
             stage/m102_registry.cpp
+            stage/m102_d3d9_iid_owner_win.cpp
             stage/m102_verified_device.h
             stage/m102_m105_verified_adapter.h
             stage/m102_d3d9_attestation.h
