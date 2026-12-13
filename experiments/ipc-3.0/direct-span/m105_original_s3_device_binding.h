@@ -138,7 +138,8 @@ bool installRealS3OriginalSession(
     uint32_t nextOriginalUid,uint64_t nextOriginalOrdinal,
     IDirect3DDevice9* actualHostDevice,HMODULE actualDxvkModule,
     const ldb_m105::Negotiated& agreement,
-    bool originalClientReadyAndStoppedAtBarrier) {
+    bool originalClientReadyAndStoppedAtBarrier,
+    bool observedCompletedOriginalControlFence=false) {
   if(!originalClientReadyAndStoppedAtBarrier ||
      !s3.isFor(trusted,actualHostDevice) ||
      !actualDxvkModuleOwnsHostDevice(actualHostDevice,actualDxvkModule))
@@ -149,7 +150,8 @@ bool installRealS3OriginalSession(
       trusted,originalX86DeviceHandle,
       nextOriginalUid,nextOriginalOrdinal,
       actualHostDevice,actualDxvkModule,s3.actualVerifiedApi(),
-      agreement,originalClientReadyAndStoppedAtBarrier);
+      agreement,originalClientReadyAndStoppedAtBarrier,
+      observedCompletedOriginalControlFence);
 }
 // M's checked teardown counterpart. Never trust a raw booleans-only
 // "pins released" assertion: require a successful S3 epoch transition,
