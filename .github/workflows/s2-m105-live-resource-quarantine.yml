@@ -1,0 +1,29 @@
+name: S2 M105 Live Resource Quarantine
+on:
+  push:
+    branches:
+      - research/ipc3-s2-m105-live-receipt-quarantine
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receipt-source-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: g++
+          - os: windows-latest
+            compiler: clang++
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and exercise real M105 source receipt fixture
+        shell: bash
+        run: |
+          mkdir -p out
+          ${{ matrix.compiler }} -std=c++17 -O2 -Wall -Wextra -Werror \
+            experiments/ipc-3.0/direct-span/m105_source_resource_receipts_fixture.cpp \
+            -o out/s2_receipts
+          ./out/s2_receipts
