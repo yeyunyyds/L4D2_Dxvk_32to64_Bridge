@@ -3,6 +3,7 @@ on:
   push:
     branches: [research/ipc3-s3-m102-persistent-registry]
     paths:
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
       - 'experiments/ipc-3.0/direct-span/m102_m105_real_lifecycle_win.cpp'
       - '.github/workflows/ipc-3-s3-m102-m105-real-lifecycle.yml'
   workflow_dispatch:
