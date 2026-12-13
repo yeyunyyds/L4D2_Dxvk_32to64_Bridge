@@ -1,0 +1,45 @@
+name: M105 M S2 live freeze to S3 Host revoke crossphase
+on:
+  push:
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    paths:
+      - '.github/workflows/ipc3-m105-live-reset-crossphase.yml'
+      - 'tests/ipc-3.0/direct-span/test_m105_live_reset_crossphase.cpp'
+      - 'experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h'
+      - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_reset_drain_protocol.h'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crossphase:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            arch: x64
+          - os: ubuntu-latest
+            arch: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.arch == 'x64'
+        with:
+          arch: x64
+      - name: Only NEW M crossphase Source/Host contract, no old S2/S3 fixture duplication
+        shell: pwsh
+        run: |
+          if ('${{ matrix.arch }}' -eq 'linux') {
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic tests/ipc-3.0/direct-span/test_m105_live_reset_crossphase.cpp -o m105-crossphase
+            if ($LASTEXITCODE -ne 0) { throw 'M Crossphase GCC compile failed' }
+            ./m105-crossphase
+          } else {
+            cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\direct-span\test_m105_live_reset_crossphase.cpp /Fe:m105-crossphase.exe
+            if ($LASTEXITCODE -ne 0) { throw 'M Crossphase MSVC compile failed' }
+            ./m105-crossphase.exe
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'M Crossphase strict epoch ordering failed' }
