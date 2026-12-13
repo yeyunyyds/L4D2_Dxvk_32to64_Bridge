@@ -32,6 +32,14 @@
     auto& q=s_pWriterChannel->commands;
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
     if(!healthy() || !q || s_commandOwned)return Result::Failure;
+#if defined(LDB_M105_RESET_WRITER_GATE_STAGED)
+    // A direct PSCS writer does NOT pass through the ordinary Command ctor.
+    // Honor the same original Writer mutex Reset stop before any UID/lease
+    // reservation. Not a legacy-safe miss after the reset barrier sealed.
+    if(!m105OriginalResetWriterBarrier()
+           .admitTypedPublicationUnderWriterLock())
+      return Result::Failure;
+#endif
     // This is the ONLY source fastpath rejection that can authorize legacy
     // retry: same original writer mutex, before s_cmdUID allocation,
     // original pool lease, or any command byte publication.
