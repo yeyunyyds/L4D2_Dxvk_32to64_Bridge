@@ -4,7 +4,9 @@ on:
     branches: [research/ipc3-s2-m105-single-field-evidence]
     paths:
       - 'scripts/s2_m105_one_run_evidence.py'
+      - 'scripts/s2_m105_display_timeline.py'
       - 'tests/ipc-3.0/test_s2_m105_one_run_evidence.py'
+      - 'tests/ipc-3.0/test_s2_m105_p0_timeline.py'
       - 'docs/IPC-3.0-S2-M105-ONE-RUN-EVIDENCE.md'
       - '.github/workflows/ipc3-s2-m105-one-run-evidence.yml'
   workflow_dispatch:
@@ -27,26 +29,38 @@ jobs:
           git fetch --no-tags origin research/ipc3-m105-s2-mapper-compat-handoff
           git show FETCH_HEAD:scripts/prepare_m105_original_create_device_runtime.py > s2-m105-source/create_device_runtime.py
           git show FETCH_HEAD:scripts/prepare_m105_original_host_v2_dispatch.py > s2-m105-source/host_v2_dispatch.py
-          test "$(git hash-object s2-m105-source/create_device_runtime.py)" = "e69af85759021652e3dc02ecc4b7252b74ea2629"
+          git show FETCH_HEAD:scripts/prepare_m105_original_client_resource_callsites.py > s2-m105-source/client_original_present.py
+          test "$(git hash-object s2-m105-source/create_device_runtime.py)" = "2ced80dc2b5f367350cfc4f56629e7c543434bac"
           test "$(git hash-object s2-m105-source/host_v2_dispatch.py)" = "dbb9d05bfeff97cd3b28fc49f568401d094e74be"
+          test "$(git hash-object s2-m105-source/client_original_present.py)" = "69154993b8d09a3fea2db51bb7b488026221a8c7"
           python - <<'PY'
           import ast
           from pathlib import Path
           client=Path('s2-m105-source/create_device_runtime.py').read_text()
           host=Path('s2-m105-source/host_v2_dispatch.py').read_text()
+          client_present=Path('s2-m105-source/client_original_present.py').read_text()
           import sys
           sys.path.insert(0,'scripts')
           import s2_m105_one_run_evidence as cls
           for n,marker in cls.EVENTS.items():
               src=host if n=='host_first_v2_accepted' else client
               assert src.count(marker)==1,(n,marker)
-          print('M105_S2_SOURCE_LOCKED_ACTUAL_CLIENT_HOST_LOG_MARKERS_PASS')
+          expected={
+            'M105_GAME_CLIENT_DIRECT_DRAW_MODE=':client,
+            'M105_GAME_CLIENT_PRESENT_ENTER count=':client_present,
+            'M105_GAME_CLIENT_PRESENT_RETURN count=':client_present,
+            'M105_GAME_HOST_PRESENT_ENTER path=':client,
+            'M105_GAME_HOST_PRESENT_RETURN path=':client,
+          }
+          for marker,src in expected.items():
+              assert src.count(marker)==1,(marker,src.count(marker))
+          print('M105_S2_P0_SOURCE_LOCKED_CLIENT_HOST_PRESENT_MODE_MARKERS_PASS')
           PY
       - name: Strict Python unified-capture negative matrix
         shell: bash
         run: |
-          python -m py_compile scripts/s2_m105_one_run_evidence.py tests/ipc-3.0/test_s2_m105_one_run_evidence.py
-          python -m unittest discover -s tests/ipc-3.0 -p test_s2_m105_one_run_evidence.py -v
+          python -m py_compile scripts/s2_m105_one_run_evidence.py scripts/s2_m105_display_timeline.py tests/ipc-3.0/test_s2_m105_one_run_evidence.py tests/ipc-3.0/test_s2_m105_p0_timeline.py
+          python -m unittest discover -s tests/ipc-3.0 -p 'test_s2_m105_*.py' -v
       - name: Source-only manifest
         shell: bash
         run: |
@@ -64,7 +78,9 @@ jobs:
         run: |
           mkdir -p m105_one_run_evidence
           cp scripts/s2_m105_one_run_evidence.py m105_one_run_evidence/
+          cp scripts/s2_m105_display_timeline.py m105_one_run_evidence/
           cp tests/ipc-3.0/test_s2_m105_one_run_evidence.py m105_one_run_evidence/
+          cp tests/ipc-3.0/test_s2_m105_p0_timeline.py m105_one_run_evidence/
           cp docs/IPC-3.0-S2-M105-ONE-RUN-EVIDENCE.md m105_one_run_evidence/
           (cd m105_one_run_evidence && sha256sum * > SHA256SUMS && zip -q ../S2-M105-ONE-RUN-EVIDENCE-SOURCE-ONLY.zip *)
       - uses: actions/upload-artifact@v4
