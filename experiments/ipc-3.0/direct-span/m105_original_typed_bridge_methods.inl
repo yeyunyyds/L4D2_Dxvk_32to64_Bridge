@@ -12,8 +12,14 @@
       const ldb_m101_callsite::Call* calls,uint32_t count,
       const ldb_m101_callsite::TrustedIdentity& identity,
       const ldb_m101_callsite::ResourceAuthority& authority,
-      uint32_t& firstUidOut) {
+      uint32_t& firstUidOut,
+      bool* legacySafeNoPublishOut=nullptr) {
+    // Separate a *proved never-published* miss from ANY error after original
+    // UploadPool/UID reservation or attempted FIFO publication. The caller
+    // must NEVER infer retry safety from Bridge::healthy(): reportFault()
+    // may record a diagnostic without synchronously poisoning the queue.
     firstUidOut=0;
+    if(legacySafeNoPublishOut)*legacySafeNoPublishOut=false;
     if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
        !authenticatedSession || !authenticatedStream || !authenticatedEpoch ||
        identity.sessionNonce!=authenticatedSession ||
@@ -25,11 +31,15 @@
       return Result::Failure;
     auto& q=s_pWriterChannel->commands;
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
-    if(!healthy() || !q || s_commandOwned ||
-       // Absolutely no UID, pool credit or publication on LEGACY fallback.
-       ldb_m101_callsite::preflightBatch(
-         calls,count,identity,authority)!=ldb_m101_callsite::Result::FastEligible)
+    if(!healthy() || !q || s_commandOwned)return Result::Failure;
+    // This is the ONLY source fastpath rejection that can authorize legacy
+    // retry: same original writer mutex, before s_cmdUID allocation,
+    // original pool lease, or any command byte publication.
+    if(ldb_m101_callsite::preflightBatch(
+         calls,count,identity,authority)!=ldb_m101_callsite::Result::FastEligible) {
+      if(legacySafeNoPublishOut)*legacySafeNoPublishOut=true;
       return Result::Failure;
+    }
     bool expectedNotBusy=false;
     if(!s_pWriterChannel->pbCmdInProgress->compare_exchange_strong(
          expectedNotBusy,true,std::memory_order_acq_rel))
