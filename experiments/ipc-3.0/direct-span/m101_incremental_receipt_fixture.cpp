@@ -339,7 +339,7 @@ int main(int argc,char** argv) {
       chk(b.count()==1 && b.phase()==Phase::Building,
           "original last UID still belongs to committed source call");
       chk(b.finalize([](uint32_t n,const Envelope& e){
-            return n==prefixBytes(K)+124 && e.uidCount==1;},true),
+            return n==prefixBytes(8u)+124u && e.uidCount==1;},true),
           "early seal at original capacity boundary");
       Borrowed view{};
       chk(borrow(pool.data(),uint32_t(b.counters().committedPhysical),
