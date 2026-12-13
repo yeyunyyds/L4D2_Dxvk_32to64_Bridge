@@ -141,12 +141,23 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "host_offer_declined":"M105_GAME_HOST_ORIGINAL_SESSION_DECLINED" in host,
         "client_legacy_declined":"M105_GAME_CLIENT_ORIGINAL_SESSION_DECLINED_LEGACY" in client,
     }
+    marker_counts={
+        "host_offer_accepted":host.count("M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED"),
+        "host_offer_declined":host.count("M105_GAME_HOST_ORIGINAL_SESSION_DECLINED"),
+        "client_session_armed":client.count("M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED"),
+        "client_legacy_declined":client.count("M105_GAME_CLIENT_ORIGINAL_SESSION_DECLINED_LEGACY"),
+        "host_first_v2_accepted":host.count("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED"),
+    }
     source_present=_side(client,"client")
     client_swap=_swap(client)
     host_present=_side(host,"host")
     issues=[]
     if len(set(modes))>1:
         issues.append("more_than_one_mode_logged_in_session")
+    if any(value>1 for value in marker_counts.values()):
+        issues.append("multiple_game_sessions_or_duplicate_markers_in_same_log")
+    if len(modes)>1:
+        issues.append("multiple_mode_events_in_same_log_requires_source_uid_correlation")
     if client_swap["order_violations"]:
         issues.append("client_original_swap_fifo_marker_order_violation")
     if client_swap["duplicate_marker_counts"]:
@@ -175,7 +186,9 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "enter_without_observed_return",[])
     unpaired_host=any(v["enter_without_observed_return"] for v in hpaths.values())
     have_swap=bool(client_swap["enter"])
-    if mode is None:
+    if "multiple_game_sessions_or_duplicate_markers_in_same_log" in issues:
+        divergence="multiple_session_markers_unpaired_by_uid"
+    elif mode is None:
         divergence="draw_mode_not_logged"
     elif not marker["host_offer_accepted"] or not marker["client_session_armed"]:
         divergence="session_markers_incomplete"
@@ -207,6 +220,8 @@ def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->
         "draw_mode_logged":mode,
         "draw_mode_samples":modes,
         "markers":marker,
+        "marker_counts":marker_counts,
+        "session_uid_or_original_stream_proven":False,
         "client_present":source_present,
         "client_original_swap_present":client_swap,
         "host_present":host_present,
