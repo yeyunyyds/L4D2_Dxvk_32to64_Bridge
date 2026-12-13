@@ -1,7 +1,7 @@
 name: M105 original-game Client32 Host64 official261 matched CI bundle
 on:
   push:
-    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff, research/ipc3-s2-m105-state-message-original-fence-fix]
     paths:
       - '.github/workflows/ipc3-m105-game-candidate.yml'
       - 'scripts/package_m105_original_game.py'
