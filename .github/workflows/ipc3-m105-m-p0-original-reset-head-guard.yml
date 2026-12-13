@@ -1,0 +1,26 @@
+name: M105 P0 original Host Reset authenticated head (source-only)
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-real-reset-head-attestation]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-original-reset-head-guard.yml'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+      - 'tests/ipc-3.0/test_m105_host_reset_head_attestation.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-reset-head-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check original Host RESET head is derived from actual physical STOP
+        run: |
+          python -m unittest discover -s tests/ipc-3.0 -p test_m105_host_reset_head_attestation.py -v
+          python -m py_compile scripts/prepare_m105_original_create_device_runtime.py
+      - name: State exact evidence limitations
+        run: echo 'M105_HOST_PHYSICAL_HEAD_SOURCE_GUARD_PASS only_source=1 game_reset=0 game_pixels=0'
