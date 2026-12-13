@@ -21,7 +21,7 @@ def classify(d):
     # reference to the name in prose or an unrelated test is not proof.
     # Original Host is built from concatenated Python string fragments, so
     # actual call tokens can contain quoted source-line boundaries.
-    hard_false=(re.search(r"receiveOriginalResetDrain\\(m105ResetOffer,[\\s\\S]{0,350}?true,false,false,m105ResetAck",host) is not None)
+    hard_false=(re.search(r"receiveOriginalResetDrain\(m105ResetOffer,[\s\S]{0,350}?true,false,false,m105ResetAck",host) is not None)
     is_refuse_only=("M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN" in host and
                     hard_false)
     # The full real Client Reset handler must call original FIFO drain and
