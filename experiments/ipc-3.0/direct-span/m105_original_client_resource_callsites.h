@@ -133,8 +133,16 @@ HRESULT originalCreateResponse(uint32_t sourceId,ldb_m100::Kind kind,
 // Destroy; unknown legacy-only resources remain on their old path.
 template<class OriginalBridge>
 int originalBeginRetire(uint32_t sourceId,ldb_m100::Kind kind,
-                        ldb_m100::ResourceToken* token) {
-  if(!ready())return 0;
+                        ldb_m100::ResourceToken* token,
+                        uint64_t originalParentDevice=0) {
+  // A failed in-flight M100 publication or Reset poisons the entire
+  // original source device epoch. Destroy cannot fall back to legacy
+  // without an authenticated old S3 Retire; that would strand the Host
+  // ledger and permit source ID reuse. Separate legacy devices can.
+  if(originalParentDevice &&
+     mustStopOriginalDevice(originalParentDevice))return -1;
+  if(!ready() || (originalParentDevice &&
+     runtime().identity.sourceDeviceIdentity!=originalParentDevice))return 0;
   const int state=OriginalBridge::m105FenceOriginalRetire(
       runtime().receipts,runtime().identity,sourceId,kind,token);
   if(state<0)poison();
