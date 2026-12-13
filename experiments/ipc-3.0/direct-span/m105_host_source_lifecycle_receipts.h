@@ -62,11 +62,17 @@ template<size_t N=4096> class Ledger {
   }
   Slot* slotFor(uint32_t id) noexcept {
     Slot* empty=nullptr;
+    Slot* retired=nullptr;
     for(auto& s:slots_) {
       if(s.sourceId==id)return &s;
       if(!s.sourceId && !empty)empty=&s;
+      // Retired source handles can be replaced once their ORIGINAL ordered
+      // reply has been published. Reuse the HOST slot with its generation
+      // high-water, never the old token or unacknowledged poisoned tombstone.
+      if(s.sourceId && !s.active && !s.poisoned &&
+         s.highGeneration<UINT32_MAX && !retired)retired=&s;
     }
-    return empty;
+    return empty?empty:retired;
   }
   bool uid(const DeviceKey& d,uint64_t ordinal,uint32_t u) const {
     return api_.verifyOriginalUid &&
