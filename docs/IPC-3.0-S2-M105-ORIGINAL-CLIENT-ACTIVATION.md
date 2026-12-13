@@ -91,3 +91,5 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 
 
 **加固：原 Client arm 回调可能部分成功后失败。** PR #82 已经标记 `ReadyToArm` 时，调用真实 M `ldb_m105_client_lifecycle::arm` 可能开始初始化原 `Receipts` 随即因错误/异常返回 false；这不是安全的“没有 side effects”回退。新的 `completeOriginalAckAndArmOnce(...,armActualMRuntime,poisonActualMRuntime)` **强制**在最后实际 Client arm 返回 false 或抛异常时调用 M 真实 `poison()`，阻断现有单条 `originalIndexedDraw` 进入 Typed，同时组合谓词继续判定不可 MUP1；不可把 #82 的 `ReadyToArm` 单独当成成功。其后只能停源发布并完成原 Host Ledger/S3 Pin/原 Reply loans/原 Pool 排空，进入新 epoch 才可重新 arm。CI 新增了“原 Receipts 已 start 但 M arm 回调失败”的故意部分初始化负例。
+
+**已消费原回复的终态判定**：修复一个「早返回而没有 poison」的错 UID 问题。对于 `completeOriginalAckAndArmOnce`，若旧原 `Bridge_Response` **尚未真实取得/消费**，保持 `WaitingOriginalReply` 并由原超时/断连驱动；但若已经消费且 UID 错、Writer mutex 未持有、原 FIFO barrier 未排空，则**直接将 #82 `OriginalAckGate` 标记 `Poisoned`，而不是给晚到的重复回复再一次握手机会**。只有同一条实际旧回复的 UID、Host Accept 和 Host device 同源才能继续。测试增加 wrong consumed UID、missing original mutex 等负例。这些条件仍依赖 M 实际源锁/读队列归属，而不是单元测试布尔值本身。
