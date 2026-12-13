@@ -67,6 +67,9 @@ int main(){
   ck(live.resetFrozen() && live.resetSnapshot().active==3,
      "freeze does not release game-held resources");
   ck(!live.lookup(id,101,Kind::VertexBuffer,&got),"no stale VB lookup");
+  live.reset();
+  ck(live.resetFrozen() && live.resetSnapshot().active==3,
+     "legacy reset cannot bypass quarantine");
   ck(!live.confirmedCreate(id,105,Kind::VertexBuffer,
        {11,7,2,uint16_t(Kind::VertexBuffer),0},true),"no late create");
   ck(!live.beginRetire(id,101,vb),"no late retire mutation");
