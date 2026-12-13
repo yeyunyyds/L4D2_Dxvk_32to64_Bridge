@@ -145,7 +145,7 @@ int main(){
     }
     vb->Release();ib->Release();tx->Release();
     device->Release();api->Release();DestroyWindow(hwnd);
-    std::puts("M102_M105_REAL_HOST_OWNER_DRRAIN_REBUILD_FULL_PASS");
+    std::puts("M102_M105_REAL_HOST_OWNER_DRAIN_REBUILD_FULL_PASS");
     return 0;
   }catch(const std::exception& e){
     std::fprintf(stderr,"M102_M105_REAL_HOST_OWNER_DRAIN_REBUILD_FAIL %s\n",e.what());
