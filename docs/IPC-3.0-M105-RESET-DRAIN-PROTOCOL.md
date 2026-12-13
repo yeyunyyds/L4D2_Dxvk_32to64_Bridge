@@ -113,3 +113,9 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 ## M Client Source Freeze→HostEpochRevoked→BackendResetOnly 真实接线（默认拒绝）
 
 原真实 x86 DeviceBridge Writer 互斥锁在 M `m105SealOriginalWriterForReset` 中首先完成旧 FIFO pending flush；对仍存活但无 Retire tombstone 的 S2 VB/IB/Tex 资源，立即在**同一锁内**调用 `freezeForHostEpochRevocation`，并在释放锁前封闭全部原四 Writer 入口。只有成功 frozen 或空资源的原 Session 可以发唯一物理 0xfffc，固定的 72B Wire 不变。原 Host 正向总门禁继续 **false**：新代码仅确保未来 Host 完成 S3 撤销后，真正同 UID S_OK 的 Client ACK 会调用 `originalResetHostEpochRevokedAfterAck`，保持 live Token `HostRevoked` 隔离；Writer 进入 `BackendResetOnly`，任何 Native/Typed/Direct 的额外旧命令非法。实际后端 Reset/ResetEx 的同原 UID S_OK 首先执行只读 `canCompleteAfterVerifiedBackendReset`，然后**同 Writer mutex** 调用 `originalBackendResetFinishSource` 销毁旧代 Token 表，清除原共享 Producer STOP，最后才把 Writer 状态恢复 Open。任一失败 Poison 且禁止后端重复 Reset。原资源为空分支仍按原逻辑在 Host ACK 后 disarm。集成这些 API 不能替代 Host 实际 POSITIVE source-stop 与资源退役认证；保持 M105 trial default OFF、禁止 M106/游戏测试。
+
+## 2026-12-13 M 导入 S2 Frozen-empty guard + 双次原队列见证
+
+复用 S2 #96 新 source blob `0fbd65f81b7e232296d50e72c8cba4e3dc41f52d`，其中 `Receipts::quiescent()` 除了检查 active/retiring，必须要求 `ResetPhase::Normal`。M 原导入版 `f4d06b...` 没有检查 frozen phase，可能将 zero-active 已冻结源错误地当可在 Host ACK 阶段直接 disarm。补 M 新跨阶段联合回归：空源 Normal→Frozen→HostRevoked 时 quiescent 必须 false，只有真实 backend Reset S_OK 后重新打开新 epoch。
+
+原 Native+C53 `MessageQueue` 增加 `m105OriginalResetStopAndLoansStable`：同一个 Host reader、同一个实际 0xfffc head，读取真实映射的原 Producer 缓存行 STOP 与最后 published frontier，扫描真实 UploadPool 的 reader ref/lease/active pin 及最终 block，再重读同 source UID / device / ordinal / session / epoch / challenge 与 producer frontier。新测试在真正 Client32→Host64 原 FIFO 两种顺序执行此双检查和错 UID 负例；不复用 mock STOP 作为授权，不新增第二个 peek、队列、UID、M100 wire，也不修改 stable。Host 正向 0xfffc gate 依旧 false；此检查不是实际游戏 Reset 权限或屏幕动态像素证明。

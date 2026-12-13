@@ -304,6 +304,24 @@ struct alignas(64) ConsumerState {""")
     return uint64_t(m_recordsRead)+1u==uint64_t(block.records) &&
            m_readCursor==m_readBytes;
   }
+  // The ACTUAL x64 original FIFO reader owns the same parsed 0xfffc head
+  // throughout both physical STOP reads and the real UploadPool/refs scan.
+  // A writer that appends after the first read invalidates the second one.
+  // This is necessary source evidence, NEVER standalone game Reset authority.
+  bool m105OriginalResetStopAndLoansStable(
+      uint32_t originalUid,uint32_t originalDevice,
+      uint64_t originalOrdinal,uint64_t sessionNonce,
+      uint32_t epoch,uint64_t challenge) const {
+    if(!m105HostSeesOriginalResetStop(
+          originalUid,originalDevice,originalOrdinal,
+          sessionNonce,epoch,challenge))
+      return false;
+    if(!m105AllOriginalLoansReturnedAtResetHead())
+      return false;
+    return m105HostSeesOriginalResetStop(
+        originalUid,originalDevice,originalOrdinal,
+        sessionNonce,epoch,challenge);
+  }
   void m105FinishOriginal() {
     if(!m105Ready())throw std::runtime_error("M105 original queue head");
     m_readCursor=m_readBytes;

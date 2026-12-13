@@ -87,14 +87,19 @@ def main():
     "        // Original Host owns the real FIFO Reset head; inspect its real\n"
     "        // shared UploadPool states. This is a snapshot, NOT source stop.\n"
     "        const auto& m105ActualReader=DeviceBridge::getReaderChannel();\n"
-    "        const bool m105LoansReturned=m105ActualReader.commands &&\n"
-    "          m105ActualReader.commands->m105AllOriginalLoansReturnedAtResetHead();\n"
-    "        // Observe the real physical producer witness at the same 0xfffc\n"
-    "        // original queue head, but do NOT authorize Reset until the\n"
-    "        // independent old resource-lifetime gate is positive.\n"
+    "        // Same real original reader: check Producer STOP before and\n"
+    "        // after scanning its actual PSCS pool, pins and FIFO frontier.\n"
+    "        // Neither read alone is permission for S3 epoch mutation.\n"
     "        const bool m105StopObserved=m105ResetFrame &&\n"
     "          m105ActualReader.commands &&\n"
     "          m105ActualReader.commands->m105HostSeesOriginalResetStop(\n"
+    "            uint32_t(currentUID),m105ResetSource,\n"
+    "            m105ResetOffer.originalCommandOrdinal,\n"
+    "            m105ResetOffer.oldSessionNonce,m105ResetOffer.oldEpoch,\n"
+    "            m105ResetOffer.sourceChallenge);\n"
+    "        const bool m105LoansReturned=m105StopObserved &&\n"
+    "          m105ActualReader.commands &&\n"
+    "          m105ActualReader.commands->m105OriginalResetStopAndLoansStable(\n"
     "            uint32_t(currentUID),m105ResetSource,\n"
     "            m105ResetOffer.originalCommandOrdinal,\n"
     "            m105ResetOffer.oldSessionNonce,m105ResetOffer.oldEpoch,\n"
@@ -298,6 +303,7 @@ def main():
     "real_client_frozen_backend_reset_finalizer_callsites":2,
     "host_reset_source_stop_authenticated":False,
     "real_original_producer_stop_witness_readonly":True,
+    "host_real_original_reset_double_frontier_scan":True,
     "host_stop_witness_positive_gate_enabled":False,
     "backend_reset_ack_window_sealed":True,
     "reset_hooks_after_original_implicit_release":True,

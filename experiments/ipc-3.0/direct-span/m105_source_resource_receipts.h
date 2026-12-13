@@ -104,7 +104,7 @@ public:
   // This is a LOCAL necessary condition only, never a Host approval.
   // Caller holds the original DeviceBridge writer/resource lock.
   bool quiescent() const noexcept {
-    if(!ready_)return false;
+    if(!ready_ || resetPhase_!=ResetPhase::Normal)return false;
     for(const auto& e:entries_)
       if(e.active || e.retiring)return false;
     return true;

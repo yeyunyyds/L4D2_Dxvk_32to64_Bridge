@@ -177,6 +177,14 @@ int wmain(int argc,wchar_t** argv) {
           seen.uid,seen.device,seen.ordinal,seen.session,
           seen.epoch,seen.challenge),
         "Host actual ProducerState cross-process stop witness");
+    m105Check(channel.commands->m105OriginalResetStopAndLoansStable(
+          seen.uid,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge),
+          "Host real same-head physical STOP twice around original UploadPool");
+    m105Check(!channel.commands->m105OriginalResetStopAndLoansStable(
+          seen.uid+1,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge),
+          "host double-source check rejects wrong original UID");
     m105Check(!channel.commands->m105HostSeesOriginalResetStop(
           seen.uid,seen.device,seen.ordinal,seen.session+1,
           seen.epoch,seen.challenge) &&
@@ -196,7 +204,7 @@ int wmain(int argc,wchar_t** argv) {
     M105Device::pop_front();
     std::printf("M105_PHYSICAL_ORIGINAL_X86_TO_HOST64_STOP_WITNESS_PASS"
                 " owned_head=1 shared_cacheline=1 original_fifo=1"
-                " wrong_uid_device_nonce_epoch_rejected=1 reset_game=0\n");
+                " wrong_uid_device_nonce_epoch_rejected=1 double_snapshot_pool=1 reset_game=0\n");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"

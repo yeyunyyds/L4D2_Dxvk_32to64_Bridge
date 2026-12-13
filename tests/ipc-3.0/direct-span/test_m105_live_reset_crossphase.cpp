@@ -149,6 +149,19 @@ static void negative(){
   barrier.poison();
   ck(!barrier.admitTypedPublicationUnderWriterLock()&&source.resetFrozen(),
      "partial Host side effect forces permanent old writer quarantine");
+  // Import S2's empty-Frozen reset regression: an empty table is
+  // quiescent ONLY in Normal phase, never while an old Host ACK is pending.
+  S::Receipts<3> emptyFrozen{};
+  ck(emptyFrozen.start(Source) && emptyFrozen.quiescent(),
+     "empty normal source may legally disarm under genuine ACK");
+  ck(emptyFrozen.freezeForHostEpochRevocation(Source,true,true) &&
+     emptyFrozen.resetFrozen() && !emptyFrozen.quiescent(),
+     "even zero-live frozen Source cannot prematurely disarm");
+  ck(emptyFrozen.acknowledgeHostEpochRevocation(Source,true,true) &&
+     !emptyFrozen.quiescent(),
+     "zero-live HostRevoked Source remains isolated until backend Reset");
+  ck(emptyFrozen.finishAfterBackendReset(Source,true,true),
+     "actual backend Reset success finally clears zero-live frozen table");
   S::Receipts<3> pending{};
   const ResourceToken t{1,1,2,uint16_t(Kind::VertexBuffer),0};
   ck(pending.start(Source)&&
@@ -162,7 +175,7 @@ int main(){
     positive();negative();
     std::puts("M105_M_CROSSPHASE_LIVE_RESET_ORDER_PASS "
               "source_frozen=1 host_retire=1 same_uid_ack=1 backend_reset_only=1 "
-              "partial_revoke_poisoned=1 pending_retire_denied=1 "
+              "partial_revoke_poisoned=1 pending_retire_denied=1 empty_frozen_denied=1 "
               "real_fifo_claim=0 native_com_claim=0 game_claim=0");
     return 0;
   }catch(const std::exception& e){

@@ -20,7 +20,7 @@ OUT=ROOT/"work/m105-source-typed-bridge-overlay.json"
 EXPECTED_MAPPER="c09efc7d14d253a86cb14a2abda3f71fe055dd93"
 EXPECTED_TYPED="e0c8d9293465c2b6f68fdd9a415a0acc1c9313be"
 EXPECTED_M101="7f19b983a0332e611199b60f849703bcc5d275d2"
-EXPECTED_RECEIPTS="f4d06b35026d1418c04bbf0d7e5c37fa2e4b9058"
+EXPECTED_RECEIPTS="0fbd65f81b7e232296d50e72c8cba4e3dc41f52d"
 
 def sha(b):return hashlib.sha256(b).hexdigest()
 def gitblob(b):
