@@ -46,7 +46,7 @@ def main():
  s=old.decode("utf-8")
  s=once(s,'#include "ipc_full/m105_host_ordered_v2_runtime.h"',
     '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n'
-    '#include "ipc_full/m105_original_host_resource_callsites.h"\\n'
+    '#include "ipc_full/m105_original_host_resource_callsites.h"\n'
     '#include "ipc_full/m105_original_host_reply_sender.h"')
  for name,kind in (
      ("pTexture","Texture2D"),
