@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"be88ae41c1fa9e159a004e5c764fd1cfcbfb2920",
+ "m105_original_client_resource_callsites.h":"b6ec212cfa54ac4733d3b4ee18c3a7424734a300",
  "m105_original_client_receipt_bridge_methods.inl":"e32d457f58e8ec4d673c0a8019025eb3bdebfeed",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -117,6 +117,28 @@ def main():
       f'          m105OriginalSourceId,ldb_m100::Kind::{kind},currentUID,m105OriginalOrdinal);\n'
       '#endif\n'+optional)
   s=s[:start]+section+s[end:]
+ # Positive-path smoke: real original DrawIndexedPrimitive D3D9 callsite
+ # tries one known-count MUP1 typed record ONLY after authenticated source
+ # lifecycle runtime was armed by M's verified device/session handshake.
+ # A failed M100 submission can fallback to original Native ONLY if
+ # original DeviceBridge is still healthy (no postpublication replay).
+ draw="HRESULT Direct3DDevice9Ex_LSS<EnableSync>::DrawIndexedPrimitive("
+ start=s.index(draw);end=s.index("template<bool EnableSync>",start+len(draw))
+ section=s[start:end]
+ original="  UID currentUID = 0;"
+ fast=(original+"\n"+GUARD+"\n"
+   "  const auto m105Draw=ldb_m105_client_lifecycle::originalIndexedDraw<DeviceBridge>(\n"
+   "      uint64_t(getId()),uint32_t(Type),int32_t(BaseVertexIndex),\n"
+   "      uint32_t(MinVertexIndex),uint32_t(NumVertices),\n"
+   "      uint32_t(startIndex),uint32_t(primCount),\n"
+   "      GlobalOptions::getSendAllServerResponses());\n"
+   "  if(m105Draw==ldb_m105_client_lifecycle::IndexedDrawRoute::OriginalTypedPublished)\n"
+   "    return D3D_OK;\n"
+   "  if(m105Draw==ldb_m105_client_lifecycle::IndexedDrawRoute::StopNoReplay)\n"
+   "    return D3DERR_DEVICELOST;\n"
+   "#endif")
+ section=once(section,original,fast)
+ s=s[:start]+section+s[end:]
  for function in ("Reset","ResetEx"):
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
   start=s.index(anchor);br=s.index("{\n",start)+2
@@ -170,6 +192,8 @@ def main():
    "original_client_source_create_hooks":3,
    "original_client_source_retire_hooks":3,
    "original_client_reset_epoch_barriers":2,
+   "original_draw_indexed_mup1_smoke_callsite":1,
+   "original_draw_indexed_mup1_runtime_autostart":False,
    "original_create_ordinal_hint_senders":3,
    "original_retire_ordinal_hint_senders":3,
    "same_original_Command_sizeprefixed_hint":True,
