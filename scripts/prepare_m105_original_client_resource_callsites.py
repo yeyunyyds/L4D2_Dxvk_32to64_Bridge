@@ -175,6 +175,74 @@ def main():
    "#else\n"+presentCall+"\n#endif")
  presentSection=once(presentSection,presentCall,presentPatch)
  s=s[:presentStart]+presentSection+s[presentEnd:]
+ # Instrument the actual original SwapChain Present, including direct
+ # swapchain calls that never traverse the D3D9 Device::Present wrapper.
+ # This is after the same original FIFO c.finish(), and before syncOnPresent;
+ # it does NOT force Present, change the writer, or add IPC.
+ swapPath=UTIL.parent/"client/d3d9_swapchain.cpp"
+ oldSwap=swapPath.read_bytes()
+ swap=oldSwap.decode("utf-8")
+ swap=once(swap,'#include "pch.h"',
+    '#include "pch.h"\n'+GUARD+'\n'
+    '#include "ipc_full/m105_original_client_resource_callsites.h"\n'
+    '#endif')
+ swapEntry=GUARD+'''
+  // One shared counter for genuine original SwapChain Present calls only.
+  // Log the first three calls and sparse early/late milestones. Direct
+  // SwapChain users are covered without depending on Device9::Present.
+  static std::atomic<uint64_t> m105OriginalSwapPresentCount{0};
+  const bool m105OriginalSwapActive=m_pDevice &&
+      ldb_m105_client_lifecycle::armedForDevice(uint64_t(m_pDevice->getId()));
+  const uint64_t m105OriginalSwapPresentIndex=m105OriginalSwapActive?
+      1+m105OriginalSwapPresentCount.fetch_add(1,std::memory_order_relaxed):0;
+  const bool m105OriginalSwapSample=m105OriginalSwapPresentIndex==1 ||
+      m105OriginalSwapPresentIndex==2 || m105OriginalSwapPresentIndex==3 ||
+      m105OriginalSwapPresentIndex==16 || m105OriginalSwapPresentIndex==60 ||
+      m105OriginalSwapPresentIndex==120 || m105OriginalSwapPresentIndex==600;
+  if(m105OriginalSwapSample)
+    Logger::info("M105_GAME_CLIENT_SWAP_PRESENT_ENTER count="+
+                 std::to_string(m105OriginalSwapPresentIndex));
+#endif
+'''
+ swap=once(swap,'  // Send present first',swapEntry+'  // Send present first')
+ swapSent=GUARD+'''
+  // The ordinary original ClientMessage has been completed and enqueued.
+  // This does not assert it was processed by the x64 Host.
+  if(m105OriginalSwapSample)
+    Logger::info("M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count="+
+                 std::to_string(m105OriginalSwapPresentIndex));
+#endif
+'''
+ swap=once(swap,'  extern HRESULT syncOnPresent();',
+           swapSent+'  extern HRESULT syncOnPresent();')
+ oldSync='''  if (syncResult == ERROR_SEM_TIMEOUT) {
+    return ERROR_SEM_TIMEOUT;
+  }'''
+ newSync='''  if (syncResult == ERROR_SEM_TIMEOUT) {
+'''+GUARD+'''
+    if(m105OriginalSwapSample)
+      Logger::info("M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count="+
+                   std::to_string(m105OriginalSwapPresentIndex));
+#endif
+    return ERROR_SEM_TIMEOUT;
+  }'''
+ swap=once(swap,oldSync,newSync)
+ oldReturn='  return DeviceBridge::healthy() ? D3D_OK : D3DERR_DEVICELOST;'
+ newReturn=GUARD+'''
+  const HRESULT m105OriginalSwapResult=
+      DeviceBridge::healthy()?D3D_OK:D3DERR_DEVICELOST;
+  if(m105OriginalSwapSample)
+    Logger::info("M105_GAME_CLIENT_SWAP_PRESENT_RETURN count="+
+                 std::to_string(m105OriginalSwapPresentIndex)+
+                 " hr="+std::to_string(uint32_t(m105OriginalSwapResult)));
+  return m105OriginalSwapResult;
+#else
+'''+oldReturn+'''
+#endif'''
+ swap=once(swap,oldReturn,newReturn)
+ swapPath.write_text(swap,encoding="utf-8",newline="\n")
+ updates[swapPath.relative_to(ROOT).as_posix()]={
+   "before":sha(oldSwap),"after":sha(swapPath.read_bytes())}
  for function in ("Reset","ResetEx"):
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
   start=s.index(anchor);br=s.index("{\n",start)+2
