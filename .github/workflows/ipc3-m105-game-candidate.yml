@@ -1,7 +1,7 @@
 name: M105 original-game Client32 Host64 official261 matched CI bundle
 on:
   push:
-    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff, research/ipc3-s2-m105-state-message-original-fence-fix]
     paths:
       - '.github/workflows/ipc3-m105-game-candidate.yml'
       - 'scripts/package_m105_original_game.py'
@@ -12,6 +12,7 @@ on:
       - 'scripts/prepare_m105_original_create_device_runtime.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
       - 'scripts/prepare_m105_original_client_resource_callsites.py'
+      - 'scripts/s2_m105_audit_actual_writer_publishers.py'
       - 'scripts/prepare_m105_original_typed_bridge.py'
       - 'experiments/ipc-3.0/direct-span/m105_original_client_receipt_bridge_methods.inl'
       - 'experiments/ipc-3.0/direct-span/m105_original_typed_bridge_methods.inl'
@@ -132,6 +133,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual original Client source callbacks failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-client-create-destroy-overlay.json').read_text()); assert m['original_client_source_create_hooks']==3 and m['original_client_source_retire_hooks']==3 and m['original_client_reset_epoch_barriers']==2 and m['original_create_ordinal_hint_senders']==3 and m['original_retire_ordinal_hint_senders']==3 and m['same_original_Command_sizeprefixed_hint'] and m['original_draw_indexed_mup1_smoke_callsite']==1 and not m['original_draw_indexed_mup1_runtime_autostart'] and m['original_texture_failure_cleanup_preserved'] and m['original_client_create_scoped_to_exact_device'] and m['original_client_destroy_hint_only_for_receipted_resources'] and m['original_client_reset_does_not_block_other_devices'] and m['same_original_writer_lock_for_source_cache'] and not m['original_full_game_handshake_installed'] and not m['original_host_reply_delivery_installed'] and m['runtime_default_off'];print('M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual Client lifecycle source contract drift' }
+      - name: S2 source-locked audit actual old C53 Command / Typed / Direct writer gates
+        shell: pwsh
+        run: |
+          python scripts/s2_m105_audit_actual_writer_publishers.py `
+            --cpp .deps/dxvk-remix/bridge/src/util/util_bridgecommand.cpp `
+            --header .deps/dxvk-remix/bridge/src/util/util_bridgecommand.h `
+            --source-ino experiments/ipc-3.0/direct-span/m105_original_client_receipt_bridge_methods.inl `
+            --output work/s2-m105-pinned-original-publishers.json
+          if ($LASTEXITCODE -ne 0) { throw 'S2 real pinned old writer publication seal absent or source drift' }
       - name: Link real S3 PR67 VerifiedRegistry and COM ownership into original Host Meson source
         shell: pwsh
         run: |
