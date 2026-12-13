@@ -32,7 +32,10 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         self.assertIn(stage.FLAG,stage.GUARD)
         self.assertEqual(out.count("S1_M105_GAME_HOST_PRESENT_OWNER path="),2)
         self.assertEqual(out.count("sampled"),0)
-        self.assertEqual(out.count("m105P0OwnerPresent"),12)
+        self.assertGreaterEqual(out.count("m105P0OwnerPresent"),20)
+        for label in ("session_tag=", "stream=", "epoch=",
+                      "swapchain_tag=", "window_tag=", "phase=PRE_BACKEND"):
+            self.assertEqual(out.count(label),2, "each existing Present sample path")
         for method,path,_ in stage.PRESENT:
             original_backend='        const auto hresult = l4d2_api_wait::backend([&]() { return '+method+'; });'
             self.assertEqual(out.count(original_backend),1)
@@ -65,6 +68,9 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         after=stage.patch_owner(data.decode())
         self.assertIn('sampledOriginalPresentDeviceOnReader(',after)
         self.assertIn('originalPresenterOnQueueReaderThread()',after)
+        self.assertIn('sampledOriginalPresentKeyOnReader(',after)
+        self.assertIn('out=installedKey_;',after)
+        self.assertIn('out={};',after)
         self.assertIn('s3_->isFor(installedKey_,actualPresentDevice)',after)
         self.assertIn('presentingOriginalReaderThread_.store(0,',after)
         self.assertLess(after.index('!originalPresenterOnQueueReaderThread()'),
@@ -83,11 +89,32 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'source drift'):
             stage.patch_owner(stage.patch_owner(data))
 
+    def test_opaque_identity_is_diagnostic_not_authority(self):
+        surface=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h').read_text()
+        wrapper=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h').read_text()
+        owner=(ROOT/'scripts/s1_m105_stage_original_host_present_owner.py').read_text()
+        self.assertIn('if(!value||!salt)return 0;',surface)
+        self.assertIn('s.presentBelongsToAuthenticatedSession && opaqueSessionSalt',surface)
+        self.assertIn('s.swapchainTag=opaqueComparisonTag(',surface)
+        self.assertIn('s.windowTag=opaqueComparisonTag(',surface)
+        self.assertIn('result.deviceEpoch=key.deviceEpoch;',wrapper)
+        self.assertIn('result.streamId=key.streamId;',wrapper)
+        self.assertIn('key.hostDeviceId,key.sessionNonce',wrapper)
+        self.assertIn('static const uint64_t salt=',wrapper)
+        self.assertIn('originalHostSecureNonce(random)',wrapper)
+        self.assertIn('phase=PRE_BACKEND',owner)
+        self.assertNotIn('originalHostSecureNonce(',owner)
+        self.assertNotIn('GetRenderTargetData',surface)
+        self.assertNotIn('Present(',wrapper)
+
     def test_uninstalled_owner_has_no_global_active_reader_escape(self):
         text=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h').read_text()
         self.assertNotIn('active()',text)
         self.assertGreaterEqual(text.count('if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};'),2)
-        self.assertIn('if(proven)',text)
+        self.assertIn('if(owner.sampledOriginalPresentKeyOnReader(device,verifiedKey))',text)
+        self.assertIn('if(!owner.sampledOriginalPresentKeyOnReader(actualDevice,verifiedKey))',text)
+        self.assertIn('annotateSession(result,verifiedKey)',text)
+        self.assertIn('processComparisonSalt()',text)
         self.assertIn('device->Release()',text)
         self.assertNotIn('GetRenderTargetData',text)
 
