@@ -11,7 +11,7 @@ M_PINNED = "418d6c34f0fa1b984f73779ed8bdca6251e30285"
 M_OWNER_BLOB = "6a43a6662f40f7b49f664a64910b2da2c00fbef5"
 S3_BLOBS={
  "m102_registry.h":"29bf2853bbdc6b390b2131d4b6a6c36c8ececcb5",
- "m102_registry.cpp":"74f71463ea28433f98ac4220886b660044f03f3b",
+ "m102_registry.cpp":"b28e6c0443dbd2af2f6ebf3da824535336d51cff",
  "m102_verified_device.h":"2f6fd0c0b7fcfd9612f306780064f6e518baefd4",
 }
 BASE="experiments/ipc-3.0/direct-span"
