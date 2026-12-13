@@ -91,17 +91,16 @@ public:
     // No original x86 game device pointer escaped its constructor until
     // after the original matching ACK is consumed. If the ACK is lost,
     // Source FAILS THE DEVICE instead of reverting to old Create/Destroy.
+    // Construct/validate the ACK BEFORE activating any Endpoint. Otherwise
+    // an error here could destroy the Host-local session while the global
+    // active() pointer still refers to it.
+    if(!makeAccept(offer,actualOriginalCommandUid,x86DeviceHandle,
+                   key,agreement,true,true,reply))return false;
     if(!ldb_m105_s3::installRealS3OriginalSession(
           *session,*verified,key,x86DeviceHandle,
           offer.originalCommandUid+1,offer.originalCommandOrdinal+1,
-          realHostDevice,actualModule,agreement,true))
-      return false;
-    // Accept must correspond to the Host's successfully installed
-    // S3+DXVK261 V2 endpoint; this is NOT a host-session suggestion.
-    if(!makeAccept(offer,actualOriginalCommandUid,x86DeviceHandle,
-                   key,agreement,true,true,reply)) {
-      // Never advertise a safe legacy retry if Host became active.
-      // The command consumer must terminate rather than send S_FALSE.
+          realHostDevice,actualModule,agreement,true)) {
+      reply={};
       return false;
     }
     installedKey_=key;
