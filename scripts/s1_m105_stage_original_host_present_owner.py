@@ -65,7 +65,13 @@ def patch(host):
             + "+\" hwnd_alive=\"+std::to_string(uint32_t("
             "m105P0OwnerPresent.presentWindowAlive))"
             + "+\" window_client_area=\"+std::to_string(uint32_t("
-            "m105P0OwnerPresent.presentWindowHasClientArea)));\n"
+            "m105P0OwnerPresent.presentWindowHasClientArea))"
+            "+\" session_tag=\"+std::to_string(m105P0OwnerPresent.sessionTag)"
+            "+\" stream=\"+std::to_string(m105P0OwnerPresent.streamId)"
+            "+\" epoch=\"+std::to_string(m105P0OwnerPresent.deviceEpoch)"
+            "+\" swapchain_tag=\"+std::to_string(m105P0OwnerPresent.swapchainTag)"
+            "+\" window_tag=\"+std::to_string(m105P0OwnerPresent.windowTag)"
+            "+\" phase=PRE_BACKEND\");\n"
             "        }\n"
             "#endif\n"
         )
@@ -113,6 +119,17 @@ def patch_owner(text):
     if(!installed() ||
        !s3_->isFor(installedKey_,actualPresentDevice))return nullptr;
     return actualPresentDevice; // borrowed only within THIS reader callback
+  }
+  // Diagnostic-only identity, read on the SAME original FIFO Reader
+  // after S3 checked this very IDirect3DDevice9 and current Host DeviceKey.
+  bool sampledOriginalPresentKeyOnReader(
+      IDirect3DDevice9* actualPresentDevice,
+      ldb_m105::DeviceKey& out) const noexcept {
+    out={};
+    if(!sampledOriginalPresentDeviceOnReader(actualPresentDevice))
+      return false;
+    out=installedKey_;
+    return true;
   }
 """
     one("  // Called from the actual original Host64 DeviceBridge queue loop, AFTER\n",
