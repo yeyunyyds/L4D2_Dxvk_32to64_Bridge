@@ -20,9 +20,9 @@ OUT=ROOT/"work/m105-original-create-device-activation-overlay.json"
 GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 LOCK={
-  "m105_original_create_device_protocol.h":"REPLACE_PROTOCOL",
-  "m105_original_create_device_client.h":"REPLACE_CLIENT",
-  "m105_original_create_device_host.h":"REPLACE_HOST",
+  "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
+  "m105_original_create_device_client.h":"1cf7062e7a7ffeede9c1eee5863643d018e0387a",
+  "m105_original_create_device_host.h":"4c71319a4cedc4d56092918801703fbe77bdd385",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
 def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
