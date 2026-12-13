@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Stage actual Client32 game source Create/Destroy hooks, default OFF.
+After prepared original M105 Host resource hooks. No game install or live
+negotiation, no original M101/M100 wire modification and no second IPC queue.
+"""
+import hashlib
+import json
+from pathlib import Path
+from prepare_pscs_bridge_adapter import ROOT,UTIL,once
+SRC=ROOT/"experiments/ipc-3.0/direct-span"
+DEST=UTIL/"ipc_full"
+HEADER=UTIL/"util_bridgecommand.h"
+CLIENT=UTIL.parent/"client/d3d9_device.cpp"
+PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
+HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
+OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
+LOCK={
+ "m105_original_client_resource_callsites.h":"9223d47fce4feac9a162c7857b6dc2c23c028430",
+ "m105_original_client_receipt_bridge_methods.inl":"e32d457f58e8ec4d673c0a8019025eb3bdebfeed",
+}
+GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
+def sha(x):return hashlib.sha256(x).hexdigest()
+def blob(x):return hashlib.sha1(b"blob "+str(len(x)).encode()+b"\0"+x).hexdigest()
+def main():
+ prev=json.loads(PREV.read_text("utf-8"))
+ host=json.loads(HOST_PREV.read_text("utf-8"))
+ if prev["real_game_endpoint_installed"] or not prev["runtime_default_off"] or \
+    prev["real_original_host_vb_ib_tex_create_hook_count"]!=3:
+  raise RuntimeError("M105 client stage requires authentic default-off Host code")
+ anchor=HEADER.relative_to(ROOT).as_posix()
+ old=HEADER.read_bytes()
+ if sha(old)!=host["source_sha"][anchor]["after"]:
+  raise RuntimeError("M105 original Client DeviceBridge source drift")
+ code={}
+ for k,pin in LOCK.items():
+  data=(SRC/k).read_bytes().replace(b"\r\n",b"\n")
+  if blob(data)!=pin:raise RuntimeError("Client source blob SHA drift "+k)
+  code[k]=data.decode("utf-8")
+ target=DEST/"m105_original_client_resource_callsites.h"
+ if target.exists():raise RuntimeError("Client receipt header double import")
+ target.write_text(code[target.name],encoding="utf-8",newline="\n")
+ bridge=old.decode("utf-8")
+ bridge=once(bridge,'#include "ipc_full/m101_d3d9_typed_mapper.h"',
+    '#include "ipc_full/m101_d3d9_typed_mapper.h"\n'
+    '#include "ipc_full/m105_original_lifecycle_reply_wire.h"')
+ bridge=once(bridge,"  static Result m105SubmitOriginalDirect(",
+   code["m105_original_client_receipt_bridge_methods.inl"]+
+   "\n  static Result m105SubmitOriginalDirect(")
+ HEADER.write_text(bridge,encoding="utf-8",newline="\n")
+ updates={anchor:{"before":sha(old),"after":sha(HEADER.read_bytes())},
+  target.relative_to(ROOT).as_posix():{"before":None,"after":sha(target.read_bytes())}}
+ oldClient=CLIENT.read_bytes()
+ s=oldClient.decode("utf-8")
+ s=once(s,'#include "client_options.h"',
+     '#include "client_options.h"\n'+GUARD+'\n'
+     '#include "ipc_full/m105_original_client_resource_callsites.h"\n#endif')
+ specs=(
+ ("CreateTexture","pLssTexture","ppTexture","Texture2D"),
+ ("CreateVertexBuffer","pLssVertexBuffer","ppVertexBuffer","VertexBuffer"),
+ ("CreateIndexBuffer","pLssIndexBuffer","ppIndexBuffer","IndexBuffer"),
+ )
+ for function,obj,out,kind in specs:
+  anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
+  start=s.index(anchor)
+  end=s.index("template<bool EnableSync>",start+len(anchor))
+  section=s[start:end]
+  section=once(section,"  UID currentUID = 0;",
+    "  UID currentUID = 0;\n"+GUARD+
+    "\n  uint32_t m105OriginalSourceId=0;\n"
+    "  uint64_t m105OriginalOrdinal=0;\n#endif")
+  section=once(section,f"    (*{out}) = "+(f"(IDirect3DIndexBuffer9*) {obj};" if kind=="IndexBuffer" else f"{obj};"),
+    f"    (*{out}) = "+(f"(IDirect3DIndexBuffer9*) {obj};" if kind=="IndexBuffer" else f"{obj};")+
+    "\n"+GUARD+f"\n    m105OriginalSourceId=uint32_t({obj}->getId());\n#endif")
+  section=once(section,"      currentUID = c.get_uid();",
+     "      currentUID = c.get_uid();\n"+GUARD+
+     "\n      m105OriginalOrdinal=uint64_t(c.get_counter()-1);\n#endif")
+  optional=(f'  WAIT_FOR_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE("{function}()",'
+            ' D3DERR_INVALIDCALL, currentUID);')
+  section=once(section,optional,
+     GUARD+'\n'
+     '  if(ldb_m105_client_lifecycle::ready())\n'
+     '    return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
+     f'        m105OriginalSourceId,ldb_m100::Kind::{kind},currentUID,m105OriginalOrdinal);\n'
+     '#endif\n'+optional)
+  s=s[:start]+section+s[end:]
+ for function in ("Reset","ResetEx"):
+  anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
+  start=s.index(anchor);br=s.index("{\n",start)+2
+  s=s[:br]+(GUARD+
+    '\n  if(ldb_m105_client_lifecycle::originalResetMustStop())\n'
+    '    return D3DERR_DEVICELOST; // M105 epoch migration not yet bound\n'
+    '#endif\n')+s[br:]
+ CLIENT.write_text(s,encoding="utf-8",newline="\n")
+ updates[CLIENT.relative_to(ROOT).as_posix()]={
+    "before":sha(oldClient),"after":sha(CLIENT.read_bytes())}
+ for filename,klass,kind in (
+   ("d3d9_vertexbuffer.cpp","IDirect3DVertexBuffer9","VertexBuffer"),
+   ("d3d9_indexbuffer.cpp","IDirect3DIndexBuffer9","IndexBuffer"),
+   ("d3d9_texture.cpp","IDirect3DTexture9","Texture2D"),
+ ):
+  path=UTIL.parent/"client"/filename
+  old=path.read_bytes()
+  s=old.decode("utf-8")
+  s=once(s,'#include "pch.h"',
+     '#include "pch.h"\n'+GUARD+'\n'
+     '#include "ipc_full/m105_original_client_resource_callsites.h"\n#endif')
+  command=f"Commands::{klass}_Destroy"
+  oldCall=f"  ClientMessage {{ {command}, getId() }};"
+  replacement=(GUARD+'\n'
+    '  ldb_m100::ResourceToken m105Token{};\n'
+    '  const int m105Fence=ldb_m105_client_lifecycle::originalBeginRetire<DeviceBridge>(\n'
+    f'      uint32_t(getId()),ldb_m100::Kind::{kind},&m105Token);\n'
+    '  if(m105Fence<0)return; // failed, never publish an unsafe Destroy\n'
+    '  UID m105Uid=0;\n'
+    '  uint64_t m105Ordinal=0;\n'
+    '  {\n'
+    f'    ClientMessage c{{ {command}, getId() }};\n'
+    '    m105Uid=c.get_uid();m105Ordinal=uint64_t(c.get_counter()-1);\n'
+    '  }\n'
+    '  if(m105Fence>0 && !ldb_m105_client_lifecycle::originalRetireResponse<DeviceBridge>(\n'
+    '        uint32_t(getId()),m105Uid,m105Ordinal,m105Token))return;\n'
+    '#else\n'+oldCall+'\n#endif')
+  s=once(s,oldCall,replacement)
+  path.write_text(s,encoding="utf-8",newline="\n")
+  updates[path.relative_to(ROOT).as_posix()]={
+     "before":sha(old),"after":sha(path.read_bytes())}
+ OUT.write_text(json.dumps({
+   "schema":"ldb.ipc3.m105.actual-original-client-lifecycle-defaultoff.v1",
+   "original_client_source_create_hooks":3,
+   "original_client_source_retire_hooks":3,
+   "original_client_reset_epoch_barriers":2,
+   "original_uid_ordinal_captured_from_original_Command":True,
+   "reply_client_waits_on_original_Bridge_Response":True,
+   "reply_client_reads_original_HRESULT_plus_wire64":True,
+   "same_original_writer_lock_for_source_cache":True,
+   "original_full_game_handshake_installed":False,
+   "original_host_reply_delivery_installed":False,
+   "runtime_default_off":True,
+   "source_sha":updates,
+   "client_code_blobs":LOCK,
+ },indent=2,sort_keys=True)+"\n",encoding="utf-8")
+ print("M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_STAGED_PASS"
+       " create=3 retire=3 reset=2 real_uid=1 default_off=1")
+if __name__=="__main__":main()
