@@ -41,7 +41,7 @@ Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original
 审计再次找到 C53 **第四条**绕开 `Command` 的直接发布入口 `submitNativeScalar`：它绕开普通 Constructor、M101 Typed、M105 Direct，持有同一个原 Writer mutex 后直接递增原 UID/发行原 Native；现 `prepare_m105_original_client_resource_callsites.py` 也在该调用的原 mutex 获取之后、原 `pbCmdInProgress` 和 UID 发放之前拒绝已封闭状态。原实 x86/Host fixture 新增负面证据：Reset 收到 Host `S_FALSE` 后 Native shortcut 发包失败，原 UID 未推进（未把被拒命令变成新的合法 Native）。**此第四路径最新原始 x86/x64/MSVC CI 正在进行，不在完成前称为终态绿色。**
 
 原 S3 [PR #67](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/67) 已通过测试的 `HostLoanFence` 被实质性导入 M：
-- 每个真实 Host `OriginalHostCreateDeviceOwner` 随 S3 会话保活一个基于准确 `DeviceKey` 的原子 LoanFence；`0xfffe` Host 实际读取必须先赢取 Ticket **再**读取 `active()`/Endpoint，防止与 Reset detach 竞争。
+- 每个真实 Host `OriginalHostCreateDeviceOwner` 随 S3 会话保活一个基于准确 `DeviceKey` 的原子 LoanFence；`0xfffe` Host 实际读取必须先赢取 Ticket **再**访问 `session_->ready()`／S3 对象及 `active()`／Endpoint，防止与 Reset detach 竞争。真正原 Host 只保留一个 Reader 所有者；此 Ticket 不能让未受保护的外部线程合法访问 raw Endpoint。
 - 只有原 `m105ReadOriginalDirect` 成功走完 `m105FinishOriginal→finishRead` 返回原池信用，Ticket 才算归还，MUP1 `Accepted` 不算 GPU 完成或真正 Credit。
 - 在严格 Host 原 Head + Client Stop + Pool 全量旧贷款证明齐备后，原 Owner 的一次性最终退役先 `closeToNewBorrows`，再用 `tryOneFinalDrain` 验证无旧 Ticket、并调用真实 S3/ledger 退役。COM 忙、异常旧信用或模糊借用不会重新开放队列或二次退役。
 - 源码门禁也要求真正 Host V2 队列 `0xfffe` 分派使用带 Ticket 的 **同一个 Owner**，而不是只拷贝/独测 HostLoanFence 头文件。来源：S3 原交付 `m102_m105_original_host_loan_fence.h`；M 当前编译与源接线工作已提交，正在原始 x86/x64 + 官方261 完整 CI 核查。
