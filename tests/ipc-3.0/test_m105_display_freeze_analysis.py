@@ -114,6 +114,25 @@ class FreezeTests(unittest.TestCase):
         r=m.summarize_session(c,h)
         self.assertEqual(r["client_reset_block_events"],[])
         self.assertNotEqual(r["evidence_stage"],"M105_CLIENT_RESET_BLOCKED_DEVICELOST")
+    def test_real_draw_route_mode0_must_remain_legacy(self):
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        c+="M105_GAME_CLIENT_DRAW_ROUTE=0 mode=0 replies=0\n"
+        r=m.summarize_session(c,h)
+        self.assertEqual(r["client_draw_indexed_route_first_seen"],
+                         [{"route":0,"mode":0,"all_replies":False}])
+        self.assertEqual(r["evidence_stage"],"CLIENT_SWAP_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG")
+        c+="M105_GAME_CLIENT_DRAW_ROUTE=1 mode=0 replies=0\n"
+        r=m.summarize_session(c,h)
+        self.assertEqual(r["evidence_stage"],"MODE0_UNEXPECTED_NONLEGACY_DRAW_ROUTE")
+    def test_mode1_all_replies_can_keep_indexed_draw_legacy(self):
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=1\n"
+        c+="M105_GAME_CLIENT_DRAW_ROUTE=0 mode=1 replies=1\n"
+        h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        r=m.summarize_session(c,h)
+        self.assertEqual(r["client_draw_indexed_route_first_seen"][0]["all_replies"],True)
+        self.assertFalse(r["markers"]["first_v2_accepted"])
+        self.assertFalse(r["pixels_updated_proven"])
     def test_two_sessions_zip(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)/"bridge.zip"
