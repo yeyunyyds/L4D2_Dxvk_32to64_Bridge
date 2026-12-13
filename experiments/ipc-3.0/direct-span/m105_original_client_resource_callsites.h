@@ -167,6 +167,13 @@ IndexedDrawRoute originalIndexedDraw(
     uint32_t startIndex,uint32_t count,
     bool ordinaryResponseRequired) {
   auto& s=runtime();
+  // A previously armed source device may already have published M100.
+  // Poison/Reset is terminal for that epoch: routing any subsequent Draw
+  // back into scalar Native could duplicate GPU effects or cross epochs.
+  // Legacy devices retain their independent ordinary dispatch path.
+  if(s.enabled && s.faulted && originalDeviceSourceId!=0 &&
+     s.identity.sourceDeviceIdentity==originalDeviceSourceId)
+    return IndexedDrawRoute::StopNoReplay;
   if(!ready() || ordinaryResponseRequired ||
      s.identity.sourceDeviceIdentity!=originalDeviceSourceId)
     return IndexedDrawRoute::LegacyBeforePublish;
@@ -193,10 +200,16 @@ IndexedDrawRoute originalIndexedDraw(
   return IndexedDrawRoute::StopNoReplay;
 }
 inline bool originalResetMustStop(uint64_t originalDeviceSourceId) noexcept {
-  const auto& s=runtime();
-  // A poisoned armed device must still refuse Reset/epoch reuse; an
-  // unrelated legacy device stays on the original Reset path.
-  return s.enabled && originalDeviceSourceId!=0 &&
-         s.identity.sourceDeviceIdentity==originalDeviceSourceId;
+  auto& s=runtime();
+  // Reset cannot safely advance the old epoch before true original
+  // Client/Host FIFO, S3 pins and ledger drain. Fence future M100 Draws
+  // *now* instead of only rejecting this Reset HRESULT. An unrelated
+  // legacy device remains unaffected.
+  if(s.enabled && originalDeviceSourceId!=0 &&
+     s.identity.sourceDeviceIdentity==originalDeviceSourceId) {
+    s.faulted=true;
+    return true;
+  }
+  return false;
 }
 } // namespace ldb_m105_client_lifecycle
