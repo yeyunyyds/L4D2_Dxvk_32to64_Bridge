@@ -27,7 +27,7 @@ public:
             bool originalPendingQueueFlushed,bool sourceReceiptsEmpty) noexcept {
     if(state_!=State::Open || !source || !originalWriterLockHeld ||
        !originalPendingQueueFlushed || !sourceReceiptsEmpty ||
-       nextOriginalUid==UINT32_MAX || priorOrdinal==UINT64_MAX)
+       nextOriginalUid>=UINT32_MAX-1 || priorOrdinal==UINT64_MAX)
       return false;
     sourceDevice_=source;resetOfferUid_=nextOriginalUid;
     priorOrdinal_=priorOrdinal;state_=State::Sealed;return true;
@@ -41,8 +41,17 @@ public:
                             bool writerLockHeld,uint64_t commandDevice=0,
                             uint16_t resetOpcode=0,uint16_t resetExOpcode=0) noexcept {
     if(!writerLockHeld){state_=State::Poisoned;return false;}
-    if(state_==State::Open)return true;
+    if(state_==State::Open) {
+      // 0xfffc is reserved to this sealed producer transition. A raw
+      // native caller may never emit the magic control opcode merely
+      // because normal legacy commands are currently admitted.
+      if(command==0xfffcu) {state_=State::Poisoned;return false;}
+      return true;
+    }
+    // An original device OTHER than the one that obtained the writer
+    // seal cannot produce a matching Reset offer on the shared FIFO.
     if(state_==State::Sealed && command==0xfffcu &&
+       sourceDevice_ && commandDevice==sourceDevice_ &&
        actualNextUid==resetOfferUid_) {
       state_=State::OfferPublished;return true;
     }

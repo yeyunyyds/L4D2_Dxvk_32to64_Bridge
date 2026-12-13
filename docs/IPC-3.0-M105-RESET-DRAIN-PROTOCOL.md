@@ -91,3 +91,7 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 **最小设计终验：** 同一真实 original FIFO 正向 SourceSeal→唯一 0xfffc→Host 自有读头→Pool/COM/Resource Authority 可证明一致→受控 72B UID ACK→BackendResetOnly→唯一同源 Reset/ResetEx→真实后端 UID/S_OK→旧路恢复。分列资源表本就为空的简单路径、仍存活但合法跨 Reset 的资源路径、普通失败/COM Busy/部分不可逆退役及所有重放/伪造负例。没有这两道独立门禁全绿，不生成新的玩家实机包，不请求 Mode0 重复测试；Display 的 9.7 秒 pre-Reset 间隔另案独立。
 
 **CI 复用：** 上一版 [#49091762586](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49091762586) 已完整成功；本轮 source-only [#49096196982](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096196982) 成功。官方261/真实 Win x86/x64 的本轮 [#49096197003](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096197003) 和独立 Host [#49096196988](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096196988) 最终状态以 Actions 为准。S4 的 ACK→backend Reset 回归和 S3 的 classified Host retire 已由 M 导入，其他新路径必须只验证新增差分，不重复独立成功成果。
+
+## 0xfffc 唯一发行者门禁（M 增量）
+
+此前真实 Writer 的普通 Open 状态允许任意 opcode，包括保留 0xfffc；已 Sealed 状态下检查原 UID，却尚未验证 Constructor 的真实原设备 Handle。当前严格规则为：Open 收到裸 0xfffc 直接 Poison；只有 Sealed、已取得同原 Writer 锁、Command 实际 device handle 与 sourceDevice_ 完全一致、实际原 next UID 与 seal 保存值相同，才允许发布唯一控制头；错误设备/UID/重复命令直接拒绝。还在 Seal 阶段拒绝 nextUID 达到 UINT32_MAX-1，以便保留后续原后端 Reset 的一个合法 UID。原 Client Writer constructor 已真实传入 m_handle，本轮未新增队列/命令序列。真正 Host 仍须独立认证原生产端停发、Pool 与 COM/ledger 排空；本门禁只是**必要但不充分**的 Source 可信控制前提，不解锁 Host 0xfffc 的 false 认证开关。
