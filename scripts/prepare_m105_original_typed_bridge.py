@@ -18,7 +18,7 @@ PREV=ROOT/"work/m105-original-pscs-transport-overlay.json"
 OUT=ROOT/"work/m105-source-typed-bridge-overlay.json"
 # Git blob SHA pins; unchanged S2 canonical mapper and experimental typed method.
 EXPECTED_MAPPER="c09efc7d14d253a86cb14a2abda3f71fe055dd93"
-EXPECTED_TYPED="d29c7cf1908e0c034d474aad43e2b1aef53851a2"
+EXPECTED_TYPED="e0c8d9293465c2b6f68fdd9a415a0acc1c9313be"
 EXPECTED_M101="7f19b983a0332e611199b60f849703bcc5d275d2"
 EXPECTED_RECEIPTS="a372c1a23aba6ead56924344ab0f76a1d98e85c2"
 
