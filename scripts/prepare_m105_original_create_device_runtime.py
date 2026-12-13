@@ -22,7 +22,7 @@ GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && 
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
   "m105_original_create_device_client.h":"1cf7062e7a7ffeede9c1eee5863643d018e0387a",
-  "m105_original_create_device_host.h":"4c71319a4cedc4d56092918801703fbe77bdd385",
+  "m105_original_create_device_host.h":"b92b7654773d8896b7d859d61239b85b7b229009",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
 def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
