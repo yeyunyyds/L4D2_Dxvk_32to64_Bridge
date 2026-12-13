@@ -14,6 +14,8 @@ namespace I=ldb_m105_s2_mup1_interop;
 namespace R=ldb_m105_source;
 namespace M=ldb_m105;
 static void ck(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
+static uint32_t realRuntimePoisonCallbacks=0;
+static void actualRuntimePoison()noexcept{++realRuntimePoisonCallbacks;}
 using Gate=C::ClientActivationGate<16>;
 using Source=R::Receipts<16>;
 struct Cursor {
@@ -86,7 +88,7 @@ static bool complete(B::OriginalAckGate& pre,Gate& post,
     [&](const ldb_m101_callsite::TrustedIdentity& id,bool authorized){
        ++realArmCalls;
        return authorized && actualSource.start(id);
-    });
+    },&actualRuntimePoison);
 }
 int main() {
  try {
@@ -140,13 +142,39 @@ int main() {
     ck(!I::completeOriginalAckAndArmOnce(pre,post,o,a,o.originalCommandUid,
           true,p,cur.callback(),21,0,true,true,
           [&](const ldb_m101_callsite::TrustedIdentity&,bool){
-            ++armAttempts;return false;}) &&
+            ++armAttempts;return false;},&actualRuntimePoison) &&
        armAttempts==1 && pre.sourceMaySubmitM100() &&
        post.phase()==C::Phase::Off &&
        !I::maySubmitActualMup1(pre,post,0x8805,true,true),
        "pre-arm ReadyToArm cannot bypass real source arm callback failure");
     ck(!I::shouldUseUnextendedLegacy(pre,post,true,true),
        "after any ambiguous original publication never use legacy fallback");
+  }
+  // The M Runtime callback may *partially* initialize its real
+  // Receipts and then return false or throw. Even though PR #82 has
+  // already approved an original Host Accept, the S2 combined gate
+  // must call M's real runtime poison callback and never publish.
+  {
+    B::OriginalAckGate pre{};Gate post{};Source source{};Cursor cursor{};
+    auto o=offer();auto a=accept(o);auto p=proof(o);
+    ck(start(pre,o),"partial original M Runtime arm");
+    uint32_t armAttempts=0;
+    const uint32_t poisonBefore=realRuntimePoisonCallbacks;
+    ck(!I::completeOriginalAckAndArmOnce(
+           pre,post,o,a,o.originalCommandUid,true,p,
+           cursor.callback(),21,0,true,true,
+           [&](const ldb_m101_callsite::TrustedIdentity& id,bool ok){
+             ++armAttempts;
+             ck(ok&&source.start(id),"M Source Receipts did start");
+             return false; // ambiguous partial original Client activation
+           },&actualRuntimePoison) &&
+       realRuntimePoisonCallbacks==poisonBefore+1 &&
+       source.lookup({hostKey().sessionNonce,0x8805,1,2,true},
+            101,ldb_m100::Kind::VertexBuffer,nullptr)==false &&
+       armAttempts==1 &&
+       post.phase()==C::Phase::Off &&
+       !I::maySubmitActualMup1(pre,post,0x8805,true,true),
+       "partial original M Runtime arm failure must poison real Runtime");
   }
   // A later different, individually valid Host Accept must NOT be
   // substituted for the accepted original Host COM key after the fact.
@@ -195,11 +223,13 @@ int main() {
        !I::completeOriginalAckAndArmOnce(pre,post,o,a,
           o.originalCommandUid,true,p,cur.callback(),22,0,true,true,
           [&](const ldb_m101_callsite::TrustedIdentity&,bool){
-             ++arms;return true;}) &&
+             ++arms;return true;},&actualRuntimePoison) &&
        pre.phase()==B::Phase::Poisoned && arms==0 &&
        !I::maySubmitActualMup1(pre,post,0x8805,true,true),
        "independent Host NEXT mismatch faults before first real arm");
   }
+  ck(realRuntimePoisonCallbacks>=2,
+    "source arm failure and drift must poison actual M Runtime");
   std::puts("S2_M105_PR82_PR81_ONE_ARM_INTEROP_PASS "
    "original_one_reply=1 original_uid=not_ordinal "
    "actual_source_arm_once=1 prearm_not_draw_ready=1 "
