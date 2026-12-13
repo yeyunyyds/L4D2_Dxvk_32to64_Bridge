@@ -16,6 +16,7 @@ MODE=re.compile(r"M105_GAME_CLIENT_DIRECT_DRAW_MODE=(\d+)")
 PRESENT=re.compile(r"M105_GAME_(CLIENT|HOST)_PRESENT_(ENTER|RETURN).*?count=(\d+)")
 SWAP=re.compile(r"M105_GAME_CLIENT_SWAP_PRESENT_(ENTER|ENQUEUED|RETURN|SYNC_TIMEOUT).*?count=(\d+)")
 HOST_PATH=re.compile(r"M105_GAME_HOST_PRESENT_(ENTER|RETURN)\s+path=(SWAPCHAIN|DEVICE)\s+count=(\d+)")
+RESET_BLOCK=re.compile(r"M105_GAME_CLIENT_RESET_BLOCKED method=(Reset|ResetEx) draw_mode=(\d+)")
 
 def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
@@ -53,6 +54,8 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         swap[kind.lower()].add(int(count))
     swap={k:sorted(swap[k]) for k in
           ("enter","enqueued","return","sync_timeout")}
+    reset_blocks=[{"method":method,"draw_mode":int(mode)}
+                  for method,mode in RESET_BLOCK.findall(client)]
     mode=int(draw_modes[-1]) if draw_modes else None
     config=enabled[-1] if enabled else None
     if config!="True":
@@ -64,6 +67,8 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
                if phase["first_v2_accepted"] else "PRESENT_UNINSTRUMENTED_SOURCE_UNKNOWN")
     elif mode==0 and phase["first_v2_accepted"]:
         stage="MODE0_UNEXPECTED_DIRECT_V2_BLOCK"
+    elif reset_blocks:
+        stage="M105_CLIENT_RESET_BLOCKED_DEVICELOST"
     else:
         c,h=present["client"],present["host"]
         if host_unreturned:
@@ -91,6 +96,7 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     return {
         "effective_m105_config":config,"configured_draw_mode_logged":mode,
         "mode0_requires_no_direct_v2":(mode==0),
+        "client_reset_block_events":reset_blocks,
         "markers":phase,"sampled_present":present,
         "sampled_actual_swapchain_present":swap,
         "sampled_host_present_by_path":host_by_path,
