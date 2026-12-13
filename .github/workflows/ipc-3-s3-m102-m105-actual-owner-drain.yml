@@ -50,6 +50,18 @@ jobs:
           Copy-Item "$s/m102_m105_actual_host_owner_drain_win.cpp" stage/
           $owner=(Get-FileHash -Algorithm SHA256 "$m/m105_original_s3_device_binding.h").Hash
           Write-Host "ORIGINAL_M_OWNER_HEADER_RAW_SHA256=$owner"
+          if ($owner -ne "EED2E23C35F706B7ED1749ED4E7FBB9DAEF49CCF87BE6816CF98C7C3AFE4E91C") {throw "M-owned OriginalD3D9S3Device source drift"}
+          # Staged integration candidate only: M-owned production header stays
+          # byte-identical in checkout. S3 supplies the guarded Reset method;
+          # main M must explicitly review and land this ONE callsite change.
+          $candidate="stage/m105_original_s3_device_binding.h"
+          $text=[IO.File]::ReadAllText((Resolve-Path $candidate))
+          $oldCall="verified_.reset(identity_,next)"
+          $newCall="verified_.resetAfterRetirement(identity_,next)"
+          if (-not $text.Contains($oldCall) -or $text.Contains($newCall)) {throw "Unexpected M reset callsite; fail closed"}
+          $patched=$text.Replace($oldCall,$newCall)
+          [IO.File]::WriteAllText((Resolve-Path $candidate).Path,$patched,[Text.UTF8Encoding]::new($false))
+          Write-Host "M105_STAGED_ONE_LINE_STRICT_DRAIN_PATCH=1 ORIGINAL_M_OWNER_UNMODIFIED=1"
           cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_d3d9_iid_owner_win.cpp stage/m102_m105_actual_host_owner_drain_win.cpp /Fe:m102_real_owner.exe /link d3d9.lib ole32.lib user32.lib
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           ./m102_real_owner.exe | Tee-Object -FilePath m102_real_owner_native.log
