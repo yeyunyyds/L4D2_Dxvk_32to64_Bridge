@@ -524,10 +524,18 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
           TranslateMessage(&message);DispatchMessageW(&message);
         }
         const bool typed=frame==2;
-        const bool alternateTexture=(frame&1u)!=0;
-        checked(d->SetVertexShader(vs.p),"P0 frame VS");
-        checked(d->SetPixelShader(ps.p),"P0 frame PS");
-        checked(d->SetVertexDeclaration(decl.p),"P0 frame declaration");
+        // Up to the first typed block keep the ordinary fully rebound
+        // control. After it, deliberately DO NOT re-bind shader/declaration
+        // or original VB/IB/float constants: production legacy Draw can reuse
+        // the last V2 native D3D9 bindings. Frame 3 sends ZERO setters.
+        const bool alternateTexture=frame<3?((frame&1u)!=0):
+                                    (frame>=4 && (frame&1u)==0);
+        if(frame<=2) {
+          checked(d->SetVertexShader(vs.p),"P0 setup frame VS");
+          checked(d->SetPixelShader(ps.p),"P0 setup frame PS");
+          checked(d->SetVertexDeclaration(decl.p),
+                  "P0 setup frame declaration");
+        }
         checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),
                 "P0 clear implicit backbuffer");
         if(typed) {
@@ -539,7 +547,7 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
                   "P0 unbind VB before one V2");
           checked(d->SetIndices(nullptr),"P0 unbind IB before one V2");
           checked(d->SetTexture(0,nullptr),"P0 unbind texture before one V2");
-        }else{
+        }else if(frame<2) {
           checked(d->SetVertexShaderConstantF(3,a,1),"P0 native VS float");
           checked(d->SetPixelShaderConstantF(5,b,1),"P0 native PS float");
           checked(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),
@@ -547,7 +555,12 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
           checked(d->SetIndices(ib.p),"P0 legacy index");
           checked(d->SetTexture(0,alternateTexture?alternate.p:tx.p),
                   "P0 legacy texture");
-        }
+        }else if(frame>=4) {
+          // One Texture Set is the *only* state mutation in these post-V2
+          // native frames: VB/IB/VS/PS/constant state must survive V2.
+          checked(d->SetTexture(0,alternateTexture?alternate.p:tx.p),
+                  "P0 post V2 legacy single texture setter");
+        } // frame 3: NO Set* call whatsoever; first Draw after V2.
         checked(d->BeginScene(),"P0 real swapchain BeginScene");
         if(typed) {
           state.ab=true;state.abSeq=singleHeader.firstSequence;
@@ -578,9 +591,12 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
           nativeReference[alternateTexture?1:0]=current;
         else require(current==nativeReference[alternateTexture?1:0],
                 "P0 single V2 changed subsequent legacy real backbuffer pixels");
-        if(frame>0)
+        if(frame==3)
+          require(difference==0,
+                  "P0 immediate zero-setter legacy Draw differed after V2");
+        else if(frame>0)
           require(difference>500,
-                  "P0 implicit swapchain pixels froze between alternating frames");
+                  "P0 implicit swapchain unexpected unchanged texture frames");
         const uint32_t hash=fnv1a(
             reinterpret_cast<const uint8_t*>(current.data()),
             uint32_t(current.size()*sizeof(uint32_t)));
@@ -597,12 +613,13 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
         ++completedPresents;
         std::printf(
            "S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN "
-           "frame=%u route=%s v2_blocks=%u completed_presents=%llu "
+           "frame=%u route=%s bind_policy=%s v2_blocks=%u completed_presents=%llu "
            "backbuffer_fnv=%08x changed_pixels=%u colored=%u "
            "present_hr=%08lx present_qpc_us=%.3f "
            "displayed_pixels_proven=0 game_process=0\n",
-           frame,typed?"single_v2":"legacy",typed?1u:0u,
-           static_cast<unsigned long long>(completedPresents),
+           frame,typed?"single_v2":"legacy",
+           typed?"v2_setup":frame<2?"full_legacy":frame==3?"no_setter":"texture_only",
+           typed?1u:0u,static_cast<unsigned long long>(completedPresents),
            hash,difference,coloredPixels,
            static_cast<unsigned long>(presentResult),
            double(end.QuadPart-begin.QuadPart)*1.e6/
@@ -612,10 +629,12 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
       require(completedPresents==9&&completedOldAfterV2==6&&
               state.table.counters().outstandingPins==0,
               "P0 native old->single V2->six old frames or COM Pin drain failed");
-      std::puts("S1_M105_P0_NATIVE_V2_TO_LEGACY_PRESENT_CONTINUITY_PASS "
+      std::puts("S1_M105_P0_NATIVE_V2_TO_LEGACY_NO_REBIND_PASS "
                 "frames=9 pre_legacy=2 unique_v2=1 post_legacy=6 "
+                "first_legacy_zero_setters=1 later_legacy_texture_only=5 "
                 "same_d3d9_device=1 device_present_return=1 "
-                "swapchain_present_return=1 moving_backbuffer=1 "
+                "swapchain_present_return=1 observed_unchanged_frame3=1 "
+                "observed_alternating_after4=1 "
                 "displayed_pixels_proven=0 game_process=0");
       checked(d->SetRenderTarget(0,rt.p),
               "P0 restore original offscreen render target");
