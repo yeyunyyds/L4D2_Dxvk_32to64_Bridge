@@ -55,9 +55,17 @@ int main(){
   if(session.installAfterAuthenticatedOriginalHandshake(
          d,42,0,0,pretendD3D,wrongDll,api,n,true) || session.ready())
     return 5; // wrong DLL has no official DXVK261 V2 export
+  // Even three user-provided "drained" booleans do NOT constitute a
+  // genuine original Host endpoint/UID/ingress/ledger proof. In particular,
+  // S3 cannot mutate its registry to the next epoch before this preflight.
+  if(session.canDetachAfterOriginalQueueDrained(true,true,true) ||
+     session.canDetachAfterOriginalQueueDrained(false,true,true) ||
+     session.canDetachAfterOriginalQueueDrained(true,false,true) ||
+     session.canDetachAfterOriginalQueueDrained(true,true,false))
+    return 6;
   if(ldb_m105_host_runtime::active().load(std::memory_order_acquire) ||
      session.detachAfterOriginalQueueDrained(true,true,true))
-    return 6;
+    return 7;
   std::puts("M105_HOST_ORIGINAL_SESSION_BUNDLE_FAIL_CLOSED_PASS handshake=required dxvk_v2=required no_endpoint=1");
   return 0;
 }
