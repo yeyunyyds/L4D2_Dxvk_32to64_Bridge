@@ -129,7 +129,7 @@ int wmain(int argc,wchar_t** argv) {
       M105Device::Command c(
            Commands::IDirect3DDevice9Ex_CreateVertexBuffer,42u);
       createUid=uint32_t(c.get_uid());
-      createOrdinal=uint64_t(c.get_counter()-1);
+      createOrdinal=uint64_t(c.get_counter());
       c.send_many(32u,0u,0u,0u,223u); // original five CreateVB args
       ldb_m105_control::Hint hint{};
       m105Check(ldb_m105_control::create(
