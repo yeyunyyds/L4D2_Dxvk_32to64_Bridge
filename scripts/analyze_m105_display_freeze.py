@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 
 MODE=re.compile(r"M105_GAME_CLIENT_DIRECT_DRAW_MODE=(\d+)")
 PRESENT=re.compile(r"M105_GAME_(CLIENT|HOST)_PRESENT_(ENTER|RETURN).*?count=(\d+)")
+SWAP=re.compile(r"M105_GAME_CLIENT_SWAP_PRESENT_(ENTER|ENQUEUED|RETURN|SYNC_TIMEOUT).*?count=(\d+)")
 
 def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
@@ -29,6 +30,15 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         for side,kind,count in PRESENT.findall(log):
             if side.lower()==source:seen[kind.lower()].add(int(count))
         present[source]={"enter":sorted(seen["enter"]),"return":sorted(seen["return"])}
+    # Actual original swapchain entry is separate from Device::Present.
+    # Device::Present may forward to SwapChain::Present, or the application
+    # may call the latter directly: never infer "zero Client Present" from
+    # the Device-level probe alone.
+    swap=defaultdict(set)
+    for kind,count in SWAP.findall(client):
+        swap[kind.lower()].add(int(count))
+    swap={k:sorted(swap[k]) for k in
+          ("enter","enqueued","return","sync_timeout")}
     mode=int(draw_modes[-1]) if draw_modes else None
     config=enabled[-1] if enabled else None
     if config!="True":
@@ -42,20 +52,33 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         stage="MODE0_UNEXPECTED_DIRECT_V2_BLOCK"
     else:
         c,h=present["client"],present["host"]
-        if not c["enter"]:
-            stage="CLIENT_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG"
-        elif any(n not in c["return"] for n in c["enter"]):
-            stage="CLIENT_PRESENT_ENTER_WITHOUT_MATCHING_RETURN"
-        elif h["enter"] and any(n not in h["return"] for n in h["enter"]):
+        if h["enter"] and any(n not in h["return"] for n in h["enter"]):
             stage="HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN"
-        elif c["return"] and h["return"]:
-            stage="CLIENT_AND_HOST_PRESENT_RETURN_OBSERVED_PIXELS_UNPROVEN"
+        elif swap["enter"]:
+            if any(n not in swap["enqueued"] for n in swap["enter"]):
+                stage="CLIENT_SWAP_PRESENT_ENQUEUE_NOT_OBSERVED"
+            elif any(n not in swap["return"] for n in swap["enqueued"]):
+                stage=("CLIENT_SWAP_PRESENT_SYNC_TIMEOUT"
+                       if swap["sync_timeout"] else
+                       "CLIENT_SWAP_PRESENT_ENQUEUED_WITHOUT_RETURN")
+            elif h["return"]:
+                stage="CLIENT_SWAP_AND_HOST_PRESENT_RETURN_PIXELS_UNPROVEN"
+            else:
+                stage="CLIENT_SWAP_PRESENT_RETURN_HOST_NOT_OBSERVED"
+        elif c["enter"]:
+            if any(n not in c["return"] for n in c["enter"]):
+                stage="CLIENT_DEVICE_PRESENT_ENTER_WITHOUT_RETURN"
+            else:
+                stage="CLIENT_DEVICE_PRESENT_RETURN_SWAP_NOT_OBSERVED"
+        elif h["return"]:
+            stage="HOST_PRESENT_RETURN_CLIENT_NOT_OBSERVED"
         else:
-            stage="CLIENT_PRESENT_RETURN_OBSERVED_HOST_NOT_OBSERVED"
+            stage="CLIENT_SWAP_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG"
     return {
         "effective_m105_config":config,"configured_draw_mode_logged":mode,
         "mode0_requires_no_direct_v2":(mode==0),
         "markers":phase,"sampled_present":present,
+        "sampled_actual_swapchain_present":swap,
         "display_frozen_user_report":observed_frozen,"evidence_stage":stage,
         "pixels_updated_proven":False,"frames_per_second_proven":False,
     }
