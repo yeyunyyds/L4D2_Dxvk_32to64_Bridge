@@ -161,8 +161,11 @@ bool detachRealS3OriginalSession(
     ldb_m105_host_session::OriginalHostSession<OriginalBridge>& session,
     OriginalD3D9S3Device& s3,uint32_t nextEpoch,
     bool originalClientStopped,bool allOriginalLoansReturned) {
-  if(!session.ready() || !originalClientStopped ||
-     !allOriginalLoansReturned || !session.ledger().quiescent() ||
+  // All non-mutating checks must run before VerifiedRegistry advances its
+  // epoch. Otherwise a later failure to detach Host ingress could leave a
+  // half-retired S3 registry behind an apparently live original endpoint.
+  if(!session.canDetachAfterOriginalQueueDrained(originalClientStopped,
+       allOriginalLoansReturned,true) ||
      !s3.proveOldEpochDrained(nextEpoch) || !s3.quiescent())
     return false;
   // No further old-epoch Host S3 callback is legal once the S3 registry
