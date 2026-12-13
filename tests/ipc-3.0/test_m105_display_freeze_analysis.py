@@ -75,6 +75,19 @@ class FreezeTests(unittest.TestCase):
         r=m.summarize_session(client,host)
         self.assertEqual(r["sampled_present"]["client"]["enter"],[])
         self.assertEqual(r["evidence_stage"],"CLIENT_SWAP_AND_HOST_PRESENT_RETURN_PIXELS_UNPROVEN")
+    def test_host_device_return_cannot_mask_swapchain_present_stall(self):
+        client=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        host+="M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
+        host+="M105_GAME_HOST_PRESENT_RETURN path=DEVICE count=1 hr=0\n"
+        result=m.summarize_session(client,host)
+        self.assertEqual(result["evidence_stage"],"HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
+        self.assertEqual(result["sampled_host_present_by_path"]["swapchain"]["enter"],[1])
+        self.assertEqual(result["sampled_host_present_by_path"]["swapchain"]["return"],[])
+        self.assertEqual(result["sampled_host_present_by_path"]["device"]["return"],[1])
     def test_swapchain_sync_timeout_is_not_gpu_output_proof(self):
         client=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
         client+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
