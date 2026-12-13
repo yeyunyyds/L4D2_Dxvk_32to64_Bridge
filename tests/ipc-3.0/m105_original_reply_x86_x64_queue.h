@@ -355,11 +355,12 @@ int wmain(int argc,wchar_t** argv) {
     const auto secondHeadState=M105Device::m105OriginalHeadState();
     if(!M105Device::m105OriginalHeadReady())
       std::fprintf(stderr,"M105_FRAME_SECOND_HEAD_DIAG bits=0x%x"
-         " queue=%u owner=%u marker=%u healthy=%u\n",
+         " queue=%u owner=%u marker=%u healthy=%u opcode=0x%04x\n",
          secondHeadState,unsigned(bool(secondHeadState&1)),
          unsigned(bool(secondHeadState&2)),
          unsigned(bool(secondHeadState&4)),
-         unsigned(bool(secondHeadState&8)));
+         unsigned(bool(secondHeadState&8)),
+         unsigned(M105Device::m105OriginalHeadOpcode()));
     m105Check(M105Device::m105OriginalHeadReady(),
        "Host same FIFO read ownership after source Present");
     bool sawSecond=false;
