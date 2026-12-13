@@ -17,6 +17,8 @@ PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HEADER="m105_original_host_resource_callsites.h"
 BLOB="5189272ef0e41781db67cf155ee0841803b483be"
+SENDER="m105_original_host_reply_sender.h"
+SENDER_BLOB="84dba4881cc934ca49769afd75307e2604199253"
 GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(v):return hashlib.sha256(v).hexdigest()
 def gitblob(v):
@@ -35,10 +37,17 @@ def main():
  target=DEST/HEADER
  if target.exists():raise RuntimeError("M105 Host original resource hook duplicate")
  target.write_bytes(header)
+ sender=(SRC/SENDER).read_bytes().replace(b"\r\n",b"\n")
+ if gitblob(sender)!=SENDER_BLOB:
+  raise RuntimeError("M105 original Host reply publisher blob drift")
+ sender_target=DEST/SENDER
+ if sender_target.exists():raise RuntimeError("M105 Host sender duplicate")
+ sender_target.write_bytes(sender)
  s=old.decode("utf-8")
  s=once(s,'#include "ipc_full/m105_host_ordered_v2_runtime.h"',
     '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n'
-    '#include "ipc_full/m105_original_host_resource_callsites.h"')
+    '#include "ipc_full/m105_original_host_resource_callsites.h"\\n'
+    '#include "ipc_full/m105_original_host_reply_sender.h"')
  for name,kind in (
      ("pTexture","Texture2D"),
      ("pVertexBuffer","VertexBuffer"),
@@ -98,7 +107,8 @@ def main():
     "real_game_client_create_reply_hooked":False,
     "runtime_default_off":True,
     "source_sha":{key:{"before":sha(old),"after":sha(HOST.read_bytes())},
-       target.relative_to(ROOT).as_posix():{"before":None,"after":sha(header)}},
+       target.relative_to(ROOT).as_posix():{"before":None,"after":sha(header)},
+       sender_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(sender)}},
     "source_git_blob":BLOB,
  },indent=2,sort_keys=True)+"\n",encoding="utf-8")
  print("M105_ACTUAL_HOST_CREATE_RETIRE_RESET_SOURCE_HOOKS_STAGED_PASS"
