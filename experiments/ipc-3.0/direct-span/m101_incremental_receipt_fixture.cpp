@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+// Source-only S2 M101 V2 metadata research. Actual old PSCS FIFO/Host game
+// are NOT represented here; checks existing M105 V1 borrow rejects V2.
+#include "m101_incremental_original_lease_v2.h"
+#include "m105_pscs_original_uid_receipt.h" // staging SHA pinned to M-owned V1
+#include <array>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <cstring>
+using namespace ldb_m100;
+using namespace ldb_m101;
+using namespace ldb_m101_callsite;
+using namespace ldb_m101_incremental;
+static void chk(bool v,const char* s){if(!v)throw std::runtime_error(s);}
+static std::vector<uint8_t> golden(const char* filename) {
+  std::ifstream f(filename);chk(bool(f),"missing original hex");
+  std::string all((std::istreambuf_iterator<char>(f)),{});
+  std::string h;for(char c:all)if(c!=' '&&c!='\r'&&c!='\n'&&c!='\t')h+=c;
+  chk((h.size()&1u)==0,"invalid hex");
+  std::vector<uint8_t> v;
+  for(size_t i=0;i<h.size();i+=2)
+    v.push_back(uint8_t(std::stoul(h.substr(i,2),nullptr,16)));
+  return v;
+}
+struct Registry {
+  uint64_t session=0xa1a2a3a4a5a6a7a8ULL,device=887;
+  uint32_t epoch=2,generationAdd=0;
+  bool registered=true;
+};
+static bool resolve(void* context,const TrustedIdentity& id,
+                    uint32_t rid,Kind kind,ResourceToken* out) {
+  auto* reg=static_cast<Registry*>(context);
+  if(!reg || !reg->registered || id.sessionNonce!=reg->session ||
+     id.sourceDeviceIdentity!=reg->device || id.deviceEpoch!=reg->epoch ||
+     !out)return false;
+  if(rid==101 && kind==Kind::VertexBuffer)
+    *out=ResourceToken{7,3+reg->generationAdd,id.deviceEpoch,
+                      uint16_t(kind),0};
+  else if(rid==102 && kind==Kind::IndexBuffer)
+    *out=ResourceToken{8,2+reg->generationAdd,id.deviceEpoch,
+                      uint16_t(kind),0};
+  else if(rid==103 && kind==Kind::Texture2D)
+    *out=ResourceToken{9,5+reg->generationAdd,id.deviceEpoch,
+                      uint16_t(kind),0};
+  else return false;
+  return true;
+}
+struct Six {
+  std::array<float,4> vs{{1,2,3,4}},ps{{0.5f,0.25f,0,1}};
+  std::array<Call,6> calls{};
+  Six() {
+    calls[0].kind=CallKind::SetStreamSource;
+    calls[0].originalResourceId=101;calls[0].strideBytes=32;
+    calls[1].kind=CallKind::SetIndices;calls[1].originalResourceId=102;
+    calls[2].kind=CallKind::SetTexture;calls[2].originalResourceId=103;
+    calls[3].kind=CallKind::SetVSFloat;
+    calls[3].startRegister=3;calls[3].registerCount=1;
+    calls[3].vectors=vs.data();
+    calls[4].kind=CallKind::SetPSFloat;
+    calls[4].startRegister=5;calls[4].registerCount=1;
+    calls[4].vectors=ps.data();
+    calls[5].kind=CallKind::DrawIndexed;
+    calls[5].indexed=DrawIndexed{4,0,0,3,0,1};
+  }
+};
+static Grant grant(const TrustedIdentity& id,uint64_t lease,uint64_t block,
+                   uint64_t ordinal) {
+  Grant g{};
+  g.capacity=MaxBlockBytes;g.sessionNonce=id.sessionNonce;
+  g.streamId=id.streamId;g.deviceEpoch=id.deviceEpoch;
+  g.leaseId=lease;g.blockSequence=block;g.firstSequence=ordinal;
+  g.capabilities=SupportedCapabilities;return g;
+}
+static void checkBorrow(const std::vector<uint8_t>& pool,uint32_t physical,
+                        uint32_t capacity,uint32_t maxUids,
+                        const TrustedIdentity& id,uint64_t lease,
+                        uint64_t seq,uint64_t first,
+                        const std::vector<uint8_t>& exact,
+                        const std::vector<uint32_t>& uids) {
+  Borrowed b{};
+  chk(borrow(pool.data(),physical,capacity,maxUids,
+             id.sessionNonce,id.streamId,id.deviceEpoch,lease,seq,b),
+      "V2 original physical lease receipt");
+  chk(b.proof.firstSequence==first && b.proof.uidCount==uids.size(),
+      "original ordinal and count");
+  chk(b.m100Bytes==exact.size() &&
+      !std::memcmp(b.m100Block,exact.data(),exact.size()),
+      "M100 final byte-for-byte, ZERO body relocation");
+  // V1 source-locked original M105 transport must explicitly reject V2.
+  ldb_m105_provenance::Borrowed old{};
+  chk(!ldb_m105_provenance::borrow(
+        pool.data(),physical,capacity,id.sessionNonce,id.streamId,
+        id.deviceEpoch,lease,seq,old),
+      "V1 must never mistake V2 metadata for authorized M100");
+  BlockHeader h{};std::memcpy(&h,b.m100Block,sizeof(h));
+  DecodedBatch d{};
+  chk(envelope(b.m100Block,b.m100Bytes,h,h.reservedCapacity,7) &&
+      decodeOnce(b.m100Block,b.m100Bytes,h,d)==Delivery::Accepted &&
+      d.count==uids.size(),"DXVK one canonical decode");
+  for(uint32_t i=0;i<d.count;++i)
+    chk(d.records[i].uid==uids[i] &&
+        verifyOriginalUid(b,first+i,uids[i]),
+        "original UID receipt incl legal gaps");
+  chk(!verifyOriginalUid(b,first+uids.size(),UINT32_MAX),
+      "out-of-bound ordinal never authorized");
+}
+int main(int argc,char** argv) {
+  try {
+    chk(argc==2,"usage fixture m100-golden.hex");
+    const auto goldenBytes=golden(argv[1]);
+    chk(goldenBytes.size()==304,"exact original six-record golden size");
+    Registry source{};
+    ResourceAuthority authority{&source,&resolve};
+    TrustedIdentity id{source.session,source.device,1,source.epoch,true};
+    Six c{};
+    // Case A: 6 records, fixed prefix width 6 -> metadata V2 has EXACT
+    // the same physical size as original MUP1 V1, 88B + 304B = 392B.
+    {
+      constexpr uint32_t Max=6;
+      std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes,0xd3);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true),
+          "one ORIGINAL PSCS lease, not another packet");
+      for(uint32_t i=0;i<6;++i) {
+        chk(b.eligible(c.calls[i],authority,id,true)==AppendResult::Appended,
+            "D3D9 call is ready before ORIGINAL UID allocation");
+        chk(b.append(c.calls[i],500+i,authority,id,true)==AppendResult::Appended,
+            "each public D3D9 call appended immediately to final physical span");
+      }
+      chk(b.eligible(c.calls[0],authority,id,true)==
+          AppendResult::FlushBeforeNextUid,
+          "at bounded record count must flush FIRST");
+      unsigned submits=0;
+      chk(b.finalize([&](uint32_t committed,const Envelope& e){
+        ++submits;return committed==392u && e.uidCount==6;},true),
+        "one physical original queue publish");
+      chk(submits==1 && b.phase()==Phase::Published &&
+          b.counters().committedPhysical==392 &&
+          b.counters().committedM100==304 &&
+          b.counters().extraM100BodyCopies==0,
+          "single publication / ZERO postseal body relocation");
+      checkBorrow(pool,392,uint32_t(pool.size()),Max,id,
+                  0x1122334455667788ULL,42,1000,goldenBytes,
+                  std::vector<uint32_t>{500,501,502,503,504,505});
+      chk(!b.cancel([]{return true;},true),"published cannot refund");
+    }
+    // Case B: capacity 64 records not known at the FIRST D3D9 call.
+    // The v1 dynamic prefix would move the M100 base by 232B after
+    // discovering count=6. V2 fixed 320B avoids relocating all 304B.
+    {
+      constexpr uint32_t Max=64;
+      std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes,0x5a);
+      Batch b{};
+      const uint32_t offset=prefixBytes(Max);
+      chk(offset==320 && offset-prefixBytes(6)==232,
+          "V1 variable-prefix shift is 232B on six-record block");
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true),
+          "large incremental reserve");
+      for(uint32_t i=0;i<6;++i)
+        chk(b.append(c.calls[i],500+i,authority,id,true)==AppendResult::Appended,
+            "incremental from separate calls, no source input stored");
+      chk(b.finalize([&](uint32_t n,const Envelope& e){
+        return n==624 && e.payloadOffset==320;},true),
+        "one publication without moving 304B packet");
+      chk(b.counters().metadataPadding==232 &&
+          b.counters().extraM100BodyCopies==0 &&
+          b.counters().hashInputBytes==224 &&
+          b.counters().sourceValueCopies==128,
+          "report full tradeoff: 232B metadata padding vs zero body copy");
+      checkBorrow(pool,624,uint32_t(pool.size()),Max,id,
+                  0x1122334455667788ULL,42,1000,goldenBytes,
+                  std::vector<uint32_t>{500,501,502,503,504,505});
+      Borrowed corrupt{};
+      pool[sizeof(Envelope)+6*4]=1; // nonzero unused receipt padding
+      chk(!borrow(pool.data(),624,uint32_t(pool.size()),Max,
+                 id.sessionNonce,id.streamId,id.deviceEpoch,
+                 0x1122334455667788ULL,42,corrupt),
+          "unused receipt padding must stay zero");
+      pool[sizeof(Envelope)+6*4]=0;
+      chk(!borrow(pool.data(),624,uint32_t(pool.size()),Max,
+                 id.sessionNonce,id.streamId,id.deviceEpoch,
+                 0x1122334455667789ULL,42,corrupt),
+          "forged old pool lease rejects");
+      chk(!borrow(pool.data(),624,uint32_t(pool.size()),6,
+                 id.sessionNonce,id.streamId,id.deviceEpoch,
+                 0x1122334455667788ULL,42,corrupt),
+          "wrong negotiated fixed prefix cap rejects");
+      pool[offset+80+4]^=1; // mutate actual M100 payload, not metadata
+      Borrowed malformed{};
+      chk(borrow(pool.data(),624,uint32_t(pool.size()),Max,
+                 id.sessionNonce,id.streamId,id.deviceEpoch,
+                 0x1122334455667788ULL,42,malformed),
+          "Host envelope intentionally does NOT scan opcode/FNV body");
+      BlockHeader h{};std::memcpy(&h,malformed.m100Block,sizeof(h));
+      DecodedBatch decoded{};
+      chk(decodeOnce(malformed.m100Block,malformed.m100Bytes,h,decoded)==
+          Delivery::PreflightRejectedNoEffects,
+          "DXVK authoritative FNV stops corrupt payload before any side effect");
+    }
+    // Case C: unsupported D3D9 call must flush already appended originals,
+    // then caller puts the unsupported call into the SAME original FIFO.
+    // The tests only audit sequencing, not a replacement PSCS queue.
+    {
+      std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,200,10,80),16,id,true),
+          "barrier lease");
+      chk(b.append(c.calls[0],100,authority,id,true)==AppendResult::Appended,
+          "original source VB");
+      Call renderState{};
+      renderState.kind=CallKind::UnsupportedSyncOrState;
+      chk(b.eligible(renderState,authority,id,true)==
+          AppendResult::LegacyBeforeUid &&
+          b.count()==1,"LEGACY barrier detected with no new UID consumed");
+      std::vector<int> events;
+      chk(b.finalize([&](uint32_t, const Envelope&){
+         events.push_back(1);return true;},true),"flush queued block");
+      events.push_back(2); // existing old PSCS legal control/legacy submit
+      chk(events==std::vector<int>({1,2}),
+          "original FIFO order: block then ordinary control/reply");
+      Borrowed view{};
+      chk(borrow(pool.data(),uint32_t(b.counters().committedPhysical),
+                 uint32_t(pool.size()),16,id.sessionNonce,id.streamId,
+                 id.deviceEpoch,200,10,view),"barrier batch independently valid");
+      BlockHeader header{};std::memcpy(&header,view.m100Block,sizeof(header));
+      DecodedBatch decoded{};
+      chk(decodeOnce(view.m100Block,view.m100Bytes,header,decoded)==
+          Delivery::Accepted && decoded.count==1 &&
+          verifyOriginalUid(view,80,100),"partial batch can publish first");
+    }
+    // Case D: actual source UID gaps (not ordinal), rejection and poison.
+    {
+      std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,300,11,90),16,id,true),
+          "original gap lease");
+      chk(b.append(c.calls[0],600,authority,id,true)==AppendResult::Appended &&
+          b.append(c.calls[1],608,authority,id,true)==AppendResult::Appended,
+          "original 600,608 nonconsecutive UIDs preserved");
+      chk(b.append(c.calls[2],608,authority,id,true)==AppendResult::Fatal &&
+          b.phase()==Phase::Poisoned &&
+          !b.finalize([](uint32_t,const Envelope&){return true;},true) &&
+          !b.cancel([]{return true;},true),
+          "duplicate UID fail closed without scalar replay or refund");
+    }
+    // Case E: before first publication lease cancellation; no hidden queue.
+    {
+      std::vector<uint8_t> pool(prefixBytes(8)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,400,12,91),8,id,true),
+          "cancel reserved original pool");
+      chk(!b.cancel([]{return false;},true) && b.phase()==Phase::Building,
+          "original allocator must ACK cancellation");
+      chk(b.cancel([]{return true;},true) && b.phase()==Phase::Cancelled,
+          "only original allocator returns original credit");
+    }
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+    // First authentic StreamWriter block index=0, first UID=0. No primer.
+    {
+      std::vector<uint8_t> pool(prefixBytes(6)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,700,0,0),6,id,true),
+          "actual source original seq0 allowed only opt-in");
+      for(uint32_t i=0;i<6;++i)
+        chk(b.append(c.calls[i],i,authority,id,true)==AppendResult::Appended,
+            "real first UID0");
+      chk(b.finalize([](uint32_t,const Envelope&){return true;},true),
+          "first sequence without fake native primer");
+    }
+#endif
+    std::cout<<"M101_INCREMENTAL_MUP2_EXPERIMENT_PASS "
+                "source_uid=original same_original_lease=1 "
+                "no_second_packet=1 body_relocation=0 v1_reject_v2=1 "
+                "game_runtime=0\n";
+    return 0;
+  }catch(const std::exception& e) {
+    std::cerr<<"M101_INCREMENTAL_MUP2_FAIL "<<e.what()<<"\n";
+    return 1;
+  }
+}
