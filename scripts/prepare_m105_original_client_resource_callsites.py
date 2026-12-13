@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"aaee263fc76eb10420ec65301ef6c7227bb9afe3",
+ "m105_original_client_resource_callsites.h":"f7cfee76dd5cfa65e2c1a2d1193f2e4b1aebb2a8",
  "m105_original_client_receipt_bridge_methods.inl":"0470f5f79a11b649a626abc27a4a800d6e079038",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -175,7 +175,7 @@ def main():
  presentCall="  return m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, 0);"
  presentPatch=(GUARD+"\n"
    "  static uint64_t m105ClientPresentCount=0;\n"
-   "  const bool m105GameActive=ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()));\n"
+   "  const bool m105GameActive=ldb_m105_client_lifecycle::wasOriginalGameDevice(uint64_t(getId()));\n"
    "  const uint64_t m105PresentIndex=m105GameActive?++m105ClientPresentCount:0;\n"
    "  const bool m105Sample=m105PresentIndex==1 || m105PresentIndex==120 || m105PresentIndex==600;\n"
    "  if(m105Sample)Logger::info(\"M105_GAME_CLIENT_PRESENT_ENTER count=\"+std::to_string(m105PresentIndex));\n"
@@ -202,7 +202,7 @@ def main():
   // SwapChain users are covered without depending on Device9::Present.
   static std::atomic<uint64_t> m105OriginalSwapPresentCount{0};
   const bool m105OriginalSwapActive=m_pDevice &&
-      ldb_m105_client_lifecycle::armedForDevice(uint64_t(m_pDevice->getId()));
+      ldb_m105_client_lifecycle::wasOriginalGameDevice(uint64_t(m_pDevice->getId()));
   const uint64_t m105OriginalSwapPresentIndex=m105OriginalSwapActive?
       1+m105OriginalSwapPresentCount.fetch_add(1,std::memory_order_relaxed):0;
   const bool m105OriginalSwapSample=m105OriginalSwapPresentIndex==1 ||
