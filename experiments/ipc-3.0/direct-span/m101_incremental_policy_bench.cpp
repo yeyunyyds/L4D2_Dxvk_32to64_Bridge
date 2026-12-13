@@ -108,6 +108,24 @@ static const char* policyName(Policy p){
   }
   return "invalid";
 }
+// Synthetic original StreamWriter frontier, absolutely NOT the real
+// producer-owned PSCS queue. Only for modeled per-call CPU in this fixture.
+struct ProxyQueue {
+  uint64_t publications=0,lease=0;
+  bool owner=true;
+  mi::OriginalQueueGate callbacks() noexcept {
+    return mi::OriginalQueueGate{
+      this,
+      [](void* p)noexcept -> uint64_t{
+        return static_cast<ProxyQueue*>(p)->publications;
+      },
+      [](void* p,uint64_t leaseId)noexcept -> bool{
+        const auto* q=static_cast<ProxyQueue*>(p);
+        return q->owner && q->lease==leaseId;
+      }
+    };
+  }
+};
 struct Measurement {
   uint64_t cycles=0,wall=0,waitNs=0,blocks=0,mutexLocks=0,records=0;
   uint64_t committed=0,reserved=0,nominalCreditPages4096=0;
@@ -147,7 +165,7 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
   mc::ResourceAuthority auth{&source,&Source::resolve};
   const mc::TrustedIdentity identity{0xabcabbcc1234ULL,3,1,2,true};
   Dataset data(draws);
-  std::mutex simulatedOriginalMutex{};
+  std::mutex simulatedOriginalMutex{};\n  ProxyQueue originalQueueProxy{};
   std::array<uint8_t,10000> region{};
   std::array<uint32_t,mm::MaxRecords> uids{};
   Measurement m{};m.draws=uint64_t(draws)*iterations;
@@ -219,8 +237,12 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
         originalLockProxy(simulatedOriginalMutex,m,[&]{
           auto g=originalGrant(nullptr,baseSeq+block,ordinal+first,
                                baseSeq+block+1);
+          originalQueueProxy.publications=g.blockSequence;
+          originalQueueProxy.lease=g.leaseId;
+          originalQueueProxy.owner=true;
           must(b.begin(region.data(),uint32_t(region.size()),
-                       g,k,identity,true),"MUP2 begin");
+                       g,k,identity,true,originalQueueProxy.callbacks()),
+               "MUP2 begin with exclusive original FIFO frontier");
         });
         while(first<count){
           bool flush=false;
@@ -327,7 +349,7 @@ int main(int argc,char** argv){
     if(argc==2)iterations=unsigned(std::stoul(argv[1]));
     must(iterations>=100 && iterations<=3000,"iterations 100..3000");
     std::puts("M101_SOURCE_ONLY_POLICY_COST "
-              "original_PSC S_mutex=NOT_MEASURED queue=MOCK "
+              "original_PSCS_mutex=NOT_MEASURED queue=MOCK "
               "game_CPU=UNKNOWN FPS=UNKNOWN");
     std::puts("draws,resource,mode,cpu_unit,ideal_known_v1_cpu_1k,"
               "mode_cpu_1k,mode_vs_ideal_pct,AA_max_noise_pct,"
