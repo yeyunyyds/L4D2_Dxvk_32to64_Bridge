@@ -13,7 +13,7 @@ using ldb_m100::Kind;
 using ldb_m100::ResourceToken;
 using ldb_m105::DeviceKey;
 namespace {
-constexpr DeviceKey k{0x112233445566ULL,2,2,0x99abccULL};
+constexpr DeviceKey kDevice{0x112233445566ULL,2,2,0x99abccULL};
 constexpr ldb_m105::Negotiated contract{
   ldb_m100::Abi,0,
   ldb_m105::FullV1Capabilities,
@@ -58,28 +58,28 @@ using L=Ledger<8>;
 void liveResourcesPinBusyThenSafeReset(){
   Callbacks callback;
   L ledger;
-  assert(ledger.install(k,callback.api(),callback.lane(),contract));
+  assert(ledger.install(kDevice,callback.api(),callback.lane(),contract));
   FakeCom vb,ib,tex;
-  assert(ledger.created(k,0xf0000001u,Kind::VertexBuffer,&vb,1,10));
-  assert(ledger.created(k,0xf0000002u,Kind::IndexBuffer,&ib,2,11));
-  assert(ledger.created(k,0xf0000003u,Kind::Texture2D,&tex,3,12));
+  assert(ledger.created(kDevice,0xf0000001u,Kind::VertexBuffer,&vb,1,10));
+  assert(ledger.created(kDevice,0xf0000002u,Kind::IndexBuffer,&ib,2,11));
+  assert(ledger.created(kDevice,0xf0000003u,Kind::Texture2D,&tex,3,12));
   assert(callback.published==3 && callback.registry.counters().liveSlots==3);
   ResourceToken t{};
-  assert(ledger.current(k,0xf0000001u,&t));
+  assert(ledger.current(kDevice,0xf0000001u,&t));
   ldb_m102::Pin pinned;
   assert(callback.registry.acquire(t,pinned)==ldb_m102::Status::Ok);
   assert(vb.refs==2); // Registry's one COM AddRef; Pin shares owner without an extra AddRef
   // Source-provided booleans cannot grant a Reset. This fixture only tests
   // necessary negative gates; in game M must independently authenticate STOP.
-  assert(ledger.revokeLiveForAuthenticatedReset(k,false,true)
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,false,true)
          ==L::EpochRevocation::Denied);
-  assert(ledger.revokeLiveForAuthenticatedReset(k,true,false)
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,true,false)
          ==L::EpochRevocation::Denied);
-  auto foreign=k;foreign.deviceEpoch++;
+  auto foreign=kDevice;foreign.deviceEpoch++;
   assert(ledger.revokeLiveForAuthenticatedReset(foreign,true,true)
          ==L::EpochRevocation::Denied);
   assert(callback.registry.counters().liveSlots==3);
-  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,true,true)
          ==L::EpochRevocation::AllRetired);
   assert(callback.published==3); // NO invented source Retire UID or reply
   assert(callback.retireCalls==3 && ledger.quiescent());
@@ -94,16 +94,16 @@ void liveResourcesPinBusyThenSafeReset(){
 }
 void partialBulkRetireIsTerminal(){
   Callbacks cb;cb.failRetireAt=2;
-  L ledger;assert(ledger.install(k,cb.api(),cb.lane(),contract));
+  L ledger;assert(ledger.install(kDevice,cb.api(),cb.lane(),contract));
   FakeCom vb,tex;
-  assert(ledger.created(k,93,Kind::VertexBuffer,&vb,1,2));
-  assert(ledger.created(k,94,Kind::Texture2D,&tex,2,3));
-  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+  assert(ledger.created(kDevice,93,Kind::VertexBuffer,&vb,1,2));
+  assert(ledger.created(kDevice,94,Kind::Texture2D,&tex,2,3));
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,true,true)
          ==L::EpochRevocation::Indeterminate);
   assert(cb.retireCalls==2 && ledger.faulted());
   assert(!ledger.quiescent() && !ledger.clearAfterDrain());
   assert(cb.registry.counters().liveSlots==1);
-  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,true,true)
          ==L::EpochRevocation::Denied);
   assert(cb.retireCalls==2 && cb.published==2);
   assert(vb.refs==1 && tex.refs==2);
@@ -112,8 +112,8 @@ void partialBulkRetireIsTerminal(){
 }
 void noActiveIsNotSyntheticRetirement(){
   Callbacks cb;L ledger;
-  assert(ledger.install(k,cb.api(),cb.lane(),contract));
-  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+  assert(ledger.install(kDevice,cb.api(),cb.lane(),contract));
+  assert(ledger.revokeLiveForAuthenticatedReset(kDevice,true,true)
          ==L::EpochRevocation::NoLiveResources);
   assert(cb.retireCalls==0 && cb.published==0);
   assert(ledger.quiescent() && ledger.clearAfterDrain());
