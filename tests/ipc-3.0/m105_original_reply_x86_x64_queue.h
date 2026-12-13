@@ -138,6 +138,14 @@ int wmain(int argc,wchar_t** argv) {
           "real original Create must capture UID and ordinal while owned");
       c.send_data(uint32_t(sizeof(hint)),&hint);
     }
+    if(createUid!=nextCreateUid || createOrdinal!=nextCreateOrdinal) {
+      std::fprintf(stderr,
+          "M105_ORIGINAL_SOURCE_CURSOR_DIAG"
+          " next_uid=%u next_ordinal=%llu"
+          " command_uid=%u command_ordinal=%llu\n",
+          nextCreateUid,static_cast<unsigned long long>(nextCreateOrdinal),
+          createUid,static_cast<unsigned long long>(createOrdinal));
+    }
     m105Check(createUid==nextCreateUid &&
               createOrdinal==nextCreateOrdinal,
               "original DeviceBridge next-cursor snapshot equals later"
