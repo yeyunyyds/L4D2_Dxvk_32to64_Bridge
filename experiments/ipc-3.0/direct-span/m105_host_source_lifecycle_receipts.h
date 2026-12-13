@@ -24,14 +24,17 @@ struct Receipt {
   ResourceToken token{};
   Event event=Event::Created;
 };
-// This callback has a *strict* contract: true only after an authenticated
-// original ordered control/reply has reached the source that owns the Writer
-// mutex; false MUST mean no success acknowledgement was delivered.
-// Unknown/partial replies cause terminal disable; never retry or guess.
-using ConfirmFn=bool(*)(void*, const Receipt&);
+// Reply publication is NON-BLOCKING on the original Host thread.
+// true means the genuine Bridge_Response HRESULT+64B receipt was committed
+// to the ORIGINAL Host-to-Client FIFO; it does NOT mean Client consumed it.
+// The Client never publishes a dependent M100 state/Draw until its ORIGINAL
+// waitForCommand has matched the UID and authenticated/applied the receipt.
+// Requiring an extra Client->Host confirmation synchronously here would
+// DEADLOCK the original single ordered Host dispatch loop. No new ACK queue.
+using PublishFn=bool(*)(void*, const Receipt&);
 struct ReplyLane {
   void* context=nullptr;
-  ConfirmFn sendAndConfirm=nullptr;
+  PublishFn publishOriginal=nullptr;
 };
 struct Slot {
   uint32_t sourceId=0;
@@ -76,7 +79,7 @@ public:
        !key.deviceEpoch || !key.hostDeviceId ||
        !api.onRegister || !api.onRetire || !api.verifyOriginalUid ||
        !api.resolveAndPin || !api.releasePin ||
-       !lane.sendAndConfirm ||
+       !lane.publishOriginal ||
        !ldb_m105::v1Ready(agreement,ldb_m105::CanonicalM100V1Fingerprint))
       return false;
     key_=key;api_=api;reply_=lane;agreement_=agreement;
@@ -110,7 +113,7 @@ public:
     s->sourceId=sourceId;s->highGeneration=generation;
     s->token=token;s->poisoned=true;
     const Receipt receipt{d,sourceId,uidValue,ordinal,token,Event::Created};
-    if(!reply_.sendAndConfirm(reply_.context,receipt)) {
+    if(!reply_.publishOriginal(reply_.context,receipt)) {
       // Reply outcome may be ambiguous; even a successful rollback cannot
       // authorize ID reuse without a new device epoch/session.
       (void)api_.onRetire(api_.context,d,token);
@@ -132,7 +135,7 @@ public:
       faulted_=true;return false;
     }
     const Receipt receipt{d,sourceId,uidValue,ordinal,s->token,Event::Retired};
-    if(!reply_.sendAndConfirm(reply_.context,receipt)) {
+    if(!reply_.publishOriginal(reply_.context,receipt)) {
       faulted_=true;return false;
     }
     s->poisoned=false;return true;
