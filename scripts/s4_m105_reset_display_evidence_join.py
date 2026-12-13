@@ -44,6 +44,25 @@ def audit(data):
                       "s3_owner_retired","ack_verified","backend_reset_once",
                       "backend_success_reply_authenticated","source_legacy_reopened") else display
             check(target.get(label) in (None,True,False),"boolean "+label)
+        # Latest original M P0: public table zeros and Host Present-return do NOT
+        # prove that source is unfrozen or S3 native callbacks have exited.
+        phase=reset.get("source_reset_phase")
+        check(phase in (None,"Normal","Frozen","HostRevoked"),"source reset phase")
+        for label in ("source_active_resources","host_public_resources",
+                      "host_outstanding_original_loans","host_pending_native_com_callbacks"):
+            v=reset.get(label)
+            check(v is None or nat(v),"outstanding count "+label)
+        for label in ("actual_fifo_positive_witness","native_com_callbacks_returned"):
+            check(reset.get(label) in (None,True,False),"physical witness "+label)
+        check(display.get("s1_present_owner_authenticated") in (None,True,False),
+              "S1 owner provenance")
+        frozen_empty=(phase in ("Frozen","HostRevoked") and
+                      reset.get("source_active_resources")==0 and
+                      yes(reset.get("source_legacy_reopened")))
+        live_pending=(reset.get("host_public_resources")==0 and
+                      (reset.get("host_outstanding_original_loans",0) or
+                       reset.get("host_pending_native_com_callbacks",0))>0 and
+                      yes(reset.get("s3_owner_retired")))
         check(not (yes(display.get("user_observed_motion")) and yes(display.get("user_observed_frozen"))),
               "contradictory user observation")
         build_pair=all(source.get(k) for k in ("client_build_sha256","host_build_sha256","host_d3d9_sha256"))
@@ -52,13 +71,16 @@ def audit(data):
         reset_proof=(all(yes(reset.get(k)) for k in ("offer_seen","host_stop_authenticated",
           "host_pool_drained","s3_owner_retired","ack_verified","backend_reset_once",
           "backend_success_reply_authenticated","source_legacy_reopened")) and
-          same_session and same_device and build_pair)
+          same_session and same_device and build_pair and
+          not frozen_empty and not live_pending)
         motion_proof=(all(yes(display.get(k)) for k in ("user_observed_motion",
           "display_capture_process_attributed","display_capture_swapchain_attributed",
           "continuous_motion_interval_verified")) and samples is not None and
           samples>=3 and changes is not None and changes>=2 and same_device and
           same_session and build_pair and not yes(display.get("user_observed_frozen")))
         if yes(display.get("user_observed_frozen")):stage="VISIBLE_FREEZE_CONFIRMED"
+        elif frozen_empty:stage="FROZEN_EMPTY_PREMATURE_LEGACY_REOPEN"
+        elif live_pending:stage="PUBLIC_ZERO_PENDING_RETURN_PREMATURE_S3_RETIRE"
         elif not same_session:stage="SAME_SESSION_NOT_PROVEN"
         elif not build_pair:stage="MATCHED_BINARY_BUILD_UNKNOWN"
         elif not same_device:stage="SAME_DISPLAY_DEVICE_NOT_PROVEN"
@@ -70,6 +92,11 @@ def audit(data):
             "same_session_claim_consistent":same_session,
             "binary_sha256_present":bool(build_pair),"same_device_claim_consistent":same_device,
             "full_reset_claim_chain_present":bool(reset_proof),
+            "frozen_empty_reopen_contradiction":bool(frozen_empty),
+            "public_zero_pending_return_contradiction":bool(live_pending),
+            "s1_present_owner_authenticated":display.get("s1_present_owner_authenticated"),
+            "actual_fifo_positive_witness":reset.get("actual_fifo_positive_witness"),
+            "native_com_callbacks_returned":reset.get("native_com_callbacks_returned"),
             "display_motion_claim_chain_present":bool(motion_proof),
             "host_present_return":display.get("host_present_return"),
             "ack_alone_is_reset":False,"host_present_return_proves_pixels":False,
