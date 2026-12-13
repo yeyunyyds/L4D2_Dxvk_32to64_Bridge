@@ -192,15 +192,23 @@ class Batch {
                       const ResourceAuthority& auth,
                       const TrustedIdentity& id,bool lockHeld) {
     const auto eligibility=eligible(call,auth,id,lockHeld);
-    if(eligibility!=AppendResult::Appended)return eligibility;
+    if(eligibility!=AppendResult::Appended){
+      if(eligibility==AppendResult::Fatal && phase_==Phase::Building)
+        phase_=Phase::Poisoned;
+      return eligibility;
+    }
     if(originalUid==UINT32_MAX ||
        (writer_.recordCount() && originalUid<=uids_[writer_.recordCount()-1])) {
       phase_=Phase::Poisoned;return AppendResult::Fatal;
     }
     Prepared one{};
-    if(ldb_m101_callsite::prepare<true>(call,id,auth,one)!=
-         ldb_m101_callsite::Result::FastEligible ||
-       !ldb_m101_callsite::appendOriginalUid(writer_,originalUid,one)){
+    try {
+      if(ldb_m101_callsite::prepare<true>(call,id,auth,one)!=
+           ldb_m101_callsite::Result::FastEligible ||
+         !ldb_m101_callsite::appendOriginalUid(writer_,originalUid,one)){
+        phase_=Phase::Poisoned;return AppendResult::Fatal;
+      }
+    }catch(...){
       phase_=Phase::Poisoned;return AppendResult::Fatal;
     }
     const auto count=writer_.recordCount();
@@ -226,18 +234,22 @@ class Batch {
                 bool originalLockHeld,OriginalUidIssue&& issueOriginalUid,
                 uint32_t& successfulOriginalUidOut) {
     successfulOriginalUidOut=UINT32_MAX;
-    if(phase_!=Phase::Building || !originalLockHeld ||
-       !sameIdentity(id) ||
-       !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId))
-      return AppendResult::Fatal;
+    if(phase_!=Phase::Building)return AppendResult::Fatal;
+    if(!originalLockHeld || !sameIdentity(id) ||
+       !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId)){
+      phase_=Phase::Poisoned;return AppendResult::Fatal;
+    }
     if(writer_.recordCount()>=maxUids_)
       return AppendResult::FlushBeforeNextUid;
     Prepared one{};
-    const auto r=ldb_m101_callsite::prepare<true>(
-        call,id,auth,one);
-    if(r!=ldb_m101_callsite::Result::FastEligible)
-      return r==ldb_m101_callsite::Result::LegacyBeforePublish?
-        AppendResult::LegacyBeforeUid:AppendResult::Fatal;
+    ldb_m101_callsite::Result r=ldb_m101_callsite::Result::InvalidTrustState;
+    try { r=ldb_m101_callsite::prepare<true>(call,id,auth,one); }
+    catch(...){phase_=Phase::Poisoned;return AppendResult::Fatal;}
+    if(r!=ldb_m101_callsite::Result::FastEligible) {
+      if(r==ldb_m101_callsite::Result::LegacyBeforePublish)
+        return AppendResult::LegacyBeforeUid;
+      phase_=Phase::Poisoned;return AppendResult::Fatal;
+    }
     const uint32_t used=writer_.payloadBytes();
     constexpr uint32_t recordHeader=sizeof(m100::RecordHeader);
     if(one.bytes>m100::MaxPayload-recordHeader ||
@@ -247,12 +259,17 @@ class Batch {
       return AppendResult::FlushBeforeNextUid;
     uint32_t uid=UINT32_MAX;
     ++stats_.originalUidCallbacks;
-    if(!issueOriginalUid(uid) || uid==UINT32_MAX ||
-       (writer_.recordCount() &&
-        uid<=uids_[writer_.recordCount()-1]) ||
-       !ldb_m101_callsite::appendOriginalUid(writer_,uid,one)){
-      phase_=Phase::Poisoned;
-      return AppendResult::Fatal;
+    try {
+      if(!issueOriginalUid(uid) || uid==UINT32_MAX ||
+         (writer_.recordCount() &&
+          uid<=uids_[writer_.recordCount()-1]) ||
+         !ldb_m101_callsite::appendOriginalUid(writer_,uid,one)){
+        phase_=Phase::Poisoned;return AppendResult::Fatal;
+      }
+    }catch(...){
+      // Callback may have minted/serialized an authentic original UID.
+      // Result unknown -> poison the original session, NEVER replay.
+      phase_=Phase::Poisoned;return AppendResult::Fatal;
     }
     uids_[writer_.recordCount()-1]=uid;
     stats_.records=writer_.recordCount();
