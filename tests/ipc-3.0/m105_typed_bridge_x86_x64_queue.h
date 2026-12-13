@@ -97,7 +97,7 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
               "x64 host original FIFO completion timeout");
     m105Check(dw.commands->healthy(),"original x86 queue healthy");
-    std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1\\n");
+    std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1\n");
     std::printf("M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS"
               " records=6 original_uid_begin=%u first_queue=%u new_queue=0\n",
               first,firstOriginalBlock?1u:0u);
@@ -151,7 +151,7 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(state==bridge_util::Result::Success && verified,
               "original x64 queue lease/UID+one-decoder/credit");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
-    std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6\\n");
+    std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6\n");
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"
               " first_queue=%u\n",firstOriginalBlock?1u:0u);
