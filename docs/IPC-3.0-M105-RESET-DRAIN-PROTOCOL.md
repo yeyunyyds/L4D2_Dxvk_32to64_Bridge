@@ -80,3 +80,14 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 复用 S3 #67 已独立验证的 `HostLoanFence::tryOneFinalDrainClassified`。原布尔 `detachAfterRealDrain=false` 不能区分无副作用 Busy 与 S3 已改变 epoch、Host 尚未 detach 的部分不可逆错误。M 的同一个原 Host Owner 现在在副作用前检查真实 `canDetachAfterOriginalQueueDrained`，该门禁失败才返回 `BusyBeforeMutation`；进入实际 S3+Host 退役后如果失败，则标为 `UnknownOrPartiallyCommitted`，原队列保持关闭并 Poison，不再重试可能被部分执行的 Reset；成功才返回 Completed。复用 S3 Win/Linux COM 并发验证，不自称已在游戏中完成 Reset。
 
 同时按上一轮失败 [CI #49096018958](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096018958) 更新旧源码断言 `m105AdmitOriginalCommandUnderWriterLock(command)` → `(command,m_handle)`；原实际 Hook 早已使用 `m_handle`，该失败属于验收字符串陈旧，而非编译器错误。
+
+## 下一主线 P0：原 FIFO Source STOP witness 与存活资源问题（2026-12-13）
+
+此项区分两个**独立必要条件**，不能因为其中一个 native gate 绿色而跳过另一个，也不能仅把 0xfffc 包里的自报字段当作 Host 授权：
+
+1. **停发与原 FIFO 排空**：真正的原 x86 Writer 在同一 mutex 下先停止所有出版（Command ctor、M101 Typed、M105 Direct、C53 submitNativeScalar），再发行唯一 0xfffc 最终控制头。Host 只能在同一已有 original FIFO reader 真实拥有该头时，结合匹配源设备/session/Host opaque ID、UID、source ordinal、真实 producer published / reader head frontier、整池 Lease.state / reader m_refs / m_pins 与信用归还，判断它是同一设备和同一流的最后旧代操作。单独的 m105LoansReturned 快照和客户端提供的 writerSealed bool 都不够；没有新跨进程授权事实之前，保持 authenticatedClientPublicationStopped=false。**需要额外验证：Open 状态下非授权的 0xfffc/快速 Native 不能伪造合法 Stop，Host 不能只凭一个可由任意调用构造的 Opcode 推导内部 seal 状态。** 禁止改全局稳定 ABI 或新增队列。
+2. **有生命期的资源归属**：原 Receipts::quiescent() 要求所有 active/retiring token 为 0；Host OriginalHostSession::canDetachAfterOriginalQueueDrained 要求 Ledger 空；S3 resetAfterRetirement 要求 liveSlots==0。这意味着**即使已经证明 Source STOP，只要 Reset 时还有任何已登记的 VB/IB/Texture，就会被这三层正确拒绝**。Mode0 仍进行 Create + 原 64B token 注册，不能因为 Typed Draw 为零就认为资源表为空。现有私人实机日志没有可靠的 live token 数量，故不是已经证明菜单存在特定存活资源。先收集 bounded/source-locked 的资源计数，必要时由 S2/S3 研究有序迁移回 legacy 的注册引用降级；必须保留游戏真正 D3D9 COM 对象的合法生命周期（特别区分 D3DPOOL_MANAGED 与 DEFAULT），不得仅通过客户端清表或 Host 跳过 Ledger/COM Pin 安全门禁。
+
+**最小设计终验：** 同一真实 original FIFO 正向 SourceSeal→唯一 0xfffc→Host 自有读头→Pool/COM/Resource Authority 可证明一致→受控 72B UID ACK→BackendResetOnly→唯一同源 Reset/ResetEx→真实后端 UID/S_OK→旧路恢复。分列资源表本就为空的简单路径、仍存活但合法跨 Reset 的资源路径、普通失败/COM Busy/部分不可逆退役及所有重放/伪造负例。没有这两道独立门禁全绿，不生成新的玩家实机包，不请求 Mode0 重复测试；Display 的 9.7 秒 pre-Reset 间隔另案独立。
+
+**CI 复用：** 上一版 [#49091762586](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49091762586) 已完整成功；本轮 source-only [#49096196982](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096196982) 成功。官方261/真实 Win x86/x64 的本轮 [#49096197003](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096197003) 和独立 Host [#49096196988](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096196988) 最终状态以 Actions 为准。S4 的 ACK→backend Reset 回归和 S3 的 classified Host retire 已由 M 导入，其他新路径必须只验证新增差分，不重复独立成功成果。
