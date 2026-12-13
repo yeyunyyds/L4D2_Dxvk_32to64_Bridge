@@ -96,6 +96,24 @@ class FreezeTests(unittest.TestCase):
         host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
         self.assertEqual(m.summarize_session(client,host)["evidence_stage"],
                          "CLIENT_SWAP_PRESENT_SYNC_TIMEOUT")
+    def test_mode0_real_reset_fail_closed_is_not_present_hang(self):
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        c+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+        c+="M105_GAME_CLIENT_RESET_BLOCKED method=Reset draw_mode=0\n"
+        h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        r=m.summarize_session(c,h,True)
+        self.assertEqual(r["evidence_stage"],"M105_CLIENT_RESET_BLOCKED_DEVICELOST")
+        self.assertEqual(r["client_reset_block_events"],[{"method":"Reset","draw_mode":0}])
+        self.assertFalse(r["pixels_updated_proven"])
+    def test_unrelated_old_reset_log_does_not_prove_m105_device_lost(self):
+        c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        c+="Reset() returned 0x88760868\n"
+        h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        r=m.summarize_session(c,h)
+        self.assertEqual(r["client_reset_block_events"],[])
+        self.assertNotEqual(r["evidence_stage"],"M105_CLIENT_RESET_BLOCKED_DEVICELOST")
     def test_two_sessions_zip(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)/"bridge.zip"
