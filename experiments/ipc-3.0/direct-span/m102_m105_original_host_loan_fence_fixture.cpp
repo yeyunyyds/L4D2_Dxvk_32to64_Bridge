@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <mutex>
 #include <thread>
+#include <stdexcept>
 using namespace ldb_m102_original_loan;
 using namespace ldb_m102;
 namespace {
@@ -194,6 +195,37 @@ void testSourceShapedRealMethodWrapper(){
   SimulatedOriginalDeviceBridge::fail=false;
 }
 
+void testThrownFinalizerQuarantinesUnknownOldEpoch(){
+  HostLoanFence fence(k);
+  fence.closeToNewBorrows();
+  Gate insideCallback;
+  std::atomic<int> finalizerCalls{0};
+  std::thread worker([&] {
+    // A throwing COM/Host callback may already have performed irreversible
+    // work. No later finalizer may retry that same old-epoch transition.
+    assert(!fence.tryOneFinalDrain([&]() -> bool {
+      finalizerCalls.fetch_add(1);
+      insideCallback.block();
+      throw std::runtime_error("synthetic partial native COM teardown");
+    }));
+  });
+  insideCallback.await();
+  // Exclusive finalizer ownership holds even while a native callback stalls.
+  assert(!fence.tryOneFinalDrain([&]{
+    finalizerCalls.fetch_add(1);return true;
+  }));
+  insideCallback.unblock();
+  worker.join();
+  const auto snap=fence.snapshot();
+  assert(snap.closed && snap.poisoned && !snap.committed &&
+         snap.outstanding==0 && finalizerCalls==1);
+  assert(!fence.acquireBeforeEndpoint(k));
+  assert(!fence.tryOneFinalDrain([&]{
+    finalizerCalls.fetch_add(1);return true;
+  }));
+  assert(finalizerCalls==1);
+}
+
 void testConcurrentFinalizersOnce(){
   HostLoanFence fence(k);
   fence.closeToNewBorrows();
@@ -217,6 +249,7 @@ int main(){
   testRealRegistryBusyWhileNativeComRelease();
   testNewBorrowVersusRetireAtomicFrontier();
   testConcurrentFinalizersOnce();
+  testThrownFinalizerQuarantinesUnknownOldEpoch();
   testSourceShapedRealMethodWrapper();
-  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 original_method_adapter=1 game_reset=0");
+  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 original_method_adapter=1 exception_poison=1 game_reset=0");
 }
