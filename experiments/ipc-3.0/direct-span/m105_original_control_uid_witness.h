@@ -87,6 +87,22 @@ public:
     lastUid_=nextOriginalUid;lastOrdinal_=nextOriginalOrdinal;
     armed_=true;return true;
   }
+  // A completed original FIFO control command is an observed *lower bound*,
+  // never a prediction of the source's NEXT UID or frame-local ordinal.
+  // The next resource hint must have a strictly greater authentic UID.
+  // Used for the real CreateDevice Offer, whose command was already owned
+  // by the Host before its original UID-correlated ACK was published.
+  bool armAfterObservedOriginalFence(const ldb_m105::DeviceKey& device,
+             uint32_t originalX86Device,uint32_t observedFenceUid,
+             uint64_t observedFenceOrdinal,
+             bool originalFenceOwnedAndCompleted) noexcept {
+    if(!arm(device,originalX86Device,observedFenceUid,
+            observedFenceOrdinal,originalFenceOwnedAndCompleted))return false;
+    // The fence itself is the last authenticated original command. Treat
+    // its UID as consumed, not as the first future resource command.
+    seen_=true;
+    return true;
+  }
   bool matches(const ldb_m105::DeviceKey& d)const noexcept {
     return armed_&&!fault_&&device_.sessionNonce==d.sessionNonce&&
       device_.streamId==d.streamId&&device_.deviceEpoch==d.deviceEpoch&&
