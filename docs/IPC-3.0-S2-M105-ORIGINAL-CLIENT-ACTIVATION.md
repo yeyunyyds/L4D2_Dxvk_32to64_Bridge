@@ -1,0 +1,54 @@
+# S2 M105 · 原游戏 Client MUP1 启用与 Create/Destroy 原回复保序门禁
+
+**2026-12-13 中枢 03:21Z 新调度**：暂停 MUP2 #77，全部优先支持 M 的 [#76 原游戏会话 + 首帧](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/76)。本分支是 **M #76 当前源的隔离子分支、Draft、默认 OFF**，不修改 M 的原游戏 CreateDevice 入口；不声明可安装游戏，也不修改 M100/MUP1/稳定版。
+
+## 已有且不可重复实现的 M 原始代码
+
+S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
+
+- `m105_source_resource_receipts.h` Git blob **`947dbe9c2d367c9e7f118041bb539cb690033b77`**：原 x86 source ID→Host slot/gen/kind/epoch，`confirmedCreate/beginRetire/confirmedRetire`。
+- `m105_original_lifecycle_reply_wire.h` Git blob **`70a24703efb3869cff1bed98ca2b144d2f7b0887`**：原 `Bridge_Response` UID 对应 HRESULT + 64B ResourceToken envelope，x86 Source `applyAuthenticated`。
+- `m105_original_client_resource_callsites.h` Git blob **`306499d8fc0faf19ad0b20f6a08b621248964395`**：M 源真实 CreateTexture/VB/IB、Destroy、Reset 和单条 MUP1 Draw 的原代码注入；`Runtime::arm` 目前需要 M 的真实会话握手才调用。
+- `m105_original_control_uid_witness.h` Git blob **`f76f9c05d5796f563bb024cdc00f0a2d9c09106c`**，以及 `m105_integration_seam.h` **`9ba7a3bfeb250bb41ff19029e310351bd47e0aad`**。
+- 原 M100 canonical header SHA256 **`1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff`**，304B original binary digest **`fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a`**。
+
+这些源由 CI 本地锁定；若 M 改动相应 ABI，S2 必须明确重新审核/更新锁，不能默默使用过时兼容假设。
+
+## 新 S2 交付：`m105_s2_original_client_activation_gate.h`
+
+这是由 M **原 Client DeviceBridge writer mutex** 拥有的 Client 端门禁，供 M 导入；本研究分支不修改原游戏 CreateDevice/Reply RPC，也不覆盖 M 的 `Runtime`，M 是唯一会话集成人。
+
+**1. 首次 Arm，必须满足的同时条件：**
+
+- x86 当前 `TrustedIdentity` 与 Host `DeviceKey` 是同一 sessionNonce / streamId / epoch，且原 x86 device wrapper/sourceDeviceIdentity 是确切的旧设备；**Host device ID 是 Host 侧身份，并非跨进程 C++ 指针**。另一个原 x86 device 继续旧路，不追加 32B hint，不误读 64B。
+- 三端 M100 v1 negotiated capability **精确为 7**、fingerprint **`0x1126135a2ab931b0`**，且 Host 已经把**同一官方 DXVK2.6.1 module**的 Public UID-V2 设备、原 S3 Host Registry/Ledger、原 `Bridge_Response` 发送和读取通道绑定完成。
+- 从**原队列中真实匹配握手请求 UID 的 `Bridge_Response`** 返回且已完全读完/释放该 reply；原 FIFO 当前为无未完成 Native/Typed work 的受控 barrier；握手自己消耗的原 UID 必须小于原 Client 即将发行的新 UID。
+- 原 Client 在**同一个原 `DeviceBridge` writer mutex** 临界区读取 `s_cmdUID` 与 `s_cmdCounter` 的独立 NEXT 值，并核对 Host 在原同步屏障握手后确认的同样两个值。**LDB Present 调用 `reset_counter()`，所以 ordinal 可以在下一帧重新从0开始，UID 仍独立严格单调。** 不允许以 `UID-1` 或 `ordinal=UID` 猜测。
+- 以上全部通过后才调用已存在的 `ldb_m105_client_lifecycle::arm(identity,true)`（它初始化真正的 M Source Receipts）。未确认、延迟确认、错设备、错能力、错 epoch、旧 reply、锁不符，一律保持 unarmed/legacy，不取得第二 Pool/UID，也不假装 Host ready。
+
+**2. 每条原 Create/Destroy 的回复顺序：**
+
+- `noteOriginalCommand` 接受**已有原 `Command`** 实际 UID 和原局部 ordinal，逐条记录当前资源 ID/Kind/Create或Retire，来源必须是 armed 同一个 x86 device。首条命令若恰为握手后的 NEXT UID，则 ordinal 必须等于独立 nextOrdinal；后续可有 UID gaps 和 Present ordinal0。拒绝 UID 重号与越过已认证握手 UID 的回放。
+- Create 之后 ResourceToken 必须保持在 M `Receipts` **不可见**，直到真正的旧 `waitForCommand(Bridge_Response,expectedUID)` 取得 HRESULT 成功 + 完整 size-prefixed64B 且旧回复已认证；用 M 原 `Wire::decode` + `applyAuthenticated` 精确核对 UID/ordinal/sourceId/kind/session/epoch，才允许第一个 Typed Set/Draw 在之后看到此 token。没有 token 的旧失败 HRESULT 是合法的 Create 失败，应进入原 CreateTexture 的 `completeCreation` 清理/VB/IB 原失败处理，不发明 token。
+- Destroy 必须**先由 M `Receipts::beginRetire` fence 掉旧 token**，再在同一原控制队列中发行旧 Destroy；只有 Host S3 retire 成功并经 UID/ordinal 与**完全同一原 token**的旧回复匹配才 `confirmedRetire`。不可在 old Pin 仍活跃时复用 Source ID，不能把单个失败 ACK 解释为安全。
+- 回复若迟到、错 UID、错 ordinal、错 Kind、错源 ID、旧 session/epoch、未从原 RPC 认证、重复发放，直接**Poison** 本次已启用的 epoch，禁止可能重复的 Draw/Destroy 重放；不拿普通旧 HRESULT 当 ResourceToken 授权。原 Host 没有第二 ACK 回合，切勿让单线程 Host 阻塞等待 Client ACK 造成死锁。
+
+**3. Reset/退出及失联：**
+
+- 在原 writer mutex 下 `stopPublication()` 先禁止新 Typed；存在原 Create/Destroy Pending 时拒绝普通 quiesce。超时/未知回复用 `poisonOnUnconfirmedOriginalReply()` fail-closed，不能让当年未证实的 Host COM 注册重叠新 session。
+- 只有 M 证明 **Client 已停发布、原 UploadPool 贷款全归还、原 `Bridge_Response` read loans 已释放、S3 Verified Pin 全 Release、Host Ledger 全 retire、原 Host V2 Endpoint 已拆除**，`completeDisarmAfterDrain()` 才清除本 Source token cache 和旧 session scope，随后下一 epoch 仍须新的独立 Host handshake。被 Poison 的 pending control 可以在**确实全部原 Reply credits 已回收**后清掉；不能依靠 `healthy()` 或等待超时假定资源已销毁。
+- 第二原设备仅旧路；旧 epoch 的晚回复不能被新 epoch `Wire` 或 Source Receipts 接受。
+
+## M 的接线接口（不修改原入口的交付契约）
+
+将 Gate 实例放在原 `DeviceBridge` 生命周期或 M-owned Client source session 中，而**不是另一个共享全局会话**。在原 CreateDevice 成功、Host `OriginalHostSession + OriginalD3D9S3Device` 证实 ready、原 Reply 身份被认证且旧队列 barrier 建立后，原 mutex 内直接读取原 `s_cmdUID`/`s_cmdCounter`（参考 M `m105SnapshotOriginalNextCursor` 的实现）；由 `OriginalCursor` callback 传入 Gate。`armAfterOriginalHostConfirmation(...,callback)` 中 callback 才调用 M 原 `ldb_m105_client_lifecycle::arm(id,true)`。**不能从持有锁的入口再次调用会获得同一 mutex 的 `m105SnapshotOriginalNextCursor`**，否则死锁。
+
+各 Create/Destroy 原 `Command` 发出时，执行 `noteOriginalCommand`；等待原 `Bridge_Response` 时，用旧 UID 收齐 HRESULT、64B（成功时）后，在同一原锁内调用 `consumeOriginalReply`。集成时应把 M 原 `originalCreateResponse/originalRetireResponse` 调用移入同一个 Gate 控制流程，**不得同时应用两次资源收据**。如不导入这个 Gate，M 现有原路径仍保持其既有行为；本代码不绕过原回复读取与资源锁。
+
+本模块和夹具是**可直接链接/包含的 C++17 研究源码**，并没有自动安装任何真实 CreateDevice hook、真实 Host reply channel 或商业游戏里 DXVK 实机图像。Fixture 中宿主 readiness 的布尔值和真实 Reply 认证均是显式模拟输入，M 正式接入时只能由原 FIFO/Device9/Host S3/DXVK 证据生成，不能从配置 `true`。
+
+## Native 验收与待验证项
+
+新 `m105_s2_original_client_activation_fixture.cpp` 是**同一份 M Source Receipts/64B Wire** 的负例矩阵：未 arm 不可见、完整三端能力和 Host same DXVK、旧回复确实消费、原锁/cursor、UID gap 与 Present ordinal0、真实64B编码/解码、延迟确认、错误 HRESULT 无虚构 Token、重复 UID/Reply、原 source retire 立即 fence、错 UID/Kind/SourceId/ordinal、旧 epoch 回复、回绕/多设备、超时 Pending、S3 Pin/Host Ledger/原 reply loan 未排空的 Reset/退出阻断。Native CI 运行 Windows x86/x64 和 Linux GCC，输出 `M105_S2_ORIGINAL_CLIENT_ACTIVATION_PASS`；不生成游戏 DLL。
+
+**未通过生产实机的独立剩余工作**：M 在原 CreateDevice 实际原 session handshake 的 UID-correlated old reply 与设备、同一个 official DXVK2.6.1 COM module、真实 S3 ledger、Source arm、首帧真实 Draw/Set、原旧帧/reset/退出及 P99，均由 M 负责。S2 交付的门禁不替代这些步骤。无 M106 / 玩家测试要求，旧正式版不变。
