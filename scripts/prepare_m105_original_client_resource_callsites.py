@@ -74,18 +74,27 @@ def main():
  # command, fail the entire Bridge closed; do not silently queue/drop work.
  oldCPP=CPP.read_bytes()
  origCPP=oldCPP.decode("utf-8")
- beforeCtor="#ifdef REMIX_BRIDGE_CLIENT\n  s_pWriterChannel->m_mutex.lock();\n#endif"
- afterCtor=(
-   "#ifdef REMIX_BRIDGE_CLIENT\n"
-   "  s_pWriterChannel->m_mutex.lock();\n"
-   +GUARD+"\n"
+ # C53's REAL Bridge::Command ctor differs from upstream: a timed
+ # original m_mutex.lock(), m_locked/s_commandOwned and a pending FIFO flush
+ # already occur before healthy()/begin(). Anchor to that actual post-lock
+ # boundary, not upstream's removed #ifdef ... m_mutex.lock ... #endif.
+ ctorStart=origCPP.index("DECL_COMMAND_FUNC(, Command,")
+ ctorEnd=origCPP.index("DECL_COMMAND_FUNC(Result, finish)",ctorStart)
+ ctor=origCPP[ctorStart:ctorEnd]
+ if ("s_pWriterChannel->m_mutex.lock();" not in ctor or
+     "m_locked = true;" not in ctor or
+     "s_commandOwned = true;" not in ctor):
+  raise RuntimeError("M105 Reset gate requires C53 original mutex-owned constructor")
+ beforeBegin="  if (!healthy() || s_pWriterChannel->pbCmdInProgress->exchange(true, std::memory_order_relaxed)) {"
+ guardedBegin=(GUARD+"\n"
    "  if(!m105AdmitOriginalCommandUnderWriterLock(command)) {\n"
-   "    Logger::err(\"M105_GAME_CLIENT_RESET_WRITER_POST_SEAL_COMMAND_DENIED\");\n"
-   "    gbBridgeRunning=false; // terminal, no original command or UID replay\n"
+   "    Logger::info(\"M105_GAME_CLIENT_RESET_WRITER_POST_SEAL_COMMAND_DENIED\");\n"
+   "    abort(); // C53 marks failed; dtor aborts, releases original lock\n"
+   "    return;  // neither begin(), original UID nor UploadPool reserved\n"
    "  }\n"
-   "#endif\n"
-   "#endif")
- origCPP=once(origCPP,beforeCtor,afterCtor)
+   "#endif\n"+beforeBegin)
+ ctor=once(ctor,beforeBegin,guardedBegin)
+ origCPP=origCPP[:ctorStart]+ctor+origCPP[ctorEnd:]
  CPP.write_text(origCPP,encoding="utf-8",newline="\n")
  updates={anchor:{"before":sha(old),"after":sha(HEADER.read_bytes())},
   CPP.relative_to(ROOT).as_posix():{
