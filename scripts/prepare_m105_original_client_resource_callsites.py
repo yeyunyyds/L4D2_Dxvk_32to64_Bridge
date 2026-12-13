@@ -168,9 +168,9 @@ def main():
    "  const bool m105GameActive=ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()));\n"
    "  const uint64_t m105PresentIndex=m105GameActive?++m105ClientPresentCount:0;\n"
    "  const bool m105Sample=m105PresentIndex==1 || m105PresentIndex==120 || m105PresentIndex==600;\n"
-   "  if(m105Sample)Logger::info(\\"M105_GAME_CLIENT_PRESENT_ENTER count=\\"+std::to_string(m105PresentIndex));\n"
+   "  if(m105Sample)Logger::info(\"M105_GAME_CLIENT_PRESENT_ENTER count=\"+std::to_string(m105PresentIndex));\n"
    "  const auto m105PresentResult=m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, 0);\n"
-   "  if(m105Sample)Logger::info(\\"M105_GAME_CLIENT_PRESENT_RETURN count=\\"+std::to_string(m105PresentIndex)+\\" hr=\\"+std::to_string(uint32_t(m105PresentResult)));\n"
+   "  if(m105Sample)Logger::info(\"M105_GAME_CLIENT_PRESENT_RETURN count=\"+std::to_string(m105PresentIndex)+\" hr=\"+std::to_string(uint32_t(m105PresentResult)));\n"
    "  return m105PresentResult;\n"
    "#else\n"+presentCall+"\n#endif")
  presentSection=once(presentSection,presentCall,presentPatch)
