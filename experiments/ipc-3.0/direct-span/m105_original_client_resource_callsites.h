@@ -169,17 +169,20 @@ IndexedDrawRoute originalIndexedDraw(
   const ldb_m101_callsite::ResourceAuthority auth{
       &s.receipts,ldb_m105_source::Receipts<4096>::resolveExisting};
   uint32_t firstOriginalUid=0;
+  bool sourceProvedNoPublish=false;
   const auto result=OriginalBridge::m105SubmitOriginalTyped(
      s.identity.sessionNonce,s.identity.streamId,s.identity.deviceEpoch,
-     &call,1,s.identity,auth,firstOriginalUid);
+     &call,1,s.identity,auth,firstOriginalUid,&sourceProvedNoPublish);
   if(result==bridge_util::Result::Success)
     return IndexedDrawRoute::OriginalTypedPublished;
-  // Any post-reservation/publish uncertainty triggers the original Bridge
-  // fault. A second legacy Draw after that would duplicate GPU side effects.
-  if(!OriginalBridge::healthy()) {
-    poison();return IndexedDrawRoute::StopNoReplay;
-  }
-  return IndexedDrawRoute::LegacyBeforePublish;
+  // The writer may have installed the original FIFO record even if its
+  // publication callback returned failure. A Bridge healthy() check is
+  // NOT proof of zero GPU effects. Only a preflight reject before taking
+  // any UploadPool/UID credit can re-enter original Native safely.
+  if(sourceProvedNoPublish && OriginalBridge::healthy())
+    return IndexedDrawRoute::LegacyBeforePublish;
+  poison();
+  return IndexedDrawRoute::StopNoReplay;
 }
 inline bool originalResetMustStop()noexcept {
   return runtime().enabled; // fail closed until M implements epoch migration
