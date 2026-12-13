@@ -33,6 +33,11 @@ struct Gate {
     std::lock_guard<std::mutex> lock(mu);
     continueNow=true;cv.notify_all();
   }
+  // Start-latch for workers that only await(), never call block().
+  void signalReady(){
+    std::lock_guard<std::mutex> lock(mu);
+    started=true;continueNow=true;cv.notify_all();
+  }
 };
 struct FakeCom {
   std::atomic<int> refs{1};
@@ -137,7 +142,7 @@ void testNewBorrowVersusRetireAtomicFrontier(){
   });
   // No guarantees about how many win before Closed. ALL admitted tickets
   // MUST finish before drained(); none may win AFTER Closed returns.
-  go.unblock();
+  go.signalReady();
   fence.closeToNewBorrows();
   for(auto& t:workers)t.join();
   assert(fence.drained() && fence.snapshot().outstanding==0);
