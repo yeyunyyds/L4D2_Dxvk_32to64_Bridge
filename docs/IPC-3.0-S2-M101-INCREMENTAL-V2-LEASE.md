@@ -67,3 +67,31 @@ K=64、N=6 时一次物理提交是 **320B metadata + 304B M100 = 624B**，而�
 **物理成本，均以相同六记录/Draw负载核算：** 当只有1 Draw时，MUP1单记录×6块提交1112B/Draw；MUP2 K8、K16、K64 分别400B、432B、624B/Draw。8 Draw聚为一组时，MUP2 K64物理提交274B/Draw，K16为302B/Draw，K8为356B/Draw。模拟一个 `4096B` 原 grant 时，原 pool reserved credit按 `metadata + 4096B` **理想化**计算；GitHub runner 中的模拟 `std::mutex` 非原PSCS锁，QPC/Wall lock-wait/CPU 不是实际游戏里原 mutex 的争用时间。**原池页面大小、信用等待、Host wake/解码、GPU纹理更新、真实批次分布、P99 和 FPS 均未测量。** 不应该使用任何一条客户端离线 CPU 比例声称游戏收益。
 
 本实验的工程判定是：**MUP2固定偏移+原 UID/队首保护在独立原位 Writer 源码中有可验证的能力，单查验版本在较大批次有候选 Client CPU 优势，但尚不足以替换MUP1，也不能据此创建M106实机包。** M 当前优先打通 MUP1 游戏 Create/Destroy/Reset/有序生命周期 ACK、Host Endpoint官方DXVK261；S2仅保留隔离 MUP2 v2 元数据协议与 M 原 FIFO Gate 的接入契约，并交 S4 后续实测决定是否升级。
+
+## 2026-12-13 S2 真实原资源表 + ordinal 见证 + MUP2 双端协商（替代前述纯 UID 基准口径）
+
+**重要：本节是最新、更严格的验收口径；前文 Win x86 K64 的 -13.93% 源码结果是尚未计入原 ordinal 见证的旧实验，不能作为当前 MUP2 真实性门禁开启后的性能宣称。**
+
+### 源码可复用契约
+
+- `OriginalSourceCursor::peekNextOrdinal` 与 `issueOriginalPair` 必须在**同一真实 Client `DeviceBridge` writer mutex** 下取原 `s_cmdCounter` 和原 `s_cmdUID`，并返回 `(uid,ordinal)` **两个独立值**。此前只看 `OriginalQueueGate::originalPublished()` 不够：Native 命令可能已获得新的原 ordinal，却还没 publish FIFO 头。S2 新 `appendSourceCallAttested` 在消费任何新 UID 前检查期望 ordinal `grant.firstSequence+writer.recordCount`，不相等立即 poison（不能错误地先 publish 旧 M100）。回调发号后 ordinal 仍不匹配时按不确定 UID 处理，**既不可退信用后标量重放，也不能静默提交**。`UINT64_MAX` 溢出以前必须拒绝。
+- M 已有的真实 x86 来源资源收据 **`m105_source_resource_receipts.h`** Git blob `947dbe9c2d367c9e7f118041bb539cb690033b77` 被 S2 CI 精确锁定、从 M 的 `research/ipc3-m105-s2-mapper-compat-handoff` 读入；新 `m101_original_cursor_m105_receipts_fixture.cpp` 直接调用其 `Receipts::start/confirmedCreate/beginRetire/confirmedRetire/resolveExisting` + 本分支原 Mapper/Writer，而不是写另一个假表。实验 `confirmedCreate(...,true)` 是**模拟 Host 已 ACK**，没有来自实际游戏 `Bridge_Response` 的认证证明；原游戏 ACK 和 S3 slot/gen 真实交接仍由 M 负责。验收用的是相同的 M100 304B golden 以及合法 UID 500…505、独立 ordinal 1000…1005、UID 按7跳号两种轨迹。
+- **MUP2 独立双端能力门禁** `Mup2Negotiation` 必须由 M 原始 x86 Client 与 x64 Host 在同一 session/stream/deviceEpoch 上握手，确认 Host Device ID、metadata `Version=2` 和共同 K 值。即使已有 M100 v1 三方 capabilities=7，也**不等于** Host 已支持新 UploadPool MUP2；`Batch::begin` 在分配/使用任何快路径信用之前拒绝未握手/错版本/错 K/错 session/无 Host 设备。当前测试 `originalClientAndHostConfirmed=true` 是**显式模拟授权输入**，不是真实协议实现，也不授权游戏启用。
+- Host V2 必须使用 `borrowWithOriginalOracle`（而不是仅自洽的物理包 `borrow`）验收每个原 ordinal、原 UID；MUP2 元数据可以与自身 M100 完全匹配，却不是独立的原生产 UID 证明。严格原 Host queue UID oracle 缺席时 whole loan fail-closed，杜绝资源 Pin/Draw 前用假元数据自证。此工具只验证元数据+原UID，不扫描 opcode/FNV；由现有 DXVK V2 `decodeOnce` 承担一次完整消息解析和绘图零副作用拒绝。
+- 当前 M 的 `m105_original_control_uid_witness.h::OriginalOrderedWitness` **只保留最近一次 Create/Retire 的 ordinal+UID**，不能据此伪造批量 M100 所有 record 的独立 oracle。M 若决定推进 MUP2，需要提供同一原队列、lease 范围内的**每条 UID↔ordinal 授权记录**，或证明另一个原 Writer 历史 oracle；不允许以 `UID=ordinal` 或解析 MUP2 自身收据代替。M 仍独占协商与原 Host 安装。
+- 原行程：合法非快路径命令先 flush 旧快路径，再走**同一个**原 Native/control FIFO；失去原独占租约、旧 Native 已分配未发布的 ordinal、Source Create/Destroy retire、Reset / Disconnect / UID callback 抛异常、队列头前进等均不允许继续当前 fast batch。
+
+### 带原 ordinal 回调成本的独立 MSVC x86 A/A + 6 ABBA
+
+直接在已通过的 [CI #49054576609](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49054576609) 的 **Windows x86、Release `QueryThreadCycleTime`** 里将 MUP2 单查验路径改为**每条都调用 `peekNextOrdinal` + `issueOriginalPair`**，其余分组和单记录 MUP1 对照保持不变。这是比早先 UID-only benchmark 更严格的源端性能验证，且源端原锁、Host 资源 ACK 和原 FIFO 完整协议仍为**不争用模拟**。
+
+| 每组 Draw | K8 单查验+原 ordinal 相对逐条 MUP1 | K16 | K64 |
+|---:|---:|---:|---:|
+| 1 | +7.45% | +7.03% | +8.23% |
+| 2 | +5.83% | -2.60% | -0.85% |
+| 4 | +4.47% | -2.62% | -4.67% |
+| 8 | +7.58% | -3.28% | **-9.63%** |
+
+上表为固定资源；churn场景 **8 Draw/K64 -9.18%（6/6胜）**，4 Draw/K64 **-5.58%**，其他绝大多数未达到至少 5/6 赢及超过 `max(5%,2×A/A noise)` 的晋级门槛。**仅 8 Draw/K64 的固定与 churn，以及 4 Draw/K64 的 churn 在此次 x86 样本中过门槛**。数字没有包含 Host 对每条原 UID oracle 的成本、原 PSCS 真实 mutex/credit/P99、S3 资源驻留和 DXVK261，故仍不证明游戏端会更快。不能因为纯客户端模型多条 Draw 有益，就扩大至 1/2 Draw 或替换原 MUP1。
+
+**S2 当前裁定：** 真实来源 ordinal 与能力安全边界是必要工程验收，MUP2 可以保留隔离研究候选，但无充分证据升级生产或 M106 包。以 M #76 正在接线的原 MUP1 Create/Destroy/Reset/真实 Reply 与 Host DXVK261 public V2 为主线。原游戏源码、真实 COM 引擎实现及跨进程生产代码没有被本 PR 提交或替换；稳定 v1.3.8/M90/M99 不动。
