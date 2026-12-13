@@ -10,6 +10,7 @@
 #include "m105_original_create_device_protocol.h"
 #include "m105_original_reset_drain_protocol.h"
 #include "m105_original_s3_device_binding.h"
+#include "m102_m105_original_host_loan_fence.h"
 #include <Windows.h>
 #include <cstdint>
 #include <memory>
@@ -45,6 +46,10 @@ class OriginalHostCreateDeviceOwner {
       ldb_m105_host_session::OriginalHostSession<OriginalBridge>;
   std::unique_ptr<HostSession> session_{};
   std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> s3_{};
+  // Live across actual original Reader callbacks and Reset finalizer.
+  // Closes future V2 loan tickets at an atomic frontier BEFORE strict S3
+  // retirement; only real original m105FinishOriginal credit is completion.
+  std::unique_ptr<ldb_m102_original_loan::HostLoanFence> loanFence_{};
   ldb_m105::DeviceKey installedKey_{};
   uint32_t installedOriginalX86DeviceHandle_=0;
 public:
@@ -62,7 +67,7 @@ public:
                             IDirect3DDevice9* realHostDevice,
                             OriginalAccept& reply) {
     reply={};
-    if(session_ || s3_ || !realHostDevice ||
+    if(session_ || s3_ || loanFence_ || !realHostDevice ||
        !validOffer(offer,actualOriginalCommandUid,x86DeviceHandle) ||
        offer.originalCommandUid>=UINT32_MAX-1 ||
        offer.originalCommandOrdinal>=UINT64_MAX-1 ||
@@ -85,10 +90,12 @@ public:
       ldb_m105::CanonicalM100V1Fingerprint,true,true,true};
     std::unique_ptr<HostSession> session;
     std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> verified;
+    std::unique_ptr<ldb_m102_original_loan::HostLoanFence> verifiedLoans;
     try {
       session.reset(new HostSession());
       verified.reset(new ldb_m105_s3::OriginalD3D9S3Device(
            key,realHostDevice));
+      verifiedLoans.reset(new ldb_m102_original_loan::HostLoanFence(key));
     }catch(const std::bad_alloc&) {return false;}
     // The original Host is processing this exact old queue head in order.
     // No original x86 game device pointer escaped its constructor until
@@ -112,12 +119,36 @@ public:
     installedOriginalX86DeviceHandle_=x86DeviceHandle;
     session_=std::move(session);
     s3_=std::move(verified);
+    loanFence_=std::move(verifiedLoans);
     return true;
   }
   bool installed()const noexcept {
-    return session_ && session_->ready() && s3_ &&
+    return session_ && session_->ready() && s3_ && loanFence_ &&
       installedKey_.hostDeviceId!=0 &&
       installedOriginalX86DeviceHandle_!=0;
+  }
+  // Called from the actual original Host64 DeviceBridge queue loop, AFTER
+  // waitForCommand owns a genuine 0xfffe head. The Ticket is acquired
+  // BEFORE reading global Endpoint*, preventing Reset from detaching S3
+  // while an old V2 callback has an outstanding original pool borrow.
+  // No new queue, no extra peek and no GPU completion assumption.
+  bool consumeOriginalHeadWithLoanFence() {
+    if(!OriginalBridge::m105OriginalHeadReady())return false;
+    if(!installed())
+      return ldb_m105_host_runtime::consumeOriginalHead<OriginalBridge>();
+    auto ticket=loanFence_->acquireBeforeEndpoint(installedKey_);
+    if(!ticket)return false;
+    try {
+      const bool completed=
+          ldb_m105_host_runtime::consumeOriginalHead<OriginalBridge>();
+      // consumeOriginalHead returns success ONLY after the actual
+      // m105FinishOriginal()/finishRead() original pool credit returned.
+      ticket.finish(completed);
+      return completed;
+    }catch(...) {
+      // Ticket destructor marks an uncertain borrowed epoch poisoned.
+      return false;
+    }
   }
   // Runtime integration seam for 0xfffc on the SAME original Host FIFO.
   // The external caller must ALREADY own this exact original command head,
@@ -144,11 +175,20 @@ public:
     const auto oldKey=installedKey_;
     // This checks actual original ingress, ledger quiescence and the S3
     // registry's pin/Release barrier. No fake drain success permitted.
-    if(!detachAfterRealDrain(request.nextEpoch,true,true))
-      return false;
-    return ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
-       request,ownedOriginalUid,ownedX86DeviceHandle,oldKey,
-       true,!installed(),response);
+    // Close admission at one atomic Host Ticket frontier, THEN demand
+    // no in-flight V2 borrowed records and complete the one-way verified
+    // old S3/COM epoch retirement. Even if a COM callback is BUSY, the
+    // fence stays CLOSED: never reborrow or resume old scalar replay.
+    loanFence_->closeToNewBorrows();
+    if(!loanFence_->tryOneFinalDrain([&]() {
+         return detachAfterRealDrain(request.nextEpoch,true,true);
+       }))return false;
+    const bool acknowledged=
+        ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
+          request,ownedOriginalUid,ownedX86DeviceHandle,oldKey,
+          true,!installed(),response);
+    if(acknowledged)loanFence_.reset();
+    return acknowledged;
   }
   // M later wires a full source-stop/loan-drain/Reset handshake and calls
   // this exact owner, not a new guessed S3 callback or COM pointer.
