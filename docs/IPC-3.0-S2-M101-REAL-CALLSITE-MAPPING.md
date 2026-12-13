@@ -47,3 +47,9 @@
 4. 本 S2 CI 只验输入映射、原值保真、UID gaps、兼容失败、首次 seq0 和重连 epoch，及原生 Windows x86/x64、Linux 的正确性；没有游戏实机、没有性能增益结论。所有 S2 外部回报均明确此界限。
 
 本交付的下一步应是 M 统一挑选真实创建/销毁 Device 和 D3D9 VB/IB/Tex identity 转换位置，结合 S3 的 verified adapter，对相同 UID/lease 下的原生 x86→x64→official DXVK261 全像素做一次复验，然后才允许 S4 测原锁等待与完整关键路径成本。实验默认 OFF，无用户新增实机任务。
+
+## M105 导入注意事项（避免既有原源码 fingerprint 意外失效）
+
+本模块交付包同时包含研究分支的 `m101_direct_writer.h`，用于展示 S2 seq0 防护条件和本地回归。**M 不应直接覆盖其在 PR #72 已锁定的原 M101 文件**：M 的 `prepare_pscs_m105_original_upload_transport.py` 已基于原 blob `7f19b983a0332e611199b60f849703bcc5d275d2` 按独立源码锁完成同义 seq0 stage-only 修改并跑过 CI。建议 M 仅将 `m101_d3d9_typed_mapper.h` 作为新增头文件引入原准备树、保留既有 stage-only seq0 实现，并让导入审核对新文件另加源 SHA；如果决定统一使用本 S2 Writer 改进，应由 M 显式升级导入 manifest 并复验整条原 PSCS 原生链，而不能静默替换。
+
+**真实创建/销毁身份仍是硬阻塞：** `resolveExisting` 必须由资源生命周期所属模块实现，并保持与 x64 S3 checked Registry 使用的 `slot/generation/epoch/kind` 同源。测试用 resolver 只是确定接口和失败语义；它不证明真实资源代次获取已经完成，也不能批准游戏启用。预检只检查非空 shader 指针和尺寸，真正的 caller 内存存活期必须由原 D3D9 调用约定保证；改变期间才失败的调用不可在 M100 发布之后退回旧标量路径。
