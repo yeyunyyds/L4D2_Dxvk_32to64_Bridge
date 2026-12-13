@@ -87,7 +87,7 @@ int main(){
   ck(mr::makeAcceptAfterVerifiedHostDetach(
       gate.originalOffer(),201,0x77,host(),true,true,ack),
       "actual M 72-byte 0xfffc Host protocol fixture");
-  ck(gate.verifyOriginalResetReply(ack,201,0,true),
+  ck(gate.verifyOriginalResetReply(B::m105S2ActualWriterBinding(),ack,201,0,true),
      "exact one old UID-correlated response consumed");
   ck(gate.disarmAfterVerifiedDrain(B::m105S2ActualWriterBinding(),
      sourceReceipts,[&]{sourceReceipts.reset();return true;}),
@@ -104,7 +104,7 @@ int main(){
         resetUid,resetOrdinal,true),
        "real old backend Reset Command destructor advances UID");
   }
-  ck(gate.completeBackendReset(resetUid,true,true) &&
+  ck(gate.completeBackendReset(B::m105S2ActualWriterBinding(),resetUid,true,true) &&
      gate.phase()==mm::Phase::LegacySafe,
      "only actual old backend S_OK allows legacy publish again");
   std::puts("M105_S2_ORIGINAL_BRIDGE_ADAPTER_NATIVE_PASS "
