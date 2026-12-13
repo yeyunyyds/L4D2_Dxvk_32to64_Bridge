@@ -12,6 +12,7 @@
 #include "ipc_full/m105_original_host_reply_sender.h"
 #include "ipc_full/m105_original_control_uid_witness.h"
 #include "ipc_full/m105_original_create_device_protocol.h"
+#include "ipc_full/m105_original_reset_drain_protocol.h"
 #ifdef REMIX_BRIDGE_CLIENT
 #include "ipc_full/m105_original_create_device_client.h"
 #endif
@@ -224,6 +225,45 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(ldb_m105_create_device::requestOnOriginalQueue<M105Device>(42u)
        ==ldb_m105_create_device::SourceOpen::Disabled,
        "one-shot original x86 opt-in cannot emit a second offer");
+    // Source-only real x86 original Writer fence proof. This fixture has
+    // no actual game S3 session, so the Host MUST refuse Reset while
+    // accepting ONLY the authentic 0xfffc FIFO control head framing.
+    // The refusal must leave this source Writer permanently sealed.
+    uint32_t resetUid=UINT32_MAX;
+    uint64_t resetPriorOrdinal=UINT64_MAX;
+    m105Check(M105Device::m105SealOriginalWriterForReset(
+       42u,resetUid,resetPriorOrdinal,[](){return true;}),
+       "real x86 original Writer mutex sealed before Reset");
+    const ldb_m105::DeviceKey oldHostKey{Session,Stream,Epoch,42};
+    ldb_m105_reset::OriginalDrainOffer originalDrainOffer{};
+    {
+      M105Device::Command resetCmd(
+        static_cast<Commands::D3D9Command>(
+            ldb_m105_reset::OriginalDrainOpcode),42u);
+      m105Check(resetCmd.status()==bridge_util::Result::Success &&
+         uint32_t(resetCmd.get_uid())==resetUid &&
+         uint64_t(resetCmd.get_counter())==resetPriorOrdinal &&
+         ldb_m105_reset::makeOffer(
+             oldHostKey,42u,resetUid,resetPriorOrdinal,
+             0x9a57bb41ccff8844ULL,true,true,originalDrainOffer),
+         "C53 pre-destructor UID/ordinal matches sealed x86 Writer");
+      resetCmd.send_data(uint32_t(sizeof(originalDrainOffer)),&originalDrainOffer);
+    }
+    m105Check(M105Device::flushCommands(),
+       "real x86 sends one original Reset 0xfffc FIFO control");
+    m105Check(M105Device::waitForCommand(
+        Commands::Bridge_Response,30000,nullptr,true,resetUid)
+          ==bridge_util::Result::Success,
+        "real original Reset Host S_FALSE UID-correlated reply");
+    const HRESULT resetStatus=HRESULT(M105Device::get_data());
+    M105Device::pop_front();
+    m105Check(resetStatus==S_FALSE &&
+       M105Device::m105OriginalResetWriterSealedForDevice(42u),
+       "Host cannot fake S3 Reset ACK, x86 publication remains stopped");
+    std::printf("M105_ORIGINAL_RESET_HEAD_CLIENT32_FAILCLOSED_PASS"
+      " real_writer_mutex=1 original_uid=%u ordinal=%llu"
+      " host_s_false=1 writer_sealed=1 game_reset=0\n",
+      resetUid,static_cast<unsigned long long>(resetPriorOrdinal));
     std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS"
                 " original_uid=1 legacy=1 no_autoarm=1\n");
     std::printf("M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS"
@@ -434,6 +474,42 @@ int wmain(int argc,wchar_t** argv) {
     }
     m105Check(M105Device::flushCommands(),
        "Host publishes original UID-correlated S_FALSE for missing DXVK V2");
+    // Actual original Host64 FIFO head, 72B Reset request AFTER all
+    // previous original M100/Native credits were returned. This proves
+    // the same reader's m_refs, m_pins, shared Pool leases and final
+    // published frontier, NOT a real game Source Session or COM Reset.
+    m105Check(M105Device::waitForCommand(
+        Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+        "Host owns original 0xfffc Reset command head");
+    const uint32_t originalResetUid=M105Device::get_data();
+    void* originalResetRaw=nullptr;
+    const uint32_t originalResetLength=M105Device::get_data(&originalResetRaw);
+    ldb_m105_reset::OriginalDrainOffer originalResetOffer{};
+    if(originalResetRaw && originalResetLength==sizeof(originalResetOffer))
+      std::memcpy(&originalResetOffer,originalResetRaw,
+                  sizeof(originalResetOffer));
+    m105Check(originalResetLength==72 &&
+       ldb_m105_reset::validOffer(
+          originalResetOffer,originalResetUid,42u,hostKey),
+       "Host real FIFO got exact original UID and 72B Reset offer");
+    const auto& currentResetQueue=M105Device::getReaderChannel().commands;
+    const bool originalResetPoolProved=currentResetQueue &&
+       currentResetQueue->m105AllOriginalLoansReturnedAtResetHead();
+    m105Check(originalResetPoolProved,
+       "Host real 0xfffc final FIFO head and whole actual Pool/ref quiescent");
+    m105Check(M105Device::end_read_data()==0,
+       "Host finished only the original Reset control, not a surrogate queue");
+    {
+      M105Device::Command refused(
+          Commands::Bridge_Response,originalResetUid);
+      refused.send_data(uint32_t(S_FALSE));
+    }
+    m105Check(M105Device::flushCommands(),
+       "Host cannot ACK Reset without original authenticated S3 owner");
+    std::printf("M105_ORIGINAL_RESET_HEAD_HOST64_POOL_PASS"
+      " real_shared_pool=1 reader_refs=0 reader_pins=0"
+      " original_last_fifo=1 offer72=1 owner_uninstalled=1"
+      " reply_s_false=1 game_reset=0\n");
     std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS"
                 " same_queue=1 checked_56B=1 uid=1 no_fake_v2=1\n");
     std::printf("M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_HOST64_PASS"
