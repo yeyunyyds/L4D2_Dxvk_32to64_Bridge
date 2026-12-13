@@ -44,3 +44,17 @@ The first completed Windows MSVC x64/official261/Vulkan run is marked **FAILURE 
 - [Full corrected workflow rerun #49053285537](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49053285537) **in progress at this report**, do not claim terminal success.
 
 **Engineering decision**: the checked S3 security/identity/lifetime strengthening yields real pixel/UID/pin equivalence in this controlled public-V2 original fixture, but is **LOCAL COST NO-GO** as a speed optimization. It does **not** remove the receiver's own per-record COM validation. Caller may select it for correctness once M authorizes original production resource integration, not for a demonstrated FPS gain. These microbenchmarks measure QPC *wall*, excluding original registration/replacement creation cost, threaded CPU and physical Present P99.
+
+
+## Final terminal Windows DXVK261 acceptance, canonical base path
+
+**Whole workflow is now GREEN** — [CI #49053285537](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49053285537), exact tested workflow fix commit `3c7421d55c2a706fc5436a748845b442e887e32c`, job #150887144017. The previous one-argument regression-invocation failure is closed without disabling any test. Original real M105 x86 M101→M102→DXVK V2 full color render, original UploadPool source UID/lease and forged original UID no-effect, existing v3/v4/v5/StateBlock/C62 buffer upload/M79 OOM, AND this S1 24-sample public V2 old-vs-checked comparison all run through the SAME official261 MSVC x64 build and pass.
+
+Exact second 24-route matched pixel/UID/Pin complete evidence (sample reproducibility, not comparable cross-run speed):
+- stable, **original 306.700 μs vs checked 445.400 μs per 128 Draw**, paired median checked saving **-45.115%**, **0/6** wins;
+- real nonnull alternating texture, **original 357.600 μs vs checked 456.850 μs**, paired median **-21.051%**, **0/6** wins;
+- 5,382 original and 5,382 checked real COM Pins, each fully released, six registration-only COM checks, zero extra registration COM QI per Draw; actual `S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS`.
+
+Both original and repeat data prove the SAME public V2 receiver can render equivalent pixels with checked registry, but **the checked variant is persistently locally slower on this controlled experiment**. No admission as speed optimization. Wall time includes Host local submit, native S3 Pin and actual DXVK work; not thread CPU, original game PSCS pressure, frame time, or Present P99. The actual DXVK receiver still performs its own per-record COM validation.
+
+**Handoff**: keep original M102 as public V2 correctness/performance baseline; checked S3 is optional safety/attestation experiment only, default OFF, pending M-owned actual game Create/Destroy/Reset, authenticated control reply and source UID lifecycle. S1 does not own Host game code and does not merge M106.
