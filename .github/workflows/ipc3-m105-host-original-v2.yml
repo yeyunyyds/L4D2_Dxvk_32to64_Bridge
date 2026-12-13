@@ -14,6 +14,11 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_resource_callsites.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_session_bundle.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_verified_adapter.h'
+      - 'scripts/prepare_m105_original_s3_verified_host.py'
+      - 'tests/test_m105_original_host_real_s3_link.cpp'
       - 'tests/test_m105_original_host_session_bundle_compile.cpp'
       - 'experiments/ipc-3.0/direct-span/m105_original_control_uid_witness.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_control_uid_witness_fixture.cpp'
@@ -45,6 +50,10 @@ jobs:
           cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_session_bundle_compile.cpp /Fe:m105_original_session_unbound.exe
           if errorlevel 1 exit /b 1
           m105_original_session_unbound.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_real_s3_link.cpp experiments\\ipc-3.0\\direct-span\\m102_registry.cpp /Fe:m105_real_s3_source_link.exe /link d3d9.lib ole32.lib user32.lib
+          if errorlevel 1 exit /b 1
+          m105_real_s3_source_link.exe
           if errorlevel 1 exit /b 1
   prepared-actual-queue-compile:
     runs-on: windows-2022
@@ -121,6 +130,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual original Client source callbacks failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-client-create-destroy-overlay.json').read_text()); assert m['original_client_source_create_hooks']==3 and m['original_client_source_retire_hooks']==3 and m['original_client_reset_epoch_barriers']==2 and m['original_create_ordinal_hint_senders']==3 and m['original_retire_ordinal_hint_senders']==3 and m['same_original_Command_sizeprefixed_hint'] and m['original_draw_indexed_mup1_smoke_callsite']==1 and not m['original_draw_indexed_mup1_runtime_autostart'] and m['original_texture_failure_cleanup_preserved'] and m['original_client_create_scoped_to_exact_device'] and m['original_client_destroy_hint_only_for_receipted_resources'] and m['original_client_reset_does_not_block_other_devices'] and m['same_original_writer_lock_for_source_cache'] and not m['original_full_game_handshake_installed'] and not m['original_host_reply_delivery_installed'] and m['runtime_default_off'];print('M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual Client lifecycle source contract drift' }
+      - name: Link real S3 PR67 VerifiedRegistry and COM ownership into original Host Meson source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_m105_original_s3_verified_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 Host source import/build glue drift' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-s3-verified-host-overlay.json').read_text()); assert m['imported_s3_commit']=='a5a442ca826a2bd6280bdc02d6fee4597cdc6850' and m['original_host_d3d9_static_com_attestation'] and m['actual_s3_verified_registry_cpp_in_original_host_meson'] and m['original_host_verified_uid_from_same_witness'] and m['original_host_s3_pin_cookie_owner'] and m['original_host_s3_release_linearization'] and not m['original_game_session_autoactivated'] and not m['original_source_client_auto_armed'] and m['runtime_default_off']; print('M105_REAL_S3_SOURCE_IN_ORIGINAL_HOST_BUILD_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 verified Host game-off contract' }
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
@@ -179,6 +196,7 @@ jobs:
             work/m105-host-original-head-v2-overlay.json
             work/m105-original-resource-callsites-overlay.json
             work/m105-original-client-create-destroy-overlay.json
+            work/m105-original-s3-verified-host-overlay.json
             work/m105-typed-original-process.log
             work/m105-pretransport-original-audit.json
             work/ipc-full-native/m105-original-production-fixture.json
