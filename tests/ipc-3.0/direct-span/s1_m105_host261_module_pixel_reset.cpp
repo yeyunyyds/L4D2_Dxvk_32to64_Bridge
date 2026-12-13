@@ -344,7 +344,39 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
            SUCCEEDED(HRESULT(results[i].hresult)),"M103 UID/HRESULT original parity");
     checked(d->EndScene(),"M103 end");
     const auto direct=pixels(d.p,rt.p,readback.p);
-    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");
+    if(direct!=original) {
+      // This check runs BEFORE any checked S3 adapter is initialized.
+      // A failed full-frame baseline is neither evidence of a S3 deadlock
+      // nor a valid reason to loosen the pixel equality acceptance gate.
+      uint32_t changes=0,expectedNonBg=0,actualNonBg=0;
+      size_t first=original.size();
+      for(size_t i=0;i<original.size();++i) {
+        if(original[i]!=Background)++expectedNonBg;
+        if(direct[i]!=Background)++actualNonBg;
+        if(original[i]!=direct[i]) {
+          ++changes;if(first==original.size())first=i;
+        }
+      }
+      const uint32_t firstBaseline=first<original.size()?original[first]:0u;
+      const uint32_t firstDirect=first<direct.size()?direct[first]:0u;
+      float checkedVs[4]{},checkedPs[4]{};
+      checked(d->GetVertexShaderConstantF(3,checkedVs,1),
+              "S1 pre-S3 failure read VS constant");
+      checked(d->GetPixelShaderConstantF(5,checkedPs,1),
+              "S1 pre-S3 failure read PS constant");
+      std::fprintf(stderr,
+        "S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF "
+        "pixels=%u changed=%u first_pixel=%u expected_argb=%08x actual_argb=%08x "
+        "baseline_non_bg=%u public_non_bg=%u "
+        "vs_float_match=%d ps_float_match=%d "
+        "m100_uid_accepted=1 executed=6 native_s3_checked_uninitialized=1\n",
+        Side*Side,changes,unsigned(first),firstBaseline,firstDirect,
+        expectedNonBg,actualNonBg,
+        std::memcmp(checkedVs,a,sizeof(a))==0,
+        std::memcmp(checkedPs,b,sizeof(b))==0);
+    }
+    require(direct==original,
+       "M103 direct output vs ordinary full pixel mismatch (PRE-S3; see S1_M105_PUBLIC_V2_PRE_S3_RASTER_DIFF)");
     float vsRead[4]{},psRead[4]{};
     checked(d->GetVertexShaderConstantF(3,vsRead,1),"read applied VS float");
     checked(d->GetPixelShaderConstantF(5,psRead,1),"read applied PS float");
