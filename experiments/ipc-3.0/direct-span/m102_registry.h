@@ -63,6 +63,11 @@ public:
   // Reset only after all borrowed spans have completed & all pins released.
   // Reset refuses if any Pin exists. Old epoch never reusable.
   Status reset(uint32_t nextEpoch) noexcept;
+  // Preflight only for M105 ORIGINAL Host live-registration revocation.
+  // Counts private pendingDrops (native COM Release still executing), which
+  // public Counters::outstandingPins/liveSlots cannot reveal. NO mutation.
+  // This does not validate the original Client Writer STOP or authorize ACK.
+  Status preflightHostEpochRevocation(uint32_t expectedOldEpoch) const noexcept;
   // Device loss and exit prohibit new resolves; pinned references survive.
   void deviceLost() noexcept;
   void shutdown() noexcept;
