@@ -7,6 +7,7 @@
 #include <stdexcept>
 namespace Commands {enum D3D9Command:uint16_t{Bridge_Response=0x100};}
 #include "../experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h"
+#include "../experiments/ipc-3.0/direct-span/m105_original_create_device_host.h"
 namespace M=ldb_m105;
 namespace S=ldb_m102;
 namespace H=ldb_m105_s3;
@@ -128,6 +129,21 @@ int main(){
            !H::actualDxvkModuleOwnsHostDevice(
               native,GetModuleHandleW(L"kernel32.dll")),
            "exact D3D9 dispatch owner must match requested module");
+      // A real Windows D3D9 COM object is NOT DXVK261 UID-V2. The
+      // actual Host acceptance path must reject this physically usable
+      // device while leaving the original queue/legacy API untouched.
+      ldb_m105_create_device::OriginalOffer candidate{};
+      needs(ldb_m105_create_device::makeOffer(
+         42,8,0,0x778899,1,2,true,candidate),
+         "original Source contract from exact old Command");
+      ldb_m105_create_device::OriginalAccept rejected{};
+      ldb_m105_create_device::OriginalHostCreateDeviceOwner<
+          TestOriginalBridge> gate{};
+      needs(!gate.receiveOriginalOffer(
+          candidate,8,42,native,rejected) &&
+          !gate.installed() &&
+          !ldb_m105_host_runtime::active().load(std::memory_order_acquire),
+          "real system D3D9 COM without official DXVK261 V2 always legacy");
       IDirect3DVertexBuffer9* realVB=nullptr;
       needs(SUCCEEDED(native->CreateVertexBuffer(
           96,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&realVB,nullptr)) && realVB,
