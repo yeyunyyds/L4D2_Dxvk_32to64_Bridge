@@ -119,11 +119,20 @@ static bool registerHostConfirmed(Receipts& source) {
     source.confirmedCreate(id,102,m::Kind::IndexBuffer,ib,true) &&
     source.confirmedCreate(id,103,m::Kind::Texture2D,tex,true);
 }
+static i::Mup2Negotiation negotiated(const c::TrustedIdentity& id,
+                                     uint32_t capacity) {
+  i::Mup2Negotiation w{};
+  w.sessionNonce=id.sessionNonce;w.originalHostDeviceId=0x917;
+  w.streamId=id.streamId;w.deviceEpoch=id.deviceEpoch;
+  w.uidCapacity=capacity;w.metadataVersion=i::Version;
+  w.originalClientAndHostConfirmed=true; // simulated; NOT actual Host
+  return w;
+}
 static bool begin(i::Batch& batch,std::vector<uint8_t>& pool,
                   OriginalQueue& queue,uint64_t ordinal,uint32_t cap=6) {
   return batch.begin(pool.data(),uint32_t(pool.size()),
           grant(queue.nextQueueSequence,queue.lease,ordinal),
-          cap,ident(),true,queue.gate());
+          cap,ident(),true,queue.gate(),negotiated(ident(),cap));
 }
 static void accepted(const std::vector<uint8_t>& pool,
                      const i::Batch& batch,uint32_t cap,
