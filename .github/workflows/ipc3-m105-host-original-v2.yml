@@ -8,11 +8,27 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_original_host_head_probe.inl'
       - 'tests/ipc-3.0/m105_host_head_bridge_x86_x64_queue.h'
       - 'scripts/prepare_m105_host_head_process_fixture.py'
+      - 'tests/test_m105_host_ordered_v2_compile.cpp'
       - '.github/workflows/ipc3-m105-host-original-v2.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  host-v2-default-closed:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile M-owned V2/S3 actual Host type seam and test unbound rejection
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_host_ordered_v2_compile.cpp /Fe:m105_host_v2_noendpoint.exe
+          if errorlevel 1 exit /b 1
+          m105_host_v2_noendpoint.exe
+          if errorlevel 1 exit /b 1
   prepared-actual-queue-compile:
     runs-on: windows-2022
     timeout-minutes: 40
