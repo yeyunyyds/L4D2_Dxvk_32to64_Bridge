@@ -112,7 +112,7 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         self.assertIn('key.hostDeviceId,key.sessionNonce',wrapper)
         self.assertIn('static const uint64_t salt=',wrapper)
         self.assertIn('originalHostSecureNonce(random)',wrapper)
-        self.assertIn('phase=PRE_BACKEND',owner)
+        self.assertIn('phase=BEFORE_PRESENT_ON_BACKEND',owner)
         self.assertNotIn('originalHostSecureNonce(',owner)
         self.assertNotIn('GetRenderTargetData',surface)
         self.assertNotIn('Present(',wrapper)
