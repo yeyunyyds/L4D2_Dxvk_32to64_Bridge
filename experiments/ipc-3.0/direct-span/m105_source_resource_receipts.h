@@ -28,6 +28,11 @@ template<size_t N=256> class Receipts {
   std::array<Entry,N> entries_{};
   TrustedIdentity identity_{};
   bool ready_=false;
+  // Reset quarantine revokes only bridge registration authority; it never
+  // releases a game-owned D3D9 COM object or manufactures a Host receipt.
+  enum class ResetPhase:uint8_t { Normal=0, Frozen=1, HostRevoked=2 };
+  ResetPhase resetPhase_=ResetPhase::Normal;
+
   static bool valid(const TrustedIdentity& id,const ResourceToken& t) noexcept {
     return id.negotiatedFullV1 && id.sessionNonce && id.sourceDeviceIdentity &&
       id.streamId && id.deviceEpoch && t.slot && t.slot!=UINT32_MAX &&
@@ -38,12 +43,60 @@ template<size_t N=256> class Receipts {
        t.kind==uint16_t(Kind::Texture2D));
   }
   bool scope(const TrustedIdentity& id)const noexcept {
-    return ready_ && id.sessionNonce==identity_.sessionNonce &&
+    return ready_ && resetPhase_==ResetPhase::Normal && id.sessionNonce==identity_.sessionNonce &&
       id.sourceDeviceIdentity==identity_.sourceDeviceIdentity &&
       id.streamId==identity_.streamId && id.deviceEpoch==identity_.deviceEpoch &&
       id.negotiatedFullV1;
   }
 public:
+  struct ResetSnapshot {uint32_t active=0,retiring=0;};
+  ResetSnapshot resetSnapshot()const noexcept {
+    ResetSnapshot snapshot{};
+    for(const auto& e:entries_){
+      if(e.active)++snapshot.active;
+      if(e.retiring)++snapshot.retiring;
+    }
+    return snapshot;
+  }
+  // Only callable after source STOP and under the exact original writer lock.
+  // Existing live registrations MAY remain, but no pending Retire is allowed:
+  // its unconsumed ACK could otherwise mutate the source table after sealing.
+  // This local freeze is NOT permission to send Host 0xfffc S_OK.
+  bool freezeForHostEpochRevocation(const TrustedIdentity& id,
+      bool originalWriterLockHeld,bool allPublishersStopped) noexcept {
+    if(!scope(id) || !originalWriterLockHeld || !allPublishersStopped ||
+       resetSnapshot().retiring)return false;
+    resetPhase_=ResetPhase::Frozen;return true;
+  }
+  bool resetFrozen()const noexcept {return resetPhase_!=ResetPhase::Normal;}
+  // Host has independently revoked its added registration authority after
+  // draining the old queue, loans, pins and S3 operations. A copied/wrong
+  // ACK MUST NOT call this; it does not touch the game's underlying COM.
+  bool acknowledgeHostEpochRevocation(const TrustedIdentity& id,
+      bool authenticatedSameUidAck,bool sameOriginalWriterLockHeld) noexcept {
+    if(!ready_ || resetPhase_!=ResetPhase::Frozen ||
+       !authenticatedSameUidAck || !sameOriginalWriterLockHeld ||
+       id.sessionNonce!=identity_.sessionNonce ||
+       id.sourceDeviceIdentity!=identity_.sourceDeviceIdentity ||
+       id.streamId!=identity_.streamId ||
+       id.deviceEpoch!=identity_.deviceEpoch || !id.negotiatedFullV1)
+      return false;
+    resetPhase_=ResetPhase::HostRevoked;return true;
+  }
+  // The x86 backend Reset and its original UID/HRESULT must then succeed.
+  // Failed / uncertain Reset stays quarantined (no old token resurrection).
+  bool finishAfterBackendReset(const TrustedIdentity& id,
+      bool authenticatedBackendSuccess,bool sameOriginalWriterLockHeld) noexcept {
+    if(!ready_ || resetPhase_!=ResetPhase::HostRevoked ||
+       !authenticatedBackendSuccess || !sameOriginalWriterLockHeld ||
+       id.sessionNonce!=identity_.sessionNonce ||
+       id.sourceDeviceIdentity!=identity_.sourceDeviceIdentity ||
+       id.streamId!=identity_.streamId ||
+       id.deviceEpoch!=identity_.deviceEpoch || !id.negotiatedFullV1)
+      return false;
+    entries_={};identity_={};ready_=false;
+    resetPhase_=ResetPhase::Normal;return true;
+  }
   // An original Reset/epoch transition may not clear this source table
   // while ANY acknowledged resource or unacknowledged retire tombstone
   // exists. The caller MUST also separately prove ordered FIFO drain,
@@ -57,9 +110,10 @@ public:
     return true;
   }
   // Requires old queue drained and Host resource epoch invalidated first.
-  void reset() noexcept {entries_={};identity_={};ready_=false;}
+  void reset() noexcept {entries_={};identity_={};ready_=false;
+    resetPhase_=ResetPhase::Normal;}
   bool start(const TrustedIdentity& id) noexcept {
-    if(ready_ || !id.negotiatedFullV1 || !id.sessionNonce ||
+    if(ready_ || resetPhase_!=ResetPhase::Normal || !id.negotiatedFullV1 || !id.sessionNonce ||
        !id.sourceDeviceIdentity || !id.streamId || !id.deviceEpoch)return false;
     entries_={};identity_=id;ready_=true;return true;
   }
