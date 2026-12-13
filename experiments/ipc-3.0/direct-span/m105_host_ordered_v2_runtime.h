@@ -8,6 +8,7 @@
 #error "M105 ordered original Host V2 runtime is x64-only"
 #endif
 #include "m105_host_original_queue_dxvk_dispatch.h"
+#include "m105_host_source_lifecycle_receipts.h"
 #include <atomic>
 namespace ldb_m105_host_runtime {
 struct Endpoint {
@@ -15,13 +16,16 @@ struct Endpoint {
   ldb_m105::Negotiated negotiated{};
   ldb_m105::HostDxvkV2* receiver=nullptr;
   ldb_m105::ResourceApi verifiedS3{};
+  ldb_m105_host_lifecycle::Ledger<4096>* lifecycle=nullptr;
   uint64_t accepted=0;
   uint64_t rejected=0;
   bool ready()const noexcept {
     const auto& d=trusted;
     return receiver && receiver->exportedReceiver && receiver->actualDevice &&
-      receiver->actualDxvkD3D9Module && verifiedS3.resolveAndPin &&
-      verifiedS3.releasePin && d.sessionNonce && d.streamId && d.deviceEpoch &&
+      receiver->actualDxvkD3D9Module && verifiedS3.onRegister &&
+      verifiedS3.onRetire && verifiedS3.verifyOriginalUid &&
+      verifiedS3.resolveAndPin && verifiedS3.releasePin &&
+      lifecycle && lifecycle->matches(d,verifiedS3) && d.sessionNonce && d.streamId && d.deviceEpoch &&
       d.hostDeviceId &&
       receiver->deviceIdentity.sessionNonce==d.sessionNonce &&
       receiver->deviceIdentity.streamId==d.streamId &&
@@ -59,9 +63,12 @@ inline bool attachVerifiedGameDevice(
     Endpoint& endpoint,ldb_m105::HostDxvkV2& hostReceiver,
     const ldb_m105::DeviceKey& identity,IDirect3DDevice9* actualDevice,
     HMODULE actualDxvkModule,const ldb_m105::ResourceApi& s3Api,
+    ldb_m105_host_lifecycle::Ledger<4096>& originalLifecycle,
     const ldb_m105::Negotiated& agreed) {
   if(!actualDevice || !actualDxvkModule ||
+     !s3Api.onRegister || !s3Api.onRetire || !s3Api.verifyOriginalUid ||
      !s3Api.resolveAndPin || !s3Api.releasePin ||
+     !originalLifecycle.matches(identity,s3Api) ||
      !ldb_m105::v1Ready(agreed,ldb_m105::CanonicalM100V1Fingerprint) ||
      active().load(std::memory_order_acquire)!=nullptr)
     return false;
@@ -71,6 +78,7 @@ inline bool attachVerifiedGameDevice(
     return false;
   endpoint.trusted=identity;endpoint.negotiated=agreed;
   endpoint.receiver=&hostReceiver;endpoint.verifiedS3=s3Api;
+  endpoint.lifecycle=&originalLifecycle;
   return endpoint.ready() && install(&endpoint);
 }
 inline bool detachVerifiedGameDevice(Endpoint& endpoint) noexcept {
@@ -78,6 +86,7 @@ inline bool detachVerifiedGameDevice(Endpoint& endpoint) noexcept {
   // a failed compare-exchange leaves registry/device lifetimes unchanged.
   if(!uninstall(&endpoint))return false;
   endpoint.receiver=nullptr;endpoint.verifiedS3={};
+  endpoint.lifecycle=nullptr;
   endpoint.trusted={};endpoint.negotiated={};
   return true;
 }
