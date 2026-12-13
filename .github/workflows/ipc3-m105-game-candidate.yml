@@ -10,6 +10,11 @@ on:
       - 'tests/ipc-3.0/direct-span/s1_m105_host261_module_pixel_reset.cpp'
       - 'experiments/ipc-3.0/direct-span/m105_original_create_device_*.h'
       - 'scripts/prepare_m105_original_create_device_runtime.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
+      - 'scripts/prepare_m105_original_client_resource_callsites.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_host_session_bundle.h'
+      - 'config/bridge.conf'
   workflow_dispatch:
 concurrency:
   group: ipc3-m105-matched-game-${{ github.ref }}
@@ -137,6 +142,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice strict opt-in manifest invalid'}
           python -c "from pathlib import Path; c=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device_base.cpp').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'client.m105OriginalGameSession' in c and 'originalGameCreateAttempted' in c and 'M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED' in c and 'M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED' in Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert 'offer.originalCommandUid+1' not in h and 'offer.originalCommandOrdinal+1' not in h and 'armAfterObservedOriginalFence' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_control_uid_witness.h').read_text(); print('M105_GAME_EXPLICIT_OPTIN_TRUE_FIFO_FENCE_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'M105 actual game source missing opt-in or still guessing Host frontier'}
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'if(s.enabled && s.faulted && originalDeviceSourceId!=0' in h and 's.faulted=true;' in h and 'return IndexedDrawRoute::StopNoReplay;' in h; print('M105_GAME_RESET_FAULT_TERMINAL_NO_NATIVE_REPLAY_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game source allowed Native Draw replay after poisoned Reset'}
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
