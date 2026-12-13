@@ -87,6 +87,8 @@ inline bool m105VerifiedResolvePin(void* p,const ldb_m105::DeviceKey& d,
     out->hostDeviceId=d.hostDeviceId;
     return true;
   }catch(const std::bad_alloc&) {
+    // Failure counters are shared by concurrent receiver threads too.
+    std::lock_guard<std::mutex> lock(b->pinMutex);
     ++b->allocationFailures;
     return false;
   }
