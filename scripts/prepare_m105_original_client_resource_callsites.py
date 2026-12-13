@@ -17,7 +17,7 @@ HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
  "m105_original_client_resource_callsites.h":"b6ec212cfa54ac4733d3b4ee18c3a7424734a300",
- "m105_original_client_receipt_bridge_methods.inl":"e32d457f58e8ec4d673c0a8019025eb3bdebfeed",
+ "m105_original_client_receipt_bridge_methods.inl":"7e58524941f0156bcdd622705681bad8929195ab",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(x):return hashlib.sha256(x).hexdigest()
