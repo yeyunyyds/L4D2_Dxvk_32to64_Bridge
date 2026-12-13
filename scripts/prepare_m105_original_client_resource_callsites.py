@@ -102,9 +102,9 @@ def main():
  # original StatePacket must be closed BEFORE source-seal, and any
  # StateMessage created AFTER seal must be refused before its first
  # openStatePacketLocked()/DataQueue push.
- begin=re.search(r"DECL_STATE_MESSAGE_FUNC\\(\\s*,\\s*StateMessage\\s*,",
+ begin=re.search(r"DECL_STATE_MESSAGE_FUNC\(\s*,\s*StateMessage\s*,",
                  origCPP)
- end=(re.search(r"DECL_STATE_MESSAGE_FUNC\\(\\s*,\\s*~StateMessage",
+ end=(re.search(r"DECL_STATE_MESSAGE_FUNC\(\s*,\s*~StateMessage",
                 origCPP[begin.start():]) if begin else None)
  if not begin or not end:
   raise RuntimeError("M105 source stop cannot locate original StateMessage ctor")
@@ -120,13 +120,14 @@ def main():
  stateGate=(stateLock+"\n"+GUARD+"\n"
    "  if constexpr (kIsDeviceBridge<BridgeId>) {\n"
    "    if(!m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock()) {\n"
-   "      Logger::info(\\\"M105_GAME_CLIENT_RESET_STATE_POST_SEAL_DENIED\\\");\n"
+   "      Logger::info(\"M105_GAME_CLIENT_RESET_STATE_POST_SEAL_DENIED\");\n"
    "      gbBridgeRunning=false; // stop all old Bridge publication\n"
    "      return; // no StatePacket/DataQueue written; dtor unlocks mutex\n"
    "    }\n"
    "  }\n"
    "#endif")
- if stateCtor.find(stateLock)>=stateCtor.find("openStatePacketLocked("):
+ if ("openStatePacketLocked(" not in stateCtor or
+     stateCtor.find(stateLock)>=stateCtor.find("openStatePacketLocked(")):
   raise RuntimeError("M105 StateMessage already wrote a state packet before its mutex")
  stateCtor=once(stateCtor,stateLock,stateGate)
  origCPP=origCPP[:stateStart]+stateCtor+origCPP[stateEnd:]
