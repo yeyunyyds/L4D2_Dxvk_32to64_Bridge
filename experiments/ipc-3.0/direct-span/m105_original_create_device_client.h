@@ -182,9 +182,14 @@ OriginalResetOpen requestResetDrainOnOriginalQueue(
         ldb_m105_reset::makeOffer(oldHostKey,exactOriginalX86Device,
             reservedUid,uint64_t(command.get_counter()),challenge,
             true,source.receipts.quiescent(),offer);
-    if(validOfferReady)
+    if(validOfferReady) {
       command.send_data(uint32_t(sizeof(offer)),&offer);
-    else
+      validOfferReady=OriginalBridge::healthy() &&
+          OriginalBridge::m105StampOriginalStopInsideCommand(
+              uint64_t(exactOriginalX86Device),reservedUid,
+              priorOrdinal,challenge,oldHostKey.sessionNonce,
+              oldHostKey.deviceEpoch);
+    } else
       command.send_data(uint32_t(0),nullptr);
   }
   if(!validOfferReady) {

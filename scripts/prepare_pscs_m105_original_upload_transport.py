@@ -21,6 +21,7 @@ INPUT=ROOT/"work/ipc-full-build.json"
 QUEUE=DEST/"message_queue.h"
 POOL=DEST/"upload_pool.h"
 CLIENT=UTIL/"util_bridgecommand.h"
+TRANSPORT=UTIL/"ipc_v2/transport.h"
 HOST=BASE/"src/server/main.cpp"
 ENDPOINT_MARKER=0xfffe
 
@@ -37,6 +38,9 @@ def original_receipt():
         exp=receipt.get("source_hashes",{}).get(name)
         if exp is None or exp!=sha(file.read_bytes()):
             raise RuntimeError("M105 must start from source-locked original "+name)
+    canonical=ROOT/"experiments/ipc-v2/transport.h"
+    if sha(TRANSPORT.read_bytes())!=sha(canonical.read_bytes()):
+        raise RuntimeError("M105 old shared ProducerState source drift before opt-in witness")
     return receipt
 
 def main():
@@ -48,6 +52,31 @@ def main():
         if old==source:raise RuntimeError("M105 no-op overlay: "+str(path))
         path.write_text(source,encoding="utf-8",newline="\n")
         changes[path.relative_to(ROOT).as_posix()]={"before":sha(raw),"after":sha(path.read_bytes())}
+    # Original IPC v2 Shared ABI is 384 bytes, ProducerState is exactly
+    # one cacheline. Its unused padding is available only on the opt-in
+    # same-source Client32 + Host64 build. No new queue or mapping.
+    p=TRANSPORT
+    old=p.read_text(encoding="utf-8")
+    producer="  std::atomic<uint32_t> published { 0 };"
+    source=once(old,producer,producer+'''
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  // One physical cacheline witness written by the ORIGINAL x86 writer
+  // while it owns the real DeviceBridge mutex and 0xfffc Command.
+  // StopPhase is published RELEASE last; Host reads it ACQUIRE and also
+  // checks the original FIFO head, UID, device, epoch and loan frontier.
+  std::atomic<uint32_t> m105StopPhase { 0 };
+  std::atomic<uint32_t> m105StopEndFrontier { UINT32_MAX };
+  std::atomic<uint32_t> m105StopOriginalUid { UINT32_MAX };
+  std::atomic<uint32_t> m105StopOriginalDevice { 0 };
+  std::atomic<uint32_t> m105StopEpoch { 0 };
+  std::atomic<uint64_t> m105StopOrdinal { 0 };
+  std::atomic<uint64_t> m105StopChallenge { 0 };
+  std::atomic<uint64_t> m105StopSession { 0 };
+#endif''')
+    source=once(source,"struct alignas(64) ConsumerState {",
+      """static_assert(sizeof(ProducerState)==64,"M105 original producer cacheline ABI");
+struct alignas(64) ConsumerState {""")
+    update(p,source)
     p=POOL
     old=p.read_text(encoding="utf-8")
     source=once(old,"  uint32_t capacity() const { return m_capacity; }",'''  // M105: original UploadPool is authoritative for the real acquired
@@ -185,6 +214,68 @@ def main():
       m_pool.m105GrantedBytes(m_readLease),
       session,stream,epoch,lease,block,view);
   }
+  // Physical witness: producer uses the real original Command's writer
+  // mutex while this 0xfffc head is still being serialized. The commit
+  // cannot be forged by an ordinary unsealed C53 Native publisher.
+  // No extra IPC queue, block, lease, UID, or stable ABI offset.
+  bool m105StampOriginalResetStop(uint32_t originalUid,
+      uint32_t originalDevice,uint64_t originalOrdinal,
+      uint64_t sessionNonce,uint32_t epoch,uint64_t challenge) {
+    if(!m_writerSide || !m_writer || !m_building || !healthy() ||
+       static_cast<uint16_t>(m_writeHeader.command)!=0xfffcu ||
+       m_writeHeader.pHandle!=originalDevice || !originalDevice ||
+       !sessionNonce || !epoch || !challenge ||
+       m_channel.shared().producer.m105StopPhase.load(
+           std::memory_order_acquire)!=0)return false;
+    const uint32_t before=m_writer->publications();
+    if(before==UINT32_MAX)return false;
+    auto& p=m_channel.shared().producer;
+    p.m105StopEndFrontier.store(before+1,std::memory_order_relaxed);
+    p.m105StopOriginalUid.store(originalUid,std::memory_order_relaxed);
+    p.m105StopOriginalDevice.store(originalDevice,std::memory_order_relaxed);
+    p.m105StopEpoch.store(epoch,std::memory_order_relaxed);
+    p.m105StopOrdinal.store(originalOrdinal,std::memory_order_relaxed);
+    p.m105StopChallenge.store(challenge,std::memory_order_relaxed);
+    p.m105StopSession.store(sessionNonce,std::memory_order_relaxed);
+    p.m105StopPhase.store(1,std::memory_order_release);
+    return true;
+  }
+  // Consumer must own THIS already parsed original 0xfffc FIFO head.
+  // A positive witness alone does NOT retire Host ledger or native COM.
+  bool m105HostSeesOriginalResetStop(uint32_t originalUid,
+      uint32_t originalDevice,uint64_t originalOrdinal,
+      uint64_t sessionNonce,uint32_t epoch,uint64_t challenge) const {
+    if(m_writerSide || !m_current || m_readExternal ||
+       static_cast<uint16_t>(m_header.command)!=0xfffcu ||
+       m_header.pHandle!=originalDevice || !originalDevice ||
+       !sessionNonce || !epoch || !challenge)return false;
+    const auto& p=m_channel.shared().producer;
+    if(p.m105StopPhase.load(std::memory_order_acquire)!=1)return false;
+    const uint32_t expectedFrontier=m_sequence+1;
+    return m_sequence!=UINT32_MAX &&
+        p.m105StopEndFrontier.load(std::memory_order_relaxed)==expectedFrontier &&
+        p.published.load(std::memory_order_acquire)==expectedFrontier &&
+        p.m105StopOriginalUid.load(std::memory_order_relaxed)==originalUid &&
+        p.m105StopOriginalDevice.load(std::memory_order_relaxed)==originalDevice &&
+        p.m105StopEpoch.load(std::memory_order_relaxed)==epoch &&
+        p.m105StopOrdinal.load(std::memory_order_relaxed)==originalOrdinal &&
+        p.m105StopChallenge.load(std::memory_order_relaxed)==challenge &&
+        p.m105StopSession.load(std::memory_order_relaxed)==sessionNonce;
+  }
+  // Only after the actual backend Reset ACK is verified and while still
+  // owning the same original Writer mutex. Never unseal on timeout.
+  bool m105ClearOriginalResetStop(uint32_t resetOfferUid,
+      uint32_t originalDevice) {
+    if(!m_writerSide || !m_writer || m_building || !healthy() ||
+       !originalDevice)return false;
+    auto& p=m_channel.shared().producer;
+    if(p.m105StopPhase.load(std::memory_order_acquire)!=1 ||
+       p.m105StopOriginalUid.load(std::memory_order_relaxed)!=resetOfferUid ||
+       p.m105StopOriginalDevice.load(std::memory_order_relaxed)!=originalDevice)
+      return false;
+    p.m105StopPhase.store(0,std::memory_order_release);
+    return true;
+  }
   // Call only AFTER DXVK has stopped reading the borrowed UploadPool region.
   // This is not GPU completion; the resource registry retains GPU refs.
   // Host must already own THIS real original 0xfffc FIFO head.
@@ -289,6 +380,8 @@ def main():
       "original_message_queue_forced_new_queue":False,
       "uses_original_upload_pool":True,
       "uses_original_stream_writer_fifo":True,
+      "producer_stop_cacheline_in_existing_shared_abi":True,
+      "producer_stop_witness_physical_staged_only":True,
       "m100_on_wire_abi_unchanged":True,
       "runtime_hook_compiled_by_default":False,
       "gameplay_callsites_connected":False,

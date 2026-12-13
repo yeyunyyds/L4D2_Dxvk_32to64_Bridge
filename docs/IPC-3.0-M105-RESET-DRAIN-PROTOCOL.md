@@ -95,3 +95,9 @@ S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset
 ## 0xfffc 唯一发行者门禁（M 增量）
 
 此前真实 Writer 的普通 Open 状态允许任意 opcode，包括保留 0xfffc；已 Sealed 状态下检查原 UID，却尚未验证 Constructor 的真实原设备 Handle。当前严格规则为：Open 收到裸 0xfffc 直接 Poison；只有 Sealed、已取得同原 Writer 锁、Command 实际 device handle 与 sourceDevice_ 完全一致、实际原 next UID 与 seal 保存值相同，才允许发布唯一控制头；错误设备/UID/重复命令直接拒绝。还在 Seal 阶段拒绝 nextUID 达到 UINT32_MAX-1，以便保留后续原后端 Reset 的一个合法 UID。原 Client Writer constructor 已真实传入 m_handle，本轮未新增队列/命令序列。真正 Host 仍须独立认证原生产端停发、Pool 与 COM/ledger 排空；本门禁只是**必要但不充分**的 Source 可信控制前提，不解锁 Host 0xfffc 的 false 认证开关。
+
+## M 实验版原 Producer cacheline 停发见证（read-only，暂不解锁 Reset）
+
+利用原 IPC v2 Shared::ProducerState 64 字节缓存行中原有未使用 padding，在 **仅 M105 EXPERIMENTAL_QUEUE_HOOK** 生效的 Native+C53 源 staging 中加入原生产者物理见证字段；不新增 Mapping / FIFO / UID / 上传池，不改 Shared 总大小 384B、ProducerState 64B 及既有公开 M100 Wire。x86 Client 只在真正的 `0xfffc` Command 持有相同的 DeviceBridge Writer mutex、Source state OfferPublished、源设备/UID/ordinal 完全一致时写入 UID、设备、挑战、session、epoch 和预期结束块 frontier；通过 Release 最后置位，随后原 Command 析构按同 FIFO 发布。x64 Host 必须拥有当前最后的原 `0xfffc` 读头、验证原 published frontier，并以 Acquire 读取跨进程见证，逐字段比对实际 Offer。错误 source/challenge/UID/frontier 或无见证拒绝。
+
+**安全状态仍然 fail closed：** Host 当前仍有显式 `m105ResetPositiveGateEnabled=false`，只记录 read-only `stop_observed` 与原 Pool credit 证据，暂时不会向原 Host Owner 交正向 SourceStop true；没有完整实际 cross-process 控制验证 + 仍生存 VB/IB/Tex 的安全资源迁移前，不发送真实 S_OK ResetDrain ACK，不提供游戏测试包。原本 #49096197003 的完整 Client/Host/DXVK261 已终态成功，本次新变更需看本 SHA 新 CI。见证字段来自被验证的 Source 代码和共享缓存行，不是从客户端不可信 Offer 布尔值复用。

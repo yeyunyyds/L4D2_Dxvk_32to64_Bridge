@@ -144,6 +144,27 @@
     return m105OriginalResetWriterBarrier().matchesSource(
         exactOriginalDevice);
   }
+  // The real original 0xfffc constructor is active and owns writer mutex.
+  // Publish a physical producer-cacheline stop witness BEFORE Command dtor
+  // flushes its exact final FIFO block. Host validates it at owned head.
+  static bool m105StampOriginalStopInsideCommand(
+       uint64_t exactDevice,uint32_t originalUid,uint64_t ordinal,
+       uint64_t challenge,uint64_t session,uint32_t epoch) {
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
+       !s_pWriterChannel || !s_pWriterChannel->commands ||
+       !s_commandOwned ||
+       !s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire) ||
+       !healthy() || !exactDevice || exactDevice>UINT32_MAX ||
+       uint32_t(s_cmdUID)!=originalUid ||
+       uint64_t(s_cmdCounter)!=ordinal ||
+       m105OriginalResetWriterBarrier().state()!=
+           ldb_m105_reset::OriginalSourceWriterBarrier::State::OfferPublished ||
+       !m105OriginalResetWriterBarrier().matchesSource(exactDevice) ||
+       m105OriginalResetWriterBarrier().resetOfferUid()!=originalUid)
+      return false;
+    return s_pWriterChannel->commands->m105StampOriginalResetStop(
+        originalUid,uint32_t(exactDevice),ordinal,session,epoch,challenge);
+  }
   template<class Disarm>
   static bool m105FinishOriginalResetAfterAck(
        uint64_t exactOriginalDevice,uint32_t resetOfferUid,
@@ -170,8 +191,16 @@
        s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire)) {
       m105OriginalResetWriterBarrier().poison();return false;
     }
+    // Do NOT reopen the normal publisher if the physical stop witness
+    // could not be cleared at the same original Writer mutex frontier.
+    if(!returnedSOK || !backendUid ||
+       !s_pWriterChannel->commands ||
+       !s_pWriterChannel->commands->m105ClearOriginalResetStop(
+            backendUid-1,uint32_t(originalDevice))) {
+      m105OriginalResetWriterBarrier().poison();return false;
+    }
     return m105OriginalResetWriterBarrier().completeAfterVerifiedBackendReset(
-        originalDevice,backendUid,uint32_t(s_cmdUID),returnedSOK,true);
+        originalDevice,backendUid,uint32_t(s_cmdUID),true,true);
   }
 
 #endif
