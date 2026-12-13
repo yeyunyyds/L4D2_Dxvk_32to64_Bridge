@@ -60,8 +60,8 @@ def audit(data):
                       reset.get("source_active_resources")==0 and
                       yes(reset.get("source_legacy_reopened")))
         live_pending=(reset.get("host_public_resources")==0 and
-                      (reset.get("host_outstanding_original_loans",0) or
-                       reset.get("host_pending_native_com_callbacks",0))>0 and
+                      ((reset.get("host_outstanding_original_loans") or 0)+
+                       (reset.get("host_pending_native_com_callbacks") or 0))>0 and
                       yes(reset.get("s3_owner_retired")))
         check(not (yes(display.get("user_observed_motion")) and yes(display.get("user_observed_frozen"))),
               "contradictory user observation")
