@@ -53,13 +53,56 @@ int main(){
   const ResourceToken newvb{7,4,2,uint16_t(Kind::VertexBuffer),0};
   ck(r.confirmedCreate(id,101,Kind::VertexBuffer,newvb,true),"reused ID new generation");
   ck(r.lookup(id,101,Kind::VertexBuffer,&got)&&got.generation==4,"new generation");
+  // Source-side Reset authority quarantine, preserving game COM ownership.
+  Receipts<3> live{};
+  ck(live.start(id),"live session start");
+  ck(live.confirmedCreate(id,101,Kind::VertexBuffer,vb,true),"live VB");
+  ck(live.confirmedCreate(id,102,Kind::IndexBuffer,ib,true),"live IB");
+  ck(live.confirmedCreate(id,103,Kind::Texture2D,tex,true),"live tex");
+  ck(live.resetSnapshot().active==3 && !live.quiescent(),
+     "live registration blocks legacy empty-only gate");
+  ck(!live.freezeForHostEpochRevocation(id,false,true),"writer lock required");
+  ck(!live.freezeForHostEpochRevocation(id,true,false),"all four publishers stop");
+  ck(live.freezeForHostEpochRevocation(id,true,true),"freeze live resources");
+  ck(live.resetFrozen() && live.resetSnapshot().active==3,
+     "freeze does not release game-held resources");
+  ck(!live.lookup(id,101,Kind::VertexBuffer,&got),"no stale VB lookup");
+  ck(!live.confirmedCreate(id,105,Kind::VertexBuffer,
+       {11,7,2,uint16_t(Kind::VertexBuffer),0},true),"no late create");
+  ck(!live.beginRetire(id,101,vb),"no late retire mutation");
+  auto wrongResetId=id;wrongResetId.deviceEpoch++;
+  ck(!live.acknowledgeHostEpochRevocation(wrongResetId,true,true),
+     "wrong epoch ACK cannot revoke");
+  ck(!live.acknowledgeHostEpochRevocation(id,false,true),
+     "copied or unauthenticated Host ACK cannot revoke");
+  ck(live.acknowledgeHostEpochRevocation(id,true,true),
+     "only authentic Host revocation transitions");
+  ck(!live.finishAfterBackendReset(id,false,true),
+     "failed backend Reset never revives tokens");
+  ck(live.resetFrozen() && !live.lookup(id,101,Kind::VertexBuffer,&got),
+     "failed backend stays quarantined");
+  ck(live.finishAfterBackendReset(id,true,true),
+     "real backend success retires old authority");
+  ck(live.start({id.sessionNonce,id.sourceDeviceIdentity,1,3,true}),
+     "only new epoch may start after backend success");
+  ck(!live.lookup({id.sessionNonce,id.sourceDeviceIdentity,1,3,true},
+       101,Kind::VertexBuffer,&got),"old token absent in new epoch");
+  Receipts<2> pending{};
+  ck(pending.start(id) && pending.confirmedCreate(id,201,Kind::VertexBuffer,vb,true),
+     "pending receipt setup");
+  ck(pending.beginRetire(id,201,vb),"pending retire setup");
+  ck(!pending.freezeForHostEpochRevocation(id,true,true),
+     "outstanding retire tombstone remains hard barrier");
+  ck(pending.confirmedRetire(id,201,vb,true) &&
+     pending.freezeForHostEpochRevocation(id,true,true),
+     "only ordered confirmed retire allows freeze");
   r.reset();
   ck(!r.lookup(id,101,Kind::VertexBuffer,&got),"reset invalidates all");
   const auto next=TrustedIdentity{id.sessionNonce+1,id.sourceDeviceIdentity,1,3,true};
   ck(r.start(next),"fresh session");
   ck(!r.lookup(next,101,Kind::VertexBuffer,&got),"old tokens absent");
   ck(!r.confirmedCreate(next,101,Kind::VertexBuffer,newvb,true),"stale epoch rejected");
-  std::puts("M105_SOURCE_RESOURCE_RECEIPTS_PASS original_host_ack=1 typed_mapper=1 retire_reset=1 pre_ack_fence=1 fail_closed=1");
+  std::puts("M105_SOURCE_RESOURCE_RECEIPTS_PASS original_host_ack=1 typed_mapper=1 retire_reset=1 pre_ack_fence=1 live_authority_quarantine=1 pending_retire_block=1 fail_closed=1");
   return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"M105_SOURCE_RESOURCE_RECEIPTS_FAIL %s\n",e.what());return 1;}
 }
