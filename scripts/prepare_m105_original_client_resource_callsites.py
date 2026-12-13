@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"9223d47fce4feac9a162c7857b6dc2c23c028430",
+ "m105_original_client_resource_callsites.h":"d022a7d9b1b77e0d8afeb8f22a263de91892722b",
  "m105_original_client_receipt_bridge_methods.inl":"e32d457f58e8ec4d673c0a8019025eb3bdebfeed",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -75,14 +75,27 @@ def main():
   section=once(section,"      currentUID = c.get_uid();",
      "      currentUID = c.get_uid();\n"+GUARD+
      "\n      m105OriginalOrdinal=uint64_t(c.get_counter()-1);\n#endif")
-  optional=(f'  WAIT_FOR_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE("{function}()",'
-            ' D3DERR_INVALIDCALL, currentUID);')
-  section=once(section,optional,
-     GUARD+'\n'
-     '  if(ldb_m105_client_lifecycle::ready())\n'
-     '    return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
-     f'        m105OriginalSourceId,ldb_m100::Kind::{kind},currentUID,m105OriginalOrdinal);\n'
-     '#endif\n'+optional)
+  # LDB's pinned upstream patch intentionally replaces CreateTexture's
+  # generic optional response with a specialized cleanup/logging lambda.
+  # Preserve that function's serverResponded + completeCreation path.
+  if function=="CreateTexture":
+   anchor='    if (!DeviceBridge::healthy()) { return D3DERR_DEVICELOST; }'
+   section=once(section,anchor,
+     anchor+'\n'+GUARD+'\n'
+     '    if(ldb_m105_client_lifecycle::ready())\n'
+     '      return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
+     '          m105OriginalSourceId,ldb_m100::Kind::Texture2D,\n'
+     '          currentUID,m105OriginalOrdinal,&serverResponded);\n'
+     '#endif')
+  else:
+   optional=(f'    WAIT_FOR_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE("{function}()",'
+             ' D3DERR_INVALIDCALL, currentUID);')
+   section=once(section,optional,
+      GUARD+'\n'
+      '    if(ldb_m105_client_lifecycle::ready())\n'
+      '      return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
+      f'          m105OriginalSourceId,ldb_m100::Kind::{kind},currentUID,m105OriginalOrdinal);\n'
+      '#endif\n'+optional)
   s=s[:start]+section+s[end:]
  for function in ("Reset","ResetEx"):
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
