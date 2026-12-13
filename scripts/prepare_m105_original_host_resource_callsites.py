@@ -165,6 +165,8 @@ def main():
  OUT.write_text(json.dumps({
     "schema":"ldb.ipc3.m105.original-game-resource-callsites.sourceonly.v1",
     "real_original_host_vb_ib_tex_create_hook_count":3,
+    "authenticated_host_v2_session_bundle_staged":True,
+    "authenticated_host_v2_session_installed_in_game":False,
     "real_original_host_vb_ib_tex_retire_hook_count":3,
     "real_reset_epoch_guards":2,
     "original_create_ordinal_hint_readers":3,
