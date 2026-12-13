@@ -1,0 +1,62 @@
+name: IPC3 S4 P0 empty frozen pending release same-source
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - tests/ipc-3.0/direct-span/s4_m105_empty_frozen_pending_return.cpp
+      - .github/workflows/ipc-3-s4-m105-empty-frozen-pending.yml
+  workflow_dispatch:
+jobs:
+  original-m-actual-source:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin actual M original Source/Host heads
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 418d6c34f0fa1b984f73779ed8bdca6251e30285
+          path: original-m
+          persist-credentials: false
+      - name: Confirm actual M source commit and header blobs
+        shell: python
+        run: |
+          import subprocess
+          root="original-m"
+          assert subprocess.check_output(["git","-C",root,"rev-parse","HEAD"],text=True).strip()=="418d6c34f0fa1b984f73779ed8bdca6251e30285"
+          files={
+            "m105_original_reset_source_barrier.h":"5a19cc276b8c28ed496f1fc35cda6029f5cd2ba0",
+            "m105_source_resource_receipts.h":"0fbd65f81b7e232296d50e72c8cba4e3dc41f52d",
+            "m102_m105_original_host_loan_fence.h":"176374f3d28c1cbffde36ea4b5d091d632b43cf0",
+          }
+          for name,sha in files.items():
+              path="experiments/ipc-3.0/direct-span/"+name
+              actual=subprocess.check_output(["git","hash-object",path],cwd=root,text=True).strip()
+              assert actual==sha,(name,actual,sha)
+          print("S4_M105_ACTUAL_SOURCE_BLOBS_LOCKED_PASS")
+      - name: GCC actual M P0 crossphase
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I original-m/experiments/ipc-3.0/direct-span tests/ipc-3.0/direct-span/s4_m105_empty_frozen_pending_return.cpp -o s4_p0
+          ./s4_p0
+      - name: MSVC actual M P0 crossphase
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import os,subprocess,pathlib
+          vswhere=pathlib.Path(os.environ["ProgramFiles(x86)"])/"Microsoft Visual Studio"/"Installer"/"vswhere.exe"
+          install=subprocess.check_output([str(vswhere),"-latest","-products","*","-requires",
+              "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip()
+          assert install,"MSVC C++ unavailable"
+          setup=pathlib.Path(install)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
+          cmd=pathlib.Path("s4_actual_m_p0.cmd")
+          cmd.write_text('call "'+str(setup)+'"\n'
+              'if errorlevel 1 exit /b 1\n'
+              'cl /nologo /std:c++17 /EHsc /W4 /WX /I original-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_empty_frozen_pending_return.cpp /Fe:s4_p0.exe\n'
+              'if errorlevel 1 exit /b 1\n'
+              's4_p0.exe\n',encoding="ascii")
+          subprocess.run(["cmd","/c",str(cmd)],check=True)
