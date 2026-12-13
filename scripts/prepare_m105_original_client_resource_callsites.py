@@ -11,13 +11,15 @@ from prepare_pscs_bridge_adapter import ROOT,UTIL,once
 SRC=ROOT/"experiments/ipc-3.0/direct-span"
 DEST=UTIL/"ipc_full"
 HEADER=UTIL/"util_bridgecommand.h"
+CPP=UTIL/"util_bridgecommand.cpp"
 CLIENT=UTIL.parent/"client/d3d9_device.cpp"
 PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
  "m105_original_client_resource_callsites.h":"e9d417df0b18fdf2a6e0c4130c4dc3e5c6de7e31",
- "m105_original_client_receipt_bridge_methods.inl":"0470f5f79a11b649a626abc27a4a800d6e079038",
+ "m105_original_client_receipt_bridge_methods.inl":"abdaa9d1d6ef9e6227d00b4b9862d49af69c9edc",
+ "m105_original_reset_source_barrier.h":"1668c60a21a09d925d2a482a80c51d08860447a1",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(x):return hashlib.sha256(x).hexdigest()
@@ -37,18 +39,45 @@ def main():
   data=(SRC/k).read_bytes().replace(b"\r\n",b"\n")
   if blob(data)!=pin:raise RuntimeError("Client source blob SHA drift "+k)
   code[k]=data.decode("utf-8")
+ resetSource=DEST/"m105_original_reset_source_barrier.h"
+ if resetSource.exists():raise RuntimeError("Reset writer barrier double import")
+ resetSource.write_text(code[resetSource.name],encoding="utf-8",newline="\n")
  target=DEST/"m105_original_client_resource_callsites.h"
  if target.exists():raise RuntimeError("Client receipt header double import")
  target.write_text(code[target.name],encoding="utf-8",newline="\n")
  bridge=old.decode("utf-8")
  bridge=once(bridge,'#include "ipc_full/m101_d3d9_typed_mapper.h"',
     '#include "ipc_full/m101_d3d9_typed_mapper.h"\n'
-    '#include "ipc_full/m105_original_lifecycle_reply_wire.h"')
+    '#include "ipc_full/m105_original_lifecycle_reply_wire.h"\n'
+    '#include "ipc_full/m105_original_reset_source_barrier.h"')
  bridge=once(bridge,"  static Result m105SubmitOriginalDirect(",
    code["m105_original_client_receipt_bridge_methods.inl"]+
    "\n  static Result m105SubmitOriginalDirect(")
  HEADER.write_text(bridge,encoding="utf-8",newline="\n")
+ # Enforce the same reset barrier at the ACTUAL ordinary DeviceBridge
+ # Command constructor, after acquiring its real writer mutex but before
+ # beginning the DataQueue batch or publishing a UID. On an illegal later
+ # command, fail the entire Bridge closed; do not silently queue/drop work.
+ oldCPP=CPP.read_bytes()
+ origCPP=oldCPP.decode("utf-8")
+ beforeCtor="#ifdef REMIX_BRIDGE_CLIENT\n  s_pWriterChannel->m_mutex.lock();\n#endif"
+ afterCtor=(
+   "#ifdef REMIX_BRIDGE_CLIENT\n"
+   "  s_pWriterChannel->m_mutex.lock();\n"
+   +GUARD+"\n"
+   "  if(!m105AdmitOriginalCommandUnderWriterLock(command)) {\n"
+   "    Logger::err(\"M105_GAME_CLIENT_RESET_WRITER_POST_SEAL_COMMAND_DENIED\");\n"
+   "    gbBridgeRunning=false; // terminal, no original command or UID replay\n"
+   "  }\n"
+   "#endif\n"
+   "#endif")
+ origCPP=once(origCPP,beforeCtor,afterCtor)
+ CPP.write_text(origCPP,encoding="utf-8",newline="\n")
  updates={anchor:{"before":sha(old),"after":sha(HEADER.read_bytes())},
+  CPP.relative_to(ROOT).as_posix():{
+    "before":sha(oldCPP),"after":sha(CPP.read_bytes())},
+  resetSource.relative_to(ROOT).as_posix():{
+    "before":None,"after":sha(resetSource.read_bytes())},
   target.relative_to(ROOT).as_posix():{"before":None,"after":sha(target.read_bytes())}}
  oldClient=CLIENT.read_bytes()
  s=oldClient.decode("utf-8")
