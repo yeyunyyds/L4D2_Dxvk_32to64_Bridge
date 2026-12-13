@@ -202,13 +202,13 @@ def main():
     # production M105 must preserve the authentic queue sequence without a
     # fake priming command. Do NOT alter M-owned m100_contract.h or the
     # canonical imported S2 M101 source in this repository.
-    original_s2=(M105/"m101_direct_writer.h").read_bytes().replace(b"\\r\\n",b"\\n")
+    original_s2=(M105/"m101_direct_writer.h").read_bytes().replace(b"\r\n",b"\n")
     source_git_sha=hashlib.sha1(
-        b"blob "+str(len(original_s2)).encode()+b"\\0"+original_s2).hexdigest()
+        b"blob "+str(len(original_s2)).encode()+b"\0"+original_s2).hexdigest()
     if source_git_sha!="7f19b983a0332e611199b60f849703bcc5d275d2":
         raise RuntimeError("M105 source-pinned original S2 Writer drift")
     original_m101=original_s2.decode("utf-8")
-    staged_m101=once(original_m101,"class Writer {\\n public:",
+    staged_m101=once(original_m101,"class Writer {\n public:",
         """class Writer {
  public:
 #if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
@@ -219,7 +219,7 @@ def main():
     staged_m101=once(staged_m101,"g.blockSequence==0 ||",
        "(g.blockSequence==0 && !M105AllowZeroOriginalQueueHead) ||")
     m101_target=DEST/"m101_direct_writer.h"
-    m101_target.write_text(staged_m101,encoding="utf-8",newline="\\n")
+    m101_target.write_text(staged_m101,encoding="utf-8",newline="\n")
     changes[m101_target.relative_to(ROOT).as_posix()]["after"]=sha(
        m101_target.read_bytes())
     if (QUEUE.read_text(encoding="utf-8").count("m105PublishOriginal(")!=1 or
