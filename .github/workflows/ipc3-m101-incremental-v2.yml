@@ -126,7 +126,8 @@ jobs:
         run: |
           mkdir -p stage
           cp experiments/ipc-3.0/direct-span/m101_incremental_original_lease_v2.h stage/
-          cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/\n          cp experiments/ipc-3.0/direct-span/m101_incremental_policy_bench.cpp stage/
+          cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/
+          cp experiments/ipc-3.0/direct-span/m101_incremental_policy_bench.cpp stage/
           cp docs/IPC-3.0-S2-M101-INCREMENTAL-V2-LEASE.md stage/
           (cd stage && sha256sum * > SHA256SUMS)
           printf 's2_commit=%s\nM100_v1_unchanged=1\nMUP1_v1_unchanged=1\nMUP2_not_approved=1\n' "$(git rev-parse HEAD)" > stage/SOURCE_ID
