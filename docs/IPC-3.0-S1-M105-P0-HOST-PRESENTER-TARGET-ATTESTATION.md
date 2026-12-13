@@ -43,3 +43,21 @@ The Python native receipt reviewer additionally enforces exact one-line marker, 
 Only if M chooses to add **one** read-only sample to its existing original Host backend `M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN|DEVICE count=1/2/3/16/60/120/600` sampling, use *that exact current* Host presentation caller: Device path supply the real Host Device9; SwapChain path supply the actual current SwapChain9 and acquire its real Device9 using `GetDevice`, then call `inspect` with the original `hwnd` override argument if present. Log just booleans, dimensions, HRESULTs with the **existing** sampled `Logger::info`, never HWND pointers or personal paths. Sample **before** existing `l4d2_api_wait::backend` Present; do not change this wait wrapper or its call order. M must pin staged source SHA and compile its real original Client32/Host64 separately, rather than importing S1's test EXE or an out-of-date staging script.
 
 Actual consumer policy remains **Mode0 frozen old build is not safe to rerun**; M/S2/S3 are designing same-original-FIFO Reset stop/drain/ACK. This probe has no effect on the proven Reset block and does not substitute for the user's screen movement, actual game present chronology or post-Reset rearm. Pause Mode1/2, performance P99/FPS and M106 until safe reset and dynamic displayed-image evidence are demonstrated. Stable v1.3.8, M100 wire, M90/M99 and default OFF untouched.
+
+
+## Real terminal official DXVK261 native result (base target-only variant)
+
+[CI #49087735013 **TERMINAL SUCCESS**](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49087735013), original Windows MSVC x64 native job **150997038814** and stored artifact **16665805699** (name `S1-M105-P0-NATIVE-RT0-SWAPCHAIN-HWND-TARGET-IDENTITY-ONLY`). Test executable built and loaded actual pinned official DXVK2.6.1 `d3d9.dll` under software Vulkan. Same source-locked M100 x86 golden/Host original UID receiver/M102+M105 S3.
+
+Actual complete raw log excerpt:
+
+```text
+S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS same_d3d9_device=1 swap_chain=1 offscreen_rt_detected=1 restored_implicit_backbuffer=1 live_dest_hwnd=1 client_area_nonzero=1 backbuffer_width=128 backbuffer_height=128 no_extra_present=1 no_gpu_readback=1 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_V2_TO_LEGACY_NO_REBIND_PASS frames=9 pre_legacy=2 unique_v2=1 post_legacy=6 first_legacy_zero_setters=1 later_legacy_texture_only=5 same_d3d9_device=1 device_present_return=1 swapchain_present_return=1 observed_unchanged_frame3=1 observed_alternating_after4=1 displayed_pixels_proven=0 game_process=0
+S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS real_dxvk_d3d9_com=1 vb_ib_texture=3 live_slot_refusal=1 retired_pin_refusal=1 no_double_detach=1 same_module=1 no_game_arm=1
+S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS same_module=1 public_uid_v2=1 vtable_owner=1 original_and_checked=1 true_d3d9_reset=1 epoch=3 generation=5 fullframe_equal=1 float_constants_equal=1 stale_no_effect=1
+S1_M105_P0_PRESENT_NATIVE_EVIDENCE_REVIEW_PASS native_presents=9 one_v2=1 zero_setter_old=1 texture_only_old=5 display_proven=0
+S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN
+```
+
+This is a tested original-Host **noninstalled** interface, not a game Reset/Present integration. The base variant does **not** yet verify a Present actually belongs to the authenticated M105 Device9; the next independent session-attribution gate is [S1 Draft PR #92](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/92), [official261 CI #49088364640](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49088364640), initially pending. A global `active()!=nullptr` must not be treated as a live presenter's device match.
