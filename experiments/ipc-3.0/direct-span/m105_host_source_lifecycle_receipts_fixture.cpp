@@ -61,7 +61,7 @@ int main(){
      "forged original UID rejected before S3");
   ck(ledger.created(d,101,Kind::VertexBuffer,reinterpret_cast<void*>(uintptr_t(1)),1,1),
      "original Create + S3 + authenticated source ACK");
-  ck(ledger.current(d,101,&out)&&out.slot==101&&out.generation==1,
+  ck(ledger.current(d,101,&out)&&out.slot==1&&out.slot!=101&&out.generation==1,
      "source ID token only after ACK");
   ck(!ledger.created(d,101,Kind::VertexBuffer,reinterpret_cast<void*>(uintptr_t(1)),2,2),
      "live ID cannot be reused");
@@ -73,6 +73,23 @@ int main(){
      "reuse with new Host-issued generation and ACK");
   ck(ledger.current(d,101,&out)&&out.generation==2,"generation advanced");
   ck(ledger.retired(d,101,5,5),"final retire");
+  // Original source IDs are sparse, can be much larger than any S3 slot.
+  // A second original handle MUST get its own bounded Host slot, and the
+  // first handle's generation must survive its retired tombstone.
+  constexpr uint32_t HugeOriginalId=0xf0000001u;
+  ck(ledger.created(d,HugeOriginalId,Kind::Texture2D,
+      reinterpret_cast<void*>(uintptr_t(1)),8,8),
+      "large sparse original resource ID still maps to bounded Host slot");
+  ck(ledger.current(d,HugeOriginalId,&out) &&
+      out.slot==2 && out.slot!=HugeOriginalId &&
+      out.generation==1,"Host slot not derived from client ID");
+  ck(ledger.retired(d,HugeOriginalId,9,9),"retire sparse mapping");
+  ck(ledger.created(d,101,Kind::VertexBuffer,
+      reinterpret_cast<void*>(uintptr_t(1)),10,10),
+      "reused old source ID requires persistent Host slot");
+  ck(ledger.current(d,101,&out) && out.slot==1 && out.generation==3,
+      "persistent slot generation cannot go backwards");
+  ck(ledger.retired(d,101,11,11),"final source tombstone retire");
   ck(ledger.clearAfterDrain(),"no active S3 refs, clear after original drain");
   ck(!ledger.current(d,101,&out),"no stale source lookup");
   Ledger<3> failed;
@@ -85,7 +102,7 @@ int main(){
   ck(!failed.created(d,202,Kind::IndexBuffer,reinterpret_cast<void*>(uintptr_t(1)),7,7),
      "ambiguous source ACK cannot resume or reuse");
   ck(!failed.clearAfterDrain(),"ambiguous source event stays fenced");
-  std::puts("M105_HOST_LIFECYCLE_RECEIPTS_PASS original_uid=1 ack=1 s3_create_retire=1 gen_reuse=1 no_ack_poison=1");
+  std::puts("M105_HOST_LIFECYCLE_RECEIPTS_PASS original_uid=1 published_reply=1 s3_create_retire=1 host_slot_independent=1 large_client_id=1 gen_reuse=1 no_reply_poison=1");
   return 0;
  }catch(const std::exception& e) {
   std::fprintf(stderr,"M105_HOST_LIFECYCLE_RECEIPTS_FAIL %s\n",e.what());
