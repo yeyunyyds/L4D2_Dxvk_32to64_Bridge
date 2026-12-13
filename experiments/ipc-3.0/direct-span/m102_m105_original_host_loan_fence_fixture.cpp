@@ -226,6 +226,64 @@ void testThrownFinalizerQuarantinesUnknownOldEpoch(){
   assert(finalizerCalls==1);
 }
 
+void testClassifiedOriginalHostPartialDetachFailClosed(){
+  using Outcome=HostLoanFence::FinalDrainOutcome;
+  // Real S3 registry epoch transition CAN complete even when a separate
+  // original Host ingress/endpoint detach fails afterward.
+  HostLoanFence partial(k);
+  VerifiedDeviceRegistry registry(key,refs);
+  FakeCom native;
+  assert(registry.registerVerified(key,vt,&native,&valid)==Status::Ok);
+  partial.closeToNewBorrows();
+  int calls=0;
+  assert(!partial.tryOneFinalDrainClassified([&]()->Outcome {
+    ++calls;
+    assert(registry.resetAfterRetirement(key,next)==Status::Busy);
+    return Outcome::BusyBeforeMutation;
+  }));
+  assert(!partial.poisoned() && partial.drained() && calls==1);
+  // The old registered COM slot has since been retired, with true
+  // Release callback complete; the epoch transition now succeeds.
+  assert(registry.retire(key,vt)==Status::Ok);
+  assert(native.refs.load()==1);
+  assert(!partial.tryOneFinalDrainClassified([&]()->Outcome {
+    ++calls;
+    assert(registry.resetAfterRetirement(key,next)==Status::Ok);
+    // Simulate separate Host ingress detach REFUSAL after a successful
+    // S3 epoch reset: this is NOT a retryable pre-mutation Busy.
+    return Outcome::UnknownOrPartiallyCommitted;
+  }));
+  assert(partial.poisoned() && partial.closed() && !partial.drained());
+  assert(!partial.snapshot().committed && calls==2);
+  assert(!partial.acquireBeforeEndpoint(k));
+  assert(!partial.tryOneFinalDrainClassified([&]()->Outcome {
+    ++calls;
+    return Outcome::Completed;
+  }));
+  assert(calls==2); // Never call the original Host finalizer again.
+
+  HostLoanFence fullyDrained(k);
+  fullyDrained.closeToNewBorrows();
+  int successes=0;
+  assert(fullyDrained.tryOneFinalDrainClassified([&]()->Outcome {
+    ++successes;
+    return Outcome::Completed;
+  }));
+  assert(fullyDrained.snapshot().committed && !fullyDrained.poisoned());
+  assert(!fullyDrained.tryOneFinalDrainClassified([&]()->Outcome {
+    ++successes;
+    return Outcome::Completed;
+  }));
+  assert(successes==1);
+
+  HostLoanFence invalid(k);
+  invalid.closeToNewBorrows();
+  assert(!invalid.tryOneFinalDrainClassified([&]()->Outcome {
+    return static_cast<Outcome>(255);
+  }));
+  assert(invalid.poisoned()); // unknown enum defaults to fail-closed
+}
+
 void testConcurrentFinalizersOnce(){
   HostLoanFence fence(k);
   fence.closeToNewBorrows();
@@ -250,6 +308,7 @@ int main(){
   testNewBorrowVersusRetireAtomicFrontier();
   testConcurrentFinalizersOnce();
   testThrownFinalizerQuarantinesUnknownOldEpoch();
+  testClassifiedOriginalHostPartialDetachFailClosed();
   testSourceShapedRealMethodWrapper();
-  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 original_method_adapter=1 exception_poison=1 game_reset=0");
+  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 original_method_adapter=1 exception_poison=1 classified_partial_retire=1 game_reset=0");
 }
