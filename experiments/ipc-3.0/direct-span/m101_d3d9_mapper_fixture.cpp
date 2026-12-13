@@ -79,7 +79,7 @@ static bool fullyEligible(const std::array<Call,6>& c,
 static uint32_t publishOne(const std::array<Call,6>& calls,
                            const TrustedIdentity& trust,
                            const ResourceAuthority& authority,
-                           Grant g,uint32_t uidStart,
+                           Grant g,const std::array<uint32_t,6>& uids,
                            std::array<uint8_t,4096>& shared) {
   ck(fullyEligible(calls,trust,authority),
      "all calls eligible BEFORE source UID allocation/lease");
@@ -87,7 +87,7 @@ static uint32_t publishOne(const std::array<Call,6>& calls,
   Writer writer{};
   ck(writer.begin(g),"begin same old original shared region");
   ck(appendBatchAuthorized(writer,calls.data(),uint32_t(calls.size()),
-                           trust,authority,uidStart),
+                           trust,authority,uids.data()),
      "single-record-at-time mapping into original M101/PSCS writer");
   uint32_t bytes=0;ck(writer.seal(&bytes) && bytes==304,"M100 304 length");
   ck(writer.publish([](const Grant&,uint32_t committed){
@@ -101,7 +101,7 @@ static uint32_t publishOne(const std::array<Call,6>& calls,
      decodeOnce(shared.data(),bytes,h,d)==Delivery::Accepted &&
      d.count==6,"authoritative M100 receiver once");
   for(uint32_t i=0;i<6;++i)
-    ck(d.records[i].uid==uidStart+i,"preserve old per-call UIDs");
+    ck(d.records[i].uid==uids[i],"preserve old per-call UIDs");
   ck(writer.counters().fnvInputBytes==224 &&
      writer.counters().payloadRescanBytes==0 &&
      writer.counters().copiedFromTemporary==128,
@@ -125,7 +125,8 @@ int main(int argc,char** argv) {
     g.leaseId=0x1122334455667788ULL;
     g.capabilities=7;
     std::array<uint8_t,4096> shared{};
-    ck(publishOne(calls,trust,authority,g,500,shared)==304,"canonical writer");
+    const std::array<uint32_t,6> goldenUids{{500,501,502,503,504,505}};
+    ck(publishOne(calls,trust,authority,g,goldenUids,shared)==304,"canonical writer");
     const auto exact=golden(argv[1]);
     ck(exact.size()==304 && !std::memcmp(shared.data(),exact.data(),304),
        "byte-for-byte original golden sample");
@@ -175,17 +176,23 @@ int main(int argc,char** argv) {
     Writer failed{};
     ck(failed.begin(probeGrant),"pre-publish failure test begin");
     reg.retired=true;
-    ck(!appendBatchAuthorized(failed,calls.data(),6,trust,authority,506) &&
+    ck(!appendBatchAuthorized(failed,calls.data(),6,trust,authority,goldenUids.data()) &&
        failed.recordCount()==0,"identity retired after preflight");
     ck(failed.cancel([](const Grant&){return true;}),
        "original credit refund only BEFORE publish");
     reg.retired=false;
     // Source sequence zero must NOT be replaced with artificial priming UID
     // or an added offset. It is allowed ONLY under M's opt-in macro.
+    const std::array<uint32_t,6> gapped{{600,602,607,610,625,650}};
+    auto gapGrant=g;gapGrant.leaseId=9988;gapGrant.blockSequence=44;
+    std::array<uint8_t,4096> gappedSpan{};
+    ck(publishOne(calls,trust,authority,gapGrant,gapped,gappedSpan)==304,
+       "real original UID gaps preserved in M100 records");
     auto first=g;first.firstSequence=0;first.blockSequence=0;first.leaseId=9871;
+    const std::array<uint32_t,6> seq0Uids{{0,1,2,3,4,5}};
     std::array<uint8_t,4096> firstShared{};
 #if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
-    ck(publishOne(calls,trust,authority,first,0,firstShared)==304,
+    ck(publishOne(calls,trust,authority,first,seq0Uids,firstShared)==304,
        "authentic StreamWriter seq0/UID0 without priming");
     reg.epoch=3;
     auto resetScope=trust;resetScope.deviceEpoch=3;
@@ -193,7 +200,7 @@ int main(int argc,char** argv) {
     resetScope.sessionNonce=next.sessionNonce;
     next.leaseId=9872;
     std::array<uint8_t,4096> resetShared{};
-    ck(publishOne(calls,resetScope,authority,next,0,resetShared)==304,
+    ck(publishOne(calls,resetScope,authority,next,seq0Uids,resetShared)==304,
        "reseeded session and epoch with genuine seq0");
 #else
     first.mappedBytes=firstShared.data();
