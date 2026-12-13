@@ -102,38 +102,60 @@ public:
   bool closed() const noexcept {
     return bool(state_.load(std::memory_order_acquire)&Closed);
   }
-  // EXACTLY once final old-epoch Host Session + S3 strict Reset attempt.
-  // Caller MUST independently assert original writer-stopped, all ordinary
-  // FIFO UploadPool loans returned, Host ledger retired and same Endpoint.
-  // If strict S3 Reset returns BUSY, this gate remains closed: NO reborrow.
-  // If FINALIZER reports false after a partial irreversible mutation, M must
-  // poison/discard the session, NOT resume old Native/typed publication.
+  // Finalizer effects must be classified by the real original Host owner.
+  // The old bool API cannot distinguish a harmless pre-mutation COM Busy
+  // from a failed detach AFTER S3's epoch was irreversibly advanced.
+  enum class FinalDrainOutcome : uint8_t {
+    Completed=0,
+    BusyBeforeMutation=1,
+    UnknownOrPartiallyCommitted=2
+  };
+  // EXACTLY one successful old-epoch Host + S3 strict retirement.
+  // Call this ONLY after M has independently authenticated original x86
+  // publication stop, all original FIFO UploadPool loans and exact endpoint,
+  // and after the ticket admission CAS Close frontier.
+  // BusyBeforeMutation is retryable ONLY when the caller can establish that
+  // neither S3 epoch, Host ingress, native COM ownership nor old UID changed.
+  // UnknownOrPartiallyCommitted is terminal: no second detach/Reset/old replay.
   template<class Finalizer>
-  bool tryOneFinalDrain(Finalizer&& ownerReset) {
+  bool tryOneFinalDrainClassified(Finalizer&& ownerReset) {
+    static_assert(std::is_same<
+      typename std::decay<decltype(ownerReset())>::type,
+      FinalDrainOutcome>::value,
+      "Host finalizer must explicitly classify the no-side-effect Busy path");
     if(!drained() || committed_.load(std::memory_order_acquire))
       return false;
     bool expected=false;
     if(!committing_.compare_exchange_strong(expected,true,
           std::memory_order_acq_rel,std::memory_order_acquire))
       return false;
-    // No new borrow can be admitted between drained() and ownerReset:
-    // Closed is monotonic, and the completed token count is already zero.
-    // An exception may occur AFTER a native COM/Host callback has partly
-    // mutated the old device. Treat the outcome as UNKNOWN, not retryable
-    // BUSY: do not reopen tickets or invoke the finalizer a second time.
-    // Keep the public bool contract so the original Host FIFO still fails
-    // closed (never fabricate a successful Reset ACK).
-    bool safe=false;
+    // Closed is monotonic, and no old ticket can be admitted after Close.
+    // Never run a potentially mutating callback if prior credit is uncertain.
+    FinalDrainOutcome outcome=FinalDrainOutcome::UnknownOrPartiallyCommitted;
     try {
-      safe=drained() && ownerReset();
+      outcome=drained()?ownerReset():
+        FinalDrainOutcome::BusyBeforeMutation;
     }catch(...) {
-      state_.fetch_or(Poisoned,std::memory_order_acq_rel);
-      committing_.store(false,std::memory_order_release);
-      return false;
+      // A throwing native callback may already have mutated the old epoch.
+      outcome=FinalDrainOutcome::UnknownOrPartiallyCommitted;
     }
-    if(safe)committed_.store(true,std::memory_order_release);
+    if(outcome==FinalDrainOutcome::Completed)
+      committed_.store(true,std::memory_order_release);
+    else if(outcome!=FinalDrainOutcome::BusyBeforeMutation)
+      state_.fetch_or(Poisoned,std::memory_order_acq_rel);
     committing_.store(false,std::memory_order_release);
-    return safe;
+    return outcome==FinalDrainOutcome::Completed;
+  }
+  // Compatibility ONLY for already source-pinned M callsites and old tests.
+  // bool false is presumed to mean "BUSY before any irreversible effects".
+  // M must use the CLASSIFIED API before enabling the original game Reset
+  // because its multi-step detach may have partially advanced S3 epoch.
+  template<class Finalizer>
+  bool tryOneFinalDrain(Finalizer&& ownerReset) {
+    return tryOneFinalDrainClassified([&]() -> FinalDrainOutcome {
+      return ownerReset()?FinalDrainOutcome::Completed:
+                          FinalDrainOutcome::BusyBeforeMutation;
+    });
   }
   struct Snapshot {
     uint64_t outstanding=0,acquired=0,originalCreditsReturned=0,refused=0;
