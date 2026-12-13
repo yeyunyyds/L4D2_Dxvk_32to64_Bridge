@@ -48,6 +48,11 @@ int wmain(int argc,wchar_t** argv) {
     HANDLE completed=CreateEventW(nullptr,TRUE,FALSE,eventName.c_str());
     m105Check(completed!=nullptr,"original completion event");
 #ifdef REMIX_BRIDGE_CLIENT
+    uint32_t emptyUid=UINT32_MAX;
+    uint64_t emptyOrdinal=UINT64_MAX;
+    m105Check(M105Device::m105SnapshotOriginalNextCursor(
+        emptyUid,emptyOrdinal) && emptyUid==0 && emptyOrdinal==0,
+        "source original newly initialized DeviceBridge next UID and ordinal0");
     // Independent modes: first-block is authentic StreamWriter seq0 UID0;
     // mixed-control first emits original Native seq0/UID0 then M100 seq1.
     if(!firstOriginalBlock) {
@@ -110,6 +115,12 @@ int wmain(int argc,wchar_t** argv) {
          std::array<uint32_t,3>{{0,1,2}},trailingUid)==bridge_util::Result::Success &&
          trailingUid==first+6,"original trailing Native UID must follow typed records");
     m105Check(M105Device::flushCommands(),"flush trailing Native control order");
+    uint32_t nextCreateUid=UINT32_MAX;
+    uint64_t nextCreateOrdinal=UINT64_MAX;
+    m105Check(M105Device::m105SnapshotOriginalNextCursor(
+        nextCreateUid,nextCreateOrdinal) &&
+        nextCreateUid==trailingUid+1,
+        "source exact original next UID/ordinal under writer mutex");
     uint32_t createUid=UINT32_MAX;
     uint64_t createOrdinal=UINT64_MAX;
     {
@@ -127,8 +138,10 @@ int wmain(int argc,wchar_t** argv) {
           "real original Create must capture UID and ordinal while owned");
       c.send_data(uint32_t(sizeof(hint)),&hint);
     }
-    m105Check(createUid==trailingUid+1,
-              "next original source UID follows mixed Native and typed");
+    m105Check(createUid==nextCreateUid &&
+              createOrdinal==nextCreateOrdinal,
+              "original DeviceBridge next-cursor snapshot equals later"
+              " real Create Command UID and independent ordinal");
     m105Check(M105Device::flushCommands(),
               "flush actual original legacy Create UID/ordinal proof");
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
@@ -154,6 +167,9 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(authenticated.lookup(trust,223,Kind::VertexBuffer,&echoed) &&
                echoed.slot==111 && echoed.generation==9,
                "original roundtrip made externally confirmed token visible");
+    std::printf("M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS"
+              " first_zero=1 next_uid=%u next_ordinal=%llu\n",
+              nextCreateUid,static_cast<unsigned long long>(nextCreateOrdinal));
     std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_CLIENT32_PASS original_uid=%u wire64=1\n",
                 createUid);
     std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1 preflight_no_uid=1 trailing_native=1\n");
