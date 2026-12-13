@@ -30,6 +30,14 @@ inline bool ready() noexcept {
   const auto& s=runtime();
   return s.enabled&&!s.faulted;
 }
+// An attached M105 session is scoped to ONE exact original D3D9 device.
+// A second legacy source device MUST NOT append new bytes to its old
+// command, consume 64B receipts, or have its Reset blocked.
+inline bool armedForDevice(uint64_t originalDeviceSourceId) noexcept {
+  const auto& s=runtime();
+  return ready() && originalDeviceSourceId!=0 &&
+    s.identity.sourceDeviceIdentity==originalDeviceSourceId;
+}
 inline bool arm(const Identity& originalVerifiedIdentity,
                 bool originalHostV2AndReplyConsumerReady) {
   auto& s=runtime();
@@ -184,7 +192,11 @@ IndexedDrawRoute originalIndexedDraw(
   poison();
   return IndexedDrawRoute::StopNoReplay;
 }
-inline bool originalResetMustStop()noexcept {
-  return runtime().enabled; // fail closed until M implements epoch migration
+inline bool originalResetMustStop(uint64_t originalDeviceSourceId) noexcept {
+  const auto& s=runtime();
+  // A poisoned armed device must still refuse Reset/epoch reuse; an
+  // unrelated legacy device stays on the original Reset path.
+  return s.enabled && originalDeviceSourceId!=0 &&
+         s.identity.sourceDeviceIdentity==originalDeviceSourceId;
 }
 } // namespace ldb_m105_client_lifecycle
