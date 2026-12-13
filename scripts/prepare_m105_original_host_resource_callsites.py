@@ -16,7 +16,9 @@ DEST=UTIL/"ipc_full"
 PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HEADER="m105_original_host_resource_callsites.h"
-BLOB="5dcf1454f5a6e96b05775a45eea09d3d4561059b"
+BLOB="7ed810adb732366ff2a933ff06552e089149103e"
+WITNESS="m105_original_control_uid_witness.h"
+WITNESS_BLOB="46559f449d416c829f93df2a9a9933dc8c90aa88"
 SENDER="m105_original_host_reply_sender.h"
 SENDER_BLOB="84dba4881cc934ca49769afd75307e2604199253"
 GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -43,6 +45,12 @@ def main():
  sender_target=DEST/SENDER
  if sender_target.exists():raise RuntimeError("M105 Host sender duplicate")
  sender_target.write_bytes(sender)
+ witness=(SRC/WITNESS).read_bytes().replace(b"\r\n",b"\n")
+ if gitblob(witness)!=WITNESS_BLOB:
+  raise RuntimeError("M105 original Client command UID witness source drift")
+ witness_target=DEST/WITNESS
+ if witness_target.exists():raise RuntimeError("M105 Host witness duplicate")
+ witness_target.write_bytes(witness)
  s=old.decode("utf-8")
  s=once(s,'#include "ipc_full/m105_host_ordered_v2_runtime.h"',
     '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n'
@@ -82,6 +90,51 @@ def main():
     +"#endif\n"
     +f"        safeDestroy({name}, pHandle);")
   s=once(s,original,replacement)
+ # Original lifecycle hint is appended as a size-prefixed blob to the SAME
+ # original DeviceBridge Command AFTER the game's existing argument payload.
+ # The Host consumes it only if M's authenticated single-stream ingress was
+ # actually installed. No extra command or second queue.
+ for suffix,kind in (("Texture","Texture2D"),
+                     ("VertexBuffer","VertexBuffer"),
+                     ("IndexBuffer","IndexBuffer")):
+  anchor=f"      case IDirect3DDevice9Ex_Create{suffix}:\n"
+  start=s.index(anchor)
+  end=s.index("      case ",start+len(anchor))
+  section=s[start:end]
+  observed=(GUARD+"\n"
+    "        if(ldb_m105_host_runtime::originalControlHintRequired()) {\n"
+    "          void* m105Raw=nullptr;\n"
+    "          const auto m105Bytes=DeviceBridge::get_data(&m105Raw);\n"
+    "          if(!ldb_m105_host_runtime::observeOriginalControlHint(\n"
+    f"             currentUID,pHandle,ldb_m100::Kind::{kind},\n"
+    "             ldb_m105_control::Event::Create,m105Raw,m105Bytes)) {\n"
+    "            done=true;break;\n"
+    "          }\n"
+    "        }\n"
+    "#endif\n")
+  section=once(section,"        PULL_HND(pHandle);\n",
+               "        PULL_HND(pHandle);\n"+observed)
+  s=s[:start]+section+s[end:]
+ for prefix,kind in (("IDirect3DTexture9","Texture2D"),
+                     ("IDirect3DVertexBuffer9","VertexBuffer"),
+                     ("IDirect3DIndexBuffer9","IndexBuffer")):
+  anchor=f"      case {prefix}_Destroy:\n"
+  start=s.index(anchor);end=s.index("      case ",start+len(anchor))
+  section=s[start:end]
+  observed=(GUARD+"\n"
+    "        if(ldb_m105_host_runtime::originalControlHintRequired()) {\n"
+    "          void* m105Raw=nullptr;\n"
+    "          const auto m105Bytes=DeviceBridge::get_data(&m105Raw);\n"
+    "          if(!ldb_m105_host_runtime::observeOriginalControlHint(\n"
+    f"              currentUID,pHandle,ldb_m100::Kind::{kind},\n"
+    "              ldb_m105_control::Event::Retire,m105Raw,m105Bytes)) {\n"
+    "            done=true;break;\n"
+    "          }\n"
+    "        }\n"
+    "#endif\n")
+  section=once(section,"        GET_HND(pHandle);\n",
+               "        GET_HND(pHandle);\n"+observed)
+  s=s[:start]+section+s[end:]
  for op in ("Reset","ResetEx"):
   original=(f"      case IDirect3DDevice9Ex_{op}:\n"
             "      {\n"
@@ -101,6 +154,9 @@ def main():
     "real_original_host_vb_ib_tex_create_hook_count":3,
     "real_original_host_vb_ib_tex_retire_hook_count":3,
     "real_reset_epoch_guards":2,
+    "original_create_ordinal_hint_readers":3,
+    "original_retire_ordinal_hint_readers":3,
+    "same_original_fifo_uid_witness":True,
     "original_uid_ordinal_required":True,
     "authenticated_client_reply_required":True,
     "real_game_endpoint_installed":False,
@@ -108,7 +164,8 @@ def main():
     "runtime_default_off":True,
     "source_sha":{key:{"before":sha(old),"after":sha(HOST.read_bytes())},
        target.relative_to(ROOT).as_posix():{"before":None,"after":sha(header)},
-       sender_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(sender)}},
+       sender_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(sender)},
+       witness_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(witness)}},
     "source_git_blob":BLOB,
  },indent=2,sort_keys=True)+"\n",encoding="utf-8")
  print("M105_ACTUAL_HOST_CREATE_RETIRE_RESET_SOURCE_HOOKS_STAGED_PASS"
