@@ -53,6 +53,20 @@ def main():
  bridge=once(bridge,"  static Result m105SubmitOriginalDirect(",
    code["m105_original_client_receipt_bridge_methods.inl"]+
    "\n  static Result m105SubmitOriginalDirect(")
+ # The older source-only M105 Direct publisher also owns its own
+ # original UID/UploadPool lease without using a normal Command ctor.
+ # Intercept it AFTER the same original mutex acquisition and BEFORE any
+ # pbCmdInProgress/UID/lease reservation. The authenticated typed mapper
+ # already has its own corresponding source barrier check.
+ directOriginal='''    if(!healthy() || !q || s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->exchange(true,std::memory_order_relaxed))
+      return Result::Failure;'''
+ directGuard='''    if(!healthy() || !q || s_commandOwned)return Result::Failure;
+    if(!m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock())
+      return Result::Failure;
+    if(s_pWriterChannel->pbCmdInProgress->exchange(true,std::memory_order_relaxed))
+      return Result::Failure;'''
+ bridge=once(bridge,directOriginal,directGuard)
  HEADER.write_text(bridge,encoding="utf-8",newline="\n")
  # Enforce the same reset barrier at the ACTUAL ordinary DeviceBridge
  # Command constructor, after acquiring its real writer mutex but before
