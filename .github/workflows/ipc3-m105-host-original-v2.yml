@@ -12,6 +12,8 @@ on:
       - 'tests/ipc-3.0/m105_original_reply_x86_x64_queue.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_lifecycle_reply_wire.h'
       - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_host_resource_callsites.h'
+      - 'scripts/prepare_m105_original_host_resource_callsites.py'
       - 'tests/test_m105_host_ordered_v2_compile.cpp'
       - '.github/workflows/ipc3-m105-host-original-v2.yml'
   workflow_dispatch:
@@ -94,6 +96,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 original Host V2 runtime source injection failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-host-original-head-v2-overlay.json').read_text()); assert m['original_queued_reader'] and m['new_queue_count']==0 and m['host_opcode_body_scans']==0 and not m['host_scalar_fallback_after_publish'] and m['host_v2_binding_required_before_publication'] and not m['host_v2_binding_in_game'] and not m['runtime_compiled_by_default'];print('M105_REAL_HOST_QUEUE_HEAD_V2_SOURCE_GUARD_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 Host V2 source-lock/disabled-default regression' }
+      - name: Inject actual original Host VB IB Texture Create Retire and Reset default-off callsites
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_host_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked actual game Host resource callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-resource-callsites-overlay.json').read_text()); assert m['real_original_host_vb_ib_tex_create_hook_count']==3 and m['real_original_host_vb_ib_tex_retire_hook_count']==3 and m['real_reset_epoch_guards']==2 and m['authenticated_client_reply_required'] and not m['real_game_endpoint_installed'] and m['runtime_default_off'];print('M105_ACTUAL_HOST_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 game Host resource source manifest invalid' }
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
@@ -140,6 +149,7 @@ jobs:
             work/m105-original-pscs-transport-overlay.json
             work/m105-source-typed-bridge-overlay.json
             work/m105-host-original-head-v2-overlay.json
+            work/m105-original-resource-callsites-overlay.json
             work/m105-typed-original-process.log
             work/m105-pretransport-original-audit.json
             work/ipc-full-native/m105-original-production-fixture.json
