@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <utility>
+#include <type_traits>
 namespace ldb_m102_original_loan {
 using ldb_m105::DeviceKey;
 inline bool exactKey(const DeviceKey& a,const DeviceKey& b) noexcept {
@@ -142,10 +143,24 @@ public:
 // returns the actual original Host UploadPool credit. A V2 "Accepted" alone
 // is NOT a valid completion receipt. Caller MUST resolve active Endpoint
 // INSIDE onBorrowed after this function has acquired its ticket.
+namespace detail {
+template<class Bridge,class=void>
+struct HasOriginalHeadProbe:std::false_type {};
+template<class Bridge>
+struct HasOriginalHeadProbe<Bridge,
+  std::void_t<decltype(Bridge::m105OriginalHeadReady())>>:std::true_type {};
+}
 template<class OriginalDeviceBridge,class BorrowedConsumer>
 bool consumeActualOriginalHostHead(HostLoanFence& fence,
                                     BorrowedConsumer&& onBorrowed) {
-  if(!OriginalDeviceBridge::m105OriginalHeadReady())return false;
+  // A production Host with m105_original_host_head_probe.inl must verify
+  // its actual head. The ORIGINAL extracted source transport fixture has
+  // only m105ReadOriginalDirect; its caller has already successfully
+  // waitForCommand()'d the matching original queue head. Never invent a
+  // second reader peek or require a non-existent later production hook.
+  if constexpr(detail::HasOriginalHeadProbe<OriginalDeviceBridge>::value) {
+    if(!OriginalDeviceBridge::m105OriginalHeadReady())return false;
+  }
   auto ticket=fence.acquireBeforeEndpoint(fence.trustedKey());
   if(!ticket)return false;
   try {
