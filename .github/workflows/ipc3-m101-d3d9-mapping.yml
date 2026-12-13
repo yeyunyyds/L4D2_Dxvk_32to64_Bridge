@@ -1,0 +1,70 @@
+name: S2 M101 D3D9 callsite token mapping and authentic seq0
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/ipc3-s2-m101-d3d9-callsite-mapper
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m101_*'
+      - '.github/workflows/ipc3-m101-d3d9-mapping.yml'
+      - 'docs/IPC-3.0-S2-M101-REAL-CALLSITE-MAPPING.md'
+jobs:
+  windows-native:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check immutable original M100 ABI and 304B sample
+        shell: pwsh
+        run: |
+          $dir='experiments/ipc-3.0/direct-span'
+          $txt=[IO.File]::ReadAllText("$dir/m100_contract.h").Replace("`r`n","`n")
+          $actual=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($txt))).ToLowerInvariant()
+          if($actual -ne '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff'){throw "M100 ABI changed $actual"}
+          $hex=(Get-Content "$dir/m100-golden.hex" -Raw) -replace '\s',''
+          $bin=[Convert]::FromHexString($hex)
+          $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bin)).ToLowerInvariant()
+          if($bin.Length -ne 304 -or $hash -ne 'fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'){throw "golden changed $hash"}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Original default OFF, original M101 still rejects seq0
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_d3d9_mapper_fixture.cpp /Fe:m101_d3d9_default.exe
+          m101_d3d9_default.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+      - name: Experimental M105 queue seq0 / UID0 and Reset-safe
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_d3d9_mapper_fixture.cpp /Fe:m101_d3d9_m105.exe
+          m101_d3d9_m105.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+      - name: Existing M101 golden default regression
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_fixture.cpp /Fe:m101_original_fixture.exe
+          m101_original_fixture.exe experiments\ipc-3.0\direct-span\m100-golden.hex
+  linux-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify unmodified M100
+        run: |
+          python3 - <<'PY'
+          import pathlib,hashlib
+          p=pathlib.Path('experiments/ipc-3.0/direct-span')
+          raw=(p/'m100_contract.h').read_bytes().replace(b'\r\n',b'\n')
+          assert hashlib.sha256(raw).hexdigest()=='1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff'
+          b=bytes.fromhex((p/'m100-golden.hex').read_text())
+          assert len(b)==304 and hashlib.sha256(b).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'
+          PY
+      - name: Default and opt-in both compile strict, run full negative set
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_d3d9_mapper_fixture.cpp -o m101_default
+          ./m101_default experiments/ipc-3.0/direct-span/m100-golden.hex
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1 -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_d3d9_mapper_fixture.cpp -o m101_optin
+          ./m101_optin experiments/ipc-3.0/direct-span/m100-golden.hex
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_legacy
+          ./m101_legacy experiments/ipc-3.0/direct-span/m100-golden.hex
