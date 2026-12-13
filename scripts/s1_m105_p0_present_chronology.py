@@ -132,14 +132,72 @@ def classify(client_log, host_log):
     }
 
 
+
+def analyze_zip(path):
+    """Parse a bounded original LDB session bundle without extracting files."""
+    import zipfile
+    from collections import defaultdict
+    from pathlib import PurePosixPath
+
+    grouped = defaultdict(dict)
+    with zipfile.ZipFile(path) as archive:
+        for entry in archive.infolist():
+            name = PurePosixPath(entry.filename)
+            # Refuse noncanonical private log paths and ambiguous duplicates.
+            if name.is_absolute() or '..' in name.parts or '\\' in entry.filename:
+                raise ValueError('noncanonical ZIP member path')
+            if name.name not in ('bridge-client.log', 'bridge-host-x64.log'):
+                continue
+            if entry.is_dir() or entry.file_size > 16 * 1024 * 1024:
+                raise ValueError('invalid or oversized original session log')
+            folder = str(name.parent)
+            kind = 'client' if name.name == 'bridge-client.log' else 'host'
+            if kind in grouped[folder]:
+                raise ValueError('duplicate original ' + kind + ' log in one session')
+            with archive.open(entry) as stream:
+                grouped[folder][kind] = stream.read(16 * 1024 * 1024 + 1).decode(
+                    'utf-8-sig', errors='replace')
+            if len(grouped[folder][kind]) > 16 * 1024 * 1024:
+                raise ValueError('oversized decoded original session log')
+    if not grouped:
+        raise ValueError('no original LDB Client/Host logs in ZIP')
+    sessions = []
+    for n, (_, pair) in enumerate(sorted(grouped.items()), 1):
+        if 'client' not in pair or 'host' not in pair:
+            sessions.append({'session_index': n,
+                             'evidence_stage': 'MISSING_PAIRED_CLIENT_OR_HOST_LOG',
+                             'client_log_present': 'client' in pair,
+                             'host_log_present': 'host' in pair,
+                             'displayed_pixels_updated_proven': False})
+            continue
+        result = classify(pair['client'], pair['host'])
+        result['session_index'] = n
+        sessions.append(result)
+    return {'schema': 'ldb.s1.m105.p0.original-bundle-chronology.v1',
+            'session_count': len(sessions), 'sessions': sessions,
+            'cross_session_event_join_allowed': False,
+            'gameplay_freeze_fixed_proven': False,
+            'player_logs_embedded_in_output': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('bridge_client_log', type=Path)
-    parser.add_argument('bridge_host_log', type=Path)
+    parser.add_argument('bridge_client_log_or_zip', type=Path)
+    parser.add_argument('bridge_host_log', type=Path, nargs='?')
     args = parser.parse_args()
-    client = args.bridge_client_log.read_text(encoding='utf-8', errors='replace')
-    host = args.bridge_host_log.read_text(encoding='utf-8', errors='replace')
-    print(json.dumps(classify(client, host), indent=2, sort_keys=True))
+    if args.bridge_client_log_or_zip.suffix.lower() == '.zip':
+        if args.bridge_host_log is not None:
+            parser.error('ZIP mode accepts one archive only; no cross-session pairing')
+        result = analyze_zip(args.bridge_client_log_or_zip)
+    else:
+        if args.bridge_host_log is None:
+            parser.error('two paired original Client/Host logs required')
+        client = args.bridge_client_log_or_zip.read_text(
+            encoding='utf-8-sig', errors='replace')
+        host = args.bridge_host_log.read_text(
+            encoding='utf-8-sig', errors='replace')
+        result = classify(client, host)
+    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':
