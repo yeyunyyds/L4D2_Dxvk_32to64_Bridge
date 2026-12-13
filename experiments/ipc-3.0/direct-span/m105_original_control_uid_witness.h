@@ -35,7 +35,7 @@ static_assert(sizeof(Hint)==32 && std::is_trivially_copyable<Hint>::value,
 inline bool create(uint32_t sourceDevice,uint32_t sourceResource,
                    ldb_m100::Kind kind,Event event,
                    uint32_t originalUid,uint64_t originalOrdinal,Hint& out) {
-  if(!sourceDevice || !sourceResource || !originalOrdinal ||
+  if(!sourceDevice || !sourceResource ||
      originalUid==UINT32_MAX ||
      (event!=Event::Create && event!=Event::Retire) ||
      (kind!=ldb_m100::Kind::VertexBuffer &&
@@ -54,7 +54,7 @@ inline bool parse(const void* bytes,size_t size,Hint& out) {
   Hint h{};std::memcpy(&h,bytes,sizeof(h));
   if(h.magic!=Magic||h.abi!=Abi||h.reserved ||
      !h.originalX86DeviceHandle || !h.originalResourceId ||
-     !h.originalOrdinal || h.originalUid==UINT32_MAX ||
+     h.originalUid==UINT32_MAX ||
      (h.event!=1 && h.event!=2) ||
      (h.resourceKind!=uint16_t(ldb_m100::Kind::VertexBuffer) &&
       h.resourceKind!=uint16_t(ldb_m100::Kind::IndexBuffer) &&
@@ -71,18 +71,20 @@ class OriginalOrderedWitness {
   bool fault_=false;
   bool seen_=false;
 public:
-  // Source ordinal baseline MUST come from original Writer Command under
-  // its existing mutex, through a completed authenticated handshake at
-  // an original FIFO fence.  No guessed zero/UID-based reseed mid-game.
+  // Source NEXT original UID and NEXT logical ordinal frontier MUST come
+  // from the original writer mutex at an authenticated FIFO fence.
+  // The first original command is permitted to use UID0 / ordinal0.
+  // Never infer one cursor from the numeric value of the other.
   bool arm(const ldb_m105::DeviceKey& device,uint32_t originalX86Device,
-           uint32_t lastCompletedUid,uint64_t lastCompletedOrdinal,
+           uint32_t nextOriginalUid,uint64_t nextOriginalOrdinal,
            bool completedOriginalQueueHandshake) noexcept {
     if(armed_||fault_||!completedOriginalQueueHandshake||
        !device.sessionNonce||!device.streamId||!device.deviceEpoch||
        !device.hostDeviceId||!originalX86Device||
-       lastCompletedUid==UINT32_MAX)return false;
+       nextOriginalUid==UINT32_MAX ||
+       nextOriginalOrdinal==UINT64_MAX)return false;
     device_=device;originalX86Device_=originalX86Device;
-    lastUid_=lastCompletedUid;lastOrdinal_=lastCompletedOrdinal;
+    lastUid_=nextOriginalUid;lastOrdinal_=nextOriginalOrdinal;
     armed_=true;return true;
   }
   bool matches(const ldb_m105::DeviceKey& d)const noexcept {
@@ -103,8 +105,12 @@ public:
        h.originalUid!=observedOriginalCommandUid ||
        h.resourceKind!=uint16_t(expectedKind) ||
        h.event!=uint16_t(expectedEvent) ||
-       h.originalUid<=lastUid_ ||
-       h.originalOrdinal<=lastOrdinal_) {
+       // First witness follows an authenticated next-cursor frontier;
+       // subsequent observed commands must be strictly monotone.
+       (seen_ ? (h.originalUid<=lastUid_ ||
+                 h.originalOrdinal<=lastOrdinal_)
+              : (h.originalUid<lastUid_ ||
+                 h.originalOrdinal<lastOrdinal_))) {
       fault_=true;return false;
     }
     lastUid_=h.originalUid;lastOrdinal_=h.originalOrdinal;
