@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"7552b8475bd4e3612dffb7e84e1f5b54a7bdfadc",
+ "m105_original_client_resource_callsites.h":"aaee263fc76eb10420ec65301ef6c7227bb9afe3",
  "m105_original_client_receipt_bridge_methods.inl":"0470f5f79a11b649a626abc27a4a800d6e079038",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -154,6 +154,27 @@ def main():
    "#endif")
  section=once(section,original,fast)
  s=s[:start]+section+s[end:]
+ # Game Client Present instrumentation: one log on entry and completion
+ # at each milestone, sampled per template/device. No per-frame strings.
+ # Distinguishes a truly frozen Present from an active Client loop whose
+ # Host may stop presenting an updated backbuffer.
+ presentAnchor="HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Present("
+ presentStart=s.index(presentAnchor)
+ presentEnd=s.index("template<bool EnableSync>",presentStart+len(presentAnchor))
+ presentSection=s[presentStart:presentEnd]
+ presentCall="  return m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, 0);"
+ presentPatch=(GUARD+"\n"
+   "  static uint64_t m105ClientPresentCount=0;\n"
+   "  const bool m105GameActive=ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()));\n"
+   "  const uint64_t m105PresentIndex=m105GameActive?++m105ClientPresentCount:0;\n"
+   "  const bool m105Sample=m105PresentIndex==1 || m105PresentIndex==120 || m105PresentIndex==600;\n"
+   "  if(m105Sample)Logger::info(\\"M105_GAME_CLIENT_PRESENT_ENTER count=\\"+std::to_string(m105PresentIndex));\n"
+   "  const auto m105PresentResult=m_pSwapchain->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, 0);\n"
+   "  if(m105Sample)Logger::info(\\"M105_GAME_CLIENT_PRESENT_RETURN count=\\"+std::to_string(m105PresentIndex)+\\" hr=\\"+std::to_string(uint32_t(m105PresentResult)));\n"
+   "  return m105PresentResult;\n"
+   "#else\n"+presentCall+"\n#endif")
+ presentSection=once(presentSection,presentCall,presentPatch)
+ s=s[:presentStart]+presentSection+s[presentEnd:]
  for function in ("Reset","ResetEx"):
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
   start=s.index(anchor);br=s.index("{\n",start)+2
