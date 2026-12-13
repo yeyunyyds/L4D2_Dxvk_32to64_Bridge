@@ -41,6 +41,7 @@ struct alignas(8) OriginalAccept {
   uint32_t deviceEpoch=0;
   uint32_t verifiedCapabilities=0;
   uint32_t flags=0;
+  uint64_t reserved64=0;
 };
 static_assert(sizeof(OriginalAccept)==80 &&
               std::is_trivially_copyable<OriginalAccept>::value,
@@ -127,6 +128,7 @@ inline bool verifyAccept(const OriginalOffer& offer,
                  offer.originalX86DeviceHandle) ||
      response.magic!=AcceptMagic || response.version!=Version ||
      response.bytes!=sizeof(OriginalAccept) || response.flags ||
+     response.reserved64 ||
      response.originalX86DeviceHandle!=offer.originalX86DeviceHandle ||
      response.originalCommandUid!=originalResponseUid ||
      response.originalCommandUid!=offer.originalCommandUid ||
