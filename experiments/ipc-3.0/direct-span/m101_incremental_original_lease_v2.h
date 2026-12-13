@@ -106,6 +106,7 @@ enum class Phase:uint8_t {
 };
 struct Counters {
   uint32_t records=0,committedPhysical=0,committedM100=0;
+  uint32_t authorizedM100Capacity=0,authorizedPhysicalCapacity=0;
   uint32_t sourceValueCopies=0,hashInputBytes=0;
   uint32_t metadataBytes=0,metadataPadding=0;
   uint32_t extraM100BodyCopies=0;
@@ -136,6 +137,8 @@ class Batch {
     if(!writer_.begin(sourceGrant))return false;
     physical_=originalPoolRegion;physicalCapacity_=physicalCapacity;
     maxUids_=maxUidRecords;metadataOffset_=prefix;
+    stats_.authorizedM100Capacity=sourceGrant.capacity;
+    stats_.authorizedPhysicalCapacity=physicalCapacity;
     grant_=sourceGrant;identity_=id;
     std::memset(physical_,0,prefix); // only metadata, not the M100 body
     phase_=Phase::Building;
@@ -152,8 +155,19 @@ class Batch {
       return AppendResult::FlushBeforeNextUid;
     Prepared p{};
     const auto r=ldb_m101_callsite::prepare<false>(call,id,auth,p);
-    return r==ldb_m101_callsite::Result::FastEligible?
-      AppendResult::Appended:AppendResult::LegacyBeforeUid;
+    if(r!=ldb_m101_callsite::Result::FastEligible)
+      return AppendResult::LegacyBeforeUid;
+    // Exactly project final on-wire bytes BEFORE assigning the next source
+    // UID.  The original Writer would otherwise reject on append after UID
+    // issuance, and a published or ambiguous block cannot be scalar-replayed.
+    // Every metadata-only prepare returns the exact payload byte count.
+    const uint32_t used=writer_.payloadBytes();
+    constexpr uint32_t recordHeader=sizeof(m100::RecordHeader);
+    if(p.bytes>m100::MaxPayload-recordHeader ||
+       used>m100::MaxPayload-recordHeader-p.bytes ||
+       used+recordHeader+p.bytes>grant_.capacity-sizeof(m100::BlockHeader))
+      return AppendResult::FlushBeforeNextUid;
+    return AppendResult::Appended;
   }
   AppendResult append(const Call& call,uint32_t originalUid,
                       const ResourceAuthority& auth,
