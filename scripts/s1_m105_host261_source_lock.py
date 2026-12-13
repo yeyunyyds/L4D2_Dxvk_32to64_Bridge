@@ -17,10 +17,10 @@ UPSTREAM_DXVK="2b1a284f8453baa2bd193709b67e5183074c74ba"
 EXPECTED_BLOBS={
  "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
  "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
- "m102_verified_device.h":"53cdd0b4aa50f525fbd14db0700412fb4b5e9cf8",
+ "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
  "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
  "m102_m105_verified_adapter.h":"cd00604e0355df61d7303cfc3204856844a0a344",
- "m105_original_s3_device_binding.h":"833491d0d5bbaa19cd8da6265546bbca8fc5132e",
+ "m105_original_s3_device_binding.h":"557856c3235a23823dc281fed5a6deba282e76bb",
  "m105_host_dxvk_v2_adapter.h":"3035410ffc7bc9eb1a3af585f354fe21c44cbc37",
  "m105_dxvk_uid_v2.h":"8850152d9d58937ee188d0da14c9ab0c0a8483bf",
 }
@@ -56,6 +56,7 @@ def main():
     checked=(source/"m102_verified_device.h").read_text(encoding="utf-8")
     for needle in ("activeOperations_","Operation guard(this)",
                    "if(resetting_||activeOperations_)return Status::Busy",
+                   "resetAfterRetirement","liveSlots","resetImpl",
                    "registry_.deviceLost();","registry_.shutdown();"):
         if needle not in checked:
             raise RuntimeError("S3 new verified callback COM operation Reset barrier missing: "+needle)
@@ -64,7 +65,8 @@ def main():
             raise RuntimeError("S3 ordered COM Release/Reset race fix missing")
     for needle in ("actualDxvkModuleOwnsHostDevice",
                    "GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS",
-                   "proveOldEpochDrained","installRealS3OriginalSession"):
+                   "proveOldEpochDrained","resetAfterRetirement",
+                   "installRealS3OriginalSession"):
         if needle not in host:
             raise RuntimeError("M original actual Host module/session gate missing")
     output={
@@ -75,6 +77,8 @@ def main():
       "native_host_verified_s3_sources":recorded,
       "original_s3_release_com_pending_barrier":True,
       "verified_s3_active_operations_reentry_barrier":True,
+      "verified_s3_strict_only_retired_reset":True,
+      "actual_m_original_host_owner_one_line_atomic_strict_drain":True,
       "original_host_actual_dxvk_vtable_module_gate":True,
       "actual_game_client_armed":False,
       "original_pscs_game_hit":False,
