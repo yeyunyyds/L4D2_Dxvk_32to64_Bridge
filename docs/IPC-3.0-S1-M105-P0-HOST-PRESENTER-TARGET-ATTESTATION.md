@@ -10,7 +10,7 @@
 
 ## Native original Host surface / window audit
 
-A new *pure synchronous, bounded, read-only* Host-local module [`m105_p0_present_surface_probe.h`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/research/ipc3-s1-m105-p0-present-target-attestation/experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h) contains:
+A new *read-only, fixed-number-of-COM-metadata-calls* Host-local module [`m105_p0_present_surface_probe.h`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/research/ipc3-s1-m105-p0-present-target-attestation/experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h) contains:
 
 ```cpp
 ldb_m105_p0_surface::Snapshot sample =
@@ -21,6 +21,8 @@ ldb_m105_p0_surface::Snapshot sample =
 API checks **on the caller's already-owned Host Present thread**: `IDirect3DDevice9::GetCreationParameters`, `GetSwapChain(0)` when needed, `GetRenderTarget(0)`, `IDirect3DSwapChain9::GetDevice/GetPresentParameters/GetBackBuffer(0)`, `IDirect3DSurface9::GetDesc`, and actual Win32 HWND `IsWindow`, `IsWindowVisible`, `GetClientRect`, `MonitorFromWindow` and `GetWindowThreadProcessId`.
 
 The struct reports whether the swapchain actually belongs to that exact Device9, which **source RT0** is bound, whether RT0 is the **implicit presented backbuffer** or some different offscreen target, original present-parameter/creation focus HWND resolution, destination window liveness/nonzero client area/visibility/same process, surface dimensions and HRESULTs. All COM pointers are returned with Release. It **never** invokes a GPU readback, GPU fence/Query, Present, Reset, map, new memory pool, IPC, lock or thread. No logging in the module; M retains full control over sparse sampled logging only.
+
+**Measurement risk:** D3D9 metadata getter/AddRef/Release implementations may internally take driver locks or wait. This module does not explicitly submit or wait for GPU work, but **cannot guarantee constant wall time or nonblocking COM callbacks**. Never run it on every Present, never enable on a user-facing stable build; if a sampled call delays/stalls, retain the last Host ENTER breadcrumb and treat the probe itself as a possible perturbation. For low-interference initial field triage, the existing Client/Host ENTER/RETURN and actual window movement evidence should come first.
 
 **Important diagnostic meaning:** a return of Present S_OK, a live HWND, a valid swapchain and even `rtIsPresentBackbuffer=true` do **not** prove DWM/desktop displayed a different picture or that the game submission rate advanced. If RT0 differs from the presented backbuffer, this may simply mean normal offscreen rendering before the final Resolve/StretchRect/Blit; it is **not an automatic bug or a reason to bypass the engine**. `presentWindowOwnProcess=false` may be normal when the destination belongs to the original 32-bit Client process. Relative HWND/format/width data are not authoritative until captured in the real original Host64 Present context.
 
