@@ -37,6 +37,12 @@ Result test(const Stop& s,const Head& h,bool pool=true) {
 void negativeAndPositive(){
   auto h=actualHead();auto s=sealed();
   assert(test(s,h)==Result::ReadOnlyConsistent);
+  // Original C53 UID 0 is a legal first publication; reset proof must
+  // preserve that fact even though M's current real Create preceded Reset.
+  {auto x=s;auto q=h;x.offerUid=0;x.nextUid=1;q.originalUid=0;
+   assert(test(x,q)==Result::ReadOnlyConsistent);}
+  {auto x=s;auto q=h;x.offerUid=UINT32_MAX;q.originalUid=UINT32_MAX;
+   assert(test(x,q)==Result::WrongHead);}
   assert(test(s,h,false)==Result::ResourceBusy);
   {auto x=s;x.origin=ObservationSource::CopiedFromRequest;
    assert(test(x,h)==Result::UntrustedStop);}
