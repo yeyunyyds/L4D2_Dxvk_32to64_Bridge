@@ -7,6 +7,9 @@ on:
       - tests/test_m105_original_host_real_s3_link.cpp
       - experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h
       - experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h
+      - scripts/prepare_m105_original_create_device_runtime.py
+      - scripts/s1_m105_stage_original_host_present_owner.py
+      - tests/test_s1_m105_p0_original_host_present_stage.py
       - .github/workflows/s1-m105-p0-owner-present-provenance.yml
   workflow_dispatch:
 permissions:
@@ -27,6 +30,14 @@ jobs:
           if errorlevel 1 exit /b 1
           s1_m105_owner_provenance.exe
           if errorlevel 1 exit /b 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source-locked optional original Host device and swapchain source staging negative controls
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_s1_m105_p0_original_host_present_stage.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S1 P0 optional source staging contract RED' }
       - name: Enforce source-level reader-before-Owner access ordering and default-unattached scope
         shell: pwsh
         run: |
