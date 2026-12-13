@@ -47,12 +47,29 @@ struct Snapshot {
   uint32_t presentParametersHRESULT=0;
   uint32_t creationParametersHRESULT=0;
   uint32_t chainDeviceHRESULT=0;
+  // Correlation-only opaque tokens, NEVER raw COM pointer/HWND, never visual
+  // proof. Zero denotes absent/unattributed. Session + epoch survive the
+  // original 0xfffc transition ONLY if independently re-authenticated.
+  uint64_t sessionTag=0,swapchainTag=0,windowTag=0;
+  uint32_t streamId=0,deviceEpoch=0;
 };
+// A process-local opaque comparison token, not an authentication primitive
+// and not a cryptographic privacy guarantee. Caller supplies a unique,
+// UNLOGGED session-specific salt from the verified original Host Owner.
+// Do not use this value to authorize a queue, resource, or Reset.
+inline uint64_t opaqueComparisonTag(uint64_t value,uint64_t salt) noexcept {
+  if(!value||!salt)return 0;
+  uint64_t x=(value^salt)+UINT64_C(0x9e3779b97f4a7c15);
+  x=(x^(x>>30))*UINT64_C(0xbf58476d1ce4e5b9);
+  x=(x^(x>>27))*UINT64_C(0x94d049bb133111eb);
+  return (x^(x>>31))|uint64_t(1);
+}
 inline Snapshot inspect(
     IDirect3DDevice9* device,
     IDirect3DSwapChain9* suppliedChain=nullptr,
     HWND destinationOverride=nullptr,
-    IDirect3DDevice9* authenticatedSessionDevice=nullptr) noexcept {
+    IDirect3DDevice9* authenticatedSessionDevice=nullptr,
+    uint64_t opaqueSessionSalt=0) noexcept {
   Snapshot s{};
   if(!device)return s;
   s.deviceSupplied=true;
@@ -76,6 +93,10 @@ inline Snapshot inspect(
   s.presentBelongsToAuthenticatedSession=
       s.authenticatedSessionDeviceSupplied && s.chainBelongsToDevice &&
       device==authenticatedSessionDevice;
+  if(s.presentBelongsToAuthenticatedSession && opaqueSessionSalt)
+    s.swapchainTag=opaqueComparisonTag(
+       static_cast<uint64_t>(reinterpret_cast<uintptr_t>(chain)),
+       opaqueSessionSalt);
   if(chainDevice)chainDevice->Release();
 
   D3DDEVICE_CREATION_PARAMETERS creation{};
@@ -92,6 +113,11 @@ inline Snapshot inspect(
          s.presentParametersRead&&pp.hDeviceWindow?pp.hDeviceWindow:
          s.creationParametersRead?creation.hFocusWindow:nullptr;
   s.presentWindowResolved=effective!=nullptr;
+  if(s.presentBelongsToAuthenticatedSession && opaqueSessionSalt &&
+     s.presentWindowResolved)
+    s.windowTag=opaqueComparisonTag(
+        static_cast<uint64_t>(reinterpret_cast<uintptr_t>(effective)),
+        opaqueSessionSalt);
   s.presentWindowAlive=effective&&IsWindow(effective)!=FALSE;
   if(s.presentWindowAlive) {
     s.presentWindowVisible=IsWindowVisible(effective)!=FALSE;
