@@ -151,7 +151,7 @@ def classify(capture: list[tuple[str, bytes]], observed_frozen: bool | None = No
     for label, raw in capture:
         decoded=_decode(raw)
         counts = Counter(INVERSE[event.group()] for event in RE.finditer(decoded))
-        session_match=re.match(r"^(session_\\d{4})_(client|host|other)_",label)
+        session_match=re.match(r"^(session_\d{4})_(client|host|other)_",label)
         if session_match and session_match.group(2) in ("client","host"):
             group=session_logs.setdefault(session_match.group(1),
                                          {"client":[],"host":[]})
