@@ -1,0 +1,46 @@
+name: IPC3 S4 M105 original ACK backend Reset window RED
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - tests/ipc-3.0/direct-span/s4_m105_actual_ack_reset_window.cpp
+      - .github/workflows/ipc-3-s4-m105-ack-reset-red.yml
+  workflow_dispatch:
+jobs:
+  actual-original-writer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned genuine M x86 Writer source
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 2f0628c190d7c20c6e89583e74509bc3a6e52d14
+          path: pinned-m
+          persist-credentials: false
+      - name: Verify source pin and actual M header SHA
+        shell: python
+        run: |
+          import subprocess,hashlib,pathlib
+          expected="2f0628c190d7c20c6e89583e74509bc3a6e52d14"
+          actual=subprocess.check_output(["git","-C","pinned-m","rev-parse","HEAD"],text=True).strip()
+          assert actual==expected,(actual,expected)
+          p=pathlib.Path("pinned-m/experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h")
+          assert subprocess.check_output(["git","-C","pinned-m","hash-object",str(p.resolve())],text=True).strip()=="1668c60a21a09d925d2a482a80c51d08860447a1"
+          print("S4_M105_EXACT_M_ORIGINAL_WRITER_HEADER_SOURCE_LOCK_PASS")
+      - name: Compile and execute real original writer window repro (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I pinned-m/experiments/ipc-3.0/direct-span tests/ipc-3.0/direct-span/s4_m105_actual_ack_reset_window.cpp -o s4_ack_window
+          ./s4_ack_window
+      - name: Compile and execute real original writer window repro (MSVC)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++17 /EHsc /W4 /WX /I pinned-m\experiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\s4_m105_actual_ack_reset_window.cpp /Fe:s4_ack_window.exe
+          s4_ack_window.exe
