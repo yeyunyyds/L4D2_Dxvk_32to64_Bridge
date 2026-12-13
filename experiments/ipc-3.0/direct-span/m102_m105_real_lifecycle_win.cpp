@@ -131,7 +131,7 @@ int main() {
                       ldb_m100::SupportedCapabilities,
                       ldb_m100::SupportedCapabilities,
                       M::CanonicalM100V1Fingerprint,true,true,true};
-      H::Ledger<16> ledger;
+      H::Ledger<3> ledger;
       needs(ledger.install(deviceKey,api,{&state,&confirmHostReply},n),
             "M-owned exact original Host ledger installed");
       ldb_m100::ResourceToken empty{};
@@ -219,6 +219,38 @@ int main() {
       needs(state.source.beginRetire(state.sourceKey,103,tTX),"texture source fenced");
       setupAck(state,80,180);
       needs(ledger.retired(deviceKey,103,80,180),"retire Texture");
+      // The latest M original Host Ledger independently allocates bounded
+      // ResourceToken.slot. A sparse x86 wrapper ID must never be serialized
+      // as the Host slot, and recycled Host slot1 must keep high generation
+      // even when a *different* source resource ID owns it.
+      constexpr uint32_t sparseSourceId=0xf0000001u;
+      setupAck(state,90,190);
+      needs(ledger.created(deviceKey,sparseSourceId,
+               ldb_m100::Kind::VertexBuffer,vb,90,190),
+            "real sparse source wrapper maps to bounded Host slot");
+      ldb_m100::ResourceToken sparse{};
+      needs(state.source.lookup(state.sourceKey,sparseSourceId,
+               ldb_m100::Kind::VertexBuffer,&sparse),
+            "sparse source receives Host-authoritative 64B token");
+      needs(sparse.slot==tVB.slot && sparse.slot!=sparseSourceId &&
+            sparse.generation==newVB.generation+1 &&
+            sparse.deviceEpoch==identity.deviceEpoch,
+            "bounded Host slot reuse keeps generation high-water across IDs");
+      needs(!state.source.lookup(state.sourceKey,101,
+               ldb_m100::Kind::VertexBuffer,&empty),
+            "old source ID cannot alias newly recycled Host slot");
+      M::PinnedResource sparsePin{};
+      needs(api.resolveAndPin(api.context,deviceKey,sparse,&sparsePin) &&
+            sparsePin.hostLocalObject==vb,
+            "sparse ID resolved only to original real Host COM through new token");
+      needs(state.source.beginRetire(state.sourceKey,sparseSourceId,sparse),
+            "sparse source tombstoned before Host Destroy");
+      setupAck(state,100,200);
+      needs(ledger.retired(deviceKey,sparseSourceId,100,200),
+            "sparse source Host retire ordered ACK");
+      needs(!api.resolveAndPin(api.context,deviceKey,sparse,&foreignPin),
+            "sparse retired generation cannot be reacquired");
+      api.releasePin(api.context,deviceKey,&sparsePin);
       needs(ledger.clearAfterDrain(),"original Host Ledger source refs drained");
       needs(registry.reset(identity,{identity.sessionNonce,identity.streamId,3,
                           identity.hostDeviceId})==R::Status::Ok,
@@ -228,10 +260,10 @@ int main() {
                       ldb_m100::Kind::VertexBuffer,&empty),
             "client old epoch invalidated");
       const auto stats=registry.registryCounters();
-      needs(stats.outstandingPins==0&&stats.pins==2&&stats.releases==2 &&
+      needs(stats.outstandingPins==0&&stats.pins==3&&stats.releases==3 &&
             stats.liveSlots==0,"exact pins and resource balance");
-      needs(state.authenticatedAck==8,
-            "original Host receipt ACK exactly 3 creates, 4 retires, 1 recreate");
+      needs(state.authenticatedAck==10,
+            "original Host receipt ACK 3 creates, 4 retires, 1 recreate, 1 sparse recycle+retire");
 
       // Isolated distinct original session: S3 registers then Host ACK fails.
       // Receipt never reaches source; Host must roll back the resource and
@@ -271,7 +303,7 @@ int main() {
              "poisoned source cannot be reused after ACK failure");
 
       std::printf("M102_M105_REAL_D3D9_LIFECYCLE_SOURCE_TOKEN_ACK_PASS "
-                  "create=4 retire=4 uid_gaps=1 3_types=1 gen_reuse=1 "
+                  "create=5 retire=5 uid_gaps=1 3_types=1 host_slot_bounded=1 sparse_id=1 gen_reuse=1 "
                   "reset_busy=1 stale=1 original_reply_auth_simulated=1 "
                   "ack_failure_rollback=1 pin_balance=1\n");
     }
