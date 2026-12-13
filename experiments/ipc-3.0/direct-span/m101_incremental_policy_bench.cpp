@@ -97,7 +97,8 @@ struct Dataset {
   }
 };
 enum class Policy:uint8_t{KnownV1=0,PerCallV1=1,Incremental8=2,
-                          Incremental16=3,Incremental64=4};
+                          Incremental16=3,Incremental64=4,
+                          SinglePass8=5,SinglePass16=6,SinglePass64=7};
 static const char* policyName(Policy p){
   switch(p){
   case Policy::KnownV1:return "MUP1_known_count_ideal";
@@ -105,6 +106,9 @@ static const char* policyName(Policy p){
   case Policy::Incremental8:return "MUP2_K8";
   case Policy::Incremental16:return "MUP2_K16";
   case Policy::Incremental64:return "MUP2_K64";
+  case Policy::SinglePass8:return "MUP2_K8_single_lookup";
+  case Policy::SinglePass16:return "MUP2_K16_single_lookup";
+  case Policy::SinglePass64:return "MUP2_K64_single_lookup";
   }
   return "invalid";
 }
@@ -230,8 +234,13 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
         });
       }
     }else{
-      const uint32_t k=mode==Policy::Incremental8?8u:
-                       mode==Policy::Incremental16?16u:64u;
+      const bool singlePass=mode==Policy::SinglePass8 ||
+                            mode==Policy::SinglePass16 ||
+                            mode==Policy::SinglePass64;
+      const uint32_t k=(mode==Policy::Incremental8 ||
+                        mode==Policy::SinglePass8)?8u:
+                       (mode==Policy::Incremental16 ||
+                        mode==Policy::SinglePass16)?16u:64u;
       uint32_t first=0,block=0;
       while(first<count) {
         mi::Batch b{};
@@ -248,16 +257,31 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
         while(first<count){
           bool flush=false;
           originalLockProxy(simulatedOriginalMutex,m,[&]{
-            const auto eligibility=b.eligible(data.calls[first],
-                                               auth,identity,true);
-            if(eligibility==mi::AppendResult::FlushBeforeNextUid) {
-              flush=true;return;
+            if(singlePass){
+              uint32_t originalUid=UINT32_MAX;
+              const auto result=b.appendSourceCall(
+                data.calls[first],auth,identity,true,
+                [&](uint32_t& value)->bool{
+                  value=uids[first];return true; // source UID *stub* only
+                },originalUid);
+              if(result==mi::AppendResult::FlushBeforeNextUid){
+                flush=true;return;
+              }
+              must(result==mi::AppendResult::Appended &&
+                   originalUid==uids[first],
+                   "single-pass source issuer/encode inside same old mutex");
+            }else{
+              const auto eligibility=b.eligible(data.calls[first],
+                                                 auth,identity,true);
+              if(eligibility==mi::AppendResult::FlushBeforeNextUid) {
+                flush=true;return;
+              }
+              must(eligibility==mi::AppendResult::Appended,
+                   "MUP2 original double source pre-UID check");
+              must(b.append(data.calls[first],uids[first],auth,
+                            identity,true)==mi::AppendResult::Appended,
+                   "MUP2 original source value append");
             }
-            must(eligibility==mi::AppendResult::Appended,
-                 "MUP2 old fast pre-UID check");
-            must(b.append(data.calls[first],uids[first],auth,
-                          identity,true)==mi::AppendResult::Appended,
-                 "MUP2 source values appended immediately");
             ++first;
           });
           if(flush)break;
@@ -298,7 +322,9 @@ static void audit(unsigned draws,bool churn,unsigned iterations){
   // Ideal one-shot MUP1 assumes calls were already available, so it does
   // not include staging the game caller's expiring shader pointers.
   const Policy options[]={Policy::PerCallV1,Policy::Incremental8,
-                           Policy::Incremental16,Policy::Incremental64};
+                           Policy::Incremental16,Policy::Incremental64,
+                           Policy::SinglePass8,Policy::SinglePass16,
+                           Policy::SinglePass64};
   std::vector<double> aa;
   for(int j=0;j<2;++j){
     const double a=perK(sample(Policy::KnownV1,draws,churn,iterations));
