@@ -110,24 +110,22 @@ SourceOpen requestOnOriginalQueue(uint32_t exactOriginalX86Device) {
     ldb_m105_client_lifecycle::poison();
     return SourceOpen::StopUncertain;
   }
-  // Read the REAL original next cursors under the original Writer mutex
-  // after the matched old Reply has been fully consumed. The Host instead
-  // enforces the previously observed Offer as a strict UID floor; it
-  // must NOT claim to know either future cursor by adding one.
-  uint32_t sourceNextUid=UINT32_MAX;
-  uint64_t sourceNextOrdinal=UINT64_MAX;
-  if(!OriginalBridge::m105SnapshotOriginalNextCursor(
-           sourceNextUid,sourceNextOrdinal) ||
-     sourceNextUid<=offer.originalCommandUid ||
-     sourceNextUid==UINT32_MAX ||
-     sourceNextOrdinal==UINT64_MAX) {
-    ldb_m105_client_lifecycle::poison();
-    return SourceOpen::StopUncertain;
-  }
   const ldb_m101_callsite::TrustedIdentity source{
        trusted.sessionNonce,exactOriginalX86Device,trusted.streamId,
        trusted.deviceEpoch,true};
-  if(!ldb_m105_client_lifecycle::arm(source,true)){
+  // This requires the genuine original Writer's NEXT cursor and commits
+  // M's existing Source arm BEFORE releasing the same Writer mutex.
+  // No other original Command may interleave since this exact Offer;
+  // if it did, the source device is poisoned rather than retrospectively
+  // treating native legacy commands as typed resource receipts.
+  uint32_t sourceNextUid=UINT32_MAX;
+  uint64_t sourceNextOrdinal=UINT64_MAX;
+  if(!OriginalBridge::m105CommitSourceArmAtOriginalWriterFence(
+       offer.originalCommandUid,sourceNextUid,sourceNextOrdinal,
+       [&](uint32_t actualUid,uint64_t actualOrdinal) {
+         return actualUid!=UINT32_MAX && actualOrdinal!=UINT64_MAX &&
+             ldb_m105_client_lifecycle::arm(source,true);
+       })) {
     ldb_m105_client_lifecycle::poison();
     return SourceOpen::StopUncertain;
   }
