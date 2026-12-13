@@ -101,7 +101,8 @@ class ClientActivationGate {
   Phase phase_=Phase::Off;
   TrustedIdentity identity_{};
   DeviceKey host_{};
-  uint32_t lastControlUid_=0;
+  uint32_t lastControlUid_=0,firstArmUid_=UINT32_MAX;
+  uint64_t firstArmOrdinal_=UINT64_MAX;
   bool seenControl_=false;
   Pending pending_{};
 public:
@@ -131,6 +132,8 @@ public:
     if(!installSource(source,true))
       return false;
     identity_=source;host_=proof.actualHost;
+    firstArmUid_=proof.nextOriginalUid;
+    firstArmOrdinal_=proof.nextOriginalOrdinal;
     phase_=Phase::Armed;return true;
   }
   // An outgoing original Create/Destroy Command ALREADY owns a UID and
@@ -146,6 +149,9 @@ public:
     if(!originalWriterLockHeld || !readyForDevice(sourceDevice) ||
        pending_.active || !sourceId ||
        originalUid==UINT32_MAX ||
+       originalUid<firstArmUid_ ||
+       (!seenControl_ && originalUid==firstArmUid_ &&
+        originalOrdinal!=firstArmOrdinal_) ||
        (seenControl_ && originalUid<=lastControlUid_) ||
        (kind!=Kind::VertexBuffer && kind!=Kind::IndexBuffer &&
         kind!=Kind::Texture2D) ||
@@ -219,7 +225,8 @@ public:
   // new Typed writes. Do NOT clear receipts before the Host S3 lifetime
   // and old UploadPool credit have drained.
   bool stopPublication(bool originalWriterMutexHeld)noexcept {
-    if(!originalWriterMutexHeld || phase_!=Phase::Armed)return false;
+    if(!originalWriterMutexHeld || phase_!=Phase::Armed ||
+       pending_.active)return false;
     phase_=Phase::Quiescing;return true;
   }
   // Old Reply arriving after new-session rearm MUST match current epoch
@@ -228,15 +235,19 @@ public:
   bool completeDisarmAfterDrain(ldb_m105_source::Receipts<N>& receipts,
           bool originalWriterMutexHeld,bool clientStoppedPublishing,
           bool originalUploadLoansReturned,bool oldS3PinsReleased,
-          bool oldHostLedgerRetired,bool oldHostEndpointDetached)noexcept {
+          bool oldHostLedgerRetired,bool oldHostEndpointDetached,
+          bool originalReplyLoansDrained)noexcept {
     if(!originalWriterMutexHeld ||
        (phase_!=Phase::Quiescing && phase_!=Phase::Poisoned) ||
-       pending_.active || !clientStoppedPublishing ||
+       !clientStoppedPublishing ||
        !originalUploadLoansReturned || !oldS3PinsReleased ||
-       !oldHostLedgerRetired || !oldHostEndpointDetached)
+       !oldHostLedgerRetired || !oldHostEndpointDetached ||
+       !originalReplyLoansDrained)
       return false;
     receipts.reset();identity_={};host_={};pending_={};
-    seenControl_=false;lastControlUid_=0;phase_=Phase::Off;
+    seenControl_=false;lastControlUid_=0;
+    firstArmUid_=UINT32_MAX;firstArmOrdinal_=UINT64_MAX;
+    phase_=Phase::Off;
     return true;
   }
 };
