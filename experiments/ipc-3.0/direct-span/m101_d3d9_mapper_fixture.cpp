@@ -29,6 +29,7 @@ static std::vector<uint8_t> golden(const char* name){
   return v;
 }
 struct ActualAuthority {
+  uint64_t session=0xa1a2a3a4a5a6a7a8ULL;
   uint64_t device=0x3456;
   uint32_t epoch=2;
   bool retired=false;
@@ -39,6 +40,7 @@ static bool sourceResolve(void* p,const TrustedIdentity& id,
   auto& a=*static_cast<ActualAuthority*>(p);
   ++a.resolves;
   if(a.retired || !out || !id.negotiatedFullV1 ||
+     id.sessionNonce!=a.session ||
      id.sourceDeviceIdentity!=a.device || id.deviceEpoch!=a.epoch)
     return false;
   if(srcId==101 && kind==Kind::VertexBuffer)
@@ -164,6 +166,8 @@ int main(int argc,char** argv) {
        "three party negotiated full capability required");
     different=trust;different.deviceEpoch=3;
     ck(!fullyEligible(calls,different,authority),"stale resource epoch");
+    different=trust;different.sessionNonce++;
+    ck(!fullyEligible(calls,different,authority),"wrong session identity");
     reg.retired=true;ck(!fullyEligible(calls,trust,authority),
                         "retired resource cannot publish");
     reg.retired=false;
@@ -194,7 +198,7 @@ int main(int argc,char** argv) {
     const std::array<uint32_t,6> seq0Uids{{0,1,2,3,4,5}};
     ck(publishOne(calls,trust,authority,first,seq0Uids,firstShared)==304,
        "authentic StreamWriter seq0/UID0 without priming");
-    reg.epoch=3;
+    reg.epoch=3;reg.session++;
     auto resetScope=trust;resetScope.deviceEpoch=3;
     auto next=first;next.deviceEpoch=3;next.sessionNonce=trust.sessionNonce+1;
     resetScope.sessionNonce=next.sessionNonce;
