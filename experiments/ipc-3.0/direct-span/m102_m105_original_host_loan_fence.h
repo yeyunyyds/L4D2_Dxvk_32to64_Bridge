@@ -62,6 +62,7 @@ public:
     }
   };
   explicit HostLoanFence(DeviceKey trusted) noexcept:key_(trusted) {}
+  const DeviceKey& trustedKey() const noexcept{return key_;}
   HostLoanFence(const HostLoanFence&)=delete;
   HostLoanFence& operator=(const HostLoanFence&)=delete;
   Ticket acquireBeforeEndpoint(const DeviceKey& requested) noexcept {
@@ -135,4 +136,30 @@ public:
       committed_.load(std::memory_order_acquire)};
   }
 };
+// Integrate into M's EXISTING ORIGINAL DeviceBridge reader, not another
+// UploadPool loan / reply / queue. The original m105ReadOriginalDirect returns
+// Result::Success only AFTER m105FinishOriginal -> existing finishRead()
+// returns the actual original Host UploadPool credit. A V2 "Accepted" alone
+// is NOT a valid completion receipt. Caller MUST resolve active Endpoint
+// INSIDE onBorrowed after this function has acquired its ticket.
+template<class OriginalDeviceBridge,class BorrowedConsumer>
+bool consumeActualOriginalHostHead(HostLoanFence& fence,
+                                    BorrowedConsumer&& onBorrowed) {
+  if(!OriginalDeviceBridge::m105OriginalHeadReady())return false;
+  auto ticket=fence.acquireBeforeEndpoint(fence.trustedKey());
+  if(!ticket)return false;
+  try {
+    const auto& d=fence.trustedKey();
+    const auto result=OriginalDeviceBridge::m105ReadOriginalDirect(
+        d.sessionNonce,d.streamId,d.deviceEpoch,
+        std::forward<BorrowedConsumer>(onBorrowed));
+    const bool originalCreditReturned=(result==decltype(result)::Success);
+    ticket.finish(originalCreditReturned);
+    return originalCreditReturned;
+  }catch(...){
+    // Ticket destructor poisons old epoch rather than guessing whether
+    // original pool credit was reclaimed after a partial read.
+    return false;
+  }
+}
 } // namespace ldb_m102_original_loan
