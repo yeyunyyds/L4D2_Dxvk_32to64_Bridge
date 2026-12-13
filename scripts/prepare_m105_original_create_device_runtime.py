@@ -91,7 +91,9 @@ def main():
   for presentMethod,presentPath in (
        ("pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags)", "SWAPCHAIN"),
        ("pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion)", "DEVICE")):
-    presentLine="        const auto hresult = "+presentMethod+";"
+    # Original LDB wraps real backend Present in l4d2_api_wait::backend.
+    # Preserve that wrapper and its scheduling/fail-closed behavior exactly.
+    presentLine="        const auto hresult = l4d2_api_wait::backend([&]() { return "+presentMethod+"; });"
     prefix=(GUARD_HOST+"\n"
        "        static uint64_t m105PresentCount=0;\n"
        "        const bool m105PresentEnabled=ldb_m105_host_runtime::active().load(std::memory_order_acquire)!=nullptr;\n"
