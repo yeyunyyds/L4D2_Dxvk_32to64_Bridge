@@ -197,6 +197,12 @@ jobs:
               & powershell.exe -NoProfile -Command $cmd
               if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
             }
+            # The normal game distribution includes this x86 compatibility
+            # Host. It is built from exactly the same pinned C53 source,
+            # with experimental M105 disabled: only x64 Host may attach V2.
+            $host32Cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson setup _m105_x86_server_proof --buildtype release --backend ninja -Dexperimental_x86_server=true -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=0; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_x86_server_proof; & meson compile -C _m105_x86_server_proof; exit $LASTEXITCODE'
+            & powershell.exe -NoProfile -Command $host32Cmd
+            if ($LASTEXITCODE -ne 0) { throw 'M105 source-matched legacy Host32 compile failed' }
           } finally { Pop-Location }
           Write-Host 'M105_REAL_PREPARED_CLIENT_X86_TYPED_HOST_X64_ORIGINAL_V2_GATE_COMPILE_PASS'
       - uses: actions/upload-artifact@v4
@@ -223,11 +229,13 @@ jobs:
         run: |
           $client = '.deps/dxvk-remix/bridge/_m105_x86_proof/src/client/d3d9.dll'
           $hostBinary = '.deps/dxvk-remix/bridge/_m105_x64_proof/src/server/L4D2Bridge64.exe'
-          if (!(Test-Path $client) -or !(Test-Path $hostBinary)) { throw 'M105 real matched PE outputs absent' }
+          $host32Binary = '.deps/dxvk-remix/bridge/_m105_x86_server_proof/src/server/L4D2Bridge32.exe'
+          if (!(Test-Path $client) -or !(Test-Path $hostBinary) -or !(Test-Path $host32Binary)) { throw 'M105 real source-matched PE outputs absent' }
           New-Item -ItemType Directory -Force -Path 'm105-compiled-bridge/bin/.l4d2bridge' | Out-Null
           Copy-Item $client 'm105-compiled-bridge/bin/dxvk_d3d9.dll'
           Copy-Item $hostBinary 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
-          Write-Host "M105_REAL_MATCHED_CLIENT_X86_HOST_X64_BINARY_STAGE_PASS"
+          Copy-Item $host32Binary 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge32.exe'
+          Write-Host "M105_REAL_MATCHED_CLIENT_X86_HOST_X64_AND_COMPAT_X86_HOST32_BINARY_STAGE_PASS"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -537,6 +545,7 @@ jobs:
           python scripts/package_m105_original_game.py \
             --client staged-bridge/bin/dxvk_d3d9.dll \
             --host staged-bridge/bin/.l4d2bridge/L4D2Bridge64.exe \
+            --host32 staged-bridge/bin/.l4d2bridge/L4D2Bridge32.exe \
             --dxvk staged-dxvk/bin/.l4d2bridge/d3d9vk_x64.dll \
             --config config/bridge.conf \
             --out M105-ORIGINAL-GAME-EXPERIMENT.zip \
