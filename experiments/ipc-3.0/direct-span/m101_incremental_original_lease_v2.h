@@ -122,6 +122,7 @@ struct Counters {
   uint32_t records=0,committedPhysical=0,committedM100=0;
   uint32_t authorizedM100Capacity=0,authorizedPhysicalCapacity=0;
   uint32_t sourceValueCopies=0,hashInputBytes=0;
+  uint32_t originalUidCallbacks=0;
   uint32_t metadataBytes=0,metadataPadding=0;
   uint32_t extraM100BodyCopies=0;
 };
@@ -207,6 +208,58 @@ class Batch {
     stats_.records=count;
     stats_.sourceValueCopies=uint32_t(writer_.counters().copiedFromTemporary);
     stats_.hashInputBytes=uint32_t(writer_.counters().fnvInputBytes);
+    return AppendResult::Appended;
+  }
+  // Optimized per-public-API entry: EXACTLY ONE resource preflight/lookup
+  // while the original DeviceBridge writer+resource lock is held. Copies
+  // caller's transient data into ONE bounded local Prepared record, checks
+  // credit/queue first, then requests the NEXT original UID from the
+  // caller's actual s_cmdUID issuance callback under that SAME lock, and
+  // immediately appends to the unique original shared span.
+  //
+  // A callback that has issued an UID cannot be undone if append fails.
+  // In that case this batch/session is poisoned; NEVER scalar-replay.
+  // No source UID is generated, counted or guessed by this module.
+  template<class OriginalUidIssue>
+  AppendResult appendSourceCall(const Call& call,
+                const ResourceAuthority& auth,const TrustedIdentity& id,
+                bool originalLockHeld,OriginalUidIssue&& issueOriginalUid,
+                uint32_t& successfulOriginalUidOut) {
+    successfulOriginalUidOut=UINT32_MAX;
+    if(phase_!=Phase::Building || !originalLockHeld ||
+       !sameIdentity(id) ||
+       !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId))
+      return AppendResult::Fatal;
+    if(writer_.recordCount()>=maxUids_)
+      return AppendResult::FlushBeforeNextUid;
+    Prepared one{};
+    const auto r=ldb_m101_callsite::prepare<true>(
+        call,id,auth,one);
+    if(r!=ldb_m101_callsite::Result::FastEligible)
+      return r==ldb_m101_callsite::Result::LegacyBeforePublish?
+        AppendResult::LegacyBeforeUid:AppendResult::Fatal;
+    const uint32_t used=writer_.payloadBytes();
+    constexpr uint32_t recordHeader=sizeof(m100::RecordHeader);
+    if(one.bytes>m100::MaxPayload-recordHeader ||
+       used>m100::MaxPayload-recordHeader-one.bytes ||
+       used+recordHeader+one.bytes>
+           grant_.capacity-sizeof(m100::BlockHeader))
+      return AppendResult::FlushBeforeNextUid;
+    uint32_t uid=UINT32_MAX;
+    ++stats_.originalUidCallbacks;
+    if(!issueOriginalUid(uid) || uid==UINT32_MAX ||
+       (writer_.recordCount() &&
+        uid<=uids_[writer_.recordCount()-1]) ||
+       !ldb_m101_callsite::appendOriginalUid(writer_,uid,one)){
+      phase_=Phase::Poisoned;
+      return AppendResult::Fatal;
+    }
+    uids_[writer_.recordCount()-1]=uid;
+    stats_.records=writer_.recordCount();
+    stats_.sourceValueCopies=
+        uint32_t(writer_.counters().copiedFromTemporary);
+    stats_.hashInputBytes=uint32_t(writer_.counters().fnvInputBytes);
+    successfulOriginalUidOut=uid;
     return AppendResult::Appended;
   }
   // Publish callback MUST atomically publish this same original lease into
