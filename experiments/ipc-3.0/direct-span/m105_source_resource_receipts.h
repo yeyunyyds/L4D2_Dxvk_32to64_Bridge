@@ -20,6 +20,12 @@ struct Entry {
   ResourceToken token{};
   bool active=false;
   bool retiring=false; // blocks all fast-path lookups before Host ACK
+  // A real original Create Command was sent, but its UID-matched Host
+  // Bridge_Response (HRESULT+64B) has NOT yet arrived. The Source cannot
+  // invent a ResourceToken, yet must remember that an unextended legacy
+  // Destroy is now unsafe. Same EXISTING Receipts table, no second queue.
+  bool issuedCreate=false;
+  uint16_t issuedKind=0;
 };
 // A bounded cache of *receipts*, not an authority minting slots or generations.
 // It fails closed when full; never guesses a missing / reused token.
@@ -51,6 +57,62 @@ public:
        !id.sourceDeviceIdentity || !id.streamId || !id.deviceEpoch)return false;
     entries_={};identity_=id;ready_=true;return true;
   }
+  // Call after the ORIGINAL Create command has been fully issued and
+  // BEFORE blocking for its original UID-correlated Host reply. Called
+  // while holding original Client DeviceBridge writer lock. If Host
+  // Create succeeds but the old ACK is lost, keep the source marked
+  // until whole-session drain; NEVER send a blind legacy Destroy.
+  bool beginUnconfirmedCreate(const TrustedIdentity& id,
+                              uint32_t sourceId,Kind kind)noexcept {
+    if(!scope(id) || !sourceId ||
+       (kind!=Kind::VertexBuffer && kind!=Kind::IndexBuffer &&
+        kind!=Kind::Texture2D))return false;
+    for(const auto& e:entries_)
+      if(e.sourceId==sourceId &&
+         (e.active || e.retiring || e.issuedCreate))
+        return false; // no duplicate / ABA while an old loan is live
+    for(auto& e:entries_)if(!e.active && !e.retiring && !e.issuedCreate) {
+      e={};
+      e.sourceId=sourceId;
+      e.sourceDevice=id.sourceDeviceIdentity;
+      e.session=id.sessionNonce;e.stream=id.streamId;
+      e.issuedCreate=true;e.issuedKind=uint16_t(kind);
+      return true;
+    }
+    return false;
+  }
+  // ONLY a genuinely matched old negative HRESULT proves Host did NOT
+  // create an authenticated S3 resource. S_FALSE/timeout/wrong UID cannot
+  // clear a pending Create. Caller owns the original writer mutex.
+  bool confirmedNoHostCreate(const TrustedIdentity& id,uint32_t sourceId,
+                             Kind kind,bool originalFailedReplyAuthenticated)noexcept {
+    if(!scope(id)||!sourceId||!originalFailedReplyAuthenticated)return false;
+    for(auto& e:entries_)if(e.issuedCreate && e.sourceId==sourceId &&
+        e.sourceDevice==id.sourceDeviceIdentity &&
+        e.session==id.sessionNonce && e.stream==id.streamId &&
+        e.issuedKind==uint16_t(kind)) {
+      e={};return true;
+    }
+    return false;
+  }
+  // Used by Destroy even AFTER actual Runtime::poison() made ready() false.
+  // A resource that was issued, registered or is awaiting Retire ACK
+  // belongs to this experimental session; it cannot be sent through
+  // unextended legacy Destroy. An unrelated original legacy object still
+  // returns false. Caller must hold original DeviceBridge writer mutex.
+  bool issuedOrOwned(const TrustedIdentity& id,uint32_t sourceId,
+                     Kind kind)const noexcept {
+    if(!scope(id)||!sourceId)return false;
+    for(const auto& e:entries_)
+      if(e.sourceId==sourceId &&
+         e.sourceDevice==id.sourceDeviceIdentity &&
+         e.session==id.sessionNonce && e.stream==id.streamId &&
+         ((e.issuedCreate && e.issuedKind==uint16_t(kind)) ||
+          ((e.active||e.retiring) &&
+           e.token.kind==uint16_t(kind))))return true;
+    return false;
+  }
+
   // Must follow SUCCESSFUL original x64 registration and its ordered receipt.
   // Never register simply because the game returned a source object ID.
   bool confirmedCreate(const TrustedIdentity& id,uint32_t sourceId,
@@ -63,7 +125,21 @@ public:
     for(const auto& e:entries_)if((e.active || e.retiring) &&
       (e.sourceId==sourceId || e.token.slot==token.slot))
       return false;
-    for(auto& e:entries_)if(!e.active && !e.retiring) {
+    // If the actual original Client Create had been issued, only its
+    // still-unconfirmed source ID/kind may consume this Host receipt.
+    // Do not allocate a second registry entry for the same source ID.
+    for(auto& e:entries_)if(e.issuedCreate &&
+        e.sourceId==sourceId && e.sourceDevice==id.sourceDeviceIdentity &&
+        e.session==id.sessionNonce && e.stream==id.streamId) {
+      if(e.issuedKind!=uint16_t(kind))return false;
+      e.token=token;e.active=true;e.retiring=false;
+      e.issuedCreate=false;e.issuedKind=0;return true;
+    }
+    for(auto& e:entries_)if(e.sourceId==sourceId && e.issuedCreate)
+      return false;
+    // Compatibility with existing source-only Host confirmedCreate
+    // fixtures that do not model original Client issuance.
+    for(auto& e:entries_)if(!e.active && !e.retiring && !e.issuedCreate) {
       e={sourceId,id.sourceDeviceIdentity,id.sessionNonce,id.streamId,token,true,false};
       return true;
     }
