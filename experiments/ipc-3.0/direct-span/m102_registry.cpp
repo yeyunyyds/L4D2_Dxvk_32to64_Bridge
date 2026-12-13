@@ -187,6 +187,17 @@ Status Registry::acquire(const Token& t,Pin& out) noexcept {
  out=Pin(s,slot.obj);
  return Status::Ok;
 }
+Status Registry::preflightHostEpochRevocation(
+    uint32_t expectedOldEpoch) const noexcept {
+  auto s=state_;
+  std::lock_guard<std::mutex> lock(s->mutex);
+  if(s->closed)return Status::Closed;
+  if(s->lost)return Status::DeviceLost;
+  if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;
+  if(s->resetting || s->counts.outstandingPins || s->pendingDrops)
+    return Status::Busy;
+  return Status::Ok; // resources may still be live and will be retired later
+}
 Status Registry::reset(uint32_t nextEpoch) noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  uint64_t lossBefore=0;
