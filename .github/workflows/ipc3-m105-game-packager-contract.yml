@@ -8,6 +8,8 @@ on:
       - 'scripts/analyze_m105_display_freeze.py'
       - 'tests/ipc-3.0/test_m105_display_freeze_analysis.py'
       - 'tests/ipc-3.0/direct-span/test_m105_reset_receipt_quiescence.cpp'
+      - 'tests/ipc-3.0/direct-span/test_m105_reset_drain_protocol.cpp'
+      - 'experiments/ipc-3.0/direct-span/m105_original_reset_drain_protocol.h'
       - 'experiments/ipc-3.0/direct-span/m105_source_resource_receipts.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
       - '.github/workflows/ipc3-m105-game-packager-contract.yml'
@@ -31,6 +33,8 @@ jobs:
           python -m unittest discover -s tests/ipc-3.0 -p test_m105_display_freeze_analysis.py -v
           c++ -std=c++17 -O2 tests/ipc-3.0/direct-span/test_m105_reset_receipt_quiescence.cpp -o /tmp/m105_reset_receipts
           /tmp/m105_reset_receipts
+          c++ -std=c++17 -O2 tests/ipc-3.0/direct-span/test_m105_reset_drain_protocol.cpp -o /tmp/m105_reset_protocol
+          /tmp/m105_reset_protocol
           echo M105_ORIGINAL_SOURCE_RESET_DRAIN_CONTRACT_PASS
           echo M105_GAME_FROZEN_SCREEN_LOG_TRIAGE_CONTRACT_PASS
           echo M105_GAME_BUNDLE_FAILCLOSED_NEGATIVE_TESTS_PASS
