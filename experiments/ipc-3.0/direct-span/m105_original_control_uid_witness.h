@@ -105,12 +105,15 @@ public:
        h.originalUid!=observedOriginalCommandUid ||
        h.resourceKind!=uint16_t(expectedKind) ||
        h.event!=uint16_t(expectedEvent) ||
-       // First witness follows an authenticated next-cursor frontier;
-       // subsequent observed commands must be strictly monotone.
-       (seen_ ? (h.originalUid<=lastUid_ ||
-                 h.originalOrdinal<=lastOrdinal_)
+       // Original LDB Present() resets s_cmdCounter each frame.
+       // Only the ORIGINAL UID is globally monotone. The ordinal is
+       // command-local/frame-local and may restart at 0 across frames.
+       // For the immediate next command at the handshake frontier we can
+       // compare its exact source cursor; later UID gaps may span Present.
+       (seen_ ? h.originalUid<=lastUid_
               : (h.originalUid<lastUid_ ||
-                 h.originalOrdinal<lastOrdinal_))) {
+                 (h.originalUid==lastUid_ &&
+                  h.originalOrdinal!=lastOrdinal_)))) {
       fault_=true;return false;
     }
     lastUid_=h.originalUid;lastOrdinal_=h.originalOrdinal;
