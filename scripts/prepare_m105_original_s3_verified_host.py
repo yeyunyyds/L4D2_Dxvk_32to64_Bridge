@@ -21,7 +21,7 @@ S3_SOURCE_COMMIT="a5a442ca826a2bd6280bdc02d6fee4597cdc6850"
 LOCK={
   "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
   "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
-  "m102_verified_device.h":"9aadc56acbeee98ce13ccd72ef4687b2df973cef",
+  "m102_verified_device.h":"53cdd0b4aa50f525fbd14db0700412fb4b5e9cf8",
   "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
   "m102_m105_verified_adapter.h":"cd00604e0355df61d7303cfc3204856844a0a344",
   "m105_original_s3_device_binding.h":"833491d0d5bbaa19cd8da6265546bbca8fc5132e",
