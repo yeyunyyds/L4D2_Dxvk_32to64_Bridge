@@ -24,7 +24,7 @@ def run(doc):
     events=doc.get("events")
     must(type(events) is list and 0<len(events)<=200000,"events")
     stage=-1;armed=False;stopping=False;poison=False
-    next_uid=None;last_uid=None;last_ordinal=None;frame=0;epoch=None
+    next_uid=None;next_ordinal=None;last_uid=None;last_ordinal=None;frame=0;epoch=None
     publishes=0;acks=0;fast=0;fallback=0;reset_count=0
     outstanding=set();seen_uids=set()
     for i,e in enumerate(events):
@@ -52,6 +52,7 @@ def run(doc):
                      nonneg(e.get("epoch")) and e["epoch"]>0,
                      "untrusted original cursor")
                 next_uid=e["next_uid"]
+                next_ordinal=e["next_ordinal"]
                 last_ordinal=None
                 epoch=e["epoch"]
             if typ=="authenticated_reply":
@@ -72,7 +73,7 @@ def run(doc):
                  nonneg(ordinal) and uid not in seen_uids,"bad or duplicate original UID")
             if last_uid is None:
                 must(uid==next_uid,"first UID differs from original source cursor")
-                must(ordinal==doc_original_ordinal(events),"first ordinal differs from source cursor")
+                must(ordinal==next_ordinal,"first ordinal differs from source cursor")
             else:
                 must(uid>last_uid,"original UID not monotonic")
                 if e.get("present_boundary") is True:
@@ -118,7 +119,7 @@ def run(doc):
                      "active_registry_ops_drained","old_s3_reset_ok",
                      "host_endpoint_detached","client_disarmed")),
                  "unsafe old epoch teardown")
-            armed=False;stopping=False;stage=-1;next_uid=None
+            armed=False;stopping=False;stage=-1;next_uid=None;next_ordinal=None
             last_uid=None;last_ordinal=None;epoch=None;reset_count+=1
         elif typ=="fault":
             must(e.get("poisoned_old_session") is True and
@@ -137,11 +138,6 @@ def run(doc):
             "completed_teardowns":reset_count,
             "actual_game_session_independently_attested":False,
             "runtime_frames_verified":False,"m106_approved":False}
-
-def doc_original_ordinal(events):
-    for e in events:
-        if e.get("event")=="source_cursor": return e["next_ordinal"]
-    raise Reject("missing source cursor")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
