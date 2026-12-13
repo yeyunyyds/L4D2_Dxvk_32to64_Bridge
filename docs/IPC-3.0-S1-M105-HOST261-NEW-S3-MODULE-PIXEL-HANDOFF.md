@@ -33,3 +33,29 @@ M must separately prove, for the **actual installed Host game process**:
 5. Do not call a 6-record self-contained real DXVK native test a game draw. M106 remains unapproved. S1 private M103 #73 and S3 checked performance optimization stay default OFF based on negative local QPC; M100, M90/M99 and v1.3.8 remain untouched.
 
 **S1 handoff:** Use this exact pinned output and tests as a non-game module-source/provenance comparator when M supplies its combined candidate. M owns game integration and source-level merge decisions. No separate user game installation.
+
+
+## Official261 complete native CI verdict — TERMINAL SUCCESS
+
+[Full genuine Win64 MSVC/official DXVK 2.6.1 / Vulkan CI #49061946937 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49061946937), original job #150915353329, artifact **16654268140**. Source-lock `S1_M105_HOST261_ORIGINAL_RACE_SOURCE_PIN_PASS` proves this run used *M #76's pinned newer lower S3 COM final Release / Reset code* and M Host device-binding helper, not stale S1 #79 source. The exact tested code from this PR before report-only edits is `31e8e5863d68c2ef79e6ef75e0d73100c6f023ee`.
+
+Actual module and pixel receipts from **the same completed CI log**:
+
+```text
+S1_M105_HOST261_ACTUAL_MODULE_OWNERSHIP_PASS export_query=1 export_factory=1 canonical_device=1 wrong_module_refused=1 selected_dll_path=1
+M105_HOST_LEASE_REAL_S3_DXVK261_UID_V2_FULL_PIXELS_PASS records=6 host_body_scans=0 host_snapshot=0 host_scalar_replay=0 consume=1 ack=1 duplicated=0
+M105_REAL_ORIGINAL_UPLOADPOOL_UID_CHECKED_S3_DXVK261_PIXELS_PASS original_lease=1 actual_pixel_match=1 physical_uid_receipt=1 no_host_opcode_scan=1 forged_source_uid_zero_pin=1
+M105_REAL_VERIFIED_S3_DXVK261_UID_V2_FULL_PIXELS_PASS colored=5882 attestation=3 pin_balanced=1 uid_forgery_no_effect=1 host_opcode_body_scans=0
+S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS static_registration_checks=6 original_pins=5382 checked_pins=5382 actual_dxvk261=1 internal_path=0
+S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS same_module=1 public_uid_v2=1 vtable_owner=1 original_and_checked=1 true_d3d9_reset=1 epoch=3 generation=5 fullframe_equal=1 float_constants_equal=1 stale_no_effect=1
+S1_M103_S3_PUBLIC_V2_SAME_DEVICE_RESET_REPLACE_PASS epoch=3 vb_generation=5 real_pixels=1 original_pins=5392 verified_pins=5390 verified_registration_checks=10 busy_reset_refusal=1 old_epoch_no_pin=1 stale_generation_no_state=1
+S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN
+```
+
+Further paired QPC *submit wall* in this successful run, old → checked S3:
+- Stable same texture: 370.850 μs → 447.100 μs/128 Draw; paired checked saving **-18.645%**, **1/6** wins.
+- Real alternating non-null texture: 382.750 μs → 443.500 μs/128 Draw; paired checked saving **-16.416%**, **0/6** wins.
+
+**Admission:** module identity + original public UID-V2 + genuine same-D3D9-Device Reset and real full-pixel parity on M #76 currently imported lower S3 Registry is **NATIVE PASS**. Checked S3 is not shown to be a performance gain. New game-created Host COM/actual game Dxvk DLL file SHA/Original FIFO session/real game pixels/P99 remain **UNKNOWN** until M supplies live-session logs. Build artifact contains `s1-m105-host261-actual-dll.json` recording actual native compiled DLL SHA256 and `s1-m105-real-host-module-s3-source.json` recording source file digests; M can compare those against its combined game candidate without inventing a module match.
+
+**Newer independent S3 checked wrapper caveat:** after this source-locked M base, S3 independently changed `m102_verified_device.h` from pinned original blob `9aadc56acbeee98ce13ccd72ef4687b2df973cef` to `53cdd0b4aa50f525fbd14db0700412fb4b5e9cf8`, moving COM callbacks outside wrapper mutex using an `activeOperations_` Reset barrier. **It is NOT covered by the above green CI.** A one-file replacement native full-pixel+Reset compatibility test is isolated in [S1 Draft PR #83](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/83), [CI #49064047771](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49064047771), pending result as of report. M must import newest S3 on its own original Host branch, update its pinned overlays and compile original x86/x64 project independently if it adopts that revision. No game activation or release is authorized by #80/#83.
