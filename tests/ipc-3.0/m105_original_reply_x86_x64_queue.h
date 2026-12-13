@@ -330,7 +330,12 @@ int wmain(int argc,wchar_t** argv) {
              ldb_m105_control::OriginalOrderedWitness::verify(
              &witness,hostKey,observedOrdinal,replyUid),
               "Host S3 original source UID oracle real Create witness");
-    M105Device::pop_front();
+    // REAL Host command lifecycle, not the Client reply pop_front() API.
+    // The C53 original Host loop ends its owned generic read with
+    // end_read_data() -> finishRead(). pop_front() can pull/park the NEXT
+    // original command and leaves an incorrect generic head active.
+    m105Check(M105Device::end_read_data()==0,
+              "original Host Create consumed exactly once before next MUP1");
     // Fixture supplies a synthetic S3 registry token only; the original
     // transport and UID/ordinal evidence are real cross-bitness sources.
     const ResourceToken hostToken{111,9,Epoch,
