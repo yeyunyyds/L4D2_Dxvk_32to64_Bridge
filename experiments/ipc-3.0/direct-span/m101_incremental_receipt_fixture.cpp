@@ -203,6 +203,77 @@ int main(int argc,char** argv) {
           Delivery::PreflightRejectedNoEffects,
           "DXVK authoritative FNV stops corrupt payload before any side effect");
     }
+    // MUP1 original V1 stays separately valid. The new V2 parser MUST
+    // reject it, and the original MUP1 parser MUST reject MUP2.
+    {
+      const uint32_t dynamic=ldb_m105_provenance::prefixBytes(6);
+      chk(dynamic==88,"MUP1 original source header size unchanged");
+      std::vector<uint8_t> old(dynamic+4096);
+      ldb_m105_provenance::Envelope oldProof{};
+      oldProof.sessionNonce=id.sessionNonce;oldProof.streamId=id.streamId;
+      oldProof.deviceEpoch=id.deviceEpoch;
+      oldProof.leaseId=0x1122334455667788ULL;
+      oldProof.blockSequence=42;oldProof.firstSequence=1000;
+      oldProof.uidCount=6;oldProof.blockBytes=304;
+      const std::array<uint32_t,6> originalUids{{500,501,502,503,504,505}};
+      chk(ldb_m105_provenance::writePrefix(
+             old.data(),uint32_t(old.size()),oldProof,originalUids.data()),
+          "canonical unchanged MUP1 writer metadata");
+      std::memcpy(old.data()+dynamic,goldenBytes.data(),304);
+      ldb_m105_provenance::Borrowed before{};
+      chk(ldb_m105_provenance::borrow(
+             old.data(),dynamic+304,uint32_t(old.size()),
+             id.sessionNonce,id.streamId,id.deviceEpoch,
+             oldProof.leaseId,42,before),
+          "MUP1 V1 remains separately accepted");
+      Borrowed refused{};
+      chk(!borrow(old.data(),dynamic+304,uint32_t(old.size()),6,
+                  id.sessionNonce,id.streamId,id.deviceEpoch,
+                  oldProof.leaseId,42,refused),
+          "MUP2 never accidentally accepts valid MUP1");
+    }
+    // Large true incremental batch: 8 separate logical Draws, 48 records,
+    // source UID gaps and a single original lease. This is NOT 8 pre-staged
+    // API call arrays in a replacement packet: append is immediate per call.
+    {
+      constexpr uint32_t Max=64,Draws=8,Entries=Draws*6;
+      std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+                  grant(id,7000,78,5000),Max,id,true),"48-record credit");
+      for(uint32_t d=0;d<Draws;++d)
+        for(uint32_t i=0;i<6;++i) {
+          const uint32_t entry=d*6+i;
+          const uint32_t sourceUid=900+2*entry; // genuine UID holes
+          chk(b.append(c.calls[i],sourceUid,authority,id,true)==
+              AppendResult::Appended,"8 Draws progressive source calls");
+        }
+      chk(b.count()==Entries,"eight Draws records");
+      chk(b.finalize([](uint32_t physical,const Envelope& e) {
+           return physical==2192 && e.uidCount==48 && e.blockBytes==1872;
+         },true),"exact 48 record original PSCS single publish");
+      Borrowed view{};
+      chk(borrow(pool.data(),2192,uint32_t(pool.size()),Max,
+                 id.sessionNonce,id.streamId,id.deviceEpoch,7000,78,view),
+          "48-record V2 original loan and fixed UID prefix");
+      BlockHeader header{};
+      std::memcpy(&header,view.m100Block,sizeof(header));
+      DecodedBatch decoded{};
+      chk(decodeOnce(view.m100Block,view.m100Bytes,header,decoded)==
+          Delivery::Accepted && decoded.count==Entries,
+          "48-record single authoritative decode");
+      for(uint32_t i=0;i<Entries;++i) {
+        const uint32_t uid=900+2*i;
+        chk(decoded.records[i].uid==uid &&
+            verifyOriginalUid(view,5000+i,uid),
+            "48 source UID gaps preserved without ordinal alias");
+      }
+      chk(b.counters().metadataPadding==64 &&
+          b.counters().extraM100BodyCopies==0 &&
+          b.counters().sourceValueCopies==1024 &&
+          b.counters().hashInputBytes==1792,
+          "8-Draw cost: fixed metadata +64B, zero full packet copy");
+    }
     // Case C: unsupported D3D9 call must flush already appended originals,
     // then caller puts the unsupported call into the SAME original FIFO.
     // The tests only audit sequencing, not a replacement PSCS queue.
