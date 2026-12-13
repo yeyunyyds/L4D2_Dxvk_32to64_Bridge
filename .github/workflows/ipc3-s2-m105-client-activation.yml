@@ -1,0 +1,83 @@
+name: IPC3 S2 M105 original Client arm / reply source gate
+on:
+  push:
+    branches: [research/ipc3-s2-m105-client-activation-reply-order]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_s2_original_client_*'
+      - 'docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md'
+      - '.github/workflows/ipc3-s2-m105-client-activation.yml'
+  workflow_dispatch:
+jobs:
+  source-locked:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x86
+          - os: windows-latest
+            arch: x64
+          - os: ubuntu-latest
+            arch: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict M-owned original ABI and lifecycle source fingerprints
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,subprocess
+          root=Path('experiments/ipc-3.0/direct-span')
+          fixed={
+            'm105_integration_seam.h':'9ba7a3bfeb250bb41ff19029e310351bd47e0aad',
+            'm105_original_lifecycle_reply_wire.h':'70a24703efb3869cff1bed98ca2b144d2f7b0887',
+            'm105_source_resource_receipts.h':'947dbe9c2d367c9e7f118041bb539cb690033b77',
+            'm105_original_client_resource_callsites.h':'306499d8fc0faf19ad0b20f6a08b621248964395',
+            'm105_original_control_uid_witness.h':'f76f9c05d5796f563bb024cdc00f0a2d9c09106c',
+          }
+          for name,want in fixed.items():
+            raw=(root/name).read_bytes().replace(b'\r\n',b'\n')
+            actual=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+            assert actual==want,(name,actual,want)
+          contract=(root/'m100_contract.h').read_bytes().replace(b'\r\n',b'\n')
+          assert hashlib.sha256(contract).hexdigest()=='1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff'
+          raw=bytes.fromhex((root/'m100-golden.hex').read_text())
+          assert len(raw)==304
+          assert hashlib.sha256(raw).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'
+          print('S2_M105_ORIGINAL_SOURCE_FINGERPRINTS_PASS')
+          PY
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile/run Native MSVC x86 or x64
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_s2_original_client_activation_fixture.cpp /Fe:m105_s2_activation.exe
+          m105_s2_activation.exe
+      - name: Compile/run Native Linux strict GCC
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_fixture.cpp -o m105_s2_activation
+          ./m105_s2_activation
+  source-only:
+    needs: source-locked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source-only SHA package, no binaries
+        run: |
+          mkdir -p s2_m105
+          cp experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_gate.h s2_m105/
+          cp experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_fixture.cpp s2_m105/
+          cp docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md s2_m105/
+          (cd s2_m105 && sha256sum * > SHA256SUMS)
+          printf 'source=%s\nM100V1=unchanged\nMUP1=unchanged\ngame_runtime=not_tested\nM_owns_original_CreateDevice=1\n' "$(git rev-parse HEAD)" > s2_m105/SOURCE_ID
+          (cd s2_m105 && zip -q ../S2-M105-ORIGINAL-CLIENT-ACTIVATION-SOURCE-ONLY.zip *)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M105-ORIGINAL-CLIENT-ACTIVATION-SOURCE-ONLY
+          path: S2-M105-ORIGINAL-CLIENT-ACTIVATION-SOURCE-ONLY.zip
+          if-no-files-found: error
