@@ -42,7 +42,7 @@ struct RealDeviceBridgeShape {
   static void closeStatePacketLocked() {
     if(packetOpen){packetOpen=false;++s_cmdUID;queue.pendingState=true;}
   }
-#include "m105_s2_original_writer_bridge_methods.inl"
+#include "m105_s2_original_reset_writer_bridge_methods.inl"
 };
 static ldb_m105::DeviceKey host(){
   return {0x98761234765ULL,0x8805,3,0x224466ULL};
