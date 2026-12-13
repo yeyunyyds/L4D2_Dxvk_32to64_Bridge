@@ -28,6 +28,36 @@
     nextOriginalOrdinal=uint64_t(s_cmdCounter);
     return true;
   }
+  // Commit the one real M105 Client Source arm atomically with reading
+  // the genuine original Writer's NEXT UID/ordinal. This is not a new
+  // queue or UID generator. No Host wait takes place under the mutex.
+  // A second original Command after Offer and before this barrier would
+  // have transmitted unextended legacy bytes into an installed M105 Host;
+  // refuse activation instead of asserting an imagined Host frontier.
+  template<class Commit>
+  static bool m105CommitSourceArmAtOriginalWriterFence(
+      uint32_t alreadyConsumedOfferUid,uint32_t& nextOriginalUid,
+      uint64_t& nextOriginalOrdinal,Commit&& commit) {
+    nextOriginalUid=UINT32_MAX;nextOriginalOrdinal=UINT64_MAX;
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
+       !s_pWriterChannel || s_commandOwned ||
+       alreadyConsumedOfferUid>=UINT32_MAX-1)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    auto& q=s_pWriterChannel->commands;
+    if(!q || !healthy() || s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+      return false;
+    if(q->pending() && !q->flush()){
+      reportFault("m105-original-arm-fence-flush",0,0);return false;
+    }
+    if(uint64_t(s_cmdUID)!=uint64_t(alreadyConsumedOfferUid)+1 ||
+       uint64_t(s_cmdCounter)==UINT64_MAX)return false;
+    nextOriginalUid=uint32_t(s_cmdUID);
+    nextOriginalOrdinal=uint64_t(s_cmdCounter);
+    // The callback may ONLY register M's existing Source Receipts/Runtime.
+    // No blocking Host command or nested Writer lock is allowed here.
+    return commit(nextOriginalUid,nextOriginalOrdinal);
+  }
   static bool m105ApplyOriginalLifecycleReply(
       ldb_m105_source::Receipts<4096>& source,
       const ldb_m101_callsite::TrustedIdentity& trust,
