@@ -221,6 +221,13 @@ public:
     lastControlUid_=pending_.originalUid;seenControl_=true;
     pending_={};return result;
   }
+  // A timeout, disconnect or ambiguous original Bridge_Response must
+  // fence this entire same-epoch source session. Original Host may already
+  // have created a COM resource, so never re-arm/reset before full drain.
+  void poisonOnUnconfirmedOriginalReply(bool originalWriterMutexHeld)noexcept {
+    if(originalWriterMutexHeld && phase_==Phase::Armed &&
+       pending_.active)phase_=Phase::Poisoned;
+  }
   // Start shutdown while the original Client Writer lock still fences
   // new Typed writes. Do NOT clear receipts before the Host S3 lifetime
   // and old UploadPool credit have drained.
