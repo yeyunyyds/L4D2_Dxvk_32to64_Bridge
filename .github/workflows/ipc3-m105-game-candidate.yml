@@ -161,6 +161,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'M105 original Client arm/retire source barrier incomplete'}
           python -c "from pathlib import Path; root=Path('.deps/dxvk-remix/bridge/src'); client=(root/'client/d3d9_device.cpp').read_text(); swap=(root/'client/d3d9_swapchain.cpp').read_text(); host=(root/'server/main.cpp').read_text(); assert client.count('M105_GAME_CLIENT_RESET_BLOCKED method=')==2; assert 'M105_GAME_CLIENT_SWAP_PRESENT_ENTER' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_RETURN' in swap; assert host.count('M105_GAME_HOST_PRESENT_ENTER path=')==2 and host.count('M105_GAME_HOST_PRESENT_RETURN path=')==2; print('M105_REAL_GAME_FREEZE_FIRST3_SWAP_FIFO_RESET_HOST_PRESENT_SOURCE_GATE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'M105 game freeze diagnosis markers missing from real original Win32/x64 sources'}
+      - name: Verify real prepared C53 Native publishes no UID after M105 Reset seal
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'm105-reset-native-publisher-sealed' in p and 'm105OriginalResetWriterBarrier()' in p and 'admitTypedPublicationUnderWriterLock()' in p"
+          Write-Host 'M105_C53_REAL_NATIVE_SHORTCUT_RESET_GATE_SOURCE_PASS' 
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
@@ -203,6 +208,10 @@ jobs:
               ($l.Split('M105_ORIGINAL_RESET_HEAD_HOST64_POOL_PASS').Count - 1) -ne 2) {
             throw 'M105 real same-FIFO 0xfffc source seal/Host whole-Pool positive head & failclosed ACK absent'
           }
+          if (($l.Split('M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS').Count - 1) -ne 2) {
+            throw 'M105 C53 native PSCS bypass still publishes after original Reset writer seal'
+          }
+          Write-Host 'M105_C53_NATIVE_PSCS_POSTSEAL_SOURCE_STOP_PASS'
           Write-Host 'M105_REAL_RESET_0XFFFC_SOURCE_STOP_HOST_POOL_POSITIVE_PROOF_PASS'
           Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
       - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
