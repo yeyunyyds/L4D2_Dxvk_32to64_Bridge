@@ -1,0 +1,23 @@
+name: IPC3 S4 M105 source seam guard
+on:
+  push:
+    branches:
+      - research/ipc3-s4-evidence-harness
+    paths:
+      - scripts/s4_m105_source_seam_audit.py
+      - tests/test_s4_m105_source_seam_audit.py
+      - .github/workflows/ipc-3-s4-m105-source-seam.yml
+  workflow_dispatch:
+jobs:
+  source-guard:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run fail-closed static guard mutation tests
+        run: python -m unittest discover -s tests -p test_s4_m105_source_seam_audit.py -v
