@@ -85,6 +85,24 @@ def main():
     "      }\n"
     "#endif\n"+anchor)
   host=once(host,anchor,injected)
+  # True Host Present entry/return breadcrumbs. One milestone at 1, 120,
+  # and 600 presents per original D3D9 path, not a per-frame logger.
+  # This is needed because accepting a MUP1 block does NOT prove a Present.
+  for presentMethod,presentPath in (
+       ("pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags)", "SWAPCHAIN"),
+       ("pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion)", "DEVICE")):
+    presentLine="        const auto hresult = "+presentMethod+";"
+    prefix=(GUARD_HOST+"\n"
+       "        static uint64_t m105PresentCount=0;\n"
+       "        const bool m105PresentEnabled=ldb_m105_host_runtime::active().load(std::memory_order_acquire)!=nullptr;\n"
+       "        const uint64_t m105PresentNum=m105PresentEnabled?++m105PresentCount:0;\n"
+       "        const bool m105PresentSample=m105PresentNum==1 || m105PresentNum==120 || m105PresentNum==600;\n"
+       "        if(m105PresentSample)Logger::info(\"M105_GAME_HOST_PRESENT_ENTER path="+presentPath+" count=\"+std::to_string(m105PresentNum));\n"
+       "#endif\n")
+    suffix=(GUARD_HOST+"\n"
+       "        if(m105PresentSample)Logger::info(\"M105_GAME_HOST_PRESENT_RETURN path="+presentPath+" count=\"+std::to_string(m105PresentNum)+\" hr=\"+std::to_string(uint32_t(hresult)));\n"
+       "#endif")
+    host=once(host,presentLine,prefix+presentLine+"\n"+suffix)
   HOST.write_text(host,encoding="utf-8",newline="\n")
   updates[hostKey]={"before":sha(hostBefore),"after":sha(HOST.read_bytes())}
   client=clientBefore.decode("utf-8")
