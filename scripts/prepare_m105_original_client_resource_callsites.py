@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"d022a7d9b1b77e0d8afeb8f22a263de91892722b",
+ "m105_original_client_resource_callsites.h":"be88ae41c1fa9e159a004e5c764fd1cfcbfb2920",
  "m105_original_client_receipt_bridge_methods.inl":"e32d457f58e8ec4d673c0a8019025eb3bdebfeed",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -75,6 +75,26 @@ def main():
   section=once(section,"      currentUID = c.get_uid();",
      "      currentUID = c.get_uid();\n"+GUARD+
      "\n      m105OriginalOrdinal=uint64_t(c.get_counter()-1);\n#endif")
+  # Only the armed M105 stream serializes 32 bytes of ORIGINAL
+  # Command UID/ordinal evidence after the existing CREATE arguments.
+  # The regular unarmed LDB Create remains byte-for-byte identical.
+  if function=="CreateTexture":
+   send='      request.send2D(c);'
+  elif function=="CreateVertexBuffer":
+   send='      c.send_many(Length, Usage, FVF, Pool, (uint32_t) pLssVertexBuffer->getId());'
+  else:
+   send='      c.send_many(Length, Usage, Format, Pool, (uint32_t) pLssIndexBuffer->getId());'
+  hint=(GUARD+'\n'
+     '      if(ldb_m105_client_lifecycle::ready()) {\n'
+     '        ldb_m105_control::Hint m105Hint{};\n'
+     '        (void)ldb_m105_client_lifecycle::makeOriginalControlHint(\n'
+     f'            m105OriginalSourceId,ldb_m100::Kind::{kind},\n'
+     '            ldb_m105_control::Event::Create,\n'
+     '            currentUID,m105OriginalOrdinal,&m105Hint);\n'
+     '        c.send_data(uint32_t(sizeof(m105Hint)),&m105Hint);\n'
+     '      }\n'
+     '#endif\n')
+  section=once(section,send,send+'\n'+hint)
   # LDB's pinned upstream patch intentionally replaces CreateTexture's
   # generic optional response with a specialized cleanup/logging lambda.
   # Preserve that function's serverResponded + completeCreation path.
@@ -130,6 +150,13 @@ def main():
     '  {\n'
     f'    ClientMessage c{{ {command}, getId() }};\n'
     '    m105Uid=c.get_uid();m105Ordinal=uint64_t(c.get_counter()-1);\n'
+    '    if(ldb_m105_client_lifecycle::ready()) {\n'
+    '      ldb_m105_control::Hint m105Hint{};\n'
+    '      (void)ldb_m105_client_lifecycle::makeOriginalControlHint(\n'
+    f'          uint32_t(getId()),ldb_m100::Kind::{kind},\n'
+    '          ldb_m105_control::Event::Retire,m105Uid,m105Ordinal,&m105Hint);\n'
+    '      c.send_data(uint32_t(sizeof(m105Hint)),&m105Hint);\n'
+    '    }\n'
     '  }\n'
     '  if(m105Fence>0 && !ldb_m105_client_lifecycle::originalRetireResponse<DeviceBridge>(\n'
     '        uint32_t(getId()),m105Uid,m105Ordinal,m105Token))return;\n'
@@ -143,6 +170,9 @@ def main():
    "original_client_source_create_hooks":3,
    "original_client_source_retire_hooks":3,
    "original_client_reset_epoch_barriers":2,
+   "original_create_ordinal_hint_senders":3,
+   "original_retire_ordinal_hint_senders":3,
+   "same_original_Command_sizeprefixed_hint":True,
    "original_uid_ordinal_captured_from_original_Command":True,
    "reply_client_waits_on_original_Bridge_Response":True,
    "reply_client_reads_original_HRESULT_plus_wire64":True,
