@@ -66,8 +66,59 @@ jobs:
           ./m101_incremental experiments/ipc-3.0/direct-span/m100-golden.hex
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_legacy
           ./m101_legacy experiments/ipc-3.0/direct-span/m100-golden.hex
+  cost-paired:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x86
+            name: win32
+          - os: windows-latest
+            arch: x64
+            name: win64
+          - os: ubuntu-latest
+            arch: linux
+            name: linux64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source pin original M105 MUP1 V1
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h > experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h)" = "4e632b5375a91f3db73a632c8194098713ea4220"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build Windows Release cost comparator
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m101_incremental_policy_bench.cpp /Fe:m101_policy_bench.exe
+      - name: Paired benchmark Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: m101_policy_bench.exe 300 > policy_${{ matrix.name }}.csv
+      - name: Build strict Linux comparator
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_incremental_policy_bench.cpp -o m101_policy_bench
+      - name: Paired benchmark Linux
+        if: runner.os == 'Linux'
+        run: ./m101_policy_bench 300 > policy_${{ matrix.name }}.csv
+      - name: Show actual matched-source results (not FPS)
+        shell: bash
+        run: cat policy_${{ matrix.name }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M101-S2-MUP1-vs-MUP2-COST-${{ matrix.name }}
+          path: policy_${{ matrix.name }}.csv
+          if-no-files-found: error
   source-only:
-    needs: [windows-native, linux-native]
+    needs: [windows-native, linux-native, cost-paired]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +126,7 @@ jobs:
         run: |
           mkdir -p stage
           cp experiments/ipc-3.0/direct-span/m101_incremental_original_lease_v2.h stage/
-          cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/
+          cp experiments/ipc-3.0/direct-span/m101_incremental_receipt_fixture.cpp stage/\n          cp experiments/ipc-3.0/direct-span/m101_incremental_policy_bench.cpp stage/
           cp docs/IPC-3.0-S2-M101-INCREMENTAL-V2-LEASE.md stage/
           (cd stage && sha256sum * > SHA256SUMS)
           printf 's2_commit=%s\nM100_v1_unchanged=1\nMUP1_v1_unchanged=1\nMUP2_not_approved=1\n' "$(git rev-parse HEAD)" > stage/SOURCE_ID
