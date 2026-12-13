@@ -73,8 +73,13 @@ bool completeOriginalAckAndArmOnce(
                               &oldReplyAccept);
     return false;
   }
-  if(!originalSourceWriterMutexHeld || !realOriginalControlBarrierDrained)
-    return false; // M must arrange a real original barrier before commit
+  if(!originalSourceWriterMutexHeld || !realOriginalControlBarrierDrained) {
+    // Original Reply is already consumed. A missing original Writer
+    // barrier is not a harmless preflight miss: no second read/legacy
+    // replay may resurrect this same original Host session.
+    pre.onReplyTimeoutOrLostHost();
+    return false;
+  }
   // This must be the actually dequeued old Bridge_Response S_OK+80B,
   // never a cloned later positive payload or a second confirmation lane.
   if(!pre.onOriginalReply(dequeuedOriginalReplyUid,true,0,
