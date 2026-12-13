@@ -58,6 +58,10 @@ int main(){
   // Even three user-provided "drained" booleans do NOT constitute a
   // genuine original Host endpoint/UID/ingress/ledger proof. In particular,
   // S3 cannot mutate its registry to the next epoch before this preflight.
+  if(session.canRevokeHostRegistrationsAtOriginalReset(true,true) ||
+     session.revokeOriginalHostRegistrations(true,true)!=
+         OriginalHostSession<StubOriginalDeviceBridge>::ResetRevocation::Denied)
+    return 8;
   if(session.canDetachAfterOriginalQueueDrained(true,true,true) ||
      session.canDetachAfterOriginalQueueDrained(false,true,true) ||
      session.canDetachAfterOriginalQueueDrained(true,false,true) ||

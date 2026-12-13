@@ -24,7 +24,7 @@ LOCK={
   "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
   "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
   "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
-  "m105_original_s3_device_binding.h":"e3b74b381f645b806a7f0229e428d53186bab323",
+  "m105_original_s3_device_binding.h":"6a43a6662f40f7b49f664a64910b2da2c00fbef5",
 }
 GUARD="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 def sha(v):return hashlib.sha256(v).hexdigest()

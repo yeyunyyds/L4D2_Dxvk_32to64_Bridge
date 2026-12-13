@@ -57,6 +57,8 @@ int main(){
   needs(!H::actualDxvkModuleOwnsHostDevice(
             nullptr,GetModuleHandleW(L"kernel32.dll")),
         "module exports without an actual D3D9 COM dispatch never bind");
+  needs(!unattached.canBeginOriginalHostEpochRevocation(),
+        "Host revocation refuses unbound actual COM device");
   needs(!unattached.proveOldEpochDrained(key.deviceEpoch+1) &&
         !unattached.quiescent(),
         "null Host device cannot assert that private S3 pendingDrops drained");
@@ -177,6 +179,8 @@ int main(){
         needs(actual.resolveAndPin(actual.context,key,nativeToken,&realPin) &&
               realPin.hostLocalObject==realVB,
               "real S3 registry resolves genuine COM VB with pin cookie");
+        needs(!real.canBeginOriginalHostEpochRevocation(),
+              "real S3 original Host must reject live COM Pin before revoking");
         needs(!real.proveOldEpochDrained(key.deviceEpoch+1),
               "real S3 epoch transition refuses live COM Pin or slot");
         needs(actual.onRetire(actual.context,key,nativeToken),

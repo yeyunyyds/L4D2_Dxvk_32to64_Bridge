@@ -101,6 +101,15 @@ public:
     if(!device_.value || !originalWitness_)return {};
     return ldb_m102::m105VerifiedResourceApi(&binding_);
   }
+  // Non-mutating LIVE-registration revoke preflight: native S3 pins must
+  // be returned before dropping the registry's additional COM AddRef.
+  // pendingDrops and callbacks are still checked by resetAfterRetirement.
+  bool canBeginOriginalHostEpochRevocation() const noexcept {
+    if(!device_.value || retiredEpoch_ || !binding_.quiescent())
+      return false;
+    const auto counters=verified_.registryCounters();
+    return counters.outstandingPins==0;
+  }
   // S3 Reset alone observes the private pendingDrops counter, which
   // covers COM Release callbacks still executing outside the Registry
   // mutex. Public outstandingPins/liveSlots counters are insufficient.

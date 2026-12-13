@@ -145,6 +145,35 @@ public:
     return installed_ && endpoint_.ready() && ledger_.ready() &&
       uid_.matches(endpoint_.trusted);
   }
+  // Reset authority stays scoped to the INSTALLED original FIFO Endpoint.
+  // This does not authenticate a wire-supplied "STOP" boolean: only M's
+  // genuine 0xfffc Host reader may provide the checked stop+pool proofs.
+  // Ledger may still own live VB/IB/Tex registrations here. Those belong
+  // to S3's *extra* COM owner, not to the original game's COM objects.
+  bool canRevokeHostRegistrationsAtOriginalReset(
+      bool originalWriterStopped,bool actualOriginalPoolDrained) const noexcept {
+    const auto* attached=ldb_m105_host_runtime::active().load(
+        std::memory_order_acquire);
+    const auto& control=ldb_m105_host_runtime::ingress();
+    return ready() && originalWriterStopped && actualOriginalPoolDrained &&
+      attached==&endpoint_ && control.exactEndpoint==&endpoint_ &&
+      control.observedOriginalUid==&uid_ &&
+      control.originalX86DeviceHandle==uid_.sourceDeviceHandle();
+  }
+  using ResetRevocation=ldb_m105_host_lifecycle::Ledger<4096>::EpochRevocation;
+  // An irreversible in-order Host mutation. Call at most once after all
+  // non-mutating COM/Writer preflights. A partial onRetire failure is terminal.
+  ResetRevocation revokeOriginalHostRegistrations(
+      bool independentlyAuthenticatedWriterStopped,
+      bool actualOriginalPoolAndReaderDrained) noexcept {
+    if(!canRevokeHostRegistrationsAtOriginalReset(
+          independentlyAuthenticatedWriterStopped,
+          actualOriginalPoolAndReaderDrained))
+      return ResetRevocation::Denied;
+    return ledger_.revokeLiveForAuthenticatedReset(
+        endpoint_.trusted,independentlyAuthenticatedWriterStopped,
+        actualOriginalPoolAndReaderDrained);
+  }
   // A read-only preflight BEFORE S3 advances its registry deviceEpoch.
   // If any Host ingress pointer is foreign/stale, the owner must not mutate
   // VerifiedRegistry or remove an active original queue endpoint.

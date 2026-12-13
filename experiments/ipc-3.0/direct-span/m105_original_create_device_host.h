@@ -192,12 +192,33 @@ public:
     // false may therefore NOT mean harmless Busy. Explicitly classify.
     using Outcome=ldb_m102_original_loan::HostLoanFence::FinalDrainOutcome;
     if(!loanFence_->tryOneFinalDrainClassified([&]() -> Outcome {
+         // First validate the ACTUAL attached original Endpoint, same
+         // writer/loan scope and S3 outstanding Pin counters. Nothing
+         // irreversible has occurred when this preflight is BUSY.
          if(!installed() ||
-            !session_->canDetachAfterOriginalQueueDrained(true,true,true))
-           return Outcome::BusyBeforeMutation; // no mutation attempted
+            !session_->canRevokeHostRegistrationsAtOriginalReset(
+                 true,true) ||
+            !s3_->canBeginOriginalHostEpochRevocation())
+           return Outcome::BusyBeforeMutation;
+         // The Client still owns its game D3D9 COM objects. This only
+         // retires the Host registry's additional AddRef registrations
+         // after the SAME original FIFO Reset head and Pool are drained.
+         const auto revoke=session_->revokeOriginalHostRegistrations(
+             true,true);
+         using Revoke=typename HostSession::ResetRevocation;
+         if(revoke==Revoke::Denied)
+           return Outcome::BusyBeforeMutation; // strictly no mutation
+         if(revoke==Revoke::Indeterminate)
+           return Outcome::UnknownOrPartiallyCommitted; // partial COM
+         // After AllRetired the Host Ledger was mutated; any later error
+         // MUST poison the old epoch rather than resume old state replay.
+         const bool modified=(revoke==Revoke::AllRetired);
+         if(!session_->canDetachAfterOriginalQueueDrained(true,true,true))
+           return modified?Outcome::UnknownOrPartiallyCommitted:
+                           Outcome::BusyBeforeMutation;
          if(detachAfterRealDrain(request.nextEpoch,true,true))
            return Outcome::Completed;
-         return Outcome::UnknownOrPartiallyCommitted; // sealed + poison
+         return Outcome::UnknownOrPartiallyCommitted; // S3 could advance
        }))return false;
     const bool acknowledged=
         ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
