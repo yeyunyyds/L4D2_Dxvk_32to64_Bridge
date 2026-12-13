@@ -21,8 +21,8 @@ GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_
 GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
-  "m105_original_create_device_client.h":"1cf7062e7a7ffeede9c1eee5863643d018e0387a",
-  "m105_original_create_device_host.h":"339165c0ec699d60bbc7b214ce6b497c158a1263",
+  "m105_original_create_device_client.h":"459de14c7eade2d110ab5a69feb2539b06a2d5b0",
+  "m105_original_create_device_host.h":"9c5693fcc34dc7504f8429a3d33c22c77902735b",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
 def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
