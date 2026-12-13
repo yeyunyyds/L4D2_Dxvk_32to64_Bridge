@@ -47,7 +47,8 @@ jobs:
         run: |
           import subprocess
           for path,expected in (("pinned-m","7e04090c48ee824cf9b67fe397a797c8445ee129"),
-                                ("pinned-s3","c53846596e270b3def55e3a41a29fe987a74fac9"),\n                                ("fixed-m","fd02618b397b1776916bf0751eed873d0ac71415")):
+                                ("pinned-s3","c53846596e270b3def55e3a41a29fe987a74fac9"),
+                                ("fixed-m","fd02618b397b1776916bf0751eed873d0ac71415")):
               assert subprocess.check_output(["git","-C",path,"rev-parse","HEAD"],text=True).strip()==expected
       - name: Inspect actual original owner and strict S3 source
         run: python scripts/s4_m105_strict_owner_import_gate.py --m-checkout pinned-m --s3-checkout pinned-s3 --m-commit 7e04090c48ee824cf9b67fe397a797c8445ee129 --s3-commit c53846596e270b3def55e3a41a29fe987a74fac9 --out S4-M105-OWNER-IMPORT-RESULT.json
@@ -68,4 +69,6 @@ jobs:
         if: always()
         with:
           name: S4-STRICT-OWNER-${{ matrix.os }}
-          path: |\n            S4-M105-OWNER-IMPORT-RESULT.json\n            S4-M105-OWNER-IMPORT-FIXED.json
+          path: |
+            S4-M105-OWNER-IMPORT-RESULT.json
+            S4-M105-OWNER-IMPORT-FIXED.json
