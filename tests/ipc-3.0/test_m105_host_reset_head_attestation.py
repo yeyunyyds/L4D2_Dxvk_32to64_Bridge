@@ -59,7 +59,7 @@ class OriginalHostResetHeadAttestation(unittest.TestCase):
         )
         self.assertEqual(
             source.count("ldb_m105_create_device::originalGameOwner<DeviceBridge>()"),
-            2,
+            3,
         )
 
 
