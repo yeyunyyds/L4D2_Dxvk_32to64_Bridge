@@ -26,6 +26,7 @@
 #include "m102_m105_verified_adapter.h"
 #include "m105_host_original_queue_dxvk_dispatch.h"
 #include "m105_original_s3_device_binding.h"
+#include "m105_original_create_device_host.h"
 #include <cwchar>
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
@@ -186,6 +187,7 @@ void notifyOriginal(void* ctx,const ldb_m105::OriginalPscsGrant&,
   auto* ack=static_cast<OriginalAck*>(ctx);
   ++ack->notifications;ack->last=result;
 }
+#include "m105_original_real_dxvk_host_one_shot_reset.inl"
 void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> packet) {
   // This is the ORIGINAL Host checked-S3 module/device identity gate from M.
   // A working QueryV2 export in another DLL is not a valid Host binding.
@@ -253,6 +255,9 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
     require(!ldb_m105_s3::actualDxvkModuleOwnsHostDevice(d.p,foreign),
             "S1 wrong DLL passed original Host COM module provenance negative");
     const IDirect3DDevice9* const exactHostIdentity=d.p;
+    // Existing official DXVK261 renderer is reused, no duplicate raster.
+    // STOP/Pool flags are test supplied; the user game gate stays closed.
+    verifyM105HostS3OneShotWithTestSuppliedStop(d.p);
     std::puts("S1_M105_HOST261_ACTUAL_MODULE_OWNERSHIP_PASS "
               "export_query=1 export_factory=1 canonical_device=1 "
               "wrong_module_refused=1 selected_dll_path=1");
