@@ -29,3 +29,43 @@ New importable S3 file: `experiments/ipc-3.0/direct-span/m102_m105_original_host
 [S3 original Host loan fence workflow](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49091464989) builds the real S3 `m102_registry.cpp` and the modified fixture against the pinned original M source on Windows MSVC x64 and Linux GCC. Expected marker includes `exception_poison=1`. [S3 native registry workflow](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49091464950) and [original Host API interop workflow](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49091464990) are independent regression gates. **Check their terminal CI status before claiming all platforms passed.**
 
 M must still complete independently authenticated Client Writer stop, actual `0xfffc` ACK, backend Reset/ResetEx and old-epoch restoration; S1/S4 must verify real dynamic displayed pixels and the separate pre-Reset 9.7-second Present gap. Do not request another old Mode0 player test.
+
+
+## 2026-12-13 continuation — typed Host admission/result frontier
+
+New source commits:
+- [`573a2ae9`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/commit/573a2ae9daad6c03d6e087209b12d5f9e88dd67a): `HostLoanFence::FinalDrainOutcome` and `tryOneFinalDrainClassified` require the Host to say `Completed`, `BusyBeforeMutation` or `UnknownOrPartiallyCommitted`.
+- [`296bfd02`](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/commit/296bfd0291d072be3acef92f31cd8b3edc03234f): real S3 `VerifiedDeviceRegistry` strict epoch transition fixture. First a live COM slot yields **pre-mutation Busy**; then registered COM retires and S3 `resetAfterRetirement` returns `Ok` (irreversible epoch advance), while the simulated separate Host detach is refused. The classified Host fence must mark Poison and never run the finalizer again. Also rejects invalid outcome enum values and accepts precisely one normal completed finalizer.
+
+This is a forward-compatible **additional S3 API**. The old `tryOneFinalDrain(bool)` remains for M's pinned source and existing tests; it maps `false` to **assumed** pre-mutation Busy, which is NOT justified for M's multi-stage `detachAfterRealDrain` until its source explicitly classifies the failure. No M production branch auto-import was attempted.
+
+### Exact M integration boundary
+
+At original `0xfffc` same-thread owned queue head, the proof chain MUST remain:
+1. Host independently observes authenticated S2 original Writer STOP + exact UID/ordinal and no fourth `submitNativeScalar` bypass; the 72B offer's self-assertion cannot satisfy this.
+2. Host reader owns original `0xfffc` head, proves all shared UploadPool Lease/reader refs returned and the exact producer frontier. Those are not stable in the presence of an unsealed writer.
+3. Close this same Host Owner's `HostLoanFence` and wait until every older `0xfffe` borrowed ticket is completed; no reborrow after closure.
+4. Under the same old trusted DeviceKey and original Host session, require S3 ledger complete retirement, no live COM slots, no CPU Pins, no callbacks still in flight; successful `resetAfterRetirement` is an **irreversible** epoch advance.
+5. Classify any later failure as `UnknownOrPartiallyCommitted`, not ordinary Busy. Only a failure PROVEN before (4) AND any other owner mutation is `BusyBeforeMutation`; the typed callback cannot magically establish that proof by itself.
+6. Only after complete original Host Endpoint detach and physical same-UID 72B ACK can M permit a single backend Reset/ResetEx under S2's still-sealed writer barrier. A successful Host ACK is not a GPU/display pixel success.
+
+**Important source observation:** `VerifiedDeviceRegistry::resetImpl` can call the lower `Registry::reset(nextEpoch)` before it reacquires its wrapper mutex; a concurrent `shutdown()` can mark it closed before final wrapper-key commit, making an outward failure unsuitable for blind retry. A status `false` from the whole Owner is therefore not sufficient to prove a harmless Busy.
+
+Minimal illustrative integration contract (NOT a patch to M original source):
+
+```cpp
+using Outcome = ldb_m102_original_loan::HostLoanFence::FinalDrainOutcome;
+return loanFence->tryOneFinalDrainClassified([&]() -> Outcome {
+  if (!hostReadOnlyPreflightOfSameSessionAndAllLoansAndCom()) {
+    // ONLY if no old-epoch mutation was performed yet.
+    return Outcome::BusyBeforeMutation;
+  }
+  if (detachActualOriginalHostAndS3Com()) return Outcome::Completed;
+  // Without a phase-specific irreversible-mutation receipt, conservative.
+  return Outcome::UnknownOrPartiallyCommitted;
+});
+```
+
+Do not copy the hypothetical helper function names as real production hooks. M must use its true `OriginalHostSession`, `OriginalD3D9S3Device`, original writer witness and existing Host calls rather than inventing new queue, COM device or UID.
+
+Updated fixture marker: `classified_partial_retire=1`; see [S3 real original Host CI](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096026316), [actual M105 API](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096026318), [Registry baseline](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096026327). **Verify terminal results** before treating these links as success. This native source proof does not enable game Reset, fix frozen menu, establish display updates or measure FPS/P99.
