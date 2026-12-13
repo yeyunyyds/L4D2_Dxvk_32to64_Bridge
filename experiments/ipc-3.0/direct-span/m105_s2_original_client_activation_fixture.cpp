@@ -213,6 +213,18 @@ int main() {
           108,0,&rw,sizeof(rw),true,true)==Reply::AppliedRetire &&
           absent(source,101,m::Kind::VertexBuffer),
           "Host S3 retired before original resource ID reused");
+    check(source.beginRetire(identity(),103,tex) &&
+          absent(source,103,m::Kind::Texture2D),
+          "last texture source ID fenced before original Destroy");
+    check(gate.noteOriginalCommand(identity().sourceDeviceIdentity,
+          103,m::Kind::Texture2D,Event::Retire,109,3,true,&tex),
+          "original texture Destroy before S3 Host retirement ACK");
+    const auto tr=genuineWire(109,3,103,m::Kind::Texture2D,
+                              Event::Retire,tex);
+    check(gate.consumeOriginalReply(source,identity().sourceDeviceIdentity,
+          109,0,&tr,sizeof(tr),true,true)==Reply::AppliedRetire &&
+          absent(source,103,m::Kind::Texture2D),
+          "all old Host resources retired before detach");
     check(gate.stopPublication(true),"old source stop before detach");
     check(!gate.completeDisarmAfterDrain(source,true,true,true,false,true,true,true),
           "outstanding Host S3 COM pins block source disarm");
