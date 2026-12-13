@@ -117,6 +117,28 @@ struct OriginalQueueGate {
 // the original (UID, ordinal) pair. The original s_cmdUID and s_cmdCounter
 // are independent; gaps in UID are legal, gaps in a single M100 block's
 // original record ordinals are not. Neither value is synthesized here.
+// M owns actual x86↔x64 original PSCS feature negotiation. M100 v1
+// capability 7 is NOT evidence that the original Host accepts MUP2 metadata.
+// This witness is not a new IPC handshake: it is only the result of a
+// confirmed negotiation, supplied under the original DeviceBridge lock.
+// Unknown/partial V2 support must refuse BEFORE reserving a pool credit.
+struct Mup2Negotiation {
+  uint64_t sessionNonce=0;
+  uint64_t originalHostDeviceId=0;
+  uint32_t streamId=0,deviceEpoch=0,uidCapacity=0;
+  uint32_t metadataVersion=0;
+  bool originalClientAndHostConfirmed=false;
+  bool allows(const ldb_m101_callsite::TrustedIdentity& id,
+              uint32_t requestedUidCapacity)const noexcept {
+    return originalClientAndHostConfirmed &&
+      metadataVersion==Version && originalHostDeviceId!=0 &&
+      sessionNonce==id.sessionNonce && sessionNonce!=0 &&
+      streamId==id.streamId && streamId!=0 &&
+      deviceEpoch==id.deviceEpoch && deviceEpoch!=0 &&
+      uidCapacity==requestedUidCapacity &&
+      prefixBytes(uidCapacity)!=0 && id.negotiatedFullV1;
+  }
+};
 struct OriginalSourceCursor {
   void* context=nullptr;
   bool (*peekNextOrdinal)(void*,uint64_t*) noexcept=nullptr;
@@ -147,7 +169,7 @@ class Batch {
   bool begin(uint8_t* originalPoolRegion,uint32_t physicalCapacity,
              Grant sourceGrant,uint32_t maxUidRecords,
              const TrustedIdentity& id,bool originalLockHeld,
-             OriginalQueueGate queueGate) {
+             OriginalQueueGate queueGate,const Mup2Negotiation& negotiated) {
     if(phase_!=Phase::Empty || !originalLockHeld ||
        !ldb_m101_callsite::trusted(id) || !originalPoolRegion ||
        !maxUidRecords || maxUidRecords>m100::MaxRecords ||
@@ -155,6 +177,7 @@ class Batch {
        sourceGrant.streamId!=id.streamId ||
        sourceGrant.deviceEpoch!=id.deviceEpoch ||
        sourceGrant.capabilities!=m100::SupportedCapabilities ||
+       !negotiated.allows(id,maxUidRecords) ||
        !queueGate.authenticated(sourceGrant.blockSequence,
                                 sourceGrant.leaseId))
       return false;
@@ -311,7 +334,7 @@ class Batch {
     if(phase_!=Phase::Building)return AppendResult::Fatal;
     if(!originalLockHeld || !source.ready() || !sameIdentity(id) ||
        !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId) ||
-       grant_.firstSequence>UINT64_MAX-writer_.recordCount()) {
+       grant_.firstSequence>=UINT64_MAX-writer_.recordCount()) {
       phase_=Phase::Poisoned;return AppendResult::Fatal;
     }
     uint64_t observed=UINT64_MAX;
