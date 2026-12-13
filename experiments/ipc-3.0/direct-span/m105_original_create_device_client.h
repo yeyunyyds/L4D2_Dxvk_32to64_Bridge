@@ -7,6 +7,7 @@
 #error "M105 original CreateDevice offer sender is Client-only"
 #endif
 #include "m105_original_create_device_protocol.h"
+#include "m105_original_reset_drain_protocol.h"
 #include "m105_original_client_resource_callsites.h"
 #include <Windows.h>
 #include <atomic>
@@ -124,11 +125,105 @@ SourceOpen requestOnOriginalQueue(uint32_t exactOriginalX86Device) {
        offer.originalCommandUid,sourceNextUid,sourceNextOrdinal,
        [&](uint32_t actualUid,uint64_t actualOrdinal) {
          return actualUid!=UINT32_MAX && actualOrdinal!=UINT64_MAX &&
-             ldb_m105_client_lifecycle::arm(source,true);
+             ldb_m105_client_lifecycle::arm(
+                 source,true,trusted.hostDeviceId);
        })) {
     ldb_m105_client_lifecycle::poison();
     return SourceOpen::StopUncertain;
   }
   return SourceOpen::Armed;
+}
+// The real Reset/ResetEx handler will call this only after an explicit
+// authenticated original game session was armed. The function is prepared
+// but NOT yet connected to the game Reset callsite; Host currently refuses
+// any drain without independently verified PSCS loan/source-stop proof.
+enum class OriginalResetOpen:uint8_t {
+  LegacyOrUnrelated=0,OldEpochDrained=1,StopDevice=2
+};
+template<class OriginalBridge>
+OriginalResetOpen requestResetDrainOnOriginalQueue(
+    uint32_t exactOriginalX86Device) {
+  auto& source=ldb_m105_client_lifecycle::runtime();
+  if(!exactOriginalX86Device || !source.enabled ||
+     source.identity.sourceDeviceIdentity!=exactOriginalX86Device)
+    return OriginalResetOpen::LegacyOrUnrelated;
+  if(source.faulted)return OriginalResetOpen::StopDevice;
+  ldb_m105::DeviceKey oldHostKey{};
+  if(!ldb_m105_client_lifecycle::installedHostDeviceKey(oldHostKey)) {
+    ldb_m105_client_lifecycle::poison();return OriginalResetOpen::StopDevice;
+  }
+  uint64_t challenge=0;
+  if(!originalSecureNonce(challenge)) {
+    ldb_m105_client_lifecycle::poison();return OriginalResetOpen::StopDevice;
+  }
+  uint32_t reservedUid=UINT32_MAX;
+  uint64_t priorOrdinal=UINT64_MAX;
+  if(!OriginalBridge::m105SealOriginalWriterForReset(
+      uint64_t(exactOriginalX86Device),reservedUid,priorOrdinal,
+      [&](){return source.receipts.quiescent();})) {
+    ldb_m105_client_lifecycle::poison();return OriginalResetOpen::StopDevice;
+  }
+  ldb_m105_reset::OriginalDrainOffer offer{};
+  bool validOfferReady=false;
+  {
+    // Command owns the SAME original Writer mutex; the post-seal
+    // constructor admits exactly this one 0xfffc command UID, then blocks
+    // all later Native/typed publication until successful original ACK.
+    typename OriginalBridge::Command command(
+        static_cast<Commands::D3D9Command>(
+            ldb_m105_reset::OriginalDrainOpcode),
+        exactOriginalX86Device);
+    validOfferReady=OriginalBridge::healthy() &&
+        uint32_t(command.get_uid())==reservedUid &&
+        uint64_t(command.get_counter())==priorOrdinal+1 &&
+        ldb_m105_reset::makeOffer(oldHostKey,exactOriginalX86Device,
+            reservedUid,uint64_t(command.get_counter()),challenge,
+            true,source.receipts.quiescent(),offer);
+    if(validOfferReady)
+      command.send_data(uint32_t(sizeof(offer)),&offer);
+    else
+      command.send_data(uint32_t(0),nullptr);
+  }
+  if(!validOfferReady) {
+    ldb_m105_client_lifecycle::poison();
+    return OriginalResetOpen::StopDevice;
+  }
+  if(OriginalBridge::waitForCommand(
+       Commands::Bridge_Response,GlobalOptions::getAckTimeout(),
+       nullptr,true,reservedUid)!=bridge_util::Result::Success) {
+    ldb_m105_client_lifecycle::poison();
+    return OriginalResetOpen::StopDevice;
+  }
+  const HRESULT status=HRESULT(OriginalBridge::get_data());
+  if(status!=S_OK) {
+    // S_FALSE means Host still lacks a real source-stop/UploadPool drain.
+    // NEVER replay old Reset or reopen this original Writer on refusal.
+    OriginalBridge::pop_front();
+    ldb_m105_client_lifecycle::poison();
+    return OriginalResetOpen::StopDevice;
+  }
+  void* raw=nullptr;
+  const uint32_t bytes=OriginalBridge::get_data(&raw);
+  ldb_m105_reset::OriginalDrainAccept ack{};
+  const bool decoded=raw && bytes==sizeof(ack);
+  if(decoded)std::memcpy(&ack,raw,sizeof(ack));
+  OriginalBridge::pop_front();
+  uint32_t nextEpoch=0;
+  if(!decoded || !ldb_m105_reset::verifyAccept(
+      offer,ack,reservedUid,true,oldHostKey,&nextEpoch) ||
+      nextEpoch!=oldHostKey.deviceEpoch+1 ||
+      !OriginalBridge::m105FinishOriginalResetAfterAck(
+          uint64_t(exactOriginalX86Device),reservedUid,true,
+          [&](){
+            return ldb_m105_client_lifecycle::disarmAfterQuiescence();
+          })) {
+    ldb_m105_client_lifecycle::poison();
+    return OriginalResetOpen::StopDevice;
+  }
+  // All old published V2 commands and Host S3 identity were retired.
+  // The existing game Reset operation may now use the legacy path; new
+  // M105 must negotiate a NEW epoch independently after backend success.
+  return OriginalResetOpen::OldEpochDrained;
+  return OriginalResetOpen::StopDevice;
 }
 } // namespace ldb_m105_create_device
