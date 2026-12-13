@@ -76,6 +76,13 @@ static w::Wire genuineWire(uint32_t uid,uint64_t ordinal,
   check(w::encode(original,&out),"M-own original Host Ledger 64B encode");
   return out;
 }
+// Explicit test-only stand-ins. Production MUST bind the existing
+// ldb_m105_client_lifecycle::poison/disarmAfterQuiescence runtime, not
+// pretend that S2 Gate::phase alone fences the actual M Draw hook.
+static uint32_t fakeStops=0,fakeDisarms=0,fakePoisons=0;
+static bool fakeSourceStop()noexcept{++fakeStops;return true;}
+static bool fakeRuntimeDisarm()noexcept{++fakeDisarms;return true;}
+static void fakeRuntimePoison()noexcept{++fakePoisons;}
 using Gate=g::ClientActivationGate<12>;
 using Receipts=s::Receipts<12>;
 static bool start(Gate& gate,Receipts& source,NativeCursor& cursor,
@@ -94,7 +101,7 @@ static bool absent(const Receipts& table,uint32_t id,
 }
 static void cleanAfter(Gate& gate,Receipts& table,
                       bool all=true) {
-  check(gate.completeDisarmAfterDrain(table,true,all,all,all,all,all,all),
+  check(gate.completeDisarmAfterDrain(table,true,all,all,all,all,all,all,&fakeRuntimeDisarm),
         "all old PSCS loans/replies + S3 refs fully retired");
   check(gate.phase()==Phase::Off,"no silently retained old session");
 }
@@ -162,7 +169,7 @@ int main() {
         "actual original source Command uid100 ordinal0");
     check(absent(source,101,m::Kind::VertexBuffer) &&
           gate.hasUnconfirmedControl(),"unconfirmed Create not fast-visible");
-    check(!gate.stopPublication(true),"cannot disarm while original reply pending");
+    check(!gate.stopPublication(true,&fakeSourceStop),"cannot disarm while original reply pending");
     // Original asynchronous Host may have published its 64B reply, but the
     // x86 Client must only apply after original waitForCommand UID match.
     const auto tok=token(m::Kind::VertexBuffer,7,3);
@@ -225,10 +232,10 @@ int main() {
           109,0,&tr,sizeof(tr),true,true)==Reply::AppliedRetire &&
           absent(source,103,m::Kind::Texture2D),
           "all old Host resources retired before detach");
-    check(gate.stopPublication(true),"old source stop before detach");
-    check(!gate.completeDisarmAfterDrain(source,true,true,true,false,true,true,true),
+    check(gate.stopPublication(true,&fakeSourceStop),"old source stop before detach");
+    check(!gate.completeDisarmAfterDrain(source,true,true,true,false,true,true,true,&fakeRuntimeDisarm),
           "outstanding Host S3 COM pins block source disarm");
-    check(!gate.completeDisarmAfterDrain(source,true,true,true,true,true,true,false),
+    check(!gate.completeDisarmAfterDrain(source,true,true,true,true,true,true,false,&fakeRuntimeDisarm),
           "original Bridge_Response credit outstanding blocks disarm");
     cleanAfter(gate,source);
     NativeCursor next{};next.nextUid=110;next.nextOrdinal=0;
@@ -277,7 +284,7 @@ int main() {
          gate.phase()==Phase::Poisoned &&
          absent(cache,101,m::Kind::VertexBuffer),
          "wrong old UID/ordinal/source/kind/auth always rejects");
-    check(!gate.stopPublication(true),"cannot quiesce poisoned via false success");
+    check(!gate.stopPublication(true,&fakeSourceStop),"cannot quiesce poisoned via false success");
     cleanAfter(gate,cache); // full old Host/Client drain is GIVEN in fixture
   }
   // Timeout with an outstanding original Create requires entire old epoch
@@ -288,10 +295,10 @@ int main() {
     check(gate.noteOriginalCommand(identity().sourceDeviceIdentity,
           201,m::Kind::VertexBuffer,Event::Create,100,0,true),
           "old async Create pending");
-    gate.poisonOnUnconfirmedOriginalReply(true);
+    gate.poisonOnUnconfirmedOriginalReply(true,&fakeRuntimePoison);
     check(gate.phase()==Phase::Poisoned &&
           gate.hasUnconfirmedControl() &&
-          !gate.completeDisarmAfterDrain(cache,true,true,true,true,true,true,false),
+          !gate.completeDisarmAfterDrain(cache,true,true,true,true,true,true,false,&fakeRuntimeDisarm),
           "lost reply credit not proven drained: cannot silently clear");
     cleanAfter(gate,cache);
     check(!gate.hasUnconfirmedControl(),"drained orphan reply clears only on teardown");
@@ -304,9 +311,11 @@ int main() {
     check(!gate.noteOriginalCommand(0x7711,201,m::Kind::VertexBuffer,
          Event::Create,100,0,true) && !gate.hasUnconfirmedControl(),
          "second source device cannot pollute original command body");
-    check(gate.stopPublication(true),"stop original source");
+    check(gate.stopPublication(true,&fakeSourceStop),"stop original source");
     cleanAfter(gate,cache);
   }
+  check(fakeStops>=2 && fakeDisarms>=2 && fakePoisons==1,
+        "S2 Gate must drive ACTUAL runtime callbacks, not shadow status only");
   std::cout<<"M105_S2_ORIGINAL_CLIENT_ACTIVATION_PASS "
     "original_host_reply_uid=required exact_source_cursor=1 "
     "create_pending_not_visible=1 reply_delayed=1 uid_gaps=1 "
