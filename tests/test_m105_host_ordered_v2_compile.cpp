@@ -45,7 +45,7 @@ int main() {
      ldb_m105_host_runtime::OriginalLifetimeResult::LegacyUnarmed ||
      ldb_m105_host_runtime::originalResetMustStop() ||
      ldb_m105_host_runtime::installOriginalLifecycleIngress(
-        &unbound,0,nullptr,nullptr,true))
+        &unbound,0,nullptr,true))
     return 6;
   std::puts("M105_HOST_V2_RUNTIME_DEFAULT_CLOSED_PASS endpoint_missing=1 source_locked=1");
   return 0;
