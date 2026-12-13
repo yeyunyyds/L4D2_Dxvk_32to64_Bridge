@@ -45,6 +45,13 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 
 各 Create/Destroy 原 `Command` 发出时，执行 `noteOriginalCommand`；等待原 `Bridge_Response` 时，用旧 UID 收齐 HRESULT、64B（成功时）后，在同一原锁内调用 `consumeOriginalReply`。集成时应把 M 原 `originalCreateResponse/originalRetireResponse` 调用移入同一个 Gate 控制流程，**不得同时应用两次资源收据**。如不导入这个 Gate，M 现有原路径仍保持其既有行为；本代码不绕过原回复读取与资源锁。
 
+**必须以原 Runtime 为准，而非 S2 Gate 自己的状态**：原 M 的实际单 Draw Hook 查的是 `ldb_m105_client_lifecycle::runtime().enabled/faulted`，不能仅将 S2 Gate 的 phase 改为 `Quiescing/Poisoned` 就认为真正停止了 Typed 发布。现行 S2 API 特别要求：
+
+- `stopPublication(originalLockHeld, fenceActualSource)` 的 `fenceActualSource` 在原锁下停止现存 M Runtime 的 Typed 调用及其同 Device legacy重放；若失败变 `Poisoned`，不可假装成功拆 Host。M 原 `poison()` 可禁止已有 Typed 通路，但 M 仍必须在原 Reset/Exit barrier 阻止旧 Native Draw 插队。
+- `poisonOnUnconfirmedOriginalReply(originalLockHeld, poisonActualRuntime)` 同步调用 M 原 `poison()`；不能只在旁边设置一个新布尔门禁，令现有 `originalIndexedDraw` 仍有机会发布。
+- `completeDisarmAfterDrain(..., disarmActualMClientRuntime)` 要求在已证明全部旧端资源/reply loans排空后，**调用且成功完成 M 自己的 `disarmAfterQuiescence()`**，然后才清掉 S2 会话；绝不能只清 S2 Receipts 而保持 M 原 Runtime enabled。源码测试把这三个回调写为**显式模拟函数**且检查确实发生，生产由 M 接真入口。
+- 真实源码接入时，所有新 `DrawIndexedPrimitive/Set*` 分流首先验证 Gate 与 M Runtime 的**共同有效性**。若没有该总入口门禁，则不应把本模块视为已有生产调用点安全隔离。
+
 本模块和夹具是**可直接链接/包含的 C++17 研究源码**，并没有自动安装任何真实 CreateDevice hook、真实 Host reply channel 或商业游戏里 DXVK 实机图像。Fixture 中宿主 readiness 的布尔值和真实 Reply 认证均是显式模拟输入，M 正式接入时只能由原 FIFO/Device9/Host S3/DXVK 证据生成，不能从配置 `true`。
 
 ## Native 验收与待验证项
