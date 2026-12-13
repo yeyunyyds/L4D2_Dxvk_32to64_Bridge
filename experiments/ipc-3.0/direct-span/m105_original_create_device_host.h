@@ -134,11 +134,18 @@ public:
   // No new queue, no extra peek and no GPU completion assumption.
   bool consumeOriginalHeadWithLoanFence() {
     if(!OriginalBridge::m105OriginalHeadReady())return false;
-    if(!installed())
+    // Unknown/uninstalled V2 heads retain the existing original parser's
+    // fail-closed rejection. No owner means no trusted Ticket/Endpoint.
+    if(!loanFence_)
       return ldb_m105_host_runtime::consumeOriginalHead<OriginalBridge>();
+    // Do not inspect session_->ready(), s3_, or global Endpoint until
+    // this exact old-epoch Ticket has protected their lifetime. The Host
+    // FIFO reader is single-owner; its Reset head cannot detach while an
+    // earlier Ticket is still in use.
     auto ticket=loanFence_->acquireBeforeEndpoint(installedKey_);
     if(!ticket)return false;
     try {
+      if(!installed())return false; // RAII poisons an unexpected half-session
       const bool completed=
           ldb_m105_host_runtime::consumeOriginalHead<OriginalBridge>();
       // consumeOriginalHead returns success ONLY after the actual
