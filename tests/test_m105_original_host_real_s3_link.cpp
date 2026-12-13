@@ -3,11 +3,13 @@
 // Source-bound real registry/Pin/UID oracle; intentionally NOT a game device.
 #include <initguid.h>
 #include <atomic>
+#include <thread>
 #include <cstdio>
 #include <stdexcept>
 namespace Commands {enum D3D9Command:uint16_t{Bridge_Response=0x100};}
 #include "../experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h"
 #include "../experiments/ipc-3.0/direct-span/m105_original_create_device_host.h"
+#include "../experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h"
 namespace M=ldb_m105;
 namespace S=ldb_m102;
 namespace H=ldb_m105_s3;
@@ -43,6 +45,34 @@ int main(){
   // original queue ownership cannot retire a noninstalled Host session.
   ldb_m105_create_device::OriginalHostCreateDeviceOwner<TestOriginalBridge>
       resetOwner{};
+  // The real Owner has NO authenticated original Host session yet.
+  // An arbitrary valid-looking D3D9 pointer, even from the current reader,
+  // must not be labeled the original game's Presenter. Never dereference it.
+  auto* unusedDisplayDevice=reinterpret_cast<IDirect3DDevice9*>(uintptr_t(0x1000));
+  needs(!resetOwner.sampledOriginalPresentDeviceOnReader(nullptr) &&
+        !resetOwner.sampledOriginalPresentDeviceOnReader(unusedDisplayDevice),
+        "uninstalled original Host session cannot attribute Present");
+  // Both wrappers must reject an uninstalled Owner before ANY COM call.
+  // These deliberately invalid pointers must never be dereferenced.
+  const auto unknownDevice=
+     ldb_m105_p0_owner_present::deviceOnOriginalReader<TestOriginalBridge>(
+       unusedDisplayDevice);
+  const auto unknownChain=
+     ldb_m105_p0_owner_present::swapchainOnOriginalReader<TestOriginalBridge>(
+       reinterpret_cast<IDirect3DSwapChain9*>(uintptr_t(0x1000)));
+  needs(!unknownDevice.deviceSupplied && !unknownChain.chainResolved &&
+        !unknownDevice.presentBelongsToAuthenticatedSession &&
+        !unknownChain.presentBelongsToAuthenticatedSession,
+        "uninstalled original Owner must not execute COM getters or attribute any Present");
+  std::atomic<bool> foreignReaderRejected{false};
+  std::thread foreignReader([&]() {
+    foreignReaderRejected.store(
+      resetOwner.sampledOriginalPresentDeviceOnReader(unusedDisplayDevice)==nullptr,
+      std::memory_order_relaxed);
+  });
+  foreignReader.join();
+  needs(foreignReaderRejected.load(std::memory_order_relaxed),
+        "foreign Host callback thread must not receive a borrowed game Device9");
   ldb_m105_reset::OriginalDrainOffer drainOffer{};
   ldb_m105_reset::OriginalDrainAccept drainAck{};
   needs(ldb_m105_reset::makeOffer(key,42,11,0,99,true,true,drainOffer),
@@ -156,6 +186,14 @@ int main(){
           !gate.installed() &&
           !ldb_m105_host_runtime::active().load(std::memory_order_acquire),
           "real system D3D9 COM without official DXVK261 V2 always legacy");
+      const auto sourceUnknown=
+         ldb_m105_p0_owner_present::deviceOnOriginalReader<TestOriginalBridge>(
+           native,wnd);
+      needs(!sourceUnknown.presentBelongsToAuthenticatedSession &&
+            !sourceUnknown.deviceSupplied,
+            "original Host off mode cannot attribute real unrelated D3D9 Device");
+      needs(!gate.sampledOriginalPresentDeviceOnReader(native),
+            "genuine native D3D9 COM without accepted M105 session remains unattributed");
       IDirect3DVertexBuffer9* realVB=nullptr;
       needs(SUCCEEDED(native->CreateVertexBuffer(
           96,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&realVB,nullptr)) && realVB,
@@ -200,6 +238,9 @@ int main(){
               " qinterface=1 canonical_owner=1 pin=1 epoch_drain=1");
   else
     std::puts("M105_ORIGINAL_HOST_REAL_WIN_D3D9_COM_UNAVAILABLE_NOT_POSITIVE");
+  std::puts("S1_M105_P0_ORIGINAL_READER_PRESENT_GATE_SOURCE_PASS"
+            " uninstalled_unknown=1 wrong_thread_unknown=1"
+            " non_dxvk_device_unknown=1 no_com_getter_when_unknown=1 no_game_pixels=1");
   std::puts("M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_PASS"
             " verified_registry=1 original_uid=1 pin_release=1"
             " reset_busy=1 s3_pending_drop_gate=1"
