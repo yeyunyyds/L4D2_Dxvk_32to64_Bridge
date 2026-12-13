@@ -89,3 +89,5 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 - 新 Win x86/x64 + Linux CI 通过 `git show` 导入 #82 的真实 `m105_client_original_ack_barrier.h` Git blob `c0ee27acd3a03303a67521e7457a97c710c8811f`，不替换 #82 源码、不偷改另一工作分支。原 Host Offer/Accept 正是 M 的 `m105_original_create_device_protocol.h`，编译与运行完整 PR #82→#81 调用，不只引用两边测试结果。CI 中 Host 真正收到旧 UID 的认证布尔仍明确**模拟**，不证明真实 game CreateDevice。
 - 新互操作 fixture 覆盖：未确认旧 Reply 禁止 MUP1/Native 重放、单次实 M Runtime arm callback、pre-arm ready 但 callback 失败不能 Draw、HostDevice swap 同合法 Challenge 拒绝、原 Writer NEXT UID 漂移拒绝、S_FALSE 只有完全未发布时才可 legacy、Host 独立 Next 不符拒绝。仍不修改 M 原游戏 Client/Host CreateDevice 入口、v1.3.8/M90/M99/M100。
 
+
+**加固：原 Client arm 回调可能部分成功后失败。** PR #82 已经标记 `ReadyToArm` 时，调用真实 M `ldb_m105_client_lifecycle::arm` 可能开始初始化原 `Receipts` 随即因错误/异常返回 false；这不是安全的“没有 side effects”回退。新的 `completeOriginalAckAndArmOnce(...,armActualMRuntime,poisonActualMRuntime)` **强制**在最后实际 Client arm 返回 false 或抛异常时调用 M 真实 `poison()`，阻断现有单条 `originalIndexedDraw` 进入 Typed，同时组合谓词继续判定不可 MUP1；不可把 #82 的 `ReadyToArm` 单独当成成功。其后只能停源发布并完成原 Host Ledger/S3 Pin/原 Reply loans/原 Pool 排空，进入新 epoch 才可重新 arm。CI 新增了“原 Receipts 已 start 但 M arm 回调失败”的故意部分初始化负例。
