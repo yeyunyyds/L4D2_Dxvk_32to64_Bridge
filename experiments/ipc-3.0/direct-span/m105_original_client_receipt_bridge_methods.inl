@@ -22,8 +22,7 @@
     if(q->pending()&&!q->flush()) {
       reportFault("m105-source-cursor-flush",0,0);return false;
     }
-    if(uint64_t(s_cmdUID)>=UINT32_MAX ||
-       uint64_t(s_cmdCounter)>=UINT64_MAX)
+    if(uint64_t(s_cmdUID)>=UINT32_MAX)
       return false;
     nextOriginalUid=uint32_t(s_cmdUID);
     nextOriginalOrdinal=uint64_t(s_cmdCounter);
