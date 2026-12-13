@@ -149,6 +149,51 @@ void testNewBorrowVersusRetireAtomicFrontier(){
   assert(!fence.acquireBeforeEndpoint(k));
   assert(fence.snapshot().originalCreditsReturned==uint64_t(admitted.load()));
 }
+// Signature-compatible simulator of M's REAL inl method. This stage test
+// verifies the typed bridge adapter and no accepted-but-unreturned loan claim;
+// real cross-process UploadPool is not instantiated by this fixture.
+struct SimulatedOriginalDeviceBridge {
+  enum class Result{Success,Failure};
+  static inline bool headReady=true,creditReturned=false,fail=false;
+  static bool m105OriginalHeadReady() {return headReady;}
+  template<class Consumer>
+  static Result m105ReadOriginalDirect(uint64_t session,uint32_t stream,
+                       uint32_t epoch,Consumer&& callback) {
+    assert(session==k.sessionNonce && stream==k.streamId &&
+           epoch==k.deviceEpoch);
+    if(!callback(77u) || fail)return Result::Failure;
+    creditReturned=true; // stands for original m105FinishOriginal return
+    return Result::Success;
+  }
+};
+void testSourceShapedRealMethodWrapper(){
+  HostLoanFence healthy(k);
+  SimulatedOriginalDeviceBridge::headReady=false;
+  assert(!consumeActualOriginalHostHead<SimulatedOriginalDeviceBridge>(
+      healthy,[](unsigned){return true;}));
+  assert(!healthy.closed() && !healthy.poisoned());
+  SimulatedOriginalDeviceBridge::headReady=true;
+  SimulatedOriginalDeviceBridge::creditReturned=false;
+  assert(consumeActualOriginalHostHead<SimulatedOriginalDeviceBridge>(
+      healthy,[&](unsigned marker) {
+        assert(marker==77 && healthy.snapshot().outstanding==1);
+        assert(!SimulatedOriginalDeviceBridge::creditReturned);
+        return true;
+      }));
+  assert(SimulatedOriginalDeviceBridge::creditReturned);
+  healthy.closeToNewBorrows();
+  assert(healthy.drained());
+  assert(!consumeActualOriginalHostHead<SimulatedOriginalDeviceBridge>(
+      healthy,[](unsigned){return true;}));
+  HostLoanFence rejected(k);
+  SimulatedOriginalDeviceBridge::fail=true;
+  assert(!consumeActualOriginalHostHead<SimulatedOriginalDeviceBridge>(
+      rejected,[](unsigned){return true;}));
+  rejected.closeToNewBorrows();
+  assert(rejected.poisoned() && !rejected.drained());
+  SimulatedOriginalDeviceBridge::fail=false;
+}
+
 void testConcurrentFinalizersOnce(){
   HostLoanFence fence(k);
   fence.closeToNewBorrows();
@@ -172,5 +217,6 @@ int main(){
   testRealRegistryBusyWhileNativeComRelease();
   testNewBorrowVersusRetireAtomicFrontier();
   testConcurrentFinalizersOnce();
-  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 same_host_original_source=1 game_reset=0");
+  testSourceShapedRealMethodWrapper();
+  std::puts("M102_M105_ORIGINAL_HOST_LOAN_RESET_FENCE_PASS old_borrow_busy=1 new_borrow_blocked=1 uncertain_poison=1 exact_one_reset=1 native_com_release_busy=1 atomic_frontier=1 original_method_adapter=1 game_reset=0");
 }
