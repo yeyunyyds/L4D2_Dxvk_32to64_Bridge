@@ -187,8 +187,17 @@ public:
     // old S3/COM epoch retirement. Even if a COM callback is BUSY, the
     // fence stays CLOSED: never reborrow or resume old scalar replay.
     loanFence_->closeToNewBorrows();
-    if(!loanFence_->tryOneFinalDrain([&]() {
-         return detachAfterRealDrain(request.nextEpoch,true,true);
+    // The existing multi-stage S3 strict epoch transition can be
+    // irreversible BEFORE final Host Endpoint detach. An undifferentiated
+    // false may therefore NOT mean harmless Busy. Explicitly classify.
+    using Outcome=ldb_m102_original_loan::HostLoanFence::FinalDrainOutcome;
+    if(!loanFence_->tryOneFinalDrainClassified([&]() -> Outcome {
+         if(!installed() ||
+            !session_->canDetachAfterOriginalQueueDrained(true,true,true))
+           return Outcome::BusyBeforeMutation; // no mutation attempted
+         if(detachAfterRealDrain(request.nextEpoch,true,true))
+           return Outcome::Completed;
+         return Outcome::UnknownOrPartiallyCommitted; // sealed + poison
        }))return false;
     const bool acknowledged=
         ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(

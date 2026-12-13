@@ -74,3 +74,9 @@ Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original
 ## S4 ACK → 后端 Reset 的 Writer 竞态修复（M 增量）
 
 S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset 执行前解封 Writer。M 引入 `BackendResetOnly` 和 `BackendResetPublished`：旧 0xfffc ACK 只允许同原设备、下一个精确 UID 的一次真正 Reset/ResetEx；Typed、Direct、Native 快速发布仍被封闭。强制原 UID 相关的后端 Reset 返回 S_OK、Writer 同锁认证真实 next UID 后才开放传统路径；失败、错设备、重发立即永久封闭。Client 调用点移到真实 LDB `releaseInternalObjects()` / `(false)` 之后，紧贴原 Reset 后端发送，避免入口前旧资源未排空。当前 Host 仍拒绝未证实 Source Stop，不能声称已修复游戏冻屏，性能测量暂停。
+
+## S3 Host 严格退役 finalizer 分类导入（M 增量）
+
+复用 S3 #67 已独立验证的 `HostLoanFence::tryOneFinalDrainClassified`。原布尔 `detachAfterRealDrain=false` 不能区分无副作用 Busy 与 S3 已改变 epoch、Host 尚未 detach 的部分不可逆错误。M 的同一个原 Host Owner 现在在副作用前检查真实 `canDetachAfterOriginalQueueDrained`，该门禁失败才返回 `BusyBeforeMutation`；进入实际 S3+Host 退役后如果失败，则标为 `UnknownOrPartiallyCommitted`，原队列保持关闭并 Poison，不再重试可能被部分执行的 Reset；成功才返回 Completed。复用 S3 Win/Linux COM 并发验证，不自称已在游戏中完成 Reset。
+
+同时按上一轮失败 [CI #49096018958](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49096018958) 更新旧源码断言 `m105AdmitOriginalCommandUnderWriterLock(command)` → `(command,m_handle)`；原实际 Hook 早已使用 `m_handle`，该失败属于验收字符串陈旧，而非编译器错误。
