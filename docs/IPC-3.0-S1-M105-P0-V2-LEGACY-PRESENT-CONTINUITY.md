@@ -45,3 +45,12 @@ Interpret the two data layers without collapsing them:
 4. **Mode0 & Mode1 visually moving:** only then may M investigate further genuine Mode2 or continuous batching behavior; **current P0 freezes mean Mode2 player tests and FPS/P99 comparisons remain paused**.
 
 **Requested handoff to M:** S1 supplies this CI gate and per-frame native receipts; M/S2/S3/S4 should reuse M's existing one ZIP/log capture and samples. No extra S1 player package, no stable changes, no forced Reset, no M106 release, no new source protocol or UID oracle.
+
+
+### Measurement interference and state-cache limitations
+
+- This first-pass native fixture performs a synchronous `GetRenderTargetData` **before every Present** so every individual 128×128 backbuffer can be strictly hashed and compared. That readback can force GPU synchronization and may **conceal asynchronous Present/backpressure problems** that appear in the actual game without readbacks. A native GREEN therefore establishes only *synchronous backend Draw→readback→Present* continuity, not uninstrumented frame pacing.
+- Before every post-V2 legacy Draw it explicitly sets the shaders, declaration, VB/IB, texture and constants. This is a conservative *fully rebound* legacy reference, **not** a proof that the actual game's state cache survives switching from V2 without re-sending state. The original game may send fewer redundant Set* calls. Native full-pixel correctness after a forced rebind is not proof of cache-coherent post-V2 game rendering.
+- A DXVK261 software-Vulkan/Windows runner with a generic Win32 HWND does not reproduce the game Host presenter child window, original Client32↔Host64 scheduling, engine input/audio/render thread priority, DWM/swapchain ownership, or player monitor. Actual displayed image can remain stale even when backbuffer pixels vary and Present reports D3D_OK.
+
+If native phase passes, the next *S1-specific* one-variable native evidence can remove redundant post-V2 rebinds and/or test a sequence without per-frame readback. **Do not request another player run for that experiment**; M's already prepared Mode0 and conditional Mode1 combined pack remains the only user-facing diagnostic.
