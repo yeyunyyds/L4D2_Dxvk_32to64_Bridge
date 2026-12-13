@@ -1,0 +1,24 @@
+name: S1 M105 P0 original Present chronology (source only)
+on:
+  push:
+    branches:
+      - research/ipc3-s1-m105-p0-present-chronology
+  pull_request:
+    paths:
+      - scripts/s1_m105_p0_present_chronology.py
+      - tests/test_s1_m105_p0_present_chronology.py
+      - .github/workflows/s1-m105-p0-present-chronology.yml
+  workflow_dispatch:
+jobs:
+  chronology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Synthetic-only original Client/Host chronology negative controls
+        run: python -m unittest discover -s tests -p 'test_s1_m105_p0_present_chronology.py' -v
