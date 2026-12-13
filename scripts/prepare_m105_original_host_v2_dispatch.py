@@ -54,9 +54,11 @@ def main():
              probe.decode("utf-8")+"\n// The original x64 DeviceBridge reader remains the only legal queue owner.")
  CLIENT.write_text(client,encoding="utf-8",newline="\n")
  # Add the original-queue gate before original Native/generic dispatch.
- host=once(oldHost.decode("utf-8"),'#include "ipc_full/c53_host_resource_snapshot.h"',
-    '#include "ipc_full/c53_host_resource_snapshot.h"\n'
-    '#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n'
+ host=once(oldHost.decode("utf-8"),'#include <windows.h>',
+    '#include <windows.h>\n'
+    '// Independent M105 Host dispatch. Not inside the optional C46/C50/C53\n'
+    '// macros, which are disabled by default in actual Native+C53 Bridge.\n'
+    '#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n'
     '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n#endif')
  host=once(host,
     "  while (!done && DeviceBridge::waitForCommand() == Result::Success) {\n#if !defined(_DEBUG) && !defined(DEBUGOPT)",
