@@ -91,8 +91,8 @@ int main() {
     if(!d3d||!hwnd){
       if(d3d)d3d->Release();
       if(hwnd)DestroyWindow(hwnd);
-      std::puts("M102_M105_REAL_LIFECYCLE_D3D9_DEVICE_UNAVAILABLE_NOT_A_POSITIVE_TEST");
-      return 0;
+      std::puts("M102_M105_REAL_LIFECYCLE_D3D9_DEVICE_UNAVAILABLE_FAIL_CLOSED");
+      return 3;
     }
     D3DPRESENT_PARAMETERS pp{};
     pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
