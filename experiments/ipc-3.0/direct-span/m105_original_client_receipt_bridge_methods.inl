@@ -3,6 +3,7 @@
 // DeviceBridge writer mutex. Called only AFTER original response loan is
 // copied and released; NEVER wait for the Host while holding this mutex.
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+#define LDB_M105_RESET_WRITER_GATE_STAGED 1
   // The real original x86 DeviceBridge allocator, not a derived UID
   // estimate. M must take this snapshot at a QUIESCENT original control
   // barrier, keep publication fenced, and authenticate the exact values
