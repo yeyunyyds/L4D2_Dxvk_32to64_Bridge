@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-// S1 P0: original M105 FIFO-reader-owned Host Present provenance sample.
-// DEFAULT UNATTACHED. The original Host must invoke only at a sparse,
-// already-sampled real Device9/SwapChain9::Present callback. No extra Present,
-// GPU readback, Flush, Query, wait, IPC, worker, or global raw active pointer.
+// S1 P0 original M105 Host Presenter provenance, DEFAULT UNATTACHED.
+// Original FIFO reader authenticates the S3-owned COM Device9 and DeviceKey;
+// the existing synchronous l4d2_api_wait::backend callback performs ALL
+// additional D3D9 COM getters on the SAME backend execution site as Present.
+// No extra Present, backend dispatch, GPU readback, Flush, Query, wait,
+// worker, IPC or raw active() Endpoint lookup.
 #pragma once
 #if !defined(_WIN64)
 #error "M105 original Host Presenter provenance is x64 only"
@@ -11,10 +13,8 @@
 #include "m105_p0_present_surface_probe.h"
 
 namespace ldb_m105_p0_owner_present {
-// Lifetime: one Host64 process. The HWND comparison token must remain
-// stable through genuine old-epoch Reset/re-CreatedDevice (unlike SessionTag).
-// The random salt itself is never logged, sent over wire or used for auth.
-// A failed entropy source returns zero: metadata correlation stays UNKNOWN.
+// Stable only for one running Host64 process. No raw HWND or COM pointer
+// printed; tags are comparison-only (not cryptographic identification).
 inline uint64_t processComparisonSalt() noexcept {
   static const uint64_t salt=[]() noexcept -> uint64_t {
     uint64_t random=0;
@@ -22,6 +22,24 @@ inline uint64_t processComparisonSalt() noexcept {
            random:uint64_t(0);
   }();
   return salt;
+}
+struct BorrowedOriginalPresentClaim {
+  IDirect3DDevice9* expected=nullptr; // S3 COM owner retains this pointer
+  ldb_m105::DeviceKey key{};
+  explicit operator bool() const noexcept {
+    return expected && key.sessionNonce && key.hostDeviceId &&
+           key.streamId && key.deviceEpoch;
+  }
+};
+template<class OriginalBridge>
+BorrowedOriginalPresentClaim captureOnOriginalReader() noexcept {
+  BorrowedOriginalPresentClaim claim{};
+  auto& owner=ldb_m105_create_device::originalGameOwner<OriginalBridge>();
+  // This touches the non-atomic Owner/S3 ONLY on its actual original FIFO
+  // reader and only while the existing queue head remains owned. Backend
+  // callback is synchronous; the FIFO cannot issue Reset/detach during it.
+  owner.sampledOriginalPresenterClaimOnReader(claim.expected,claim.key);
+  return claim;
 }
 inline void annotateSession(
     ldb_m105_p0_surface::Snapshot& result,
@@ -32,47 +50,39 @@ inline void annotateSession(
   result.streamId=key.streamId;
   result.deviceEpoch=key.deviceEpoch;
 }
-
-template<class OriginalBridge>
-ldb_m105_p0_surface::Snapshot deviceOnOriginalReader(
+// CALL ONLY inside the *existing* Host backend Present lambda, before that
+// same lambda invokes exactly ONE original actual Device9::Present.
+inline ldb_m105_p0_surface::Snapshot deviceOnBackend(
+    const BorrowedOriginalPresentClaim& claim,
     IDirect3DDevice9* actualDevice,HWND destination=nullptr) noexcept {
   using ldb_m105_p0_surface::Snapshot;
-  if(!actualDevice)return Snapshot{};
-  auto& owner=ldb_m105_create_device::originalGameOwner<OriginalBridge>();
-  // Real S3 Owner will be accessed only after the same old FIFO reader check.
-  if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};
-  ldb_m105::DeviceKey verifiedKey{};
-  if(!owner.sampledOriginalPresentKeyOnReader(actualDevice,verifiedKey))
-    return Snapshot{}; // unknown: NEVER a negative displayed-frame finding
+  if(!claim || !actualDevice || claim.expected!=actualDevice)
+    return Snapshot{}; // no COM getter on unknown/wrong original device
   Snapshot result=ldb_m105_p0_surface::inspect(
-      actualDevice,nullptr,destination,actualDevice,processComparisonSalt());
-  annotateSession(result,verifiedKey);
+      actualDevice,nullptr,destination,claim.expected,
+      processComparisonSalt());
+  annotateSession(result,claim.key);
   return result;
 }
-
-template<class OriginalBridge>
-ldb_m105_p0_surface::Snapshot swapchainOnOriginalReader(
+// Same backend thread as real SwapChain9::Present, and only when the
+// source Reader supplied an S3/DeviceKey-protected expected Host Device9.
+// GetDevice/Release is balanced even for an unexpected receiver.
+inline ldb_m105_p0_surface::Snapshot swapchainOnBackend(
+    const BorrowedOriginalPresentClaim& claim,
     IDirect3DSwapChain9* actualChain,HWND destination=nullptr) noexcept {
   using ldb_m105_p0_surface::Snapshot;
-  if(!actualChain)return Snapshot{};
-  auto& owner=ldb_m105_create_device::originalGameOwner<OriginalBridge>();
-  // The exact original reader must be proven BEFORE any extra COM getter.
-  // A foreign worker must not race the original Host Reset/detach lifecycle.
-  if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};
+  if(!claim || !actualChain)return Snapshot{};
   IDirect3DDevice9* device=nullptr;
   const HRESULT hr=actualChain->GetDevice(&device);
-  if(FAILED(hr) || !device) {
+  if(FAILED(hr) || !device || device!=claim.expected) {
     if(device)device->Release();
     return Snapshot{};
   }
-  ldb_m105::DeviceKey verifiedKey{};
-  Snapshot result{};
-  if(owner.sampledOriginalPresentKeyOnReader(device,verifiedKey)) {
-    result=ldb_m105_p0_surface::inspect(
-        device,actualChain,destination,device,processComparisonSalt());
-    annotateSession(result,verifiedKey);
-  }
-  device->Release(); // GetDevice's original COM reference always returned
+  Snapshot result=ldb_m105_p0_surface::inspect(
+      device,actualChain,destination,claim.expected,
+      processComparisonSalt());
+  annotateSession(result,claim.key);
+  device->Release();
   return result;
 }
 } // namespace ldb_m105_p0_owner_present
