@@ -219,7 +219,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 old vs checked S3 adapter only, original DXVK261 V2 24 genuine AB and raster/UID failed' }
           python ldb/scripts/s1_m103_review_s3_public_v2_ab.py --input s1-m103-s3-v2-ab-real.log --output s1-m103-s3-v2-ab-real.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 incomplete or malformed 24 S3 actual paired evidence' }
-          & ./m105_m102_m103_real.exe $dll.FullName | Tee-Object -FilePath m105-m102-m103-native-raster.log
+          & ./m105_m102_m103_real.exe $dll.FullName m105-original-x86-source.bin | Tee-Object -FilePath m105-m102-m103-native-raster.log
           if ($LASTEXITCODE -ne 0) { throw 'M105 M101 x86 source -> original S3 registry -> real DXVK261 complete raster failed' }
           & ./s1_v4_exports.exe $dll.FullName
           if ($LASTEXITCODE -ne 0) { throw 'S1 v3/v4 ABI separation failed' }
