@@ -16,7 +16,7 @@ ORIGINAL=ROOT/"work/ipc-full-build.json"
 TYPED=ROOT/"work/m105-source-typed-bridge-overlay.json"
 OUT=ROOT/"work/m105-host-original-head-v2-overlay.json"
 NEW={
- "m105_host_ordered_v2_runtime.h":"15403af1a38f05f70da90ba6d8c32a0504db1d19",
+ "m105_host_ordered_v2_runtime.h":"19ba8b41e07fefbd48d3c5abe8dc45b04dc96a32",
  "m105_original_host_head_probe.inl":"269223d1666c2807b034d91dddb617972706a048",
 }
 COPY=(
