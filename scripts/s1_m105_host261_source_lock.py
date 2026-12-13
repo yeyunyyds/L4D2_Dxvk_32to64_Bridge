@@ -20,7 +20,7 @@ EXPECTED_BLOBS={
  "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
  "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
  "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
- "m105_original_s3_device_binding.h":"e1256e5b989823d93ca780b53686f8fc03d8c22f",
+ "m105_original_s3_device_binding.h":"e3b74b381f645b806a7f0229e428d53186bab323",
  "m105_host_dxvk_v2_adapter.h":"3035410ffc7bc9eb1a3af585f354fe21c44cbc37",
  "m105_dxvk_uid_v2.h":"8850152d9d58937ee188d0da14c9ab0c0a8483bf",
 }
