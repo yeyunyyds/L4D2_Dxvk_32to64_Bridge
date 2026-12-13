@@ -99,16 +99,19 @@ int wmain(int argc,wchar_t** argv) {
     auto invalid=calls;
     invalid[2].originalResourceId=0; // legitimate scalar unbind fallback
     uint32_t rejectedUid=UINT32_MAX;
+    bool legacySafe=false;
     m105Check(M105Device::m105SubmitOriginalTyped(
          Session,Stream,Epoch,invalid.data(),uint32_t(invalid.size()),
-         trust,authority,rejectedUid)==bridge_util::Result::Failure &&
-         rejectedUid==0,"unsupported typed call must not allocate an original UID");
+         trust,authority,rejectedUid,&legacySafe)==bridge_util::Result::Failure &&
+         rejectedUid==0 && legacySafe,
+         "ONLY original mutex preflight rejection may retry legacy before publish");
     uint32_t first=UINT32_MAX;
+    bool safeAfterPublish=true;
     m105Check(M105Device::m105SubmitOriginalTyped(
          Session,Stream,Epoch,calls.data(),uint32_t(calls.size()),
-         trust,authority,first)==bridge_util::Result::Success &&
-         first==(firstOriginalBlock?0u:1u),
-         "actual original DeviceBridge typed mapping and source UID");
+         trust,authority,first,&safeAfterPublish)==bridge_util::Result::Success &&
+         first==(firstOriginalBlock?0u:1u) && !safeAfterPublish,
+         "original typed success must not advertise legacy replay");
     uint32_t trailingUid=UINT32_MAX;
     m105Check(M105Device::submitNativeScalar(
          Commands::IDirect3DDevice9Ex_SetSamplerState,42u,
