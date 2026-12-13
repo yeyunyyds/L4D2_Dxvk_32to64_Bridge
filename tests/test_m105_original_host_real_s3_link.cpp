@@ -39,6 +39,18 @@ int main(){
  try{
   const M::DeviceKey key{0x91359,1,2,0x1999};
   ldb_m105_host_session::OriginalHostSession<TestOriginalBridge> session{};
+  // Even a byte-perfect original Reset request, source-stop claims and
+  // original queue ownership cannot retire a noninstalled Host session.
+  ldb_m105_create_device::OriginalHostCreateDeviceOwner<TestOriginalBridge>
+      resetOwner{};
+  ldb_m105_reset::OriginalDrainOffer drainOffer{};
+  ldb_m105_reset::OriginalDrainAccept drainAck{};
+  needs(ldb_m105_reset::makeOffer(key,42,11,0,99,true,true,drainOffer),
+        "source-only original Reset offer preflight");
+  needs(!resetOwner.receiveOriginalResetDrain(drainOffer,11,42,
+             true,true,true,drainAck) &&
+        !drainAck.oldSessionNonce,
+        "uninstalled Host S3 ledger cannot acknowledge original Reset");
   H::OriginalD3D9S3Device unattached(key,nullptr);
   needs(!unattached.isFor(key,nullptr),"no fabricated original Host COM");
   needs(!unattached.actualVerifiedApi().context,"null D3D9 cannot issue S3 ResourceApi");
