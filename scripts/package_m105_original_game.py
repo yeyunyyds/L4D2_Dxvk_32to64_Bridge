@@ -71,6 +71,8 @@ def build(client, host, host32, dxvk, config, output, source_commit, workflow_ru
         "default_opt_in_enabled": False,
         "original_draw_mode_default": 0,
         "previous_continuous_draw_gameplay_frozen": True,
+        "mode0_handshake_menu_reset_blocked_in_real_game": True,
+        "screen_updates_unverified_in_mode0": True,
         "gameplay_validated": False,
         "real_game_create_device_accepted": None,
         "real_game_first_frame": None,
@@ -89,10 +91,13 @@ def build(client, host, host32, dxvk, config, output, source_commit, workflow_ru
         "The included bin/.l4d2bridge/bridge.conf keeps client.m105OriginalGameSession = False.\n"
         "WARNING: previous opt-in continuous M105 Draw tests showed a frozen screen, despite successful CreateDevice and first V2 block.\n"
         "For freeze isolation, client.m105OriginalDrawMode defaults to 0 even when M105OriginalGameSession is True.\n"
-        "DrawMode 0 = authenticated original M105 handshake/S3, then ordinary legacy Draw (safe isolation baseline).\n"
+        "DrawMode 0 = authenticated original M105 handshake/S3, then ordinary legacy Draw.\n"
+        "KNOWN REAL-GAME FAILURE: Mode0 menu Reset is denied with D3DERR_DEVICELOST; a frozen menu screen was reproduced.\n"
+        "Even mode0 is NOT currently safe or proven playable; do not rerun until Reset lifecycle is implemented.\n"
         "DrawMode 1 = at most one attempted typed Draw then NEW, separately ordered legacy Draw calls.\n"
         "DrawMode 2 = continuous typed Draw; known frozen-screen regression, NOT for ordinary play.\n"
-        "Both Client/Host report sampled original Present ENTER/RETURN at counts 1, 120, 600.\n"
+        "Present calls may return S_OK while the displayed picture remains frozen.\n"
+        "Do not treat Host Present count, first MUP1 accepted, or process uptime as proof of live image updates.\n"
         "To explicitly opt into a disposable LOCAL TEST only, replace that config with the separate\n"
         "M105-EXPLICIT-OPTIN.bridge.conf after making a backup; restart game and Host completely.\n"
         "Check for M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED and M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED.\n"
