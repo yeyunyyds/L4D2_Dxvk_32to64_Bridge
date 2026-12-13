@@ -21,6 +21,8 @@ WITNESS="m105_original_control_uid_witness.h"
 WITNESS_BLOB="343b0b17d6c31234e166342deb23245ce1fbf041"
 SENDER="m105_original_host_reply_sender.h"
 SENDER_BLOB="84dba4881cc934ca49769afd75307e2604199253"
+SESSION="m105_original_host_session_bundle.h"
+SESSION_BLOB="59e04308a235ffcfd55dd1bb2f5a796273095c28"
 GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
 def sha(v):return hashlib.sha256(v).hexdigest()
 def gitblob(v):
@@ -51,11 +53,18 @@ def main():
  witness_target=DEST/WITNESS
  if witness_target.exists():raise RuntimeError("M105 Host witness duplicate")
  witness_target.write_bytes(witness)
+ bundle=(SRC/SESSION).read_bytes().replace(b"\r\n",b"\n")
+ if gitblob(bundle)!=SESSION_BLOB:
+  raise RuntimeError("M105 Host original authenticated session bundle drift")
+ bundle_target=DEST/SESSION
+ if bundle_target.exists():raise RuntimeError("M105 Host bundle duplicate")
+ bundle_target.write_bytes(bundle)
  s=old.decode("utf-8")
  s=once(s,'#include "ipc_full/m105_host_ordered_v2_runtime.h"',
     '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n'
     '#include "ipc_full/m105_original_host_resource_callsites.h"\n'
-    '#include "ipc_full/m105_original_host_reply_sender.h"')
+    '#include "ipc_full/m105_original_host_reply_sender.h"\\n'
+    '#include "ipc_full/m105_original_host_session_bundle.h"')
  for name,kind in (
      ("pTexture","Texture2D"),
      ("pVertexBuffer","VertexBuffer"),
@@ -169,7 +178,8 @@ def main():
     "source_sha":{key:{"before":sha(old),"after":sha(HOST.read_bytes())},
        target.relative_to(ROOT).as_posix():{"before":None,"after":sha(header)},
        sender_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(sender)},
-       witness_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(witness)}},
+       witness_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(witness)},
+       bundle_target.relative_to(ROOT).as_posix():{"before":None,"after":sha(bundle)}},
     "source_git_blob":BLOB,
  },indent=2,sort_keys=True)+"\n",encoding="utf-8")
  print("M105_ACTUAL_HOST_CREATE_RETIRE_RESET_SOURCE_HOOKS_STAGED_PASS"
