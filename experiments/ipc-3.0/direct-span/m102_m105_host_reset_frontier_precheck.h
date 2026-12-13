@@ -67,8 +67,8 @@ inline Result checkStopAndHead(const Stop& s,const Head& h) noexcept {
     return Result::ForeignSession;
   if(!h.actualOwnedHead || h.writerSide || h.externalBorrow ||
      h.opcode!=0xfffcu || !h.finalRecord ||
-     !s.offerUid || s.offerUid==UINT32_MAX ||
-     !h.originalUid || h.originalUid!=s.offerUid ||
+     s.offerUid==UINT32_MAX ||
+     h.originalUid!=s.offerUid ||
      h.originalOrdinal!=s.offerOrdinal ||
      h.readerBlockSequence==UINT64_MAX)
     return Result::WrongHead;
