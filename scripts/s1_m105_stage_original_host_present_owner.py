@@ -27,10 +27,10 @@ HEADERS = ("m105_p0_present_surface_probe.h",
 PRESENT = (
     ("pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags)",
      "SWAPCHAIN",
-     "ldb_m105_p0_owner_present::swapchainOnOriginalReader<DeviceBridge>(pSwapChain,hwnd)"),
+     "ldb_m105_p0_owner_present::swapchainOnBackend(m105PresentClaim,pSwapChain,hwnd)"),
     ("pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion)",
      "DEVICE",
-     "ldb_m105_p0_owner_present::deviceOnOriginalReader<DeviceBridge>(pD3DDevice,hwnd)")
+     "ldb_m105_p0_owner_present::deviceOnBackend(m105PresentClaim,pD3DDevice,hwnd)")
 )
 
 def digest(data):
@@ -45,15 +45,35 @@ def patch(host):
                         '#pragma message("S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED")\n'
                         "#endif", 1)
     for original, path, sample in PRESENT:
+        # Keep EXACTLY ONE original l4d2_api_wait::backend call and ONE
+        # unchanged real Device9/SwapChain9::Present call. Only the closure
+        # body gains a sparse, read-only metadata inspection BEFORE Present,
+        # on the existing actual backend execution thread. All original
+        # S3/Session/DeviceKey state is inspected on the FIFO reader BEFORE
+        # the synchronous backend() call, never from that backend thread.
         line = ("        const auto hresult = l4d2_api_wait::backend("
                 "[&]() { return " + original + "; });")
         if host.count(line) != 1:
             raise ValueError("S1 exact original Host " + path
                              + " backend Present source changed")
-        extra = (
+        reader=(
+            GUARD + "\n"
+            "        const auto m105PresentClaim=m105PresentSample?\n"
+            "            ldb_m105_p0_owner_present::captureOnOriginalReader<DeviceBridge>():\n"
+            "            ldb_m105_p0_owner_present::BorrowedOriginalPresentClaim{};\n"
+            "        ldb_m105_p0_surface::Snapshot m105P0OwnerPresent{};\n"
+            "#endif\n")
+        backend=(
+            "        const auto hresult = l4d2_api_wait::backend([&]() {\n"
+            +GUARD+"\n"
+            "          if(m105PresentSample)\n"
+            "            m105P0OwnerPresent="+sample+";\n"
+            "#endif\n"
+            "          return "+original+";\n"
+            "        });")
+        trace=(
             GUARD + "\n"
             "        if(m105PresentSample) {\n"
-            "          const auto m105P0OwnerPresent=" + sample + ";\n"
             "          Logger::info(\"S1_M105_GAME_HOST_PRESENT_OWNER path=" + path
             + " count=\"+std::to_string(m105PresentNum)"
             + "+\" authenticated=\"+std::to_string(uint32_t("
@@ -71,11 +91,10 @@ def patch(host):
             "+\" epoch=\"+std::to_string(m105P0OwnerPresent.deviceEpoch)"
             "+\" swapchain_tag=\"+std::to_string(m105P0OwnerPresent.swapchainTag)"
             "+\" window_tag=\"+std::to_string(m105P0OwnerPresent.windowTag)"
-            "+\" phase=PRE_BACKEND\");\n"
+            "+\" phase=BEFORE_PRESENT_ON_BACKEND\");\n"
             "        }\n"
-            "#endif\n"
-        )
-        host=host.replace(line,extra+line,1)
+            "#endif")
+        host=host.replace(line,reader+backend+"\n"+trace,1)
     if host.count("S1_M105_GAME_HOST_PRESENT_OWNER path=")!=2:
         raise ValueError("S1 original Host sampled paths not exact")
     return host
@@ -194,6 +213,8 @@ def main():
        "requires_m105_original_queue_hook":True,
        "requires_explicit_compile_flag":FLAG,
        "backend_present_changed":False,
+       "same_backend_dispatch_count":True,
+       "d3d9_getters_only_inside_existing_backend":True,
        "new_ipc_or_gpu_readback":False,
        "real_game_pixels_proven":False,
        "actual_game_probe_compiled_or_executed":False,
