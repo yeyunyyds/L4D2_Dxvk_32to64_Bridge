@@ -145,7 +145,7 @@ int main(){
          w.flushCount==1,"original pending state drained before snapshot");
       offered(g,w);
       auto ack=goodHostReply(g);
-      ck(g.verifyOriginalResetReply(ack,g.resetOfferUid(),0,true),
+      ck(g.verifyOriginalResetReply(w.bind(),ack,g.resetOfferUid(),0,true),
          "actual original old ACK S_OK exact challenge validated");
       ck(g.disarmAfterVerifiedDrain(w.bind(),source,[&](){
            source.reset();return true;}),
@@ -166,7 +166,7 @@ int main(){
         ck(g.noteActualBackendResetPublishedLocked(resetUid,resetOrdinal,
               w.nextUid,true),"Backend Reset original UID published once");
       }
-      ck(!g.completeBackendReset(resetUid+1,true,true),
+      ck(!g.completeBackendReset(w.bind(),resetUid+1,true,true),
          "wrong backend Reset UID cannot confirm next epoch");
       ck(g.phase()==Phase::Poisoned,"bad old backend Reset reply terminal");
     }
@@ -176,9 +176,9 @@ int main(){
       OriginalWriter w;OriginalWriterFence g;auto source=sourceReady();
       start(g,w,source);offered(g,w);
       auto ack=goodHostReply(g);
-      ck(g.verifyOriginalResetReply(ack,g.resetOfferUid(),0,true),
+      ck(g.verifyOriginalResetReply(w.bind(),ack,g.resetOfferUid(),0,true),
          "genuine old UID S_OK+72B accepted");
-      ck(!g.verifyOriginalResetReply(ack,g.resetOfferUid(),0,true),
+      ck(!g.verifyOriginalResetReply(w.bind(),ack,g.resetOfferUid(),0,true),
          "duplicate Host Reset ACK cannot reenter");
       ck(g.disarmAfterVerifiedDrain(w.bind(),source,[&](){
             source.reset();return true;}),
@@ -192,15 +192,15 @@ int main(){
         ck(g.noteActualBackendResetPublishedLocked(resetUid,
               originalOrdinal,w.nextUid,true),"old backend Reset committed");
       }
-      ck(g.completeBackendReset(resetUid,true,true),
+      ck(g.completeBackendReset(w.bind(),resetUid,true,true),
          "original backend D3D9 S_OK reply consumed once");
       ck(g.phase()==Phase::LegacySafe &&
          attempt(g,w,CommandKind::Ordinary) &&
          attempt(g,w,CommandKind::State),
          "only after Host detached and backend Reset S_OK may old legacy resume");
-      ck(!g.resetAfterAllOldLifetimeGone(true,false),
+      ck(!g.resetAfterAllOldLifetimeGone(w.bind(),true,false),
          "never re-enable old MUP1 without proven source gone");
-      ck(g.resetAfterAllOldLifetimeGone(true,true) &&
+      ck(g.resetAfterAllOldLifetimeGone(w.bind(),true,true) &&
          g.phase()==Phase::Unarmed,"new epoch requires new explicit handshake");
     }
     // 4. Wrong challenge / copied epoch / wrong old UID / non-S_OK /
@@ -216,7 +216,7 @@ int main(){
       if(test==3)hr=1; // S_FALSE: Host Busy/denied
       if(test==4)consumed=false;
       if(test==5)++ack.originalCommandOrdinal;
-      ck(!g.verifyOriginalResetReply(ack,uid,hr,consumed) &&
+      ck(!g.verifyOriginalResetReply(w.bind(),ack,uid,hr,consumed) &&
          g.phase()==Phase::Poisoned &&
          !attempt(g,w,CommandKind::Ordinary),
          "stale/partial/denied/reset replay terminally blocked");
@@ -224,7 +224,7 @@ int main(){
     {
       OriginalWriter w;OriginalWriterFence g;auto source=sourceReady();
       start(g,w,source);offered(g,w);
-      g.oldReplyTimeoutOrDisconnect();
+      g.oldReplyTimeoutOrDisconnect(w.bind());
       ck(g.phase()==Phase::Poisoned &&
          !attempt(g,w,CommandKind::ResetDrainControl),
          "timeout cannot silently publish old epoch or retry Reset");
