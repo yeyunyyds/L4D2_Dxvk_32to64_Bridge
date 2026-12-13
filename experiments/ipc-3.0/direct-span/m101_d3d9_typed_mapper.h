@@ -69,23 +69,27 @@ inline bool resolveToken(const ResourceAuthority& auth,
   out={};
   if(!resourceId || !auth.resolveExisting ||
      !auth.resolveExisting(auth.context,id,resourceId,kind,&out))return false;
-  return out.slot && out.generation && out.generation!=UINT32_MAX &&
+  return out.slot && out.slot!=UINT32_MAX &&
+         out.generation && out.generation!=UINT32_MAX &&
          out.deviceEpoch==id.deviceEpoch &&
          out.kind==uint16_t(kind) && out.reserved==0;
 }
-template<class T>
+template<bool Materialize,class T>
 inline void store(Prepared& out,Opcode op,const T& value) {
   static_assert(sizeof(T)<=MaxFloatPayload,"max one-record staging");
   out.opcode=op;out.bytes=uint32_t(sizeof(T));
-  std::memcpy(out.body.data(),&value,sizeof(T));
+  if constexpr(Materialize)
+    std::memcpy(out.body.data(),&value,sizeof(T));
 }
 // This single-call adapter should be invoked under the original source Writer
 // mutex after preflight of the WHOLE contiguous eligible batch. Any
 // unsupported call is flushed on the ORIGINAL ordered legacy channel BEFORE
 // reserving a fast lease and UID. After publication, NEVER scalar-replay.
+template<bool Materialize=true>
 inline Result prepare(const Call& call,const TrustedIdentity& id,
                       const ResourceAuthority& auth,Prepared& out) {
-  out={};
+  if constexpr(Materialize)out={};
+  else out.bytes=0; // source/float payload is NEVER copied in preflight
   if(!trusted(id))return Result::InvalidTrustState;
   ResourceToken token{};
   switch(call.kind){
@@ -96,12 +100,12 @@ inline Result prepare(const Call& call,const TrustedIdentity& id,
         return Result::LegacyBeforePublish;
       const ldb_m100::BindVB rec{token,call.streamOrStage,
                                 call.offsetBytes,call.strideBytes};
-      store(out,Opcode::BindVB,rec);return Result::FastEligible;
+      store<Materialize>(out,Opcode::BindVB,rec);return Result::FastEligible;
     }
     case CallKind::SetIndices:{
       if(!resolveToken(auth,id,call.originalResourceId,Kind::IndexBuffer,token))
         return Result::LegacyBeforePublish;
-      store(out,Opcode::BindIB,ldb_m100::BindIB{token});
+      store<Materialize>(out,Opcode::BindIB,ldb_m100::BindIB{token});
       return Result::FastEligible;
     }
     case CallKind::SetTexture:{
@@ -110,7 +114,7 @@ inline Result prepare(const Call& call,const TrustedIdentity& id,
       if(call.streamOrStage>=16 ||
          !resolveToken(auth,id,call.originalResourceId,Kind::Texture2D,token))
         return Result::LegacyBeforePublish;
-      store(out,Opcode::BindTexture,
+      store<Materialize>(out,Opcode::BindTexture,
             ldb_m100::BindTexture{token,call.streamOrStage});
       return Result::FastEligible;
     }
@@ -125,9 +129,11 @@ inline Result prepare(const Call& call,const TrustedIdentity& id,
       out.opcode=call.kind==CallKind::SetVSFloat?
           Opcode::SetVSFloat:Opcode::SetPSFloat;
       out.bytes=uint32_t(sizeof(range))+call.registerCount*16u;
-      std::memcpy(out.body.data(),&range,sizeof(range));
-      std::memcpy(out.body.data()+sizeof(range),call.vectors,
-                  call.registerCount*16u);
+      if constexpr(Materialize){
+        std::memcpy(out.body.data(),&range,sizeof(range));
+        std::memcpy(out.body.data()+sizeof(range),call.vectors,
+                    call.registerCount*16u);
+      }
       return Result::FastEligible;
     }
     case CallKind::DrawIndexed:{
@@ -135,7 +141,7 @@ inline Result prepare(const Call& call,const TrustedIdentity& id,
       if(draw.primitiveType!=4 || !draw.numVertices ||
          !draw.primitiveCount)
         return Result::LegacyBeforePublish;
-      store(out,Opcode::DrawIndexed,draw);return Result::FastEligible;
+      store<Materialize>(out,Opcode::DrawIndexed,draw);return Result::FastEligible;
     }
     default:return Result::LegacyBeforePublish; // reply/barrier/unknown
   }
@@ -157,7 +163,7 @@ inline Result preflightBatch(const Call* calls,uint32_t count,
     return Result::LegacyBeforePublish;
   Prepared one{};
   for(uint32_t i=0;i<count;++i) {
-    const Result r=prepare(calls[i],identity,authority,one);
+    const Result r=prepare<false>(calls[i],identity,authority,one);
     if(r!=Result::FastEligible)return r;
   }
   return Result::FastEligible;
@@ -176,7 +182,7 @@ inline bool appendBatchAuthorized(ldb_m101::Writer& writer,
   for(uint32_t i=0;i<count;++i) {
     if(originalUids[i]==UINT32_MAX ||
        (i && originalUids[i]<=originalUids[i-1]) ||
-       prepare(calls[i],identity,authority,one)!=Result::FastEligible ||
+       prepare<true>(calls[i],identity,authority,one)!=Result::FastEligible ||
        !appendOriginalUid(writer,originalUids[i],one))
       return false;
   }
