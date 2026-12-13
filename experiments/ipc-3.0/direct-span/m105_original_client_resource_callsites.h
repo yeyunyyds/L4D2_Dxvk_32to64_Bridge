@@ -11,6 +11,7 @@
 #endif
 #include "m105_original_lifecycle_reply_wire.h"
 #include "m105_original_control_uid_witness.h"
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <d3d9.h>
@@ -21,6 +22,13 @@ struct Runtime {
   ldb_m105_source::Receipts<4096> receipts{};
   bool enabled=false;
   bool faulted=false;
+  // Experimental in-game Draw route, orthogonal to the authenticated
+  // CreateDevice/S3 lifecycle. 0=legacy Draw after M105 handshake;
+  // 1=at most one attempted typed Draw, then future original Native Draws;
+  // 2=continuous typed Draw. Mode0 is the explicit safe default after a
+  // reported frozen screen. It does not silently re-execute a published Draw.
+  std::atomic<int> drawMode{0};
+  std::atomic<uint32_t> oneShotDrawClaimed{0};
 };
 inline Runtime& runtime() {
   static Runtime state{};
@@ -58,9 +66,18 @@ inline bool arm(const Identity& originalVerifiedIdentity,
     return false;
   s.identity=originalVerifiedIdentity;
   if(!s.receipts.start(s.identity))return false;
+  s.drawMode.store(0,std::memory_order_release);
+  s.oneShotDrawClaimed.store(0,std::memory_order_release);
   s.enabled=true;return true;
 }
 inline void poison() noexcept {runtime().faulted=true;}
+inline bool configureOriginalDrawMode(int mode) noexcept {
+  auto& s=runtime();
+  if(!ready() || mode<0 || mode>2)return false;
+  s.oneShotDrawClaimed.store(0,std::memory_order_release);
+  s.drawMode.store(mode,std::memory_order_release);
+  return true;
+}
 inline bool makeOriginalControlHint(
      uint32_t sourceId,ldb_m100::Kind kind,
      ldb_m105_control::Event event,uint32_t originalUid,
@@ -85,6 +102,8 @@ inline bool disarmAfterQuiescence() noexcept {
   auto& s=runtime();
   if(!s.enabled)return false;
   s.enabled=false;s.receipts.reset();s.identity={};s.faulted=false;
+  s.drawMode.store(0,std::memory_order_release);
+  s.oneShotDrawClaimed.store(0,std::memory_order_release);
   return true;
 }
 template<class OriginalBridge>
@@ -205,6 +224,16 @@ IndexedDrawRoute originalIndexedDraw(
   if(!ready() || ordinaryResponseRequired ||
      s.identity.sourceDeviceIdentity!=originalDeviceSourceId)
     return IndexedDrawRoute::LegacyBeforePublish;
+  const int mode=s.drawMode.load(std::memory_order_acquire);
+  if(mode==0)return IndexedDrawRoute::LegacyBeforePublish;
+  // The claim occurs before taking original PSCS credit or allocating an
+  // original UID. A racing second caller cannot submit another one-shot
+  // block. Later native Draws are NEW commands following the prior MUP1
+  // FIFO record; they are never replay of the already published Draw.
+  if(mode==1 &&
+     s.oneShotDrawClaimed.exchange(1,std::memory_order_acq_rel)!=0)
+    return IndexedDrawRoute::LegacyBeforePublish;
+  if(mode!=1 && mode!=2)return IndexedDrawRoute::StopNoReplay;
   ldb_m101_callsite::Call call{};
   call.kind=ldb_m101_callsite::CallKind::DrawIndexed;
   call.indexed=ldb_m100::DrawIndexed{
