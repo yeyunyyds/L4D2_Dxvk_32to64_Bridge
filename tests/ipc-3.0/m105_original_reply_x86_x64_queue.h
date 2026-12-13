@@ -161,6 +161,14 @@ int wmain(int argc,wchar_t** argv) {
               " records=6 original_uid_begin=%u first_queue=%u new_queue=0\n",
               first,firstOriginalBlock?1u:0u);
 #else
+    // New uniquely named original shared channels were created empty.
+    // Capture that verified initial cursor once, before any Native/Typed
+    // traffic. Do not invent ordinal=uid or "last seen" from UID arithmetic.
+    // Production activation must instead obtain a real negotiated cursor.
+    const ldb_m105::DeviceKey hostKey{Session,Stream,Epoch,42};
+    ldb_m105_control::OriginalOrderedWitness witness{};
+    m105Check(witness.arm(hostKey,42u,0u,0u,true),
+              "new original fixture only: initial empty queue cursor");
     if(!firstOriginalBlock) {
       m105Check(M105Device::waitForCommand(
            Commands::Bridge_Any,30000)==bridge_util::Result::Success,
@@ -241,11 +249,6 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(length==32 && !usage && !fvf && !pool &&
               resourceId==223 && replyUid==(firstOriginalBlock?7u:8u),
               "Host original legacy CreateVB arguments and UID");
-    const ldb_m105::DeviceKey hostKey{Session,Stream,Epoch,42};
-    ldb_m105_control::OriginalOrderedWitness witness{};
-    m105Check(witness.arm(hostKey,42u,replyUid-1,
-                         uint64_t(replyUid-1),true),
-              "original test handshake seed after prior FIFO control");
     ldb_m105_control::Hint receivedHint{};
     const bool parsedHint=ldb_m105_control::parse(
         rawHint,hintBytes,receivedHint);
