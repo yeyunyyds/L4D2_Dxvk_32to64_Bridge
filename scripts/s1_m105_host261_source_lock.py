@@ -17,10 +17,10 @@ UPSTREAM_DXVK="2b1a284f8453baa2bd193709b67e5183074c74ba"
 EXPECTED_BLOBS={
  "m102_registry.cpp":"8c6e72cf990e777768e2060178774aee404d41a6",
  "m102_registry.h":"e3d99a01b3ba1955d00f7ed72a629746a302c33a",
- "m102_verified_device.h":"53cdd0b4aa50f525fbd14db0700412fb4b5e9cf8",
+ "m102_verified_device.h":"0a3cd5bba9345eaf7d17ccc186f784ff6ac468de",
  "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
- "m102_m105_verified_adapter.h":"cd00604e0355df61d7303cfc3204856844a0a344",
- "m105_original_s3_device_binding.h":"893d9b0cbe64c785ef3a59dd1e635e82a9e1435b",
+ "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
+ "m105_original_s3_device_binding.h":"e1256e5b989823d93ca780b53686f8fc03d8c22f",
  "m105_host_dxvk_v2_adapter.h":"3035410ffc7bc9eb1a3af585f354fe21c44cbc37",
  "m105_dxvk_uid_v2.h":"8850152d9d58937ee188d0da14c9ab0c0a8483bf",
 }
@@ -56,6 +56,10 @@ def main():
     for needle in ("pendingDrops","resetting","lossEvents"):
         if needle not in core:
             raise RuntimeError("S3 ordered COM Release/Reset race fix missing")
+    # Do not mislabel ordinary renderer reset as an old-session drain.
+    # Pin both the S3 strict API and production M Host owner callsite.
+    if "resetAfterRetirement" not in (source/"m102_verified_device.h").read_text(encoding="utf-8") or "releasingPins==0" not in (source/"m102_m105_verified_adapter.h").read_text(encoding="utf-8") or "verified_.resetAfterRetirement(identity_,next)" not in host:
+        raise RuntimeError("M original Host strict COM Release/old-slot drain barrier missing")
     for needle in ("actualDxvkModuleOwnsHostDevice",
                    "GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS",
                    "proveOldEpochDrained","installRealS3OriginalSession"):
