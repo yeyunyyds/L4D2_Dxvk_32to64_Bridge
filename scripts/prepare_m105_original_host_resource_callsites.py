@@ -16,7 +16,7 @@ DEST=UTIL/"ipc_full"
 PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HEADER="m105_original_host_resource_callsites.h"
-BLOB="7ed810adb732366ff2a933ff06552e089149103e"
+BLOB="1c8dcf42e257ab3ceeda97af7a755c13496140c7"
 WITNESS="m105_original_control_uid_witness.h"
 WITNESS_BLOB="f76f9c05d5796f563bb024cdc00f0a2d9c09106c"
 SENDER="m105_original_host_reply_sender.h"
@@ -111,7 +111,7 @@ def main():
   end=s.index("      case ",start+len(anchor))
   section=s[start:end]
   observed=(GUARD+"\n"
-    "        if(ldb_m105_host_runtime::originalControlHintRequired()) {\n"
+    "        if(ldb_m105_host_runtime::originalCreateHintRequired(pD3DDeviceHandle)) {\n"
     "          void* m105Raw=nullptr;\n"
     "          const auto m105Bytes=DeviceBridge::get_data(&m105Raw);\n"
     "          if(!ldb_m105_host_runtime::observeOriginalControlHint(\n"
@@ -135,7 +135,7 @@ def main():
   start=s.index(anchor);end=s.index("      case ",start+len(anchor))
   section=s[start:end]
   observed=(GUARD+"\n"
-    "        if(ldb_m105_host_runtime::originalControlHintRequired()) {\n"
+    "        if(ldb_m105_host_runtime::originalRetireHintRequired(pHandle)) {\n"
     "          void* m105Raw=nullptr;\n"
     "          const auto m105Bytes=DeviceBridge::get_data(&m105Raw);\n"
     "          if(!ldb_m105_host_runtime::observeOriginalControlHint(\n"
@@ -159,7 +159,7 @@ def main():
   section=s[start:end]
   legacy="        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);"
   forced=(GUARD+"\n"
-    "        if(ldb_m105_host_runtime::originalControlHintRequired() && FAILED(hresult)) {\n"
+    "        if(ldb_m105_host_runtime::originalCreateHintRequired(pD3DDeviceHandle) && FAILED(hresult)) {\n"
     "          ServerMessage response(Commands::Bridge_Response,currentUID);\n"
     "          response.send_data(hresult);\n"
     "          break; // original source consumes HRESULT without a token\n"
@@ -173,12 +173,12 @@ def main():
             "        GET_RES(pD3DDevice, gpD3DDevices);")
   replacement=(f"      case IDirect3DDevice9Ex_{op}:\n"
     "      {\n"
+    "        GET_RES(pD3DDevice, gpD3DDevices);\n"
     +GUARD+"\n"
-    +"        if(ldb_m105_host_runtime::originalResetMustStop()) {\n"
+    +"        if(ldb_m105_host_runtime::originalResetMustStop(pD3DDeviceHandle)) {\n"
     +"          done=true;break; // cannot re-use old epoch until new handshake\n"
     +"        }\n"
-    +"#endif\n"
-    +"        GET_RES(pD3DDevice, gpD3DDevices);")
+    +"#endif")
   s=once(s,original,replacement)
  HOST.write_text(s,encoding="utf-8",newline="\n")
  OUT.write_text(json.dumps({
@@ -189,6 +189,9 @@ def main():
     "authenticated_host_v2_session_installed_in_game":False,
     "real_original_host_vb_ib_tex_retire_hook_count":3,
     "real_reset_epoch_guards":2,
+    "original_resource_hint_is_scoped_per_device":True,
+    "original_retire_hint_requires_registered_resource":True,
+    "unrelated_legacy_device_reset_unblocked":True,
     "original_create_ordinal_hint_readers":3,
     "original_retire_ordinal_hint_readers":3,
     "same_original_fifo_uid_witness":True,
