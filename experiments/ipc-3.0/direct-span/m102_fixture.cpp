@@ -12,6 +12,8 @@
 #include <iterator>
 #include <string>
 #include <thread>
+#include <mutex>
+#include <condition_variable>
 #include <vector>
 using namespace ldb_m102;
 using ldb_m100::Opcode;
@@ -305,9 +307,128 @@ static void verifiedCost() {
          verifierCalls,Reads,Churn);
 }
 
+
+// A callback can execute real driver COM destruction and take an arbitrarily
+// long time. Reset must stay Busy until that Release has ACTUALLY returned,
+// not merely until the Pin's counter was decremented.
+struct BlockingCom {
+ std::atomic<int> refs{1};
+ std::mutex mutex;
+ std::condition_variable cv;
+ bool armed=false,entered=false,resume=false;
+ void arm() {
+   std::lock_guard<std::mutex> lock(mutex);
+   armed=true;entered=false;resume=false;
+ }
+ void awaitRelease() {
+   std::unique_lock<std::mutex> lock(mutex);
+   assert(cv.wait_for(lock,std::chrono::seconds(10),[&]{return entered;}));
+ }
+ void unblock() {
+   std::lock_guard<std::mutex> lock(mutex);
+   resume=true;cv.notify_all();
+ }
+};
+static void blockingAdd(void* p) noexcept {
+ static_cast<BlockingCom*>(p)->refs.fetch_add(1,std::memory_order_relaxed);
+}
+static void blockingDrop(void* p) noexcept {
+ auto* o=static_cast<BlockingCom*>(p);
+ const int prior=o->refs.fetch_sub(1,std::memory_order_acq_rel);
+ assert(prior>=2);
+ std::unique_lock<std::mutex> lock(o->mutex);
+ if(o->armed){
+   o->entered=true;o->cv.notify_all();
+   o->cv.wait(lock,[&]{return o->resume;});
+ }
+}
+static void nativeReleaseBarrier() {
+ Refs callbacks{blockingAdd,blockingDrop};
+ const auto first=tok(17,1,2,Kind::VertexBuffer);
+ const auto newer=tok(17,2,2,Kind::VertexBuffer);
+ // 1: Unregister's own Host-held COM reference is releasing.
+ {
+   BlockingCom o;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&o),Status::Ok);
+   o.arm();
+   std::thread worker([&]{eq(reg.unregisterExact(first),Status::Ok);});
+   o.awaitRelease();
+   eq(reg.reset(3),Status::Busy);assert(reg.epoch()==2);
+   o.unblock();worker.join();
+   eq(reg.reset(3),Status::Ok);assert(o.refs==1);
+ }
+ // 2: A CPU Pin is dropping the actual last COM owner while Host already
+ // unregistered the slot. The outstanding Pin stays counted until callback
+ // completion, not merely until Pin::release begins.
+ {
+   BlockingCom o;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&o),Status::Ok);
+   Pin held;eq(reg.acquire(first,held),Status::Ok);
+   eq(reg.unregisterExact(first),Status::Ok);
+   o.arm();
+   std::thread worker([&]{held.release();});
+   o.awaitRelease();
+   eq(reg.reset(3),Status::Busy);assert(reg.counters().outstandingPins==1);
+   o.unblock();worker.join();
+   eq(reg.reset(3),Status::Ok);
+   assert(reg.counters().pins==reg.counters().releases && o.refs==1);
+ }
+ // 3: A generation replacement cannot be followed by Reset until the
+ // retired generation's native COM Release has returned.
+ {
+   BlockingCom old;
+   BlockingCom fresh;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&old),Status::Ok);
+   old.arm();
+   std::thread worker([&]{eq(reg.registerExact(newer,&fresh),Status::Ok);});
+   old.awaitRelease();
+   eq(reg.reset(3),Status::Busy);assert(reg.epoch()==2);
+   old.unblock();worker.join();
+   eq(reg.reset(3),Status::Ok);
+   assert(old.refs==1 && fresh.refs==1);
+ }
+ // 4: Device-lost retirement can release COM outside State mutex while
+ // concurrent Reset attempts to recover; recovery must wait for completion.
+ {
+   BlockingCom o;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&o),Status::Ok);
+   o.arm();
+   std::thread worker([&]{reg.deviceLost();});
+   o.awaitRelease();
+   eq(reg.reset(3),Status::Busy);
+   o.unblock();worker.join();
+   eq(reg.reset(3),Status::Ok);assert(o.refs==1);
+ }
+ // 5: A Reset itself cannot permit new-epoch registration or another Reset
+ // until previous epoch's native COM destructor callback has completed.
+ {
+   BlockingCom old;
+   BlockingCom fresh;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&old),Status::Ok);
+   old.arm();
+   std::thread worker([&]{eq(reg.reset(3),Status::Ok);});
+   old.awaitRelease();
+   eq(reg.reset(4),Status::Busy);
+   eq(reg.registerExact(tok(19,1,3,Kind::VertexBuffer),&fresh),Status::Busy);
+   Pin no;
+   eq(reg.acquire(first,no),Status::Busy);
+   old.unblock();worker.join();
+   assert(reg.epoch()==3);
+   eq(reg.registerExact(tok(19,1,3,Kind::VertexBuffer),&fresh),Status::Ok);
+   eq(reg.unregisterExact(tok(19,1,3,Kind::VertexBuffer)),Status::Ok);
+   assert(old.refs==1 && fresh.refs==1);
+ }
+ std::puts("M102_NATIVE_RELEASE_RESET_BARRIER_PASS unregister=1 pin=1 replacement=1 lost=1 reset_transition=1 com_callbacks_outside_mutex=1");
+}
+
 int main(int argc,char** argv){
  if(argc!=2)return 2;
- golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();verifiedCost();
+ golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();verifiedCost();nativeReleaseBarrier();
  std::puts("M102_GOLDEN_REAL_BINDING_AND_LIFETIME_PASS");
  return 0;
 }
