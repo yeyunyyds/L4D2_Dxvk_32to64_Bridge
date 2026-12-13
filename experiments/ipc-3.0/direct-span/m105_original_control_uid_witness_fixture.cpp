@@ -8,6 +8,22 @@ int main(){
  try{
   const ldb_m105::DeviceKey device{0xaaaabbbbccccddddULL,1,3,0x10000};
   const uint32_t x86Device=0xf0042001u;
+  OriginalOrderedWitness first{};
+  ck(first.arm(device,x86Device,0,0,true),
+     "new original queue cursor zero is valid");
+  Hint firstHint{};
+  ck(create(x86Device,1,ldb_m100::Kind::VertexBuffer,Event::Create,
+            0,0,firstHint),"first original command UID0 ordinal0");
+  ck(first.observe(device,0,1,ldb_m100::Kind::VertexBuffer,
+                   Event::Create,&firstHint,sizeof(firstHint)),
+     "original first lifecycle command 0 accepted after empty handshake");
+  uint64_t firstOrdinal=123;
+  ck(OriginalOrderedWitness::lookup(&first,device,0,&firstOrdinal) &&
+     firstOrdinal==0,
+     "original seq0 UID0 ordinal0 preserved unmodified");
+  ck(!first.observe(device,0,1,ldb_m100::Kind::VertexBuffer,
+                    Event::Create,&firstHint,sizeof(firstHint)),
+     "original seq0 duplicate rejected");
   OriginalOrderedWitness w{};
   ck(!w.arm(device,x86Device,100,200,false),"no unauthenticated install");
   ck(w.arm(device,x86Device,100,200,true),"exact FIFO handshake seed");
@@ -63,7 +79,7 @@ int main(){
   ck(!replay.observe(device,102,77,ldb_m100::Kind::IndexBuffer,
                      Event::Create,&wrong,sizeof(wrong)),
      "same original FIFO UID ordinal may not be replayed");
-  std::puts("M105_ORIGINAL_CONTROL_UID_WITNESS_PASS wire32=1 source_lock_evidence=1 host_fifo_uid=1 sparse_ids=1 replay_poison=1");
+  std::puts("M105_ORIGINAL_CONTROL_UID_WITNESS_PASS wire32=1 first_seq0_ordinal0=1 source_lock_evidence=1 host_fifo_uid=1 sparse_ids=1 replay_poison=1");
   return 0;
  }catch(const std::exception& e){
   std::fprintf(stderr,"M105_ORIGINAL_CONTROL_UID_WITNESS_FAIL %s\n",e.what());
