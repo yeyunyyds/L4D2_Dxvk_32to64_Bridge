@@ -68,11 +68,11 @@ def main():
   # A poisoned/Reset MUP1 device must not mint an ordinary Native Create
   # without the 32-byte original lifecycle witness. This is scoped to
   # the actual owning device, not a global no-legacy switch.
-  m105Begin=section.index(") {\\n")+len(") {\\n")
-  section=(section[:m105Begin]+GUARD+"\\n"
-      "  if(ldb_m105_client_lifecycle::mustStopOriginalDevice(uint64_t(getId())))\\n"
-      "    return D3DERR_DEVICELOST; // no cross-epoch legacy Create\\n"
-      "#endif\\n"+section[m105Begin:])
+  m105Begin=section.index(") {\n")+len(") {\n")
+  section=(section[:m105Begin]+GUARD+"\n"
+      "  if(ldb_m105_client_lifecycle::mustStopOriginalDevice(uint64_t(getId())))\n"
+      "    return D3DERR_DEVICELOST; // no cross-epoch legacy Create\n"
+      "#endif\n"+section[m105Begin:])
   section=once(section,"  UID currentUID = 0;",
     "  UID currentUID = 0;\n"+GUARD+
     "\n  uint32_t m105OriginalSourceId=0;\n"
