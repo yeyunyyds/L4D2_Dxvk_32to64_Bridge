@@ -144,6 +144,43 @@ bool originalRetireResponse(uint32_t sourceId,
   }
   return true;
 }
+// First original GAME source positive-path smoke: ONE known-count MUP1
+// public DrawIndexedPrimitive record, not MUP2 and not a performance batch.
+// MUST stay default OFF until the original Create/Destroy/S3/DXVK261
+// session handshake really armed this exact D3D9 device. If the sender
+// faulted after publication, NEVER fall back to legacy and duplicate Draw.
+enum class IndexedDrawRoute:uint8_t {
+  LegacyBeforePublish=0,OriginalTypedPublished=1,StopNoReplay=2
+};
+template<class OriginalBridge>
+IndexedDrawRoute originalIndexedDraw(
+    uint64_t originalDeviceSourceId, uint32_t primitive,
+    int32_t baseVertex,uint32_t minIndex,uint32_t vertices,
+    uint32_t startIndex,uint32_t count,
+    bool ordinaryResponseRequired) {
+  auto& s=runtime();
+  if(!ready() || ordinaryResponseRequired ||
+     s.identity.sourceDeviceIdentity!=originalDeviceSourceId)
+    return IndexedDrawRoute::LegacyBeforePublish;
+  ldb_m101_callsite::Call call{};
+  call.kind=ldb_m101_callsite::CallKind::DrawIndexed;
+  call.indexed=ldb_m100::DrawIndexed{
+      primitive,baseVertex,minIndex,vertices,startIndex,count};
+  const ldb_m101_callsite::ResourceAuthority auth{
+      &s.receipts,ldb_m105_source::Receipts<4096>::resolveExisting};
+  uint32_t firstOriginalUid=0;
+  const auto result=OriginalBridge::m105SubmitOriginalTyped(
+     s.identity.sessionNonce,s.identity.streamId,s.identity.deviceEpoch,
+     &call,1,s.identity,auth,firstOriginalUid);
+  if(result==bridge_util::Result::Success)
+    return IndexedDrawRoute::OriginalTypedPublished;
+  // Any post-reservation/publish uncertainty triggers the original Bridge
+  // fault. A second legacy Draw after that would duplicate GPU side effects.
+  if(!OriginalBridge::healthy()) {
+    poison();return IndexedDrawRoute::StopNoReplay;
+  }
+  return IndexedDrawRoute::LegacyBeforePublish;
+}
 inline bool originalResetMustStop()noexcept {
   return runtime().enabled; // fail closed until M implements epoch migration
 }
