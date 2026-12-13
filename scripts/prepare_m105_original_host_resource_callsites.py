@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Inject *actual* Host D3D9 VB/IB/Tex Create and Destroy and Reset guards.
+AFTER M105 original Host V2 source staging. Default-off and no live game bind.
+No second queue or extra wire. The original Host COM resource handlers are
+changed only in the disposable pinned prepared DXVK-Remix source tree.
+"""
+import hashlib
+import json
+from pathlib import Path
+from prepare_pscs_bridge_adapter import ROOT,UTIL,once
+
+SRC=ROOT/"experiments/ipc-3.0/direct-span"
+HOST=UTIL.parent/"server/main.cpp"
+DEST=UTIL/"ipc_full"
+PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
+OUT=ROOT/"work/m105-original-resource-callsites-overlay.json"
+HEADER="m105_original_host_resource_callsites.h"
+BLOB="5189272ef0e41781db67cf155ee0841803b483be"
+GUARD='#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
+def sha(v):return hashlib.sha256(v).hexdigest()
+def gitblob(v):
+ return hashlib.sha1(b"blob "+str(len(v)).encode()+b"\0"+v).hexdigest()
+def main():
+ manifest=json.loads(PREV.read_text("utf-8"))
+ key=HOST.relative_to(ROOT).as_posix()
+ old=HOST.read_bytes()
+ if manifest["source_sha"][key]["after"]!=sha(old):
+  raise RuntimeError("M105 Host original queue-gate source drift")
+ if manifest["host_v2_binding_in_game"] or manifest["game_resource_lifecycle_registered"] or manifest["runtime_compiled_by_default"]:
+  raise RuntimeError("M105 Host resource injection refuses active game")
+ header=(SRC/HEADER).read_bytes().replace(b"\r\n",b"\n")
+ if gitblob(header)!=BLOB:
+  raise RuntimeError("M105 Host Original Resource Hook blob drift")
+ target=DEST/HEADER
+ if target.exists():raise RuntimeError("M105 Host original resource hook duplicate")
+ target.write_bytes(header)
+ s=old.decode("utf-8")
+ s=once(s,'#include "ipc_full/m105_host_ordered_v2_runtime.h"',
+    '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n'
+    '#include "ipc_full/m105_original_host_resource_callsites.h"')
+ for name,kind in (
+     ("pTexture","Texture2D"),
+     ("pVertexBuffer","VertexBuffer"),
+     ("pIndexBuffer","IndexBuffer")):
+  original=(f"          gpD3DResources[pHandle] = {name};\n"
+            "        }\n"
+            "        assert(SUCCEEDED(hresult));\n"
+            "        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);")
+  replacement=(f"          gpD3DResources[pHandle] = {name};\n"
+    +GUARD+"\n"
+    +f"          const auto m105Created=ldb_m105_host_runtime::onOriginalCreated(\n"
+    +f"              pD3DDeviceHandle,pHandle,ldb_m100::Kind::{kind},\n"
+    +f"              {name},currentUID);\n"
+    +"          if(m105Created==ldb_m105_host_runtime::OriginalLifetimeResult::StopNoReplay) {\n"
+    +"            done=true;break; // no old scalar/Create fallback after S3 side effects\n"
+    +"          }\n"
+    +"          if(m105Created==ldb_m105_host_runtime::OriginalLifetimeResult::ExtendedReceiptSent)\n"
+    +"            break; // original authenticated reply has superseded HRESULT-only\n"
+    +"#endif\n"
+    +"        }\n"
+    +"        assert(SUCCEEDED(hresult));\n"
+    +"        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);")
+  s=once(s,original,replacement)
+ for name,iface in (
+     ("pTexture","IDirect3DTexture9"),
+     ("pVertexBuffer","IDirect3DVertexBuffer9"),
+     ("pIndexBuffer","IDirect3DIndexBuffer9")):
+  original=(f"        const auto& {name} = ({iface}*) gpD3DResources[pHandle];\n"
+            f"        safeDestroy({name}, pHandle);")
+  replacement=(f"        const auto& {name} = ({iface}*) gpD3DResources[pHandle];\n"
+    +GUARD+"\n"
+    +"        if(ldb_m105_host_runtime::onOriginalRetired(pHandle,currentUID)==\n"
+    +"           ldb_m105_host_runtime::OriginalLifetimeResult::StopNoReplay) {\n"
+    +"          done=true;break; // keep COM live if verified S3 retire failed\n"
+    +"        }\n"
+    +"#endif\n"
+    +f"        safeDestroy({name}, pHandle);")
+  s=once(s,original,replacement)
+ for op in ("Reset","ResetEx"):
+  original=(f"      case IDirect3DDevice9Ex_{op}:\n"
+            "      {\n"
+            "        GET_RES(pD3DDevice, gpD3DDevices);")
+  replacement=(f"      case IDirect3DDevice9Ex_{op}:\n"
+    "      {\n"
+    +GUARD+"\n"
+    +"        if(ldb_m105_host_runtime::originalResetMustStop()) {\n"
+    +"          done=true;break; // cannot re-use old epoch until new handshake\n"
+    +"        }\n"
+    +"#endif\n"
+    +"        GET_RES(pD3DDevice, gpD3DDevices);")
+  s=once(s,original,replacement)
+ HOST.write_text(s,encoding="utf-8",newline="\n")
+ OUT.write_text(json.dumps({
+    "schema":"ldb.ipc3.m105.original-game-resource-callsites.sourceonly.v1",
+    "real_original_host_vb_ib_tex_create_hook_count":3,
+    "real_original_host_vb_ib_tex_retire_hook_count":3,
+    "real_reset_epoch_guards":2,
+    "original_uid_ordinal_required":True,
+    "authenticated_client_reply_required":True,
+    "real_game_endpoint_installed":False,
+    "real_game_client_create_reply_hooked":False,
+    "runtime_default_off":True,
+    "source_sha":{key:{"before":sha(old),"after":sha(HOST.read_bytes())},
+       target.relative_to(ROOT).as_posix():{"before":None,"after":sha(header)}},
+    "source_git_blob":BLOB,
+ },indent=2,sort_keys=True)+"\n",encoding="utf-8")
+ print("M105_ACTUAL_HOST_CREATE_RETIRE_RESET_SOURCE_HOOKS_STAGED_PASS"
+       " create=3 retire=3 reset=2 endpoint=none default_off=1")
+if __name__=="__main__":main()
