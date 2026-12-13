@@ -6,6 +6,7 @@ negotiation, no original M101/M100 wire modification and no second IPC queue.
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 from prepare_pscs_bridge_adapter import ROOT,UTIL,once
 SRC=ROOT/"experiments/ipc-3.0/direct-span"
@@ -18,7 +19,7 @@ HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
  "m105_original_client_resource_callsites.h":"6386a76a4ae6780f6ff07a3503fb967600c39ac6",
- "m105_original_client_receipt_bridge_methods.inl":"0d1e196875e44a8cbce9d52e58872d86c243f138",
+ "m105_original_client_receipt_bridge_methods.inl":"8ae72309c7793e711d506b0d9d8496d6eb501d73",
  "m105_original_reset_source_barrier.h":"1668c60a21a09d925d2a482a80c51d08860447a1",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -95,6 +96,40 @@ def main():
    "#endif\n"+beforeBegin)
  ctor=once(ctor,beforeBegin,guardedBegin)
  origCPP=origCPP[:ctorStart]+ctor+origCPP[ctorEnd:]
+ # The original StateMessage class is a SECOND low-level FIFO writer:
+ # it owns the exact same old DeviceBridge mutex yet never passes the
+ # Command constructor or the Typed/Direct PSCS gates. The pending
+ # original StatePacket must be closed BEFORE source-seal, and any
+ # StateMessage created AFTER seal must be refused before its first
+ # openStatePacketLocked()/DataQueue push.
+ begin=re.search(r"DECL_STATE_MESSAGE_FUNC\\(\\s*,\\s*StateMessage\\s*,",
+                 origCPP)
+ end=(re.search(r"DECL_STATE_MESSAGE_FUNC\\(\\s*,\\s*~StateMessage",
+                origCPP[begin.start():]) if begin else None)
+ if not begin or not end:
+  raise RuntimeError("M105 source stop cannot locate original StateMessage ctor")
+ stateStart=begin.start();stateEnd=stateStart+end.start()
+ stateCtor=origCPP[stateStart:stateEnd]
+ stateLock="  s_pWriterChannel->m_mutex.lock();"
+ if stateCtor.count(stateLock)!=1:
+  raise RuntimeError("M105 actual original StateMessage lock boundary drift")
+ # Use only the real old mutex, not an independent atomic bool/lock.
+ # Guard before StateMessage's openStatePacket/data->push (and the old
+ # state batch header), otherwise a successful post-seal Set* could
+ # silently send old-epoch bytes even though Command/Typed are blocked.
+ stateGate=(stateLock+"\n"+GUARD+"\n"
+   "  if constexpr (kIsDeviceBridge<BridgeId>) {\n"
+   "    if(!m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock()) {\n"
+   "      Logger::info(\\\"M105_GAME_CLIENT_RESET_STATE_POST_SEAL_DENIED\\\");\n"
+   "      gbBridgeRunning=false; // stop all old Bridge publication\n"
+   "      return; // no StatePacket/DataQueue written; dtor unlocks mutex\n"
+   "    }\n"
+   "  }\n"
+   "#endif")
+ if stateCtor.find(stateLock)>=stateCtor.find("openStatePacketLocked("):
+  raise RuntimeError("M105 StateMessage already wrote a state packet before its mutex")
+ stateCtor=once(stateCtor,stateLock,stateGate)
+ origCPP=origCPP[:stateStart]+stateCtor+origCPP[stateEnd:]
  CPP.write_text(origCPP,encoding="utf-8",newline="\n")
  updates={anchor:{"before":sha(old),"after":sha(HEADER.read_bytes())},
   CPP.relative_to(ROOT).as_posix():{
