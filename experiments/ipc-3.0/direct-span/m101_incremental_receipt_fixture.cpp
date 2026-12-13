@@ -70,7 +70,7 @@ struct Six {
 static Grant grant(const TrustedIdentity& id,uint64_t lease,uint64_t block,
                    uint64_t ordinal) {
   Grant g{};
-  g.capacity=MaxBlockBytes;g.sessionNonce=id.sessionNonce;
+  g.capacity=4096;g.sessionNonce=id.sessionNonce;
   g.streamId=id.streamId;g.deviceEpoch=id.deviceEpoch;
   g.leaseId=lease;g.blockSequence=block;g.firstSequence=ordinal;
   g.capabilities=SupportedCapabilities;return g;
