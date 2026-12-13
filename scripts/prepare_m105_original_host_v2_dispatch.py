@@ -74,6 +74,15 @@ def main():
       if(!ldb_m105_host_runtime::consumeOriginalHead<DeviceBridge>()) {
         done=true;break; // faulted; never pass marker to scalar replay
       }
+      // This fires once on the first truly accepted original game M100
+      // block, *after* the same real Host reader owns the FIFO head and
+      // the official DXVK261 V2 receiver has returned Accepted.
+      // No per-Draw diagnostic formatting or source-code disclosure.
+      if(auto* m105Proof=ldb_m105_host_runtime::active().load(
+           std::memory_order_acquire)) {
+        if(m105Proof->accepted==1)
+          Logger::info("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED");
+      }
       continue; // original finishRead/credit/ACK already occurred
     }
 #endif
