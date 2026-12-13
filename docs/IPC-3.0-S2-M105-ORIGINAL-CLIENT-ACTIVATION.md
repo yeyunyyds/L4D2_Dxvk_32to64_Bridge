@@ -55,6 +55,20 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 
 本模块和夹具是**可直接链接/包含的 C++17 研究源码**，并没有自动安装任何真实 CreateDevice hook、真实 Host reply channel 或商业游戏里 DXVK 实机图像。Fixture 中宿主 readiness 的布尔值和真实 Reply 认证均是显式模拟输入，M 正式接入时只能由原 FIFO/Device9/Host S3/DXVK 证据生成，不能从配置 `true`。
 
+## 03:21Z 新调度 · M 原源码真实调用点 / Gate 对应表（Source only）
+
+| M 已有的真实 Client 原调用点 | 原始源文件 / 现有接线 | 必须在旧锁 / 旧回复中执行的 S2 Gate 操作 | 不得破坏的原行为 |
+|---|---|---|---|
+| CreateDevice 会话已在 x64 Host 安装后 | M owns original CreateDevice / Host `OriginalHostSession::installAfterAuthenticatedOriginalHandshake` / `OriginalD3D9S3Device` | **旧握手 UID 回复真的消费完后**，在原 `DeviceBridge` writer mutex 采 `s_cmdUID/s_cmdCounter`，以 `HostConfirmedBarrier` + `OriginalCursor` 调 `armAfterOriginalHostConfirmation`，回调现有 `ldb_m105_client_lifecycle::arm` | 不在配置读取、CreateDevice 返回 HRESULT 或仅有 V2 DLL 导出时提前启用；Host DeviceKey 与 x86 wrapper handle 必须区分 |
+| CreateTexture | `src/client/d3d9_device.cpp` · M source-locked `prepare_m105_original_client_resource_callsites.py` | 原 `Command::get_uid/get_counter` 和原 source ID → `noteOriginalCommand(...Create)`；在原 `Bridge_Response` matched UID 的 HRESULT+64B 消费后锁内 `consumeOriginalReply(...,M::poison)` | 保持原 LDB 的 `l4d2_texture::completeCreation` 失败 cleanup / cancel / Release 路径，失败 HRESULT 不要求伪造 Token |
+| CreateVertexBuffer / CreateIndexBuffer | 同 `d3d9_device.cpp` 原三种 Create path | 与 CreateTexture 相同，分别按 `Kind::VertexBuffer/IndexBuffer` 严格确认 | VB/IB 原异常、原可选 HRESULT 的 legacy fallback 不改变；仅已 armed 的精确设备追加 witness 32B |
+| VertexBuffer / IndexBuffer / Texture Destroy | `src/client/d3d9_vertexbuffer.cpp`、`d3d9_indexbuffer.cpp`、`d3d9_texture.cpp` `onDestroy()` | **先**在原 writer mutex `Receipts::beginRetire` fence，再 `noteOriginalCommand(...Retire,preFencedToken)`；旧 Destroy Reply 匹配 `Retired` Token 后 `consumeOriginalReply(...,M::poison)` | Host S3 `onRetire` 必须早于原 safeDestroy COM Release；不能抢先解除旧代 token tombstone |
+| DrawIndexedPrimitive | `d3d9_device.cpp` + M 原 `originalIndexedDraw<DeviceBridge>`（目前只有 MUP1 单条 smoke） | 先验证 **Gate `readyForDevice` 和 M 自己的 Runtime `ready()` 同时为真**，且 Host 接收确已安装后才尝试旧原 Writer `m105SubmitOriginalTyped`；`Poisoned/Quiescing` 禁止再次 Typed 或悄悄 Native 双重 GPU 重放 | M 的 `legacySafeNoPublishOut` 仅证明没有拿 UID/Pool/FIFO 时可安全回退，发布后不确定必须 fail closed |
+| Present | `d3d9_device.cpp` 原 Present + `DeviceBridge::Command::reset_counter()` | 无资源 ACK 时不为 Present 启用 MUP1；**原 UID 继续单调，ordinal 随帧从0重置**，新帧下一资源回复按自己的原 `Command` UID/ordinal 逐个匹配 | 不假定整个 session `ordinal` 单调，不设置 `ordinal=UID` |
+| Reset / ResetEx / device lost / game exit | `d3d9_device.cpp` 原 Reset/ResetEx、Host original teardown | 原 writer mutex `stopPublication(...,M-real-source-fence)`；原 Client 回复超时 `poisonOnUnconfirmedOriginalReply(...,M::poison)`；Host 原队列/Reply loan/old S3 Pins/ledger/Endpoint **全部真实排空**后才 `completeDisarmAfterDrain(...,M::disarmAfterQuiescence)` | 不能用 `outstandingPins=0,liveSlots=0` 代替 S3 COM `pendingDrops=0` / `reset Status::Ok`；第二设备保持原路径 |
+
+**生产代码仍由 M 单点接线**：该表对应的是 [M #76 已有的源锁脚本](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/blob/research/ipc3-m105-s2-mapper-compat-handoff/scripts/prepare_m105_original_client_resource_callsites.py)，**并非声明 S2 已更改这些原调用点**。本 PR 只提供可直接 include 的 Gate、真实 M API 的精确消费协议和 CI 负例。若 M 同时使用旧 `originalCreateResponse/originalRetireResponse` 和 Gate，则应仅 **一个**入口执行 `Receipts::confirmedCreate/confirmedRetire`，绝对不可让两个路径重复 apply。
+
 ## Native 验收与待验证项
 
 新 `m105_s2_original_client_activation_fixture.cpp` 是**同一份 M Source Receipts/64B Wire** 的负例矩阵：未 arm 不可见、完整三端能力和 Host same DXVK、旧回复确实消费、原锁/cursor、UID gap 与 Present ordinal0、真实64B编码/解码、延迟确认、错误 HRESULT 无虚构 Token、重复 UID/Reply、原 source retire 立即 fence、错 UID/Kind/SourceId/ordinal、旧 epoch 回复、回绕/多设备、超时 Pending、S3 Pin/Host Ledger/原 reply loan 未排空的 Reset/退出阻断。Native CI 运行 Windows x86/x64 和 Linux GCC，输出 `M105_S2_ORIGINAL_CLIENT_ACTIVATION_PASS`；不生成游戏 DLL。
