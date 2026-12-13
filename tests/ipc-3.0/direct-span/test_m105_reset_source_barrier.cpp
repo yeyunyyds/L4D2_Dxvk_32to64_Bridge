@@ -45,10 +45,16 @@ int main() {
     int n=0;
     ck(b.completeAfterVerifiedAck(originalDevice,9,10,true,true,
            [&](){++n;return true;}) && n==1 &&
+       b.state()==State::BackendResetOnly && !b.admitTypedPublicationUnderWriterLock(),
+       "authenticated drain ACK must NOT open source before backend Reset");
+    ck(b.admitOriginalCommand(0x0030,10,true,originalDevice,0x0030,0x0031) &&
+       b.state()==State::BackendResetPublished && !b.admitTypedPublicationUnderWriterLock(),
+       "only same-source backend Reset opcode after 0xfffc");
+    ck(b.completeAfterVerifiedBackendReset(originalDevice,10,11,true,true) &&
        b.state()==State::Open && b.admitTypedPublicationUnderWriterLock(),
-       "authenticated exact UID ACK disarms inside lock BEFORE reopening");
-    ck(b.admitOriginalCommand(0x0042,10,true),
-       "new original Native writes allowed only after successful commit");
+       "only UID verified backend Reset success unlocks original writer");
+    ck(b.admitOriginalCommand(0x0042,11,true),
+       "new Native may publish only after backend Reset");
     OriginalSourceWriterBarrier p{};
     ck(p.seal(originalDevice,20,0,true,true,true),
        "second fresh barrier");
@@ -72,9 +78,34 @@ int main() {
        [](){return false;}) &&
        badDisarm.state()==State::Poisoned,
        "unverified Host resource retire disarm cannot reopen writer");
+    OriginalSourceWriterBarrier s4{};
+    ck(s4.seal(originalDevice,40,0,true,true,true) &&
+       s4.admitOriginalCommand(0xfffc,40,true) &&
+       s4.completeAfterVerifiedAck(originalDevice,40,41,true,true,[](){return true;})
+       && s4.state()==State::BackendResetOnly &&
+       !s4.admitTypedPublicationUnderWriterLock(),
+       "S4 RED: old ACK must leave all typed writes sealed");
+    ck(!s4.admitOriginalCommand(0x0042,41,true,originalDevice,0x0030,0x0031) &&
+       s4.state()==State::Poisoned,
+       "S4 RED: old Native after ACK poisons, no publish");
+    OriginalSourceWriterBarrier wrong{};
+    ck(wrong.seal(originalDevice,50,0,true,true,true) &&
+       wrong.admitOriginalCommand(0xfffc,50,true) &&
+       wrong.completeAfterVerifiedAck(originalDevice,50,51,true,true,[](){return true;}) &&
+       !wrong.admitOriginalCommand(0x0030,51,true,originalDevice+1,0x0030,0x0031)
+       && wrong.state()==State::Poisoned,"wrong source Reset refused");
+    OriginalSourceWriterBarrier failed{};
+    ck(failed.seal(originalDevice,60,0,true,true,true) &&
+       failed.admitOriginalCommand(0xfffc,60,true) &&
+       failed.completeAfterVerifiedAck(originalDevice,60,61,true,true,[](){return true;}) &&
+       failed.admitOriginalCommand(0x0031,61,true,originalDevice,0x0030,0x0031) &&
+       !failed.completeAfterVerifiedBackendReset(originalDevice,61,62,false,true) &&
+       failed.state()==State::Poisoned,"failed backend Reset never opens");
+    std::puts("M105_S4_ACK_BEFORE_BACKEND_RESET_GREEN native_blocked=1 "
+              "typed_blocked=1 wrong_device=1 backend_reply_required=1");
     std::puts("M105_ORIGINAL_RESET_SOURCE_WRITER_BARRIER_PASS "
               "same_mutex=1 command_ctor_gate=1 typed_gate=1 "
-              "single_reset_offer=1 exact_uid_ack=1 source_disarm_before_open=1 "
+              "single_reset_offer=1 exact_uid_ack=1 backend_reset_only=1 "
               "postseal_native=terminal no_fake_source_stop=1");
     return 0;
   }catch(const std::exception& e) {

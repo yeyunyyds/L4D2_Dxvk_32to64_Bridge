@@ -70,3 +70,7 @@ Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original
 - 稳定 `v1.3.8`、`M100` 公共 ABI、旧队列和 `Client.m105OriginalGameSession=False` 默认行为不变。
 - 源/Host/official DXVK261 真实编译与图形单测必须同源全绿；当前新 Reset wire **没有**接入游戏运行态，因此不应交付玩家做新 Reset 实机。
 - 任何失败路径在未发布 Reset ACK 前都要封闭，不能默认转成传统 Reset；已经发行 Reset ACK 后，也不能再凭 Timeout 重试同一个 UID 和 COM Reset。
+
+## S4 ACK → 后端 Reset 的 Writer 竞态修复（M 增量）
+
+S4 #25 已源锁证明：之前原 `completeAfterVerifiedAck` 会在后台 Reset 执行前解封 Writer。M 引入 `BackendResetOnly` 和 `BackendResetPublished`：旧 0xfffc ACK 只允许同原设备、下一个精确 UID 的一次真正 Reset/ResetEx；Typed、Direct、Native 快速发布仍被封闭。强制原 UID 相关的后端 Reset 返回 S_OK、Writer 同锁认证真实 next UID 后才开放传统路径；失败、错设备、重发立即永久封闭。Client 调用点移到真实 LDB `releaseInternalObjects()` / `(false)` 之后，紧贴原 Reset 后端发送，避免入口前旧资源未排空。当前 Host 仍拒绝未证实 Source Stop，不能声称已修复游戏冻屏，性能测量暂停。

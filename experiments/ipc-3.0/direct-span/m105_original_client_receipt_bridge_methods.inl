@@ -129,10 +129,13 @@
   // Must execute only AFTER the true original DeviceBridge writer mutex
   // is acquired by Bridge<BridgeId::Device>::Command's constructor.
   static bool m105AdmitOriginalCommandUnderWriterLock(
-       Commands::D3D9Command command) noexcept {
+       Commands::D3D9Command command,uintptr_t commandHandle) noexcept {
     if(!std::is_same<BridgeId,::BridgeId::Device>::value)return true;
     return m105OriginalResetWriterBarrier().admitOriginalCommand(
-        uint16_t(command),uint32_t(s_cmdUID),true);
+        uint16_t(command),uint32_t(s_cmdUID),true,
+        uint64_t(commandHandle),
+        uint16_t(Commands::IDirect3DDevice9Ex_Reset),
+        uint16_t(Commands::IDirect3DDevice9Ex_ResetEx));
   }
   static bool m105OriginalResetWriterSealedForDevice(
        uint64_t exactOriginalDevice) {
@@ -155,6 +158,20 @@
         exactOriginalDevice,resetOfferUid,uint32_t(s_cmdUID),
         sameOriginalUidAckAuthenticated,true,
         [&]() {return disarm();});
+  }
+  // Real Client Reset/ResetEx uses the pinned mandatory UID-correlated
+  // Bridge_Response. Only a successful backend result unlocks the Writer.
+  static bool m105CompleteOriginalBackendResetAfterReply(
+       uint64_t originalDevice,uint32_t backendUid,bool returnedSOK) {
+    if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
+       !s_pWriterChannel || !originalDevice)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    if(!healthy() || s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire)) {
+      m105OriginalResetWriterBarrier().poison();return false;
+    }
+    return m105OriginalResetWriterBarrier().completeAfterVerifiedBackendReset(
+        originalDevice,backendUid,uint32_t(s_cmdUID),returnedSOK,true);
   }
 
 #endif

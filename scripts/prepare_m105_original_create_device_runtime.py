@@ -208,6 +208,10 @@ def main():
     '#include "ipc_full/m105_original_client_resource_callsites.h"\n'
     '#include "ipc_full/m105_original_create_device_client.h"')
   for method in ("Reset","ResetEx"):
+    function=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{method}("
+    begin=device.index(function)
+    end=device.index("template<bool EnableSync>",begin+len(function))
+    section=device[begin:end]
     blocked=(
       '  if(ldb_m105_client_lifecycle::originalResetMustStop(uint64_t(getId()))) {\n'
       f'    Logger::info("M105_GAME_CLIENT_RESET_BLOCKED method={method} draw_mode="+\n'
@@ -215,7 +219,13 @@ def main():
       '                     std::memory_order_acquire)));\n'
       '    return D3DERR_DEVICELOST; // M105 epoch migration not yet bound\n'
       '  }')
-    wired=(
+    section=once(section,blocked,"")
+    release="  releaseInternalObjects();" if method=="Reset" else "  releaseInternalObjects(false);"
+    marker="  uint32_t currentUID = 0;"
+    if release not in section or marker not in section or section.index(release)>section.index(marker):
+      raise RuntimeError("M105 actual Reset release/UID order drift")
+    wired=(GUARD_CLIENT+'\n'
+      '  bool m105ResetBackendExpected=false;\n'
       '  if(ldb_m105_client_lifecycle::wasOriginalGameDevice(uint64_t(getId()))) {\n'
       '    const auto m105Drain=\n'
       '      ldb_m105_create_device::requestResetDrainOnOriginalQueue<DeviceBridge>(\n'
@@ -226,10 +236,24 @@ def main():
       '              std::memory_order_acquire))+" reason=unverified-drain");\n'
       '      return D3DERR_DEVICELOST;\n'
       '    }\n'
+      '    m105ResetBackendExpected=true;\n'
       f'    Logger::info("M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method={method}");\n'
-      '  }')
-    device=once(device,blocked,wired)
+      '  }\n'
+      '#endif\n')
+    section=once(section,marker,wired+marker)
+    response=f'  const HRESULT result = receiveResetResponse("{method}", currentUID);'
+    after=(response+'\n'+GUARD_CLIENT+'\n'
+      '  if(m105ResetBackendExpected &&\n'
+      '     !DeviceBridge::m105CompleteOriginalBackendResetAfterReply(\n'
+      '         uint64_t(getId()),uint32_t(currentUID),result==D3D_OK)) {\n'
+      '    ldb_m105_client_lifecycle::poison();\n'
+      '    return D3DERR_DEVICELOST;\n'
+      '  }\n'
+      '#endif')
+    section=once(section,response,after)
+    device=device[:begin]+section+device[end:]
   if device.count('requestResetDrainOnOriginalQueue<DeviceBridge>')!=2 or \
+     device.count('m105CompleteOriginalBackendResetAfterReply(')!=2 or \
      device.count('M105_GAME_CLIENT_RESET_BLOCKED method=')!=2 or \
      device.count('M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method=')!=2:
     raise RuntimeError("M105 did not wire exactly two original Reset callsites")
@@ -258,6 +282,8 @@ def main():
     "original_host_s3_ticket_close_before_epoch_retire":True,
     "real_client_reset_drain_callsites":2,
     "host_reset_source_stop_authenticated":False,
+    "backend_reset_ack_window_sealed":True,
+    "reset_hooks_after_original_implicit_release":True,
     "reset_protocol_runtime_gameplay_enabled":False,
     "default_legacy":True,
     "source_sha":updates,

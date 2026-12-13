@@ -9,7 +9,8 @@
 namespace ldb_m105_reset {
 class OriginalSourceWriterBarrier {
 public:
-  enum class State:uint8_t { Open=0, Sealed=1, OfferPublished=2, Poisoned=3 };
+  enum class State:uint8_t { Open=0, Sealed=1, OfferPublished=2,
+    BackendResetOnly=3, BackendResetPublished=4, Poisoned=5 };
 private:
   State state_=State::Open;
   uint64_t sourceDevice_=0;
@@ -37,12 +38,23 @@ public:
   // permit another device's old messages across the Reset epoch fence.
   // Any violation must disable the bridge; it cannot silently drop/queue.
   bool admitOriginalCommand(uint16_t command,uint32_t actualNextUid,
-                            bool writerLockHeld) noexcept {
+                            bool writerLockHeld,uint64_t commandDevice=0,
+                            uint16_t resetOpcode=0,uint16_t resetExOpcode=0) noexcept {
     if(!writerLockHeld){state_=State::Poisoned;return false;}
     if(state_==State::Open)return true;
     if(state_==State::Sealed && command==0xfffcu &&
        actualNextUid==resetOfferUid_) {
       state_=State::OfferPublished;return true;
+    }
+    // S4 P0: only one matching real Device Reset may follow the ACK.
+    // An unrelated Native/Typed/Direct publish must never cross this epoch.
+    if(state_==State::BackendResetOnly &&
+       resetOpcode && resetExOpcode && resetOpcode!=resetExOpcode &&
+       commandDevice==sourceDevice_ && sourceDevice_ &&
+       resetOfferUid_<UINT32_MAX-1 &&
+       actualNextUid==resetOfferUid_+1 &&
+       (command==resetOpcode || command==resetExOpcode)) {
+      state_=State::BackendResetPublished;return true;
     }
     state_=State::Poisoned;return false;
   }
@@ -64,6 +76,19 @@ public:
        offerUid==UINT32_MAX || actualNextUid!=offerUid+1)
       return false;
     if(!disarm()) {state_=State::Poisoned;return false;}
+    // The old S3 endpoint has retired, but a REAL D3D9 Reset has not
+    // finished. Do not unlock any other old-epoch source publisher.
+    state_=State::BackendResetOnly;return true;
+  }
+  bool completeAfterVerifiedBackendReset(uint64_t source,uint32_t backendUid,
+       uint32_t actualNextUid,bool authenticatedSuccess,
+       bool writerLockHeld) noexcept {
+    if(state_!=State::BackendResetPublished || !writerLockHeld ||
+       !authenticatedSuccess || !source || source!=sourceDevice_ ||
+       resetOfferUid_>=UINT32_MAX-1 || backendUid!=resetOfferUid_+1 ||
+       backendUid==UINT32_MAX || actualNextUid!=backendUid+1) {
+      state_=State::Poisoned;return false;
+    }
     state_=State::Open;sourceDevice_=0;resetOfferUid_=UINT32_MAX;
     priorOrdinal_=UINT64_MAX;return true;
   }
