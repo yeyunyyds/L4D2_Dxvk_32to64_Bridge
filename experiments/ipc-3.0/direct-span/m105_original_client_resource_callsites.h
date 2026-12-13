@@ -108,7 +108,10 @@ inline bool makeOriginalControlHint(
 // Host S3 ledger has been retired. Never revive a faulted same-epoch stream.
 inline bool disarmAfterQuiescence() noexcept {
   auto& s=runtime();
-  if(!s.enabled)return false;
+  // The original FIFO/Host/S3 proofs are separate necessary conditions,
+  // supplied by the ordered Reset drain protocol. Never destroy live source
+  // receipt authority or a Retire tombstone merely because the caller asks.
+  if(!s.enabled || !s.receipts.quiescent())return false;
   s.enabled=false;s.receipts.reset();s.identity={};s.faulted=false;
   s.drawMode.store(0,std::memory_order_release);
   s.oneShotDrawClaimed.store(0,std::memory_order_release);
