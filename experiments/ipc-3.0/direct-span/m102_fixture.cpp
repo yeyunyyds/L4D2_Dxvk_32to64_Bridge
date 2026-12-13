@@ -429,7 +429,24 @@ static void nativeReleaseBarrier() {
    eq(reg.unregisterExact(tok(19,1,3,Kind::VertexBuffer)),Status::Ok);
    assert(old.refs==1 && fresh.refs==1);
  }
- std::puts("M102_NATIVE_RELEASE_RESET_BARRIER_PASS unregister=1 pin=1 replacement=1 lost=1 reset_transition=1 com_callbacks_outside_mutex=1");
+ // 6: Even when a Reset has already begun, a NEW device-loss event must
+ // win. The reset cannot silently clear a loss observed mid-COM-destructor.
+ std::puts("M102_RELEASE_BARRIER_BEGIN concurrent_new_loss");
+ {
+   BlockingCom old;
+   Registry reg(2,callbacks);
+   eq(reg.registerExact(first,&old),Status::Ok);
+   old.arm();
+   std::atomic<Status> result{Status::Refusal};
+   std::thread worker([&]{result.store(reg.reset(3),std::memory_order_release);});
+   old.awaitRelease();
+   reg.deviceLost(); // second thread: a NEW loss during Reset
+   old.unblock();worker.join();
+   eq(result.load(std::memory_order_acquire),Status::DeviceLost);
+   assert(reg.epoch()==2 && old.refs==1);
+   eq(reg.reset(3),Status::Ok); // subsequent explicit recovery is allowed
+ }
+ std::puts("M102_NATIVE_RELEASE_RESET_BARRIER_PASS unregister=1 pin=1 replacement=1 lost=1 reset_transition=1 concurrent_new_loss=1 com_callbacks_outside_mutex=1");
 }
 
 int main(int argc,char** argv){
