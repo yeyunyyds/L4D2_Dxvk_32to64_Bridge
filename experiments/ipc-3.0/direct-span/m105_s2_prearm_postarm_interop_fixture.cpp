@@ -176,6 +176,28 @@ int main() {
        !I::maySubmitActualMup1(pre,post,0x8805,true,true),
        "partial original M Runtime arm failure must poison real Runtime");
   }
+  // Unwinding out of the original M source arm callback after its
+  // source Receipts were initialized is an equally ambiguous session.
+  {
+    B::OriginalAckGate pre{};Gate post{};Source source{};Cursor cursor{};
+    auto o=offer();auto a=accept(o);auto p=proof(o);
+    const uint32_t beforePoison=realRuntimePoisonCallbacks;
+    uint32_t armAttempt=0;
+    ck(start(pre,o),"exceptional source callback setup");
+    ck(!I::completeOriginalAckAndArmOnce(
+           pre,post,o,a,o.originalCommandUid,true,p,
+           cursor.callback(),21,0,true,true,
+           [&](const ldb_m101_callsite::TrustedIdentity& id,bool ok)->bool{
+             ++armAttempt;
+             ck(ok&&source.start(id),"partial real original Receipts start");
+             throw std::runtime_error("original M Source Runtime arm threw");
+           },&actualRuntimePoison) &&
+       armAttempt==1 &&
+       realRuntimePoisonCallbacks==beforePoison+1 &&
+       post.phase()==C::Phase::Off &&
+       !I::maySubmitActualMup1(pre,post,0x8805,true,true),
+       "exception after partial original Client arm must poison actual Runtime");
+  }
   // A later different, individually valid Host Accept must NOT be
   // substituted for the accepted original Host COM key after the fact.
   {
