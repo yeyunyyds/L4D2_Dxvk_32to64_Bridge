@@ -40,6 +40,7 @@ def patch(host):
         raise ValueError("S1 original M105 Host Owner include missing or duplicate")
     host = host.replace(include, include + "\n" + GUARD + "\n"
                         '#include "ipc_full/m105_p0_owner_present_attestation.h"\n'
+                        '#pragma message("S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED")\n'
                         "#endif", 1)
     for original, path, sample in PRESENT:
         line = ("        const auto hresult = l4d2_api_wait::backend("
