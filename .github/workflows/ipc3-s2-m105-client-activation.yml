@@ -8,6 +8,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp'
       - 'scripts/s2_m105_original_lifecycle_sok_overlay.py'
       - 'tests/test_s2_m105_original_lifecycle_sok_overlay.py'
+      - 'tests/ipc-3.0/direct-span/s2_m105_staged_original_lifecycle_sok_native.cpp'
       - 'docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md'
       - '.github/workflows/ipc3-s2-m105-client-activation.yml'
   workflow_dispatch:
@@ -79,6 +80,8 @@ jobs:
           m105_s2_activation.exe
           cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_s2_prearm_postarm_interop_fixture.cpp /Fe:m105_s2_interop.exe
           m105_s2_interop.exe
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Is2-source-stage /Iexperiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\s2_m105_staged_original_lifecycle_sok_native.cpp /Fe:s2_m105_real_sok.exe
+          s2_m105_real_sok.exe
       - name: Compile/run Native Linux strict GCC
         if: runner.os == 'Linux'
         run: |
@@ -100,6 +103,7 @@ jobs:
           cp experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp s2_m105/
           cp scripts/s2_m105_original_lifecycle_sok_overlay.py s2_m105/
           cp tests/test_s2_m105_original_lifecycle_sok_overlay.py s2_m105/
+          cp tests/ipc-3.0/direct-span/s2_m105_staged_original_lifecycle_sok_native.cpp s2_m105/
           git fetch --no-tags origin research/ipc3-s2-m105-client-ack-sync-gates
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h > s2_m105/m105_client_original_ack_barrier.h
           test "$(git hash-object s2_m105/m105_client_original_ack_barrier.h)" = "c0ee27acd3a03303a67521e7457a97c710c8811f"
