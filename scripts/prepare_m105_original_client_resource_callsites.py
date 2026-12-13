@@ -100,13 +100,20 @@ def main():
   # Preserve that function's serverResponded + completeCreation path.
   if function=="CreateTexture":
    anchor='    if (!DeviceBridge::healthy()) { return D3DERR_DEVICELOST; }'
+   # Do not return from the outer CreateTexture function: LDB's real
+   # texture lifecycle must still pass through l4d2_texture::completeCreation
+   # for failed HRESULT, host timeout, wrapper Release and cancel.
+   # Inject inside the ORIGINAL hresult lambda, ahead of the old optional
+   # response condition. This preserves that existing cleanup/telemetry.
    section=once(section,anchor,
-     anchor+'\n'+GUARD+'\n'
+     GUARD+'\n'
      '    if(ldb_m105_client_lifecycle::ready())\n'
      '      return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
      '          m105OriginalSourceId,ldb_m100::Kind::Texture2D,\n'
      '          currentUID,m105OriginalOrdinal,&serverResponded);\n'
-     '#endif')
+     '#endif\n'+anchor)
+   if section.index('originalCreateResponse<DeviceBridge>')>section.index('l4d2_texture::completeCreation('):
+    raise RuntimeError('M105 CreateTexture response bypassed original wrapper cleanup')
   else:
    optional=(f'    WAIT_FOR_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE("{function}()",'
              ' D3DERR_INVALIDCALL, currentUID);')
@@ -190,6 +197,7 @@ def main():
  OUT.write_text(json.dumps({
    "schema":"ldb.ipc3.m105.actual-original-client-lifecycle-defaultoff.v1",
    "original_client_source_create_hooks":3,
+   "original_texture_failure_cleanup_preserved":True,
    "original_client_source_retire_hooks":3,
    "original_client_reset_epoch_barriers":2,
    "original_draw_indexed_mup1_smoke_callsite":1,
