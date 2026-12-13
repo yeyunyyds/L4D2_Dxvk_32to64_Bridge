@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"work/ipc-full-native"
 
-def pair(paths,first):
+def pair(paths,first,physical_stop_test):
     guid=str(uuid.uuid4())
     args=[guid]+(["first"] if first else [])
     tasks=[]
@@ -24,8 +24,11 @@ def pair(paths,first):
             logs.append(p.communicate(timeout=45)[0])
         print("\n".join(logs),flush=True)
         marker="M105_PHYSICAL_ORIGINAL_X86_TO_HOST64_STOP_WITNESS_PASS"
-        if logs[0].count(marker)!=1 or "wrong_uid_device_nonce_epoch_rejected=1" not in logs[0]:
-            raise RuntimeError("M105 original shared producer STOP witness missing in real Host64 FIFO")
+        if physical_stop_test:
+            if logs[0].count(marker)!=1 or "wrong_uid_device_nonce_epoch_rejected=1" not in logs[0]:
+                raise RuntimeError("M105 original shared producer STOP witness missing in real Host64 FIFO")
+        elif marker in logs[0]:
+            raise RuntimeError("M105 typed-only fixture unexpectedly claimed physical STOP")
         if any(p.returncode!=0 for p in tasks):
             raise RuntimeError(
                 "M105 actual original Bridge Client32/Host64 failed "+
@@ -43,8 +46,8 @@ def pair(paths,first):
                 "original_first_block_sequence":begin,
                 "source_lock_x86":True,"physical_lease_x64":True,
                 "original_fifo_credit_released":True,
-                "physical_producer_stop_witness_host64":True,
-                "physical_stop_negative_authentication":True}
+                "physical_producer_stop_witness_host64":physical_stop_test,
+                "physical_stop_negative_authentication":physical_stop_test}
     finally:
         for p in tasks:
             if p.poll() is None:p.kill()
@@ -55,12 +58,17 @@ def main():
     for p in paths:
         if not p.is_file():
             raise RuntimeError("missing actual original Bridge PE "+str(p))
-    results=[pair(paths,False),pair(paths,True)]
+    source_manifest=json.loads((OUT/"m105-original-production-fixture.json").read_text(encoding="utf-8"))
+    schema=source_manifest.get("schema")
+    if schema not in ("ldb.ipc3.m105.original-bridge-client32-host64-actual.v1",
+                      "ldb.ipc3.m105.typed-original-client32-host64-actual.v1"):
+        raise RuntimeError("unrecognized pinned physical original Bridge fixture schema")
+    physical_stop_test=schema=="ldb.ipc3.m105.original-bridge-client32-host64-actual.v1"
+    results=[pair(paths,False,physical_stop_test),pair(paths,True,physical_stop_test)]
     out=dict(
       schema="ldb.ipc3.m105.original-client32-host64-first-seq0.v2",
       status="actual_original_Pscs_queue_process_fixture",
-      source_manifest=json.loads((OUT/"m105-original-production-fixture.json"
-                                  ).read_text(encoding="utf-8")),
+      source_manifest=source_manifest,
       client_role="x86",host_role="x64",
       actual_original_uid_allocator=True,
       original_lease_pool=True,actual_original_fifo=True,
