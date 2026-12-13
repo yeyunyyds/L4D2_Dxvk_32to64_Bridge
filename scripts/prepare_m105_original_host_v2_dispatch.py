@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Install ONLY opt-in Host M105 original-queue-head V2 hook in a disposable
+source-locked Native+C53 prepared tree, after the M105 Typed Client overlay.
+No Host Endpoint/game resource lifecycle is auto-registered or default-enabled.
+"""
+import hashlib
+import json
+from pathlib import Path
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+SRC=ROOT/"experiments/ipc-3.0/direct-span"
+DEST=UTIL/"ipc_full"
+HOST=UTIL.parent/"server/main.cpp"
+CLIENT=UTIL/"util_bridgecommand.h"
+ORIGINAL=ROOT/"work/ipc-full-build.json"
+TYPED=ROOT/"work/m105-source-typed-bridge-overlay.json"
+OUT=ROOT/"work/m105-host-original-head-v2-overlay.json"
+NEW={
+ "m105_host_ordered_v2_runtime.h":"15403af1a38f05f70da90ba6d8c32a0504db1d19",
+ "m105_original_host_head_probe.inl":"269223d1666c2807b034d91dddb617972706a048",
+}
+COPY=(
+ "m100_host_handoff.h",
+ "m105_integration_seam.h",
+ "m103_dxvk_receiver.h",
+ "m105_dxvk_uid_v2.h",
+ "m105_host_dxvk_v2_adapter.h",
+ "m105_host_original_queue_dxvk_dispatch.h",
+ "m105_host_ordered_v2_runtime.h",
+)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def gitblob(b):
+ return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+def main():
+ old=json.loads(ORIGINAL.read_text("utf-8"))
+ typed=json.loads(TYPED.read_text("utf-8"))
+ if old["variant"]!="pscs-native-c53-dxvk-shared-host" or not typed["original_writer_mutex_and_uid"] or typed["host_dispatch_connected"]:
+  raise RuntimeError("M105 Host requires source-locked exact Native+C53+Typed staging")
+ key=HOST.relative_to(ROOT).as_posix()
+ oldHost=HOST.read_bytes()
+ if sha(oldHost)!=old["source_hashes"][key]:
+  raise RuntimeError("Host source drift after C53")
+ keyC=CLIENT.relative_to(ROOT).as_posix()
+ oldClient=CLIENT.read_bytes()
+ if sha(oldClient)!=typed["source_sha"][keyC]["after"]:
+  raise RuntimeError("original Client typed staging drift")
+ probe=(SRC/"m105_original_host_head_probe.inl").read_bytes()
+ runtime=(SRC/"m105_host_ordered_v2_runtime.h").read_bytes()
+ if gitblob(probe)!=NEW["m105_original_host_head_probe.inl"] or gitblob(runtime)!=NEW["m105_host_ordered_v2_runtime.h"]:
+  raise RuntimeError("M105 host contract drift")
+ # Append the Host-only probe INSIDE original DeviceBridge specialization.
+ client=once(oldClient.decode("utf-8"),"  static Result m105SubmitOriginalDirect(",
+             probe.decode("utf-8")+"\n  static Result m105SubmitOriginalDirect(")
+ CLIENT.write_text(client,encoding="utf-8",newline="\n")
+ # Add the original-queue gate before original Native/generic dispatch.
+ host=once(oldHost.decode("utf-8"),'#include "ipc_full/c53_host_resource_snapshot.h"',
+    '#include "ipc_full/c53_host_resource_snapshot.h"\n'
+    '#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n'
+    '#include "ipc_full/m105_host_ordered_v2_runtime.h"\n#endif')
+ host=once(host,
+    "  while (!done && DeviceBridge::waitForCommand() == Result::Success) {\n#if !defined(_DEBUG) && !defined(DEBUGOPT)",
+    """  while (!done && DeviceBridge::waitForCommand() == Result::Success) {
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+    // Original UploadPool 0xfffe marker has no ordinary D3D9 equivalent.
+    // The queue-head has already been acquired by original waitForCommand.
+    if(DeviceBridge::m105OriginalHeadReady()) {
+      if(!ldb_m105_host_runtime::consumeOriginalHead<DeviceBridge>()) {
+        done=true;break; // faulted; never pass marker to scalar replay
+      }
+      continue; // original finishRead/credit/ACK already occurred
+    }
+#endif
+#if !defined(_DEBUG) && !defined(DEBUGOPT)""")
+ HOST.write_text(host,encoding="utf-8",newline="\n")
+ changes={
+   key:{"before":sha(oldHost),"after":sha(HOST.read_bytes())},
+   keyC:{"before":sha(oldClient),"after":sha(CLIENT.read_bytes())},
+ }
+ # Existing original M100 + UID headers stay unchanged.
+ for name in COPY:
+  target=DEST/name
+  if target.exists():raise RuntimeError("M105 Host dependency duplicate "+name)
+  data=(SRC/name).read_bytes()
+  if name in NEW and gitblob(data)!=NEW[name]:
+   raise RuntimeError("Host runtime SHA drift "+name)
+  target.write_bytes(data)
+  changes[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(data)}
+ OUT.parent.mkdir(parents=True,exist_ok=True)
+ OUT.write_text(json.dumps({
+   "schema":"ldb.ipc3.m105.original-host-queue-v2-default-off.v1",
+   "original_queued_reader":True,
+   "new_queue_count":0,
+   "host_opcode_body_scans":0,
+   "host_scalar_fallback_after_publish":False,
+   "original_upload_pool_credit":True,
+   "host_v2_binding_required_before_publication":True,
+   "host_v2_binding_in_game":False,
+   "game_resource_lifecycle_registered":False,
+   "runtime_compiled_by_default":False,
+   "gameplay_benchmark_supported":False,
+   "source_sha":changes,
+   "host_probe_git_blob":NEW["m105_original_host_head_probe.inl"],
+   "host_runtime_git_blob":NEW["m105_host_ordered_v2_runtime.h"],
+ },indent=2,sort_keys=True)+"\n",encoding="utf-8")
+ print("M105_HOST_ORIGINAL_QUEUE_HEAD_V2_SOURCE_STAGED_PASS default_off=1 no_scalar_replay=1 endpoint_unbound=1")
+if __name__=="__main__":main()
