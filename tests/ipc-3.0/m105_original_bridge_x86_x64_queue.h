@@ -159,11 +159,18 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(M105Device::waitForCommand(
         Commands::Bridge_Any,30000)==bridge_util::Result::Success,
         "x64 Host original 0xfffc FIFO stop head");
+    // Actual LDB ProcessDeviceCommandQueue consumes PULL_U(currentUID)
+    // BEFORE dispatching the original opcode handler. This source
+    // fixture intentionally bypasses the game switch, so it must consume
+    // the SAME original scalar UID before the size-prefixed stop body.
+    const uint32_t dispatchedUid=M105Device::get_data();
     M105StopProbe seen{};
     void* bytes=nullptr;
     const auto size=M105Device::get_data(&bytes);
     m105Check(bytes && size==sizeof(seen),"Host stop fixture body");
     std::memcpy(&seen,bytes,sizeof(seen));
+    m105Check(seen.uid==dispatchedUid,
+              "Host STOP original scalar UID must match size-prefixed body");
     auto& channel=M105Device::getReaderChannel();
     m105Check(channel.commands &&
         channel.commands->m105HostSeesOriginalResetStop(
