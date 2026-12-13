@@ -21,7 +21,7 @@ GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_
 GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
-  "m105_original_create_device_client.h":"459de14c7eade2d110ab5a69feb2539b06a2d5b0",
+  "m105_original_create_device_client.h":"b3783a6573c1c102868d1e2fc33d2a9eef649d62",
   "m105_original_create_device_host.h":"9c5693fcc34dc7504f8429a3d33c22c77902735b",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -88,12 +88,23 @@ def main():
   client=clientBefore.decode("utf-8")
   client=once(client,'#include "util_modulecommand.h"',
        '#include "util_modulecommand.h"\n'+GUARD_CLIENT+'\n'
-       '#include "ipc_full/m105_original_create_device_client.h"\n#endif')
+       '#include "ipc_full/m105_original_create_device_client.h"\n'
+       '#include "config/config.h"\n#endif')
   # LDB source-lock rewrites original eager debug calls to lazy lambdas.
   anchor='  Logger::debugLazy([&]() { return "...Device successfully created!"; });'
   injection=(GUARD_CLIENT+"\n"
     "  // Original CreateDevice HRESULT has already been verified on the\n"
     "  // same old UID-correlated queue. No opt-in means ZERO new commands.\n"
+    "  // Only an explicit per-game bridge.conf opt-in may send the original\n"
+    "  // 0xfffd Offer. Default OFF, one attempt per x86 process; never\n"
+    "  // implicitly retry or arm a second legacy device.\n"
+    "  if(bridge_util::Config::getOption<bool>(\n"
+    "         \"client.m105OriginalGameSession\",false) &&\n"
+    "     !ldb_m105_client_lifecycle::runtime().enabled &&\n"
+    "     !ldb_m105_client_lifecycle::runtime().faulted &&\n"
+    "     !ldb_m105_create_device::originalGameCreateAttempted().exchange(\n"
+    "         true,std::memory_order_acq_rel))\n"
+    "    ldb_m105_create_device::authorizeOneOriginalCreate(uint32_t(getId()),1u);\n"
     "  const auto m105Open=ldb_m105_create_device::requestOnOriginalQueue<DeviceBridge>(\n"
     "      uint32_t(getId()));\n"
     "  if(m105Open==ldb_m105_create_device::SourceOpen::StopUncertain) {\n"
@@ -117,6 +128,9 @@ def main():
     "no_m100_abi_change":True,
     "game_session_auto_enabled":False,
     "explicit_one_shot_opt_in_required":True,
+    "bridge_conf_option":"client.m105OriginalGameSession",
+    "bridge_conf_default_enabled":False,
+    "one_device_one_attempt":True,
     "default_legacy":True,
     "source_sha":updates,
     "source_blobs":LOCK,
