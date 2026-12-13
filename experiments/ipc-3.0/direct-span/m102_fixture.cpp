@@ -346,6 +346,7 @@ static void nativeReleaseBarrier() {
  Refs callbacks{blockingAdd,blockingDrop};
  const auto first=tok(17,1,2,Kind::VertexBuffer);
  const auto newer=tok(17,2,2,Kind::VertexBuffer);
+ std::puts("M102_RELEASE_BARRIER_BEGIN unregister");
  // 1: Unregister's own Host-held COM reference is releasing.
  {
    BlockingCom o;
@@ -358,6 +359,7 @@ static void nativeReleaseBarrier() {
    o.unblock();worker.join();
    eq(reg.reset(3),Status::Ok);assert(o.refs==1);
  }
+ std::puts("M102_RELEASE_BARRIER_BEGIN pin");
  // 2: A CPU Pin is dropping the actual last COM owner while Host already
  // unregistered the slot. The outstanding Pin stays counted until callback
  // completion, not merely until Pin::release begins.
@@ -375,6 +377,7 @@ static void nativeReleaseBarrier() {
    eq(reg.reset(3),Status::Ok);
    assert(reg.counters().pins==reg.counters().releases && o.refs==1);
  }
+ std::puts("M102_RELEASE_BARRIER_BEGIN replacement");
  // 3: A generation replacement cannot be followed by Reset until the
  // retired generation's native COM Release has returned.
  {
@@ -390,6 +393,7 @@ static void nativeReleaseBarrier() {
    eq(reg.reset(3),Status::Ok);
    assert(old.refs==1 && fresh.refs==1);
  }
+ std::puts("M102_RELEASE_BARRIER_BEGIN device_lost");
  // 4: Device-lost retirement can release COM outside State mutex while
  // concurrent Reset attempts to recover; recovery must wait for completion.
  {
@@ -403,6 +407,7 @@ static void nativeReleaseBarrier() {
    o.unblock();worker.join();
    eq(reg.reset(3),Status::Ok);assert(o.refs==1);
  }
+ std::puts("M102_RELEASE_BARRIER_BEGIN reset");
  // 5: A Reset itself cannot permit new-epoch registration or another Reset
  // until previous epoch's native COM destructor callback has completed.
  {
@@ -427,8 +432,16 @@ static void nativeReleaseBarrier() {
 }
 
 int main(int argc,char** argv){
+ std::setvbuf(stdout,nullptr,_IONBF,0);
  if(argc!=2)return 2;
- golden(argv[1]);lifetime();tearDownPinAfterRegistry();loadCost();concurrentBinding();verifiedIdentity();verifiedCost();nativeReleaseBarrier();
+ std::puts("M102_PHASE golden");golden(argv[1]);
+ std::puts("M102_PHASE lifetime");lifetime();
+ std::puts("M102_PHASE after_registry");tearDownPinAfterRegistry();
+ std::puts("M102_PHASE cost");loadCost();
+ std::puts("M102_PHASE concurrent");concurrentBinding();
+ std::puts("M102_PHASE verified_identity");verifiedIdentity();
+ std::puts("M102_PHASE verified_cost");verifiedCost();
+ std::puts("M102_PHASE release_barrier");nativeReleaseBarrier();
  std::puts("M102_GOLDEN_REAL_BINDING_AND_LIFETIME_PASS");
  return 0;
 }
