@@ -9,6 +9,15 @@ from s1_m105_p0_present_continuity import MARKER, REQUIRED, review
 
 def sample():
     lines=[*REQUIRED]
+    lines[0]=(
+        "S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
+        "same_d3d9_device=1 swap_chain=1 "
+        "offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
+        "live_dest_hwnd=1 client_area_nonzero=1 "
+        "backbuffer_width=128 backbuffer_height=128 "
+        "no_extra_present=1 no_gpu_readback=1 "
+        "displayed_pixels_proven=0 game_process=0"
+    )
     for i in range(9):
         route="single_v2" if i==2 else "legacy"
         bind=("v2_setup" if i==2 else "full_legacy" if i<2
@@ -61,6 +70,16 @@ class S1P0NoRebindTest(unittest.TestCase):
     def test_no_missing_render_coverage(self):
         with self.assertRaises(ValueError):
             review(sample().replace(REQUIRED[0],""))
+    def test_no_fake_present_target_binding(self):
+        with self.assertRaises(ValueError):
+            review(sample().replace("backbuffer_width=128", "backbuffer_width=0"))
+        with self.assertRaises(ValueError):
+            review(sample().replace("live_dest_hwnd=1","live_dest_hwnd=0"))
+        with self.assertRaises(ValueError):
+            review(sample().replace("offscreen_rt_detected=1",
+                                    "offscreen_rt_detected=0"))
+        with self.assertRaises(ValueError):
+            review(sample().replace("no_gpu_readback=1","no_gpu_readback=0"))
     def test_no_duplicate_receipt(self):
         with self.assertRaises(ValueError):
             review(sample()+"\n"+MARKER+"\n")
