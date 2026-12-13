@@ -175,5 +175,68 @@ class S2M105P0FreezeTests(unittest.TestCase):
             self.assertNotIn(token,raw)
 
 
+    def test_actual_original_swapchain_enqueue_before_host_present_unknown(self):
+        # Device::Present wrapper may never run. The original SwapChain
+        # marker is AFTER the existing original ClientMessage publishes.
+        c=client(0,
+            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n"
+            "22:23:20.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\\n"
+            "22:23:20.010 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\\n"
+            "22:23:23.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=120\\n"
+            "22:23:23.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=120\\n"
+            "22:23:23.011 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=120 hr=0\\n")
+        h=host(
+            "22:23:20.004 M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\\n"
+            "22:23:20.008 M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\\n")
+        r=run_zip({"capture/bridge-client.log":c,
+                   "capture/bridge-host-x64.log":h})
+        row=r["per_original_session"][0]
+        self.assertEqual(row["first_missing_or_divergent_observation"],
+                         "client_host_present_returns_seen_pixels_not_verified")
+        swap=row["client_original_swap_present"]
+        self.assertEqual(swap["enqueued"],[1,120])
+        self.assertEqual(swap["return"],[1,120])
+        self.assertEqual(swap["same_log_entry_to_enqueue_ms"][0]["duration_ms_logged"],2)
+        self.assertEqual(swap["same_log_enqueue_to_return_ms"][0]["duration_ms_logged"],8)
+        self.assertFalse(row["visible_frame_updates_proven"])
+        self.assertFalse(row["mode1_order_and_credit_verified"])
+
+    def test_actual_swapchain_sync_timeout_is_explicit_not_imputed(self):
+        c=client(0,
+            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n"
+            "22:23:20.003 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\\n"
+            "22:23:21.003 M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count=1\\n")
+        r=run_zip({"repro/bridge-client.log":c,
+                   "repro/bridge-host-x64.log":host()})
+        row=r["per_original_session"][0]
+        self.assertEqual(row["first_missing_or_divergent_observation"],
+                         "client_original_swap_sync_timeout_observed")
+        self.assertEqual(row["client_original_swap_present"]["sync_timeout"],[1])
+        self.assertEqual(row["client_original_swap_present"]["enqueue_without_observed_return"],[1])
+
+    def test_actual_swap_enter_without_queue_enqueue_is_not_host_stall_proof(self):
+        c=client(0,"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n")
+        row=run_zip({"repro/bridge-client.log":c,
+                     "repro/bridge-host-x64.log":host()})["per_original_session"][0]
+        self.assertEqual(row["first_missing_or_divergent_observation"],
+                         "client_swap_fifo_enqueue_not_observed_at_sampled_count")
+        self.assertFalse(row["visible_frame_updates_proven"])
+
+    def test_swap_samples_1_2_3_16_60_120_600_not_continuous_frames(self):
+        c=client(0,"".join(
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count={k}\\n"
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count={k}\\n"
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count={k} hr=0\\n"
+            for k in [1,2,3,16,60,120,600]))
+        row=run_zip({"run/bridge-client.log":c,
+                     "run/bridge-host-x64.log":host()})["per_original_session"][0]
+        swap=row["client_original_swap_present"]
+        self.assertEqual(swap["enqueued"],[1,2,3,16,60,120,600])
+        self.assertEqual(swap["duplicate_marker_counts"],[])
+        self.assertFalse(row["present_continuity_proven"])
+        self.assertEqual(row["first_missing_or_divergent_observation"],
+                         "host_present_enter_not_observed")
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
