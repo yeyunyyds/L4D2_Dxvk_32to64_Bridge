@@ -68,3 +68,25 @@ jobs:
           ./m101_optin experiments/ipc-3.0/direct-span/m100-golden.hex
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m101_fixture.cpp -o m101_legacy
           ./m101_legacy experiments/ipc-3.0/direct-span/m100-golden.hex
+
+  source-handoff:
+    needs: [windows-native, linux-native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Produce source-only, SHA-pinned M105 handoff
+        run: |
+          mkdir -p stage
+          cp experiments/ipc-3.0/direct-span/m101_d3d9_typed_mapper.h stage/
+          cp experiments/ipc-3.0/direct-span/m101_direct_writer.h stage/
+          cp experiments/ipc-3.0/direct-span/m101_d3d9_mapper_fixture.cpp stage/
+          cp docs/IPC-3.0-S2-M101-REAL-CALLSITE-MAPPING.md stage/
+          (cd stage && sha256sum m101_d3d9_typed_mapper.h m101_direct_writer.h m101_d3d9_mapper_fixture.cpp IPC-3.0-S2-M101-REAL-CALLSITE-MAPPING.md > SHA256SUMS.txt)
+          printf 'source_commit=%s\nbase_M101_original_blob=%s\n' "$(git rev-parse HEAD)" "7f19b983a0332e611199b60f849703bcc5d275d2" > stage/SOURCE_COMMIT.txt
+          (cd stage && zip -q ../M101-S2-TYPED-CALLSITE-SOURCE-ONLY.zip *)
+          sha256sum M101-S2-TYPED-CALLSITE-SOURCE-ONLY.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M101-S2-TYPED-MAPPER-SOURCE-ONLY
+          path: M101-S2-TYPED-CALLSITE-SOURCE-ONLY.zip
+          if-no-files-found: error
