@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""M105 original queue / freeze: conservative sparse Present timeline.
+
+Only emits numeric M-owned marker counts and within-log clock intervals.
+No raw log content, no names, no cross-process total event order, and no
+claim of updating pixels. Source-only; unrelated to game installation.
+"""
+from __future__ import annotations
+from collections import Counter, defaultdict
+import re
+from typing import Optional
+
+MODE = re.compile(r"(?<![\w])M105_GAME_CLIENT_DIRECT_DRAW_MODE=([012])(?!\d)")
+SESSION_ENABLED = re.compile(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)")
+PRESENT = re.compile(
+    r"(?<![\w])M105_GAME_(CLIENT|HOST)_PRESENT_(ENTER|RETURN)"
+    r"(?:\s+path=(SWAPCHAIN|DEVICE))?\s+count=(\d+)"
+    r"(?:\s+hr=(\d+))?"
+)
+CLOCK = re.compile(r"(?<!\d)([0-2]\d):([0-5]\d):([0-5]\d)(?:\.(\d{1,6}))?(?!\d)")
+SAMPLED_MILESTONES = (1, 120, 600)
+
+
+def _clock_ms(line: str) -> Optional[int]:
+    match = CLOCK.search(line)
+    if not match or int(match.group(1))>23:
+        return None
+    hh,mm,ss = [int(match.group(i)) for i in (1,2,3)]
+    fractional=(match.group(4) or "").ljust(6,"0")
+    return ((hh*3600+mm*60+ss)*1000) + (int(fractional)//1000)
+
+
+def _side(text: str,side: str) -> dict:
+    entries=defaultdict(lambda:defaultdict(lambda:{"enter":[],"return":[]}))
+    total=0
+    for line in text.splitlines():
+        for event in PRESENT.finditer(line):
+            if event.group(1).lower()!=side:
+                continue
+            path=(event.group(2) or "CLIENT") if side=="host" else "CLIENT"
+            count=int(event.group(3))
+            if count>100000000:
+                continue
+            entries[path][count][event.group(4).lower() if False else
+                 event.group(0).split("_PRESENT_")[1].split()[0].lower()].append(
+                     _clock_ms(line))
+            total+=1
+
+    streams={}
+    for path,per_count in sorted(entries.items()):
+        enters=sorted(k for k,v in per_count.items() if v["enter"])
+        returns=sorted(k for k,v in per_count.items() if v["return"])
+        enter_without_return=sorted(k for k,v in per_count.items()
+                                    if v["enter"] and not v["return"])
+        return_without_enter=sorted(k for k,v in per_count.items()
+                                    if v["return"] and not v["enter"])
+        time_observations=[]
+        for n in sorted(per_count):
+            v=per_count[n]
+            if not v["enter"] or not v["return"]:
+                continue
+            # Within one log, and same path/count. If a new process appended
+            # its old count=1 to same text, duplicate evidence is ambiguous.
+            if len(v["enter"])!=1 or len(v["return"])!=1:
+                continue
+            start,end=v["enter"][0],v["return"][0]
+            if start is None or end is None or end<start:
+                continue
+            time_observations.append({"count":n,"duration_ms_logged":end-start})
+        streams[path]={
+            "sampled_enter_counts":enters,
+            "sampled_return_counts":returns,
+            "enter_without_observed_return":enter_without_return,
+            "return_without_observed_enter":return_without_enter,
+            "paired_same_log_durations_ms":time_observations,
+            "duplicate_count_markers":sorted(
+                n for n,v in per_count.items()
+                if len(v["enter"])>1 or len(v["return"])>1),
+        }
+    return {"marker_count":total,"paths":streams}
+
+
+def summarize(client: str|None,host: str|None,observed_frozen: bool|None=None)->dict:
+    client=client or ""
+    host=host or ""
+    modes=[int(m) for m in MODE.findall(client)]
+    mode=modes[-1] if modes else None
+    conf=SESSION_ENABLED.findall(client)
+    enabled=conf[-1] if conf else None
+    marker={
+        "host_offer_accepted":"M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED" in host,
+        "client_session_armed":"M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED" in client,
+        "host_first_v2_accepted":"M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED" in host,
+        "host_offer_declined":"M105_GAME_HOST_ORIGINAL_SESSION_DECLINED" in host,
+        "client_legacy_declined":"M105_GAME_CLIENT_ORIGINAL_SESSION_DECLINED_LEGACY" in client,
+    }
+    source_present=_side(client,"client")
+    host_present=_side(host,"host")
+    issues=[]
+    if len(set(modes))>1:
+        issues.append("more_than_one_mode_logged_in_session")
+    if enabled=="False" and marker["client_session_armed"]:
+        issues.append("config_false_but_arm_marker")
+    if mode==0 and marker["host_first_v2_accepted"]:
+        issues.append("mode0_must_not_have_real_v2_block")
+    if mode==1 and marker["host_first_v2_accepted"] and not marker["client_session_armed"]:
+        issues.append("mode1_v2_without_client_arm_marker")
+    if marker["host_first_v2_accepted"] and not marker["host_offer_accepted"]:
+        issues.append("v2_accept_without_host_handshake_marker")
+    for prefix,obj in (("client",source_present),("host",host_present)):
+        for name,info in obj["paths"].items():
+            if info["duplicate_count_markers"]:
+                issues.append(prefix+"_duplicate_present_"+name.lower())
+
+    cpaths=source_present["paths"]
+    hpaths=host_present["paths"]
+    cent=cpaths.get("CLIENT",{}).get("sampled_enter_counts",[])
+    cret=cpaths.get("CLIENT",{}).get("sampled_return_counts",[])
+    henter=any(v["sampled_enter_counts"] for v in hpaths.values())
+    hreturn=any(v["sampled_return_counts"] for v in hpaths.values())
+    unpaired_client=cpaths.get("CLIENT",{}).get(
+        "enter_without_observed_return",[])
+    unpaired_host=any(v["enter_without_observed_return"] for v in hpaths.values())
+    if mode is None:
+        divergence="draw_mode_not_logged"
+    elif not marker["host_offer_accepted"] or not marker["client_session_armed"]:
+        divergence="session_markers_incomplete"
+    elif mode==0 and marker["host_first_v2_accepted"]:
+        divergence="mode0_violated_by_v2_accept_marker"
+    elif not cent:
+        divergence="client_present_enter_not_observed"
+    elif unpaired_client:
+        divergence="client_present_return_not_observed_at_sampled_count"
+    elif unpaired_host:
+        divergence="host_present_return_not_observed_at_sampled_count"
+    elif not henter:
+        divergence="host_present_enter_not_observed"
+    elif cret and hreturn:
+        divergence="client_host_present_returns_seen_pixels_not_verified"
+    elif cret:
+        divergence="client_present_returns_seen_host_return_unknown"
+    else:
+        divergence="insufficient_sparse_present_evidence"
+
+    return {
+        "m105_config_logged":enabled,
+        "draw_mode_logged":mode,
+        "draw_mode_samples":modes,
+        "markers":marker,
+        "client_present":source_present,
+        "host_present":host_present,
+        "first_missing_or_divergent_observation":divergence,
+        "review_flags":issues,
+        "client_and_host_log_available":bool(client and host),
+        # The old original logs do not currently expose the exact first
+        # typed Draw UID, next *new* native Draw UID and credit returned:
+        # cannot backfill them from the accepted count or elapsed seconds.
+        "mode1_first_typed_uid":None,
+        "mode1_next_new_native_uid":None,
+        "mode1_original_reply_credit_return":None,
+        "mode1_order_and_credit_verified":False,
+        "visible_frame_updates_proven":False,
+        "present_continuity_proven":False,
+        "rendering_fps_or_p99_proven":False,
+        "gameplay_freeze_user_report":observed_frozen,
+        "sampling_caveat":(
+            "Original Present sampled only at 1/120/600 separately "
+            "per Client and Host path. Absent marker means unknown, "
+            "not no work. Timed durations pair one path/count inside "
+            "ONE log only; cannot establish cross-process causal order."
+        ),
+    }
