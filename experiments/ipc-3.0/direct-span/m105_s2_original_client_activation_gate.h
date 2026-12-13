@@ -204,6 +204,17 @@ public:
       lastControlUid_=pending_.originalUid;seenControl_=true;
       pending_={};return Reply::AuthenticFailedCreate;
     }
+    // A genuine original UID-correlated S_FALSE or any positive HRESULT
+    // is NOT a successful Host resource Create/Retire acknowledgement.
+    // The original session Offer explicitly permits S_FALSE for decline,
+    // but a per-resource ACK must be exactly S_OK, with the authentic
+    // 64B receipt. Treat even a well-formed 64B Wire attached to S_FALSE
+    // as ambiguous, poison the existing M Runtime and NEVER mint token.
+    if(originalHresult!=0) {
+      phase_=Phase::Poisoned;
+      try {poisonActualMClientRuntime();}catch(...) { /* poisoned */ }
+      return Reply::RejectedPoisoned;
+    }
     Wire w{};
     if(!ldb_m105_lifecycle_wire::decode(received,receivedBytes,&w) ||
        w.sessionNonce!=identity_.sessionNonce ||
