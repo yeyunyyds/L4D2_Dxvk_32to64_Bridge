@@ -66,6 +66,7 @@ static w::Wire genuineWire(uint32_t uid,uint64_t ordinal,
                           uint32_t sourceId,m::Kind kind,
                           g::Event event,const m::ResourceToken& tok,
                           uint32_t epoch=2) {
+  check(tok.kind==uint16_t(kind),"receipt kind must match Host COM kind");
   const ldb_m105_host_lifecycle::Receipt original{
     host(epoch),sourceId,uid,ordinal,tok,
     event==g::Event::Create?
