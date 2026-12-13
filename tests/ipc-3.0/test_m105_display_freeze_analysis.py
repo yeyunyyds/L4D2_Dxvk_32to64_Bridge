@@ -26,7 +26,7 @@ class FreezeTests(unittest.TestCase):
         c=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
         h="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
         r=m.summarize_session(c,h)
-        self.assertEqual(r["evidence_stage"],"CLIENT_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG")
+        self.assertEqual(r["evidence_stage"],"CLIENT_SWAP_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG")
         self.assertTrue(r["mode0_requires_no_direct_v2"])
         self.assertEqual(m.summarize_session(c,HOST)["evidence_stage"],"MODE0_UNEXPECTED_DIRECT_V2_BLOCK")
     def test_present_enter_without_return_and_backend_return(self):
@@ -34,15 +34,55 @@ class FreezeTests(unittest.TestCase):
         host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
         c+="M105_GAME_CLIENT_PRESENT_ENTER count=1\n"
         self.assertEqual(m.summarize_session(c,host)["evidence_stage"],
-                         "CLIENT_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
+                         "CLIENT_DEVICE_PRESENT_ENTER_WITHOUT_RETURN")
         c+="M105_GAME_CLIENT_PRESENT_RETURN count=1 hr=0\n"
         h=host+"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
         self.assertEqual(m.summarize_session(c,h)["evidence_stage"],
                          "HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
         h+="M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\n"
         r=m.summarize_session(c,h,True)
-        self.assertEqual(r["evidence_stage"],"CLIENT_AND_HOST_PRESENT_RETURN_OBSERVED_PIXELS_UNPROVEN")
+        self.assertEqual(r["evidence_stage"],"CLIENT_DEVICE_PRESENT_RETURN_SWAP_NOT_OBSERVED")
         self.assertFalse(r["pixels_updated_proven"])
+    def test_true_swapchain_present_progress_and_host_backend(self):
+        client=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        row=m.summarize_session(client,host)
+        self.assertEqual(row["evidence_stage"],"CLIENT_SWAP_PRESENT_ENQUEUE_NOT_OBSERVED")
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        row=m.summarize_session(client,host)
+        self.assertEqual(row["evidence_stage"],"CLIENT_SWAP_PRESENT_ENQUEUED_WITHOUT_RETURN")
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+        row=m.summarize_session(client,host)
+        self.assertEqual(row["evidence_stage"],"CLIENT_SWAP_PRESENT_RETURN_HOST_NOT_OBSERVED")
+        host+="M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
+        row=m.summarize_session(client,host)
+        self.assertEqual(row["evidence_stage"],"HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN")
+        host+="M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\n"
+        row=m.summarize_session(client,host,True)
+        self.assertEqual(row["evidence_stage"],"CLIENT_SWAP_AND_HOST_PRESENT_RETURN_PIXELS_UNPROVEN")
+        self.assertEqual(row["sampled_actual_swapchain_present"]["enqueued"],[1])
+        self.assertFalse(row["pixels_updated_proven"])
+        self.assertTrue(row["display_frozen_user_report"])
+    def test_direct_swapchain_without_device_level_present(self):
+        client=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        host+="M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
+        host+="M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\n"
+        r=m.summarize_session(client,host)
+        self.assertEqual(r["sampled_present"]["client"]["enter"],[])
+        self.assertEqual(r["evidence_stage"],"CLIENT_SWAP_AND_HOST_PRESENT_RETURN_PIXELS_UNPROVEN")
+    def test_swapchain_sync_timeout_is_not_gpu_output_proof(self):
+        client=CLIENT+"M105_GAME_CLIENT_DIRECT_DRAW_MODE=0\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+        client+="M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count=1\n"
+        host="M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n"
+        self.assertEqual(m.summarize_session(client,host)["evidence_stage"],
+                         "CLIENT_SWAP_PRESENT_SYNC_TIMEOUT")
     def test_two_sessions_zip(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)/"bridge.zip"
