@@ -50,6 +50,37 @@ inline bool uninstall(Endpoint* endpoint) noexcept {
   return active().compare_exchange_strong(endpoint,nullptr,
       std::memory_order_acq_rel,std::memory_order_acquire);
 }
+// Called by M's ACTUAL ordered Host device-create/negotiation path only.
+// No guessing an HMODULE from a name and no auto-enable from an environment
+// variable: the caller supplies the verified module from the real device.
+// ResourceApi must already be backed by the exact S3 Host registry/device.
+// All arguments and their lifetimes are Host-local x64, never shared pointers.
+inline bool attachVerifiedGameDevice(
+    Endpoint& endpoint,ldb_m105::HostDxvkV2& hostReceiver,
+    const ldb_m105::DeviceKey& identity,IDirect3DDevice9* actualDevice,
+    HMODULE actualDxvkModule,const ldb_m105::ResourceApi& s3Api,
+    const ldb_m105::Negotiated& agreed) {
+  if(!actualDevice || !actualDxvkModule ||
+     !s3Api.resolveAndPin || !s3Api.releasePin ||
+     !ldb_m105::v1Ready(agreed,ldb_m105::CanonicalM100V1Fingerprint) ||
+     active().load(std::memory_order_acquire)!=nullptr)
+    return false;
+  // The exported V2 receiver must be queried from the SAME DXVK module
+  // that owns the real game COM device. M owns this attestation.
+  if(!hostReceiver.bind(identity,actualDevice,actualDxvkModule))
+    return false;
+  endpoint.trusted=identity;endpoint.negotiated=agreed;
+  endpoint.receiver=&hostReceiver;endpoint.verifiedS3=s3Api;
+  return endpoint.ready() && install(&endpoint);
+}
+inline bool detachVerifiedGameDevice(Endpoint& endpoint) noexcept {
+  // The original queue and in-flight V2 consumers MUST be quiescent here;
+  // a failed compare-exchange leaves registry/device lifetimes unchanged.
+  if(!uninstall(&endpoint))return false;
+  endpoint.receiver=nullptr;endpoint.verifiedS3={};
+  endpoint.trusted={};endpoint.negotiated={};
+  return true;
+}
 // Called ONLY if the original DeviceBridge reader already owns and recognized
 // a 0xfffe M100 queue head. This never peeks ahead or scans the M100 body.
 // Anything other than full DXVK V2 Accepted becomes a terminal original queue
