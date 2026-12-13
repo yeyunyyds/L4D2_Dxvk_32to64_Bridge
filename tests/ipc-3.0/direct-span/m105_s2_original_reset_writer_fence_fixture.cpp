@@ -120,6 +120,19 @@ static ms::Receipts<8> sourceReady(){
 }
 int main(){
   try{
+    // Unarmed/returned-to-legacy may use old native commands/state,
+    // but must NEVER originate the reserved experimental 0xfffc control.
+    {
+      OriginalWriter w;OriginalWriterFence g;
+      ck(attempt(g,w,CommandKind::Ordinary) &&
+         attempt(g,w,CommandKind::State),
+         "legacy command and StateMessage unchanged before opt-in");
+      const auto originalUid=w.nextUid;
+      ck(!attempt(g,w,CommandKind::ResetDrainControl) &&
+         !attempt(g,w,CommandKind::BackendReset) &&
+         w.nextUid==originalUid,
+         "unarmed source cannot create forged old Reset drain control");
+    }
     // 1. Real M Source Receipts gate: active VB, then retiring tombstone,
     // both BUSY. A simple client-side empty boolean cannot bypass it.
     {
@@ -251,6 +264,30 @@ int main(){
          "one ordered Reset control still accepted after concurrent rejection");
       confirmPublished(g,w);
     }
+    // An old Host ACK completion and many ordinary original publishers
+    // race for the SAME actual Writer mutex; they cannot see an unprotected
+    // phase transition or advance old UID while Awaiting/Verified.
+    {
+      OriginalWriter w;OriginalWriterFence g;auto source=sourceReady();
+      start(g,w,source);offered(g,w);
+      auto ack=goodHostReply(g);
+      std::atomic<unsigned> accidentallyAdmitted{0};
+      std::atomic<unsigned> ackSuccess{0};
+      std::vector<std::thread> jobs;
+      jobs.emplace_back([&]{
+        if(g.verifyOriginalResetReply(w.bind(),ack,g.resetOfferUid(),0,true))
+          ackSuccess.fetch_add(1,std::memory_order_relaxed);
+      });
+      for(int n=0;n<12;++n)jobs.emplace_back([&,n]{
+        if(attempt(g,w,n%2?CommandKind::Ordinary:CommandKind::State))
+          accidentallyAdmitted.fetch_add(1,std::memory_order_relaxed);
+      });
+      for(auto& j:jobs)j.join();
+      ck(ackSuccess.load()==1 && accidentallyAdmitted.load()==0 &&
+         g.phase()==Phase::VerifiedHostDetached &&
+         w.nextUid==uint64_t(g.resetOfferUid())+1,
+         "ACK and ordinary publication race serialized by same writer mutex");
+    }
     // 6. Invalid original queue/pending command cannot pretend stopped.
     {
       OriginalWriter w;OriginalWriterFence g;auto source=sourceReady();
@@ -265,7 +302,7 @@ int main(){
       "real_original_mutex_simulated=1 m_source_receipts_real=1 "
       "m_72b_reset_wire_real=1 concurrent_command_state_denied=1 "
       "source_UID_ordinal_distinct=1 one_0xfffc=1 "
-      "late_ack_timeout_failed_hr=1 no_native_replay=1 "
+      "late_ack_timeout_failed_hr=1 concurrent_ack_no_publication=1 unarmed_reset_control_denied=1 no_native_replay=1 "
       "reset_backend_one_shot=1 game_constructor_hook_installed=0 "
       "host_s3_pool_drain_game_proven=0");
     return 0;
