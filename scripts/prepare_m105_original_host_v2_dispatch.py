@@ -19,7 +19,7 @@ NEW={
  "m105_host_ordered_v2_runtime.h":"cc9d9e477477a2a308955477cc37555b25be3669",
  "m105_host_source_lifecycle_receipts.h":"facc16bddeff9005ec1bc58eef85bf9a18cf71e2",
  "m105_original_lifecycle_reply_wire.h":"70a24703efb3869cff1bed98ca2b144d2f7b0887",
- "m105_original_host_head_probe.inl":"269223d1666c2807b034d91dddb617972706a048",
+ "m105_original_host_head_probe.inl":"5fc62fcf68cd0f441fe592cc22bfafc6548df00c",
 }
 COPY=(
  "m100_host_handoff.h",
