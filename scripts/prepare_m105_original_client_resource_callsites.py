@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c",
+ "m105_original_client_resource_callsites.h":"7552b8475bd4e3612dffb7e84e1f5b54a7bdfadc",
  "m105_original_client_receipt_bridge_methods.inl":"7e58524941f0156bcdd622705681bad8929195ab",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -180,7 +180,7 @@ def main():
   replacement=(GUARD+'\n'
     '  ldb_m100::ResourceToken m105Token{};\n'
     '  const int m105Fence=ldb_m105_client_lifecycle::originalBeginRetire<DeviceBridge>(\n'
-    f'      uint32_t(getId()),ldb_m100::Kind::{kind},&m105Token);\n'
+    f'      uint32_t(getId()),ldb_m100::Kind::{kind},&m105Token,\n'\n    '      uint64_t(m_pDevice->getId()));\n'
     '  if(m105Fence<0)return; // failed, never publish an unsafe Destroy\n'
     '  UID m105Uid=0;\n'
     '  uint64_t m105Ordinal=0;\n'
