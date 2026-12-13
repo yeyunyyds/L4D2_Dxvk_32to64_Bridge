@@ -175,7 +175,10 @@ OriginalResetOpen requestResetDrainOnOriginalQueue(
         exactOriginalX86Device);
     validOfferReady=OriginalBridge::healthy() &&
         uint32_t(command.get_uid())==reservedUid &&
-        uint64_t(command.get_counter())==priorOrdinal+1 &&
+        // C53 increments s_cmdCounter in Command::~Command, after this
+        // body finishes. Inside the command it MUST still equal the
+        // original writer-fence snapshot (including frame-local zero).
+        uint64_t(command.get_counter())==priorOrdinal &&
         ldb_m105_reset::makeOffer(oldHostKey,exactOriginalX86Device,
             reservedUid,uint64_t(command.get_counter()),challenge,
             true,source.receipts.quiescent(),offer);
