@@ -44,8 +44,8 @@ def main():
  oldClient=CLIENT.read_bytes()
  if sha(oldClient)!=typed["source_sha"][keyC]["after"]:
   raise RuntimeError("original Client typed staging drift")
- probe=(SRC/"m105_original_host_head_probe.inl").read_bytes()
- runtime=(SRC/"m105_host_ordered_v2_runtime.h").read_bytes()
+ probe=(SRC/"m105_original_host_head_probe.inl").read_bytes().replace(b"\r\n",b"\n")
+ runtime=(SRC/"m105_host_ordered_v2_runtime.h").read_bytes().replace(b"\r\n",b"\n")
  if gitblob(probe)!=NEW["m105_original_host_head_probe.inl"] or gitblob(runtime)!=NEW["m105_host_ordered_v2_runtime.h"]:
   raise RuntimeError("M105 host contract drift")
  # Append the Host-only probe INSIDE original DeviceBridge specialization.
@@ -80,7 +80,7 @@ def main():
  for name in COPY:
   target=DEST/name
   if target.exists():raise RuntimeError("M105 Host dependency duplicate "+name)
-  data=(SRC/name).read_bytes()
+  data=(SRC/name).read_bytes().replace(b"\r\n",b"\n")
   if name in NEW and gitblob(data)!=NEW[name]:
    raise RuntimeError("Host runtime SHA drift "+name)
   target.write_bytes(data)
