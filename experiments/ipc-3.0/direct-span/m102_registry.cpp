@@ -192,7 +192,10 @@ Status Registry::preflightHostEpochRevocation(
   auto s=state_;
   std::lock_guard<std::mutex> lock(s->mutex);
   if(s->closed)return Status::Closed;
-  if(s->lost)return Status::DeviceLost;
+  // A PRIOR DeviceLost is precisely why an original Reset may be needed.
+  // Registry::reset(nextEpoch) accepts a pre-existing lost epoch, but rejects
+  // a NEW loss racing the one-way Reset via lossEvents. Preserve that policy.
+  // Native Release from deviceLost still blocks through private pendingDrops.
   if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;
   if(s->resetting || s->counts.outstandingPins || s->pendingDrops)
     return Status::Busy;
