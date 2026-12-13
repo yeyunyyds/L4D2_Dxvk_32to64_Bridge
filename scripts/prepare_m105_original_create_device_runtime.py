@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Stage EXACT real original Client/Host CreateDevice offer on one old FIFO.
+Only caller-supplied opt-in permits client to send command 0xfffd.
+Without an explicitly validated M policy, default source is legacy forever.
+No second queue, no automatic positive game activation or M100 ABI change.
+Run AFTER all M105 Client/Host lifecycle and true S3 Registry staging.
+"""
+import hashlib
+import json
+from pathlib import Path
+from prepare_pscs_bridge_adapter import ROOT, UTIL, once
+SRC=ROOT/"experiments/ipc-3.0/direct-span"
+DEST=UTIL/"ipc_full"
+CLIENT=UTIL.parent/"client/d3d9_device_base.cpp"
+HOST=UTIL.parent/"server/main.cpp"
+S3=ROOT/"work/m105-original-s3-verified-host-overlay.json"
+PREV=ROOT/"work/m105-original-client-create-destroy-overlay.json"
+OUT=ROOT/"work/m105-original-create-device-activation-overlay.json"
+GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
+GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
+LOCK={
+  "m105_original_create_device_protocol.h":"REPLACE_PROTOCOL",
+  "m105_original_create_device_client.h":"REPLACE_CLIENT",
+  "m105_original_create_device_host.h":"REPLACE_HOST",
+}
+def sha(b):return hashlib.sha256(b).hexdigest()
+def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+def main():
+  a=json.loads(PREV.read_text("utf-8"))
+  b=json.loads(S3.read_text("utf-8"))
+  hostKey=HOST.relative_to(ROOT).as_posix()
+  clientKey=CLIENT.relative_to(ROOT).as_posix()
+  hostBefore=HOST.read_bytes();clientBefore=CLIENT.read_bytes()
+  if sha(hostBefore)!=b["source_sha"][hostKey]["after"]:
+    raise RuntimeError("real original Host CreateDevice source drift after S3")
+  if b["original_game_session_autoactivated"] or not b["runtime_default_off"]:
+    raise RuntimeError("refuse Hello wire on an automatically armed game Host")
+  if a["original_full_game_handshake_installed"] or not a["runtime_default_off"]:
+    raise RuntimeError("refuse Hello wire on an already armed source Client")
+  updates={}
+  for name,expected in LOCK.items():
+    data=(SRC/name).read_bytes().replace(b"\r\n",b"\n")
+    if blob(data)!=expected:raise RuntimeError("original CreateDevice protocol source lock "+name)
+    target=DEST/name
+    if target.exists():raise RuntimeError("duplicate original CreateDevice source header")
+    target.write_bytes(data)
+    updates[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(data)}
+  host=hostBefore.decode("utf-8")
+  host=once(host,'#include "ipc_full/m105_original_s3_device_binding.h"',
+      '#include "ipc_full/m105_original_s3_device_binding.h"\n'
+      +GUARD_HOST+'\n'
+      '#include "ipc_full/m105_original_create_device_host.h"\n'
+      '#endif')
+  # 0xfffd is intentionally an experimental ORIGINAL DeviceBridge command
+  # immediately preceding existing original CreateDevice switch cases.
+  # It can never be emitted without explicit source opt-in; an old non-M105
+  # Host will reject it with a source-fatal timeout, not silently fastpath.
+  anchor="      case IDirect3D9Ex_CreateDeviceEx:\n"
+  injected=(GUARD_HOST+"\n"
+    "      case static_cast<Commands::D3D9Command>(0xfffdu):\n"
+    "      {\n"
+    "        const uint32_t m105OldX86Device=rpcHeader.pHandle;\n"
+    "        void* m105Raw=nullptr;\n"
+    "        const auto m105Size=DeviceBridge::get_data(&m105Raw);\n"
+    "        ldb_m105_create_device::OriginalOffer m105Offer{};\n"
+    "        const bool m105Frame=m105Raw && m105Size==sizeof(m105Offer);\n"
+    "        if(m105Frame)std::memcpy(&m105Offer,m105Raw,sizeof(m105Offer));\n"
+    "        static ldb_m105_create_device::OriginalHostCreateDeviceOwner<DeviceBridge> m105Owner{};\n"
+    "        auto m105Dev=gpD3DDevices.find(m105OldX86Device);\n"
+    "        ldb_m105_create_device::OriginalAccept m105Accept{};\n"
+    "        const bool m105Accepted=m105Frame &&\n"
+    "          m105Dev!=gpD3DDevices.end() && m105Dev->second &&\n"
+    "          m105Owner.receiveOriginalOffer(\n"
+    "             m105Offer,uint32_t(currentUID),m105OldX86Device,\n"
+    "             m105Dev->second,m105Accept);\n"
+    "        {\n"
+    "          ServerMessage response(Commands::Bridge_Response,currentUID);\n"
+    "          response.send_data(HRESULT(m105Accepted?S_OK:S_FALSE));\n"
+    "          if(m105Accepted)response.send_data(uint32_t(sizeof(m105Accept)),&m105Accept);\n"
+    "        }\n"
+    "        break;\n"
+    "      }\n"
+    "#endif\n"+anchor)
+  host=once(host,anchor,injected)
+  HOST.write_text(host,encoding="utf-8",newline="\n")
+  updates[hostKey]={"before":sha(hostBefore),"after":sha(HOST.read_bytes())}
+  client=clientBefore.decode("utf-8")
+  client=once(client,'#include "util_modulecommand.h"',
+       '#include "util_modulecommand.h"\n'+GUARD_CLIENT+'\n'
+       '#include "ipc_full/m105_original_create_device_client.h"\n#endif')
+  anchor='  Logger::debug("...Device successfully created!");'
+  injection=(GUARD_CLIENT+"\n"
+    "  // Original CreateDevice HRESULT has already been verified on the\n"
+    "  // same old UID-correlated queue. No opt-in means ZERO new commands.\n"
+    "  const auto m105Open=ldb_m105_create_device::requestOnOriginalQueue<DeviceBridge>(\n"
+    "      uint32_t(getId()));\n"
+    "  if(m105Open==ldb_m105_create_device::SourceOpen::StopUncertain) {\n"
+    "    // If Host installed and ACK went missing, legacy continuation would\n"
+    "    // silently send unextended resource commands and corrupt the stream.\n"
+    "    hresultOut=D3DERR_DEVICELOST;WndProc::unset();return;\n"
+    "  }\n"
+    "#endif\n"+anchor)
+  client=once(client,anchor,injection)
+  CLIENT.write_text(client,encoding="utf-8",newline="\n")
+  updates[clientKey]={"before":sha(clientBefore),"after":sha(CLIENT.read_bytes())}
+  result={
+    "schema":"ldb.ipc3.m105.original-create-device-same-fifo-hello-v1",
+    "original_client_create_device_success_hook_count":1,
+    "original_host_create_device_offer_case_count":1,
+    "original_host_reject_has_explicit_uid_correlated_S_FALSE":True,
+    "original_host_accept_requires_real_dxvk261_v2_export_and_s3_verified_com":True,
+    "original_source_accept_requires_matching_original_uid_and_challenge":True,
+    "source_ambiguous_reply_forces_device_lost_without_legacy_fallback":True,
+    "no_new_queue":True,
+    "no_m100_abi_change":True,
+    "game_session_auto_enabled":False,
+    "explicit_one_shot_opt_in_required":True,
+    "default_legacy":True,
+    "source_sha":updates,
+    "source_blobs":LOCK,
+  }
+  OUT.write_text(json.dumps(result,sort_keys=True,indent=2)+"\n",encoding="utf-8")
+  print("M105_REAL_ORIGINAL_CREATEDEVICE_HELLO_SOURCE_STAGED_PASS"
+        " client=1 host=1 original_reply=1 no_autostart=1")
+if __name__=="__main__":main()
