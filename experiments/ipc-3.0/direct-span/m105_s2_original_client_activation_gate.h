@@ -174,24 +174,30 @@ public:
   // Original old control Create failure returns an HRESULT only, not a
   // fabricated S3 token: preserve normal original wrapper cleanup.
   // The same M-owned Receipts<N> is used by the real typed D3D9 mapper.
+  template<class PoisonRealSource>
   Reply consumeOriginalReply(ldb_m105_source::Receipts<N>& source,
          uint64_t originalSourceDevice,
          uint32_t originalReplyUid,int32_t originalHresult,
          const void* received,size_t receivedBytes,
          bool originalReplyAuthenticated,
-         bool originalWriterMutexHeld)noexcept{
+         bool originalWriterMutexHeld,
+         PoisonRealSource&& poisonActualMClientRuntime)noexcept{
     if(phase_!=Phase::Armed)return Reply::RejectedPoisoned;
     if(!pending_.active)return Reply::RejectedNoPending;
     if(!originalWriterMutexHeld ||
        !originalReplyAuthenticated ||
        !readyForDevice(originalSourceDevice) ||
        originalReplyUid!=pending_.originalUid){
-      phase_=Phase::Poisoned;return Reply::RejectedPoisoned;
+      phase_=Phase::Poisoned;
+      try {poisonActualMClientRuntime();}catch(...) { /* stays poisoned */ }
+      return Reply::RejectedPoisoned;
     }
     if(originalHresult<0) {
       if(pending_.event!=Event::Create || receivedBytes!=0 ||
          received!=nullptr) {
-        phase_=Phase::Poisoned;return Reply::RejectedPoisoned;
+        phase_=Phase::Poisoned;
+      try {poisonActualMClientRuntime();}catch(...) { /* stays poisoned */ }
+      return Reply::RejectedPoisoned;
       }
       // Authenticated original Host creation failed. No S3 token exists
       // and the Client must run its legacy CreateTexture/VB/IB cleanup.
@@ -214,7 +220,9 @@ public:
        !ldb_m105_lifecycle_wire::applyAuthenticated(
            source,identity_,&w,sizeof(w),pending_.originalUid,
            pending_.originalOrdinal,true)){
-      phase_=Phase::Poisoned;return Reply::RejectedPoisoned;
+      phase_=Phase::Poisoned;
+      try {poisonActualMClientRuntime();}catch(...) { /* stays poisoned */ }
+      return Reply::RejectedPoisoned;
     }
     const auto result=pending_.event==Event::Create?
            Reply::AppliedCreate:Reply::AppliedRetire;
