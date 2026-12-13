@@ -6,6 +6,8 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_s2_original_client_*'
       - 'experiments/ipc-3.0/direct-span/m105_s2_mup1_prearm_postarm_interop.h'
       - 'experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp'
+      - 'scripts/s2_m105_original_lifecycle_sok_overlay.py'
+      - 'tests/test_s2_m105_original_lifecycle_sok_overlay.py'
       - 'docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md'
       - '.github/workflows/ipc3-s2-m105-client-activation.yml'
   workflow_dispatch:
@@ -56,6 +58,15 @@ jobs:
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h > experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h
           test "$(git hash-object experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h)" = "c0ee27acd3a03303a67521e7457a97c710c8811f"
           echo "S2_M105_PR82_EXACT_SOURCE_LOCK_PASS"
+      - name: Source-lock latest M-owned original Client lifecycle and stage strict S_OK
+        shell: bash
+        run: |
+          mkdir -p s2-source-stage
+          git fetch --no-tags origin research/ipc3-m105-s2-mapper-compat-handoff
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h > s2-source-stage/m105_current_original_client.h
+          test "$(git hash-object s2-source-stage/m105_current_original_client.h)" = "ca68197cb82ccaba298c5373f84918dd774cdddc"
+          python3 scripts/s2_m105_original_lifecycle_sok_overlay.py --input s2-source-stage/m105_current_original_client.h --output s2-source-stage/m105_staged_sok_client.h --report s2-source-stage/m105_sok_guard.json
+          S2_M105_REAL_M_ORIGINAL_CLIENT=s2-source-stage/m105_current_original_client.h python3 -m unittest discover -s tests -p 'test_s2_m105_original_lifecycle_sok_overlay.py' -v
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -87,6 +98,8 @@ jobs:
           cp experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_fixture.cpp s2_m105/
           cp experiments/ipc-3.0/direct-span/m105_s2_mup1_prearm_postarm_interop.h s2_m105/
           cp experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp s2_m105/
+          cp scripts/s2_m105_original_lifecycle_sok_overlay.py s2_m105/
+          cp tests/test_s2_m105_original_lifecycle_sok_overlay.py s2_m105/
           git fetch --no-tags origin research/ipc3-s2-m105-client-ack-sync-gates
           git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h > s2_m105/m105_client_original_ack_barrier.h
           test "$(git hash-object s2_m105/m105_client_original_ack_barrier.h)" = "c0ee27acd3a03303a67521e7457a97c710c8811f"
