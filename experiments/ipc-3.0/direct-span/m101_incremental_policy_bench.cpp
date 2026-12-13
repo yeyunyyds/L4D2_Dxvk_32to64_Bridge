@@ -130,6 +130,27 @@ struct ProxyQueue {
     };
   }
 };
+// Distinct original UID and logical ordinal policy cursor. This is
+// SYNTHETIC source data behind the benchmark's simulated writer lock;
+/// NOT proof of actual Native+C53 s_cmdCounter activity.
+struct ProxyOriginalCursor {
+  uint64_t nextOrdinal=0;
+  uint32_t nextUid=0;
+  static bool peek(void* ctx,uint64_t* out)noexcept {
+    auto& x=*static_cast<ProxyOriginalCursor*>(ctx);
+    if(!out)return false;
+    *out=x.nextOrdinal;return true;
+  }
+  static bool issue(void* ctx,uint32_t* uid,uint64_t* ordinal)noexcept {
+    auto& x=*static_cast<ProxyOriginalCursor*>(ctx);
+    if(!uid||!ordinal)return false;
+    *uid=x.nextUid;*ordinal=x.nextOrdinal;
+    ++x.nextOrdinal;x.nextUid+=2;return true;
+  }
+  mi::OriginalSourceCursor callbacks()noexcept {
+    return mi::OriginalSourceCursor{this,&peek,&issue};
+  }
+};
 static mi::Mup2Negotiation simulatedNegotiation(
             const mc::TrustedIdentity& id,uint32_t cap) {
   mi::Mup2Negotiation w{};
@@ -253,6 +274,9 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
       uint32_t first=0,block=0;
       while(first<count) {
         mi::Batch b{};
+        ProxyOriginalCursor originalCursor{};
+        originalCursor.nextOrdinal=ordinal+first;
+        originalCursor.nextUid=uids[first];
         originalLockProxy(simulatedOriginalMutex,m,[&]{
           auto g=originalGrant(nullptr,baseSeq+block,ordinal+first,
                                baseSeq+block+1);
@@ -269,11 +293,9 @@ static Measurement sample(Policy mode,unsigned draws,bool churn,
           originalLockProxy(simulatedOriginalMutex,m,[&]{
             if(singlePass){
               uint32_t originalUid=UINT32_MAX;
-              const auto result=b.appendSourceCall(
+              const auto result=b.appendSourceCallAttested(
                 data.calls[first],auth,identity,true,
-                [&](uint32_t& value)->bool{
-                  value=uids[first];return true; // source UID *stub* only
-                },originalUid);
+                originalCursor.callbacks(),originalUid);
               if(result==mi::AppendResult::FlushBeforeNextUid){
                 flush=true;return;
               }
