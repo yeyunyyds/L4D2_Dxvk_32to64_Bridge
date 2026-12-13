@@ -20,6 +20,15 @@ ROW = re.compile(
     r"displayed_pixels_proven=0 game_process=0\s*$",
     re.M,
 )
+TARGET = re.compile(
+    r"^S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
+    r"same_d3d9_device=1 swap_chain=1 "
+    r"offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
+    r"live_dest_hwnd=1 client_area_nonzero=1 "
+    r"backbuffer_width=(\d+) backbuffer_height=(\d+) "
+    r"no_extra_present=1 no_gpu_readback=1 "
+    r"displayed_pixels_proven=0 game_process=0\s*$", re.M
+)
 MARKER = (
     "S1_M105_P0_NATIVE_V2_TO_LEGACY_NO_REBIND_PASS "
     "frames=9 pre_legacy=2 unique_v2=1 post_legacy=6 "
@@ -44,6 +53,12 @@ def review(content: str) -> dict:
     for receipt in REQUIRED:
         if content.count(receipt) != 1:
             raise ValueError("native M/S3 regression receipt missing or duplicate: " + receipt)
+    target = list(TARGET.finditer(content))
+    if len(target) != 1 or len(re.findall(
+            r"^S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS ",content,re.M)) != 1:
+        raise ValueError("P0 actual-present-target/HWND receipt malformed or duplicate")
+    if tuple(map(int,target[0].groups())) != (128,128):
+        raise ValueError("native source-locked implicit swapchain dimensions changed")
     rows = [m.groups() for m in ROW.finditer(content)]
     if len(rows) != 9 or len(re.findall(
             r"^S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN ", content, re.M)) != 9:
