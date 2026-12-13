@@ -1,0 +1,31 @@
+name: M105 S4 single-build reset/display admission (review-only)
+on:
+  push:
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    paths:
+      - '.github/workflows/ipc3-m105-s4-reset-display-admission.yml'
+      - 'scripts/s4_m105_reset_display_evidence_join.py'
+      - 'tests/test_s4_m105_reset_display_evidence_join.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  s4-review-only:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S4 exact same-source Reset Display evidence gates, never certify pixels
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_s4_m105_reset_display_evidence_join.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S4 same-session freeze and pending COM contradictions not rejected' }
+          python -c "import importlib.util,pathlib; p=pathlib.Path('scripts/s4_m105_reset_display_evidence_join.py'); spec=importlib.util.spec_from_file_location('m105_s4',p); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); from importlib.machinery import SourceFileLoader; t=SourceFileLoader('s4test','tests/test_s4_m105_reset_display_evidence_join.py').load_module(); a=m.audit(t.fixture()); assert not a['current_m_reset_game_verified'] and not a['current_m_visible_frames_verified'] and not a['mode2_allowed'] and not a['fps_ranking_allowed'] and not a['m106_approved'] and all(not x['fps_eligible'] for x in a['runs']); print('M105_S4_SAME_BUILD_VISIBLE_MOTION_REVIEW_ONLY_NO_FALSE_GAME_CLAIM_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 must never infer real displayed pixels from Host Present alone' }

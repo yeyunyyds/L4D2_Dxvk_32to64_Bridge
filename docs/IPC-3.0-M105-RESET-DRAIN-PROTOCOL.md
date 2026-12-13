@@ -145,3 +145,7 @@ M 的 `prepare_m105_original_s3_verified_host.py` 和 `scripts/s1_m105_host261_s
 ## S1 Presenter 同会话/窗口/SwapChain 比较标记同步
 
 由之前静态源锁 `ea265d3` 升级至已通过 S1 [CI #49168514566 Win64 actual original C53 Host](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49168514566) 的精确 `ea2fd355b1ccaf86366c085c210e519380883fe2`。仅更新 S1 四个附加文件，不改 M 原 Host Owner / Reset / Client / S3 源。原 Host Presenter 记录 source-locked 同后端处理位置的 `session_tag`, `stream`, `epoch`, `swapchain_tag`, `window_tag` 与 `phase=BEFORE_PRESENT_ON_BACKEND`，其中 opaque comparison tag 不是原始指针、只可同一会话/同一宿主进程内比较，全部来源不可信时 fail closed 记 0。可用于 S4 对比 Device 与 Swapchain Host Present 是否指向同一真实 session/window/chain，但不代表显示器像素变动，也不解决约 9.7s 原 Client Present 间隔。只运行匹配 M 原真实 Host64 的 S1 可选诊断 CI，仍不默认安装/启用玩家游戏。
+
+## 导入 S4 同包 Reset/可见画面证据准入器
+
+M 主线从独立 S4 PR #25 固定来源导入 `scripts/s4_m105_reset_display_evidence_join.py` 和 `tests/test_s4_m105_reset_display_evidence_join.py`，该源独立 Win/Linux [#49101877787 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49101877787)。它在以后 M 的一次性真实实机包中将原 Client x86 / Host x64 / 真实 DXVK261 模块的三个 SHA256、同会话 UID/Host Device9、原 Reset 物理 STOP/Pool/S3 COM 最终退役、后端 Reset UID+S_OK 和真正用户显示像素变动进行谨慎汇总。缺失实际显示器采集、同原会话窗口/SwapChain 归属、或 COM `pendingDrops` 尚未归零，全部 fail closed；用户过去「主菜单图像冻结、声音正常」属于可见冻结，不能以 Host Present 返回 600 次或游戏内部 GPU framebuffer 变化替代。新 CI 只测试证据审查器，绝不凭源代码编译/自报 JSON 授权用户游戏正向 Reset、FPS/P99 或 M106。不给游戏新引入线程/窗口捕捉/默认诊断。
