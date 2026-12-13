@@ -49,6 +49,7 @@ S2 沿用精确原始 **M 代码**，未重新造 Source 资源表或 64B ABI：
 
 - `stopPublication(originalLockHeld, fenceActualSource)` 的 `fenceActualSource` 在原锁下停止现存 M Runtime 的 Typed 调用及其同 Device legacy重放；若失败变 `Poisoned`，不可假装成功拆 Host。M 原 `poison()` 可禁止已有 Typed 通路，但 M 仍必须在原 Reset/Exit barrier 阻止旧 Native Draw 插队。
 - `poisonOnUnconfirmedOriginalReply(originalLockHeld, poisonActualRuntime)` 同步调用 M 原 `poison()`；不能只在旁边设置一个新布尔门禁，令现有 `originalIndexedDraw` 仍有机会发布。
+- **所有已启用的原控制回复异常**也必须调用真实 M Client Runtime `poison()`：`consumeOriginalReply(..., poisonActualMClientRuntime)` 在原 UID/ordinal、设备、资源 Kind、SourceId、old epoch、认证或 Wire 验证失败时，首先把 Gate 置 `Poisoned`，随后同步执行该回调，不能只把自己的布尔标志关掉。重复回复在无 pending 时只返回 `RejectedNoPending`，不修改资源；原 FIFO 客户端需要识别该异常，避免误消费新控制响应。
 - `completeDisarmAfterDrain(..., disarmActualMClientRuntime)` 要求在已证明全部旧端资源/reply loans排空后，**调用且成功完成 M 自己的 `disarmAfterQuiescence()`**，然后才清掉 S2 会话；绝不能只清 S2 Receipts 而保持 M 原 Runtime enabled。源码测试把这三个回调写为**显式模拟函数**且检查确实发生，生产由 M 接真入口。
 - 真实源码接入时，所有新 `DrawIndexedPrimitive/Set*` 分流首先验证 Gate 与 M Runtime 的**共同有效性**。若没有该总入口门禁，则不应把本模块视为已有生产调用点安全隔离。
 
