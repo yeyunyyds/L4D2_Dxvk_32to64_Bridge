@@ -27,14 +27,30 @@ Any structurally malformed final record, missing/forged original UID source, wro
 ## Actual evidence
 
 - [Official Windows x64 MSVC + real Vulkan CI #49037163199 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49037163199) using same built DXVK DLL: default public baseline and explicitly enabled private V2 both produced full-frame pixel equivalence with real indexed Draw/VS+PS float/non-null texture, 5882 colored pixels and S3 true COM pin balance, with malformed signed tail/forged monotone UID/stale generation fail-closed. Original v3/v4/v5/C62 and M79 independent tests pass in the same build.
-- New paired cost test `tests/ipc-3.0/direct-span/s1_m103_private_pairs.cpp` and strict reviewer `scripts/s1_m103_review_private_pairs.py`, run on the same real x64 DLL through `.github/workflows/ipc-3-s1-m103-private-real.yml`: every workload/group uses 128 Draw, 6 original records per Draw, real S3 nonnull alternating texture test, 1/2/4/8 Draw batch size, six reversed-order Public/Private pairs plus one warmup, 96 output records, all matched UID / full-frame pixels and per-Draw HRESULT. Grouped blocks are synthetic original-format blocks with fresh correct FNV and original queue-oracle fixture, NOT actual game traffic. Source test SHA is pinned to the CI run before any performance claim.
-- QPC submission wall time includes UID, S3 acquire/Pin, DXVK decode/preflight and device submission. It is **not measured thread CPU**; full-frame readback wall includes GPU waiting; neither is in-game FPS, actual Present P99 or end-to-end PSCS latency. 96-record result/paired median and 5/6 win threshold are unavailable until the new CI completes.
+- **Matched 96 real trials already final:** [official261 uninstrumented actual DLL CI #49042034377 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49042034377), original real Windows job #150850542940; 96/96 records complete, each full-frame pixel equality and strict original M105 UID-v2/S3 Pin parity, 6 reverse-order pairs per workload/group + one warm-up. All routes submit **128 actual Draw and 768 original M100 records per sample**, grouping 1/2/4/8 Draw, genuine alternate nonnull texture pixels.
+
+  | Same compiled official261 DLL, QPC submit wall μs/128 Draw | Public median | Private median | paired median saving | Wins/6 |
+  |---|---:|---:|---:|---:|
+  | static, 1 Draw/block | 228.70 | 246.90 | **-1.53%** | 3 |
+  | static, 2 Draw/block | 244.65 | 205.05 | +12.18% | 4 |
+  | static, 4 Draw/block | 202.80 | 217.55 | -6.65% | 1 |
+  | static, 8 Draw/block | 221.50 | 208.85 | +1.83% | 3 |
+  | true alternating texture, 1 Draw/block | 233.10 | 239.10 | **-0.26%** | 3 |
+  | true alternating texture, 2 Draw/block | 226.40 | 218.75 | -5.25% | 2 |
+  | true alternating texture, 4 Draw/block | 224.00 | 220.70 | +1.92% | 4 |
+  | true alternating texture, 8 Draw/block | 212.35 | 206.40 | +0.49% | 3 |
+
+  *Paired median saving* is the median of six (Public − Private)/Public ratios, **not** the ratio of median durations. Apparent positive or negative differences between those two summaries are expected from noisy trial distributions. No grouped distribution reached the conservative 5/6 positive-pair gate. Under the actual short-batch likely dominant, 1-Draw trial, both workloads showed negative paired median and only 3/6 wins. Accordingly **performance admission is NO-GO**; this says nothing about actual game FPS or full end-to-end native Host costs. `GetThreadTimes` CPU not resolved/recorded in this suite; **thread CPU unknown**, QPC wall is not CPU.
+
+- **Public D3D9 call count now truly dynamically proven:** [distinct instrumented official261 DLL CI #49042337634 SUCCESS](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49042337634), original Windows job #150851474926. Actual original COM wrapper counters measured `public Direct = VB 1, IB 1, Texture 1, VS float 1, PS float 1, DrawIndexed 1, total 6`; public Host route =6; private Direct **0** and private Host **0**; checksum-valid forged original UID both modes 0. Counter probes do not run in the uninstrumented cost DLL. `scripts/s1_m103_audit_private_calls.py` also source-verifies original internal-method calls, one lock, and UID-before-Pin sequencing. The counted scope is precisely six D3D9 wrapper methods; it does not assert all other DXVK or Vulkan calls disappear.
+
+- **Separate new Reset/lifecycle gate is now submitted, not yet green:** `tests/ipc-3.0/direct-span/s1_m103_private_reset.cpp` exercises real original same-device D3D9 `Reset()`, S3 M102 reset busy while Pin held, epoch 2→3 after drain, recreates actual RT/VB/IB/nonnull texture/VS/PS, authenticates a resealed M100 304B packet with new epoch and token generations, checks the same full raster pixels and VS/PS float state, then replaces live VB generation (4→5) while S3 owns an in-flight Pin, refuses stale generation and re-renders with replacement VB. Runs PUBLIC and PRIVATE in separate processes against the **same built DXVK261 binary**. [Real Reset/raster CI #49046611993](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49046611993) currently running. Do not count this as Reset accepted until terminal green.
 
 ## Remaining before any integration recommendation
 
-1. Add a dynamic public-wrapper invocation counter if needed to independently confirm static zero callsite inference; keep counter overhead disabled for timing to avoid bias.
-2. Test private V2 actual same-device D3D9 Reset, correct slot generation/epoch rollover, replace/unregister and active Pin drain, not just the older v5 Reset path.
+1. **Completed:** separate instrumented DLL measured Public=6 / Private=0 dynamic public-wrapper method entry points; keep counter-only binary excluded from all QPC timing.
+2. **In CI / NOT YET GREEN:** private V2 genuine same-device D3D9 Reset, slot generation/epoch rollover, live Pin refusal and VB replacement; inspect exact full DXVK pixel outcomes before acceptance.
 3. Quantify true thread CPU and original game actual group distribution, input wait, Host and actual Present P99. 1-Draw behavior matters: game short-batch costs cannot be extrapolated from 8-Draw ideal groups.
-4. M owns the old PSCS production Writer/UploadPool/order/UID lease + Host/Reset/Query/Reply lifecycle. S1 does **not** modify M queue, M90/M99, stable or publish M106.
+4. **Performance stop:** none of the eight grouped/churn modes attains 5/6 paired win count; no candidate promotion to M106 on this cost evidence. M owns the old PSCS production Writer/UploadPool/order/UID lease + Host/Reset/Query/Reply lifecycle. S1 does **not** modify M queue, M90/M99, stable or publish M106.
 
-**Until these gates pass, the private route remains off and PR #73 remains draft.**
+**Decision: private DXVK M103 mechanism and pixels VALIDATED but isolated local submit cost NOT STABLY FASTER; stay DEFAULT OFF, PR #73 DRAFT, do NOT promote as an optimization or M106 release.**
