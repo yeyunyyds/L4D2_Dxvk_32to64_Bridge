@@ -44,7 +44,7 @@ bool maySubmitActualMup1(const OriginalAckGate& originalPreArm,
 // is then used to validate the HostConfirmedBarrier and M Source arm.
 // Do not call onOriginalReply/commit separately in a production caller;
 // that would lose the same-reply identity linkage.
-template<size_t N,class ExistingMClientArm>
+template<size_t N,class ExistingMClientArm,class FenceActualMRuntime>
 bool completeOriginalAckAndArmOnce(
         OriginalAckGate& pre,
         ClientActivationGate<N>& client,
@@ -58,7 +58,8 @@ bool completeOriginalAckAndArmOnce(
         uint64_t independentlyAuthenticatedHostNextOrdinal,
         bool originalSourceWriterMutexHeld,
         bool realOriginalControlBarrierDrained,
-        ExistingMClientArm&& armExistingMClientRuntime) {
+        ExistingMClientArm&& armExistingMClientRuntime,
+        FenceActualMRuntime&& poisonActualMRuntime) {
   if(pre.phase()!=Phase::WaitingOriginalReply ||
      client.phase()!=ldb_m105_s2_client_gate::Phase::Off ||
      !originalUidCorrelatedReplyActuallyConsumed ||
@@ -108,9 +109,22 @@ bool completeOriginalAckAndArmOnce(
   // source command interposed before the actual M Runtime::arm.
   // A race here keeps client OFF; must never switch to Native after
   // ambiguous publication or auto-infer the next UID.
-  return client.armAfterOriginalHostConfirmation(
+  bool actualArmSucceeded=false;
+  try {
+    actualArmSucceeded=client.armAfterOriginalHostConfirmation(
        independentlyHostProved,source,originalWriterCursor,
        originalSourceWriterMutexHeld,armExistingMClientRuntime);
+  }catch(...) {
+    // Original M Runtime arm callback may have *partially* modified its
+    // existing Source Receipts / enabled flag. Never use old legacy in
+    // an unknown post-ACK state. All old original pool/reply/S3 pins
+    // must drain before next epoch.
+  }
+  if(!actualArmSucceeded){
+    try {poisonActualMRuntime();}catch(...) {/* fail closed */ }
+    return false;
+  }
+  return true;
 }
 
 // A real Source must also fence the existing M Runtime on any active old
