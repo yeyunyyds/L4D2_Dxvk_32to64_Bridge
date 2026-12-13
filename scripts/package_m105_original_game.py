@@ -50,6 +50,8 @@ def build(client, host, host32, dxvk, config, output, source_commit, workflow_ru
     conf = config.read_text("utf-8")
     found = re.findall(r"(?im)^\s*" + re.escape(KEY) + r"\s*=\s*(True|False)\s*$", conf)
     require(found == ["False"], "default game mode must be exactly one explicit False")
+    draw_modes = re.findall(r"(?im)^\s*client\.m105OriginalDrawMode\s*=\s*([012])\s*$", conf)
+    require(draw_modes == ["0"], "frozen-game diagnostic bundle must default to handshake-only Draw mode 0")
     require(re.search(r"(?im)^client.targetProcess\s*=\s*left4dead2\.exe\s*$", conf) is not None,
             "test target must be real game")
     require(re.search(r"(?im)^forceX64Server\s*=\s*True\s*$", conf) is not None,
@@ -67,6 +69,8 @@ def build(client, host, host32, dxvk, config, output, source_commit, workflow_ru
         "client_x86_host_x64": True,
         "compat_host32_same_source_disabled_m105": True,
         "default_opt_in_enabled": False,
+        "original_draw_mode_default": 0,
+        "previous_continuous_draw_gameplay_frozen": True,
         "gameplay_validated": False,
         "real_game_create_device_accepted": None,
         "real_game_first_frame": None,
@@ -83,6 +87,12 @@ def build(client, host, host32, dxvk, config, output, source_commit, workflow_ru
         "The included x86 Host32 is source-matched legacy compatibility ONLY. M105 requires the x64 Host.\n"
         "No software is automatically installed. Back up the full existing bin/.l4d2bridge folder and bin/dxvk_d3d9.dll.\n"
         "The included bin/.l4d2bridge/bridge.conf keeps client.m105OriginalGameSession = False.\n"
+        "WARNING: previous opt-in continuous M105 Draw tests showed a frozen screen, despite successful CreateDevice and first V2 block.\n"
+        "For freeze isolation, client.m105OriginalDrawMode defaults to 0 even when M105OriginalGameSession is True.\n"
+        "DrawMode 0 = authenticated original M105 handshake/S3, then ordinary legacy Draw (safe isolation baseline).\n"
+        "DrawMode 1 = at most one attempted typed Draw then NEW, separately ordered legacy Draw calls.\n"
+        "DrawMode 2 = continuous typed Draw; known frozen-screen regression, NOT for ordinary play.\n"
+        "Both Client/Host report sampled original Present ENTER/RETURN at counts 1, 120, 600.\n"
         "To explicitly opt into a disposable LOCAL TEST only, replace that config with the separate\n"
         "M105-EXPLICIT-OPTIN.bridge.conf after making a backup; restart game and Host completely.\n"
         "Check for M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED and M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED.\n"
