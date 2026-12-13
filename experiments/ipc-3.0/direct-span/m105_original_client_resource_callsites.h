@@ -19,6 +19,10 @@ namespace ldb_m105_client_lifecycle {
 using Identity=ldb_m101_callsite::TrustedIdentity;
 struct Runtime {
   Identity identity{};
+  // Preserve the opaque Host DeviceKey ID from the authenticated original
+  // CreateDevice ACK. Without this, source could never identify the exact
+  // old Host S3 owner in its next original Reset drain Offer.
+  uint64_t authenticatedHostDeviceId=0;
   ldb_m105_source::Receipts<4096> receipts{};
   bool enabled=false;
   bool faulted=false;
@@ -63,7 +67,8 @@ inline bool mustStopOriginalDevice(uint64_t originalDeviceSourceId) noexcept {
      s.identity.sourceDeviceIdentity==originalDeviceSourceId;
 }
 inline bool arm(const Identity& originalVerifiedIdentity,
-                bool originalHostV2AndReplyConsumerReady) {
+                bool originalHostV2AndReplyConsumerReady,
+                uint64_t authenticHostDeviceId=0) {
   auto& s=runtime();
   if(s.enabled||s.faulted||!originalHostV2AndReplyConsumerReady ||
      !originalVerifiedIdentity.negotiatedFullV1 ||
@@ -73,12 +78,23 @@ inline bool arm(const Identity& originalVerifiedIdentity,
      !originalVerifiedIdentity.deviceEpoch)
     return false;
   s.identity=originalVerifiedIdentity;
-  if(!s.receipts.start(s.identity))return false;
+  s.authenticatedHostDeviceId=authenticHostDeviceId;
+  if(!s.receipts.start(s.identity)) {
+    s.identity={};s.authenticatedHostDeviceId=0;return false;
+  }
   s.drawMode.store(0,std::memory_order_release);
   s.oneShotDrawClaimed.store(0,std::memory_order_release);
   s.enabled=true;return true;
 }
 inline void poison() noexcept {runtime().faulted=true;}
+inline bool installedHostDeviceKey(ldb_m105::DeviceKey& out)noexcept {
+  out={};
+  const auto& s=runtime();
+  if(!ready() || !s.authenticatedHostDeviceId)return false;
+  out={s.identity.sessionNonce,s.identity.streamId,
+       s.identity.deviceEpoch,s.authenticatedHostDeviceId};
+  return true;
+}
 inline bool configureOriginalDrawMode(int mode) noexcept {
   auto& s=runtime();
   if(!ready() || mode<0 || mode>2)return false;
@@ -112,7 +128,8 @@ inline bool disarmAfterQuiescence() noexcept {
   // supplied by the ordered Reset drain protocol. Never destroy live source
   // receipt authority or a Retire tombstone merely because the caller asks.
   if(!s.enabled || !s.receipts.quiescent())return false;
-  s.enabled=false;s.receipts.reset();s.identity={};s.faulted=false;
+  s.enabled=false;s.receipts.reset();s.identity={};
+  s.authenticatedHostDeviceId=0;s.faulted=false;
   s.drawMode.store(0,std::memory_order_release);
   s.oneShotDrawClaimed.store(0,std::memory_order_release);
   return true;
