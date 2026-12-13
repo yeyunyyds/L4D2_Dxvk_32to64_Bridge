@@ -112,6 +112,19 @@ struct OriginalQueueGate {
       originalLeaseExclusivelyHeld(context,lease);
   }
 };
+// S2 production integration witness: under the SAME original source Writer
+// mutex, independently peek the next original ordinal, then atomically mint
+// the original (UID, ordinal) pair. The original s_cmdUID and s_cmdCounter
+// are independent; gaps in UID are legal, gaps in a single M100 block's
+// original record ordinals are not. Neither value is synthesized here.
+struct OriginalSourceCursor {
+  void* context=nullptr;
+  bool (*peekNextOrdinal)(void*,uint64_t*) noexcept=nullptr;
+  bool (*issueOriginalPair)(void*,uint32_t*,uint64_t*) noexcept=nullptr;
+  bool ready()const noexcept {
+    return context && peekNextOrdinal && issueOriginalPair;
+  }
+};
 enum class AppendResult:uint8_t {
   Appended, LegacyBeforeUid, FlushBeforeNextUid, Fatal
 };
@@ -278,6 +291,43 @@ class Batch {
     stats_.hashInputBytes=uint32_t(writer_.counters().fnvInputBytes);
     successfulOriginalUidOut=uid;
     return AppendResult::Appended;
+  }
+  // Safer M-integration interface than appendSourceCall's UID-only
+  // research fixture: prevents an unpublished legacy/native command from
+  // advancing original s_cmdCounter between separate D3D9 calls while the
+  // original FIFO head has not changed. This cannot be caught by FIFO-head
+  // checks alone. Source cursor callbacks MUST be the actual original
+  // s_cmdCounter + s_cmdUID, evaluated/issued under M's original mutex.
+  //
+  // A mismatched peek poisons the open block BEFORE minting any new UID.
+  // If the issuing callback returns a changed ordinal, the UID might
+  // already have been minted: poison and never replay or refund implicitly.
+  AppendResult appendSourceCallAttested(
+          const Call& call,const ResourceAuthority& auth,
+          const TrustedIdentity& id,bool originalLockHeld,
+          const OriginalSourceCursor& source,
+          uint32_t& successfulOriginalUidOut) {
+    successfulOriginalUidOut=UINT32_MAX;
+    if(phase_!=Phase::Building)return AppendResult::Fatal;
+    if(!originalLockHeld || !source.ready() || !sameIdentity(id) ||
+       !queueGate_.authenticated(grant_.blockSequence,grant_.leaseId) ||
+       grant_.firstSequence>UINT64_MAX-writer_.recordCount()) {
+      phase_=Phase::Poisoned;return AppendResult::Fatal;
+    }
+    uint64_t observed=UINT64_MAX;
+    if(!source.peekNextOrdinal(source.context,&observed) ||
+       observed!=grant_.firstSequence+writer_.recordCount()) {
+      // The old original queue may contain an unpublished Native command.
+      // Calling finalize now might reorder it. No stale block publish.
+      phase_=Phase::Poisoned;return AppendResult::Fatal;
+    }
+    const uint64_t required=observed;
+    return appendSourceCall(call,auth,id,originalLockHeld,
+        [&](uint32_t& originalUid)->bool {
+          uint64_t actual=UINT64_MAX;
+          return source.issueOriginalPair(
+              source.context,&originalUid,&actual) && actual==required;
+        },successfulOriginalUidOut);
   }
   // Publish callback MUST atomically publish this same original lease into
   // the existing StreamWriter FIFO; its argument is PHYSICAL committed bytes.
