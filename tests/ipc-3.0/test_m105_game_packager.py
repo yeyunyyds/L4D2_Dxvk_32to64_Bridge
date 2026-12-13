@@ -28,17 +28,19 @@ class M105GamePackageTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.client = root / "client.dll"
         self.host = root / "host.exe"
+        self.host32 = root / "host32.exe"
         self.dxvk = root / "dxvk.dll"
         self.cfg = root / "bridge.conf"
         self.out = root / "trial.zip"
         self.client.write_bytes(fake_pe(0x014c))
         self.host.write_bytes(fake_pe(0x8664))
+        self.host32.write_bytes(fake_pe(0x014c))
         self.dxvk.write_bytes(fake_pe(0x8664, mod.EXPORT+b" Direct3DCreate9"))
         self.cfg.write_text("client.targetProcess = left4dead2.exe\n"
                             "forceX64Server = True\n"
                             "client.m105OriginalGameSession = False\n")
     def build(self):
-        return mod.build(self.client,self.host,self.dxvk,self.cfg,self.out,"a"*40,"1")
+        return mod.build(self.client,self.host,self.host32,self.dxvk,self.cfg,self.out,"a"*40,"1")
     def test_matched_bundle_default_off_and_separate_one_time_optin(self):
         self.build()
         with zipfile.ZipFile(self.out) as f:
@@ -58,6 +60,10 @@ class M105GamePackageTests(unittest.TestCase):
         self.host.write_bytes(fake_pe(0x014c))
         with self.assertRaisesRegex(ValueError, "architecture"):self.build()
         self.assertFalse(self.out.exists())
+    def test_wrong_legacy_host32_architecture_fails_closed(self):
+        self.host32.write_bytes(fake_pe(0x8664))
+        with self.assertRaisesRegex(ValueError, "architecture"):self.build()
+        self.assertFalse(self.out.exists())
     def test_unmodified_dxvk_cannot_pass(self):
         self.dxvk.write_bytes(fake_pe(0x8664,b"Direct3DCreate9"))
         with self.assertRaisesRegex(ValueError, "export absent"):self.build()
@@ -71,7 +77,7 @@ class M105GamePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"default game mode"):self.build()
     def test_refuse_overwrite_and_unsupported_sha(self):
         with self.assertRaisesRegex(ValueError,"immutable source commit"):
-            mod.build(self.client,self.host,self.dxvk,self.cfg,self.out,"wrong","1")
+            mod.build(self.client,self.host,self.host32,self.dxvk,self.cfg,self.out,"wrong","1")
         self.build()
         with self.assertRaisesRegex(ValueError,"replace existing"):
             self.build()
