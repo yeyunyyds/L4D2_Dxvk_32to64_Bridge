@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 MODE=re.compile(r"M105_GAME_CLIENT_DIRECT_DRAW_MODE=(\d+)")
 PRESENT=re.compile(r"M105_GAME_(CLIENT|HOST)_PRESENT_(ENTER|RETURN).*?count=(\d+)")
 SWAP=re.compile(r"M105_GAME_CLIENT_SWAP_PRESENT_(ENTER|ENQUEUED|RETURN|SYNC_TIMEOUT).*?count=(\d+)")
+HOST_PATH=re.compile(r"M105_GAME_HOST_PRESENT_(ENTER|RETURN)\s+path=(SWAPCHAIN|DEVICE)\s+count=(\d+)")
 
 def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
@@ -30,6 +31,19 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         for side,kind,count in PRESENT.findall(log):
             if side.lower()==source:seen[kind.lower()].add(int(count))
         present[source]={"enter":sorted(seen["enter"]),"return":sorted(seen["return"])}
+    # Host has independent DEVICE/SWAPCHAIN counters. Comparing counts
+    # across paths would falsely "match" a stopped Swapchain Present enter
+    # with an unrelated Device Present return at count 1.
+    host_by_path=defaultdict(lambda:defaultdict(set))
+    for kind,path,count in HOST_PATH.findall(host):
+        host_by_path[path.lower()][kind.lower()].add(int(count))
+    host_by_path={
+        path:{kind:sorted(host_by_path[path][kind]) for kind in ("enter","return")}
+        for path in ("device","swapchain")
+    }
+    host_unreturned=any(
+        set(v["enter"])-set(v["return"]) for v in host_by_path.values()
+    )
     # Actual original swapchain entry is separate from Device::Present.
     # Device::Present may forward to SwapChain::Present, or the application
     # may call the latter directly: never infer "zero Client Present" from
@@ -52,7 +66,7 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         stage="MODE0_UNEXPECTED_DIRECT_V2_BLOCK"
     else:
         c,h=present["client"],present["host"]
-        if h["enter"] and any(n not in h["return"] for n in h["enter"]):
+        if host_unreturned:
             stage="HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN"
         elif swap["enter"]:
             if any(n not in swap["enqueued"] for n in swap["enter"]):
@@ -79,6 +93,7 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         "mode0_requires_no_direct_v2":(mode==0),
         "markers":phase,"sampled_present":present,
         "sampled_actual_swapchain_present":swap,
+        "sampled_host_present_by_path":host_by_path,
         "display_frozen_user_report":observed_frozen,"evidence_stage":stage,
         "pixels_updated_proven":False,"frames_per_second_proven":False,
     }
