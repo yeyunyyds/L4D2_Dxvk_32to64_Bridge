@@ -23,6 +23,8 @@ ROW = re.compile(
 TARGET = re.compile(
     r"^S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
     r"same_d3d9_device=1 swap_chain=1 "
+    r"authenticated_session_device=1 wrong_session_refused=1 "
+    r"unknown_session_not_inferred=1 "
     r"offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
     r"live_dest_hwnd=1 client_area_nonzero=1 "
     r"backbuffer_width=(\d+) backbuffer_height=(\d+) "
@@ -105,6 +107,9 @@ def review(content: str) -> dict:
         "actual_host_present_target_audited": True,
         "separate_offscreen_v2_rt_detected": True,
         "present_destination_window_alive": True,
+        "authentic_original_session_present_device_matched": True,
+        "foreign_host_present_not_attributed_to_original_game": True,
+        "missing_expected_session_device_not_inferred": True,
         "live_game_window_identified": False,
         "native_presents_returned": 9,
         "original_legacy_draws_before": 2,
