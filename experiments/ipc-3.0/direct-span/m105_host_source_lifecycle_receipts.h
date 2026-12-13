@@ -44,7 +44,7 @@ struct Slot {
   bool poisoned=false; // no reuse after ambiguous or failed reply
 };
 template<size_t N=4096> class Ledger {
-  static_assert(N>0,"bounded Host ledger");
+  static_assert(N>0 && N<UINT32_MAX,"bounded Host ledger and nonzero slots");
   std::array<Slot,N> slots_{};
   DeviceKey key_{};
   ResourceApi api_{};
@@ -106,7 +106,11 @@ public:
     if(!s || s->active || s->poisoned ||
        s->highGeneration==UINT32_MAX) return false;
     const uint32_t generation=s->highGeneration+1;
-    const ResourceToken token{sourceId,generation,d.deviceEpoch,
+    // S3 slot is a Host-owned bounded index, NEVER an original x86
+    // wrapper/sourceId.  The latter may exceed registry capacity, be
+    // sparse, and be recycled for a different COM object.
+    const uint32_t hostSlot=uint32_t(s-slots_.data())+1u;
+    const ResourceToken token{hostSlot,generation,d.deviceEpoch,
                               uint16_t(kind),0};
     // Allocate only in the existing authoritative S3 VerifiedRegistry.
     if(!api_.onRegister(api_.context,d,token,actualHostCom))return false;
