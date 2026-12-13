@@ -27,7 +27,7 @@
 
 ## 两阶段原地生成，不产生第二命令包
 
-**源端先在原 Writer 锁内**调用 `preflightBatch(calls,count,device,authority)`，用一个固定上限为 260B 的 `Prepared` 临时容器依次检查整组；一旦需要 fallback，必须在**任何新 UID/lease 发布之前**走原有序兼容路径。只有整组都获可信授权后，由 M 的原生产方法获取真实 `UploadPool` lease、原 UID 值序列及真实序号，调用 `appendBatchAuthorized(writer,calls,count,device,authority,originalUids)`：每次仅构造**一个** `Prepared`，紧接着直接写到 M101 最终物理 span。没有新的整批 raw packet 和另一次传输。
+**源端先在原 Writer 锁内**调用 `preflightBatch(calls,count,device,authority)`，走模板特化的 `prepare<false>` 检查整组，仅核查参数边界和可信 token，不读写任何 VB/IB/VS/PS 的 payload；保留的 `Prepared` 至多 260B，仅在 `prepare<true>` 生成当条实际要写入的值。测试用固定字节填充校验，确认元数据预检不改变临时 payload。一旦需要 fallback，必须在**任何新 UID/lease 发布之前**走原有序兼容路径。只有整组都获可信授权后，由 M 的原生产方法获取真实 `UploadPool` lease、原 UID 值序列及真实序号，调用 `appendBatchAuthorized(writer,calls,count,device,authority,originalUids)`：每次只在正式写入阶段生成**一个** `Prepared`，紧接着直接写到 M101 最终物理 span。没有新的整批 raw packet 和另一次传输。
 
 **重要：`originalUids` 必须是原 Writer 锁分配的每条真实值、原 lease receipt 使用的同一数组。** 允许 UID 500,502,507... 等 gaps；`firstSequence` 是原逻辑 ordinal，不能根据它重新计算 UID。旧实际 `s_cmdUID` 只可由 M 的原源码管理。本组件不提供源 UID oracle 实现，更不生成 UID。
 
