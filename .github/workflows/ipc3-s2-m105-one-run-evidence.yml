@@ -26,13 +26,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p s2-m105-source
-          git fetch --no-tags origin research/ipc3-m105-s2-mapper-compat-handoff
+          # Immutable ab68fc1+Client actual SwapChain marker baseline.
+          # Do not silently use a moving M branch HEAD for CI comparisons.
+          git fetch --no-tags origin cf51a088adcd214ba13bb4a69f788b8f35e58bbf
           git show FETCH_HEAD:scripts/prepare_m105_original_create_device_runtime.py > s2-m105-source/create_device_runtime.py
           git show FETCH_HEAD:scripts/prepare_m105_original_host_v2_dispatch.py > s2-m105-source/host_v2_dispatch.py
           git show FETCH_HEAD:scripts/prepare_m105_original_client_resource_callsites.py > s2-m105-source/client_original_present.py
           test "$(git hash-object s2-m105-source/create_device_runtime.py)" = "2ced80dc2b5f367350cfc4f56629e7c543434bac"
           test "$(git hash-object s2-m105-source/host_v2_dispatch.py)" = "dbb9d05bfeff97cd3b28fc49f568401d094e74be"
-          test "$(git hash-object s2-m105-source/client_original_present.py)" = "69154993b8d09a3fea2db51bb7b488026221a8c7"
+          test "$(git hash-object s2-m105-source/client_original_present.py)" = "91fef9aa0874d25142619c6f4f297e0d598dc24a"
           python - <<'PY'
           import ast
           from pathlib import Path
@@ -49,6 +51,10 @@ jobs:
             'M105_GAME_CLIENT_DIRECT_DRAW_MODE=':client,
             'M105_GAME_CLIENT_PRESENT_ENTER count=':client_present,
             'M105_GAME_CLIENT_PRESENT_RETURN count=':client_present,
+            'M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=':client_present,
+            'M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=':client_present,
+            'M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count=':client_present,
+            'M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=':client_present,
             'M105_GAME_HOST_PRESENT_ENTER path=':client,
             'M105_GAME_HOST_PRESENT_RETURN path=':client,
           }
