@@ -1,0 +1,70 @@
+name: IPC3 S4 actual M imported ACK to Reset RED GREEN
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - tests/ipc-3.0/direct-span/s4_m105_actual_m_imported_ack_reset_green.cpp
+      - .github/workflows/ipc-3-s4-m105-actual-m-reset-red-green.yml
+  workflow_dispatch:
+jobs:
+  real-m-owner-red-green:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual old M Writer before ACK barrier fix
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 2f0628c190d7c20c6e89583e74509bc3a6e52d14
+          path: old-m
+          persist-credentials: false
+      - name: Actual M imported writer after ACK barrier fix
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: d33714fce8c035338e846cb765552a574b043f40
+          path: new-m
+          persist-credentials: false
+      - name: Source-lock real old and new original M implementations
+        shell: python
+        run: |
+          import subprocess
+          pairs=(("old-m","2f0628c190d7c20c6e89583e74509bc3a6e52d14","1668c60a21a09d925d2a482a80c51d08860447a1"),
+                 ("new-m","d33714fce8c035338e846cb765552a574b043f40","8893ca21cbb8d78f171b9962464c3287aa741a70"))
+          for folder,sha,blob in pairs:
+              assert subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()==sha
+              path=folder+"/experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h"
+              assert subprocess.check_output(["git","-C",folder,"hash-object",path.split("/",1)[1]],cwd=folder,text=True).strip()==blob
+          print("S4_ACTUAL_M_OLD_RED_NEW_GREEN_SOURCE_PIN_PASS")
+      - name: GCC real pinned old RED and new imported GREEN
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I old-m/experiments/ipc-3.0/direct-span tests/ipc-3.0/direct-span/s4_m105_actual_ack_reset_window.cpp -o old_red
+          ./old_red
+          g++ -std=c++17 -Wall -Wextra -Werror -I new-m/experiments/ipc-3.0/direct-span tests/ipc-3.0/direct-span/s4_m105_actual_m_imported_ack_reset_green.cpp -o new_green
+          ./new_green
+      - name: MSVC real pinned old RED and new imported GREEN
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import os,subprocess,pathlib
+          vswhere=pathlib.Path(os.environ["ProgramFiles(x86)"])/"Microsoft Visual Studio"/"Installer"/"vswhere.exe"
+          path=subprocess.check_output([str(vswhere),"-latest","-products","*","-requires",
+              "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip()
+          assert path,"VS C++ tools missing"
+          setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
+          batch=pathlib.Path("s4_actual_m_red_green.cmd")
+          batch.write_text('call "'+str(setup)+'"\\n'
+              'if errorlevel 1 exit /b 1\\n'
+              'cl /nologo /std:c++17 /EHsc /W4 /WX /I old-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_old_red.exe\\n'
+              'if errorlevel 1 exit /b 1\\n'
+              's4_old_red.exe\\n'
+              'if errorlevel 1 exit /b 1\\n'
+              'cl /nologo /std:c++17 /EHsc /W4 /WX /I new-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_m_imported_ack_reset_green.cpp /Fe:s4_new_green.exe\\n'
+              'if errorlevel 1 exit /b 1\\n'
+              's4_new_green.exe\\n',encoding="ascii")
+          subprocess.run(["cmd","/c",str(batch)],check=True)
