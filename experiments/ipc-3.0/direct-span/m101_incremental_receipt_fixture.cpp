@@ -117,6 +117,16 @@ struct SourceQueueGate {
   bool exclusive=false;
 };
 static SourceQueueGate sourceGate{};
+static Mup2Negotiation testNegotiation(const TrustedIdentity& id,
+                                      uint32_t cap) {
+  // Represents an explicitly HOST-confirmed feature outcome from M, not an
+  // actual original PSCS handshake in this source-only test.
+  Mup2Negotiation n{};
+  n.sessionNonce=id.sessionNonce;n.originalHostDeviceId=0xabc;
+  n.streamId=id.streamId;n.deviceEpoch=id.deviceEpoch;
+  n.uidCapacity=cap;n.metadataVersion=Version;
+  n.originalClientAndHostConfirmed=true;return n;
+}
 static OriginalQueueGate testGate(uint64_t seq,uint64_t lease) {
   sourceGate={seq,lease,true};
   return OriginalQueueGate{
@@ -139,6 +149,30 @@ int main(int argc,char** argv) {
     ResourceAuthority authority{&source,&resolve};
     TrustedIdentity id{source.session,source.device,1,source.epoch,true};
     Six c{};
+    // M100 V1 capability alone NEVER implies MUP2; missing or mismatched
+    // M-side source/Host V2 authentication must reject before original credit.
+    {
+      std::vector<uint8_t> pool(prefixBytes(6)+MaxBlockBytes);
+      Batch b{};auto g=grant(id,0x1122334455667788ULL,42,1000);
+      auto wrong=testNegotiation(id,6);
+      wrong.originalClientAndHostConfirmed=false;
+      chk(!b.begin(pool.data(),uint32_t(pool.size()),g,6,id,true,
+                    testGate(42,g.leaseId),wrong),
+          "no MUP2 handshake: no reserve or Writer begin");
+      wrong=testNegotiation(id,6);wrong.metadataVersion=1;
+      chk(!b.begin(pool.data(),uint32_t(pool.size()),g,6,id,true,
+                    testGate(42,g.leaseId),wrong),"V1 cannot authorize MUP2");
+      wrong=testNegotiation(id,8);
+      chk(!b.begin(pool.data(),uint32_t(pool.size()),g,6,id,true,
+                    testGate(42,g.leaseId),wrong),
+          "different original Host agreed K must reject");
+      wrong=testNegotiation(id,6);wrong.sessionNonce++;
+      chk(!b.begin(pool.data(),uint32_t(pool.size()),g,6,id,true,
+                    testGate(42,g.leaseId),wrong),"wrong negotiated session");
+      wrong=testNegotiation(id,6);wrong.originalHostDeviceId=0;
+      chk(!b.begin(pool.data(),uint32_t(pool.size()),g,6,id,true,
+                    testGate(42,g.leaseId),wrong),"no original Host identity");
+    }
     // Case A: 6 records, fixed prefix width 6 -> metadata V2 has EXACT
     // the same physical size as original MUP1 V1, 88B + 304B = 392B.
     {
@@ -146,8 +180,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes,0xd3);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,
-                  testGate(42,0x1122334455667788ULL)),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,testGate(42,0x1122334455667788ULL),
+                  testNegotiation(id,Max)),
           "one ORIGINAL PSCS lease, not another packet");
       for(uint32_t i=0;i<6;++i) {
         chk(b.eligible(c.calls[i],authority,id,true)==AppendResult::Appended,
@@ -183,8 +217,8 @@ int main(int argc,char** argv) {
       chk(offset==320 && offset-prefixBytes(6)==232,
           "V1 variable-prefix shift is 232B on six-record block");
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,
-                  testGate(42,0x1122334455667788ULL)),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,testGate(42,0x1122334455667788ULL),
+                  testNegotiation(id,Max)),
           "large incremental reserve");
       for(uint32_t i=0;i<6;++i)
         chk(b.append(c.calls[i],500+i,authority,id,true)==AppendResult::Appended,
@@ -264,7 +298,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,7000,78,5000),Max,id,true,testGate(78,7000)),"48-record credit");
+                  grant(id,7000,78,5000),Max,id,true,testGate(78,7000),
+                  testNegotiation(id,Max)),"48-record credit");
       for(uint32_t d=0;d<Draws;++d)
         for(uint32_t i=0;i<6;++i) {
           const uint32_t entry=d*6+i;
@@ -304,7 +339,8 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,200,10,80),16,id,true,testGate(10,200)),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,200,10,80),16,id,true,testGate(10,200),
+                  testNegotiation(id,16)),
           "barrier lease");
       chk(b.append(c.calls[0],100,authority,id,true)==AppendResult::Appended,
           "original source VB");
@@ -333,7 +369,8 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,300,11,90),16,id,true,testGate(11,300)),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,300,11,90),16,id,true,testGate(11,300),
+                  testNegotiation(id,16)),
           "original gap lease");
       chk(b.append(c.calls[0],600,authority,id,true)==AppendResult::Appended &&
           b.append(c.calls[1],608,authority,id,true)==AppendResult::Appended,
@@ -352,8 +389,8 @@ int main(int argc,char** argv) {
       Batch b{};
       const uint32_t priorResolves=source.resolves;
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-         grant(id,0x1122334455667788ULL,42,1000),6,id,true,
-         testGate(42,0x1122334455667788ULL)),
+         grant(id,0x1122334455667788ULL,42,1000),6,id,true,testGate(42,0x1122334455667788ULL),
+                  testNegotiation(id,6)),
          "single-pass original queue lease");
       uint32_t nextUid=500,uidMintCount=0;
       auto issue=[&](uint32_t& out)->bool{
@@ -395,7 +432,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(K)+tiny.capacity);
       Batch b{};
       chk(tiny.capacity==124 && b.begin(pool.data(),uint32_t(pool.size()),
-            tiny,K,id,true,testGate(13,501)),"real bounded 124B grant");
+            tiny,K,id,true,testGate(13,501),
+                  testNegotiation(id,K)),"real bounded 124B grant");
       chk(b.append(c.calls[0],990,authority,id,true)==AppendResult::Appended,
           "first VB exactly exhausts original M100 bytes");
       chk(b.eligible(c.calls[1],authority,id,true)==
@@ -432,7 +470,8 @@ int main(int argc,char** argv) {
       fullGrant.capacity=MaxBlockBytes;
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  fullGrant,K,id,true,testGate(14,502)),"full original grant");
+                  fullGrant,K,id,true,testGate(14,502),
+                  testNegotiation(id,K)),"full original grant");
       for(uint32_t i=0;i<29;++i)
         chk(b.append(large,1000+i,authority,id,true)==
             AppendResult::Appended,"29 max-size shader calls append");
@@ -457,7 +496,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(8)+4096);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-           grant(id,600,19,100),8,id,true,testGate(19,600)),
+           grant(id,600,19,100),8,id,true,testGate(19,600),
+                  testNegotiation(id,8)),
           "original FIFO reservation with exclusive lease evidence");
       chk(b.append(c.calls[0],1000,authority,id,true)==
           AppendResult::Appended,"owner records first old UID");
@@ -476,7 +516,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(8)+4096);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-           grant(id,601,20,101),8,id,true,testGate(20,601)),
+           grant(id,601,20,101),8,id,true,testGate(20,601),
+                  testNegotiation(id,8)),
           "original writer gate reserved");
       chk(b.append(c.calls[0],1001,authority,id,true)==
           AppendResult::Appended,"exclusive original source append");
@@ -492,7 +533,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(8)+4096);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,602,21,102),
-           8,id,true,testGate(21,602)),"source callback failure lease");
+           8,id,true,testGate(21,602),
+                  testNegotiation(id,8)),"source callback failure lease");
       uint32_t out=0;
       const auto failing=[](uint32_t& uid)->bool{
         uid=1100;throw std::runtime_error("uncertain original UID issuance");
@@ -509,7 +551,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(8)+4096);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,603,22,103),
-           8,id,true,testGate(22,603)),"source lookup exception lease");
+           8,id,true,testGate(22,603),
+                  testNegotiation(id,8)),"source lookup exception lease");
       ResourceAuthority throwing{
         nullptr,
         [](void*,const TrustedIdentity&,uint32_t,Kind,
@@ -528,7 +571,8 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(8)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,400,12,91),8,id,true,testGate(12,400)),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,400,12,91),8,id,true,testGate(12,400),
+                  testNegotiation(id,8)),
           "cancel reserved original pool");
       chk(!b.cancel([]{return false;},true) && b.phase()==Phase::Building,
           "original allocator must ACK cancellation");
@@ -540,7 +584,8 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(6)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,700,0,0),6,id,true,testGate(0,700)),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,700,0,0),6,id,true,testGate(0,700),
+                  testNegotiation(id,6)),
           "actual source original seq0 allowed only opt-in");
       for(uint32_t i=0;i<6;++i)
         chk(b.append(c.calls[i],i,authority,id,true)==AppendResult::Appended,
