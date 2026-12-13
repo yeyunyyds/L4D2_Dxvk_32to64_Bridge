@@ -178,6 +178,33 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(authenticated.lookup(trust,223,Kind::VertexBuffer,&echoed) &&
                echoed.slot==111 && echoed.generation==9,
                "original roundtrip made externally confirmed token visible");
+    // Real LDB Present resets only the original per-frame command counter.
+    // The second original MUP1 record must retain the same session/device
+    // and advance UID, while its public frame-local ordinal restarts at 0.
+    M105Device::Command::reset_counter();
+    uint32_t frameNextUid=UINT32_MAX;
+    uint64_t frameNextOrdinal=UINT64_MAX;
+    m105Check(M105Device::m105SnapshotOriginalNextCursor(
+       frameNextUid,frameNextOrdinal) &&
+       frameNextUid==createUid+1 && frameNextOrdinal==0,
+       "real original post-Present UID/ordinal cursor");
+    ResetEvent(completed);
+    ldb_m101_callsite::Call nextDraw{};
+    nextDraw.kind=ldb_m101_callsite::CallKind::DrawIndexed;
+    nextDraw.indexed=DrawIndexed{4,0,0,3,0,1};
+    uint32_t frameDrawUid=UINT32_MAX;
+    bool frameMayReplay=true;
+    m105Check(M105Device::m105SubmitOriginalTyped(
+       Session,Stream,Epoch,&nextDraw,1,trust,authority,
+       frameDrawUid,&frameMayReplay)==bridge_util::Result::Success &&
+       frameDrawUid==frameNextUid && !frameMayReplay,
+       "second MUP1 Draw after Present ordinal reset must preserve UID");
+    m105Check(M105Device::flushCommands(),
+       "second original frame MUP1 publication");
+    m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
+       "x64 host second original frame FIFO completion");
+    std::printf("M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_CLIENT32_PASS"
+                " uid=%u ordinal=0 session_same=1\n",frameDrawUid);
     std::printf("M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS"
               " first_zero=1 next_uid=%u next_ordinal=%llu\n",
               nextCreateUid,static_cast<unsigned long long>(nextCreateOrdinal));
@@ -319,6 +346,38 @@ int wmain(int argc,wchar_t** argv) {
        "real original Host Bridge_Response HRESULT+64B publisher");
     m105Check(M105Device::flushCommands(),"Host original UID reply flush");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
+    // Host remains on the SAME existing x64 original PSCS queue.
+    // A subsequent source Present reset of s_cmdCounter may not be treated
+    // as a stream reset, block-sequence reset, or stale source token.
+    m105Check(M105Device::waitForCommand(
+       Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+       "Host second original M105 block after Present reset");
+    m105Check(M105Device::m105OriginalHeadReady(),
+       "Host same FIFO read ownership after source Present");
+    bool sawSecond=false;
+    const auto frameRead=M105Device::m105ReadOriginalDirect(
+       Session,Stream,Epoch,[&](const ldb_m105_provenance::Borrowed& b) {
+         if(b.origin.uidCount!=1 || b.origin.firstSequence!=0 ||
+            b.origin.blockSequence<2 || b.origin.sessionNonce!=Session ||
+            b.origin.streamId!=Stream || b.origin.deviceEpoch!=Epoch)
+           return false;
+         BlockHeader h{};
+         std::memcpy(&h,b.block,sizeof(h));
+         DecodedBatch decoded{};
+         if(h.firstSequence!=0 || h.recordCount!=1 ||
+            decodeOnce(b.block,b.blockBytes,h,decoded)!=Delivery::Accepted ||
+            decoded.count!=1 ||
+            decoded.records[0].opcode!=Opcode::DrawIndexed ||
+            decoded.records[0].uid!=replyUid+1 ||
+            !ldb_m105_provenance::originalUid(
+               b,0,decoded.records[0].uid))return false;
+         sawSecond=true;return true;
+       });
+    m105Check(frameRead==bridge_util::Result::Success && sawSecond,
+       "Host second original MUP1 ordinal0 accepted without epoch change");
+    m105Check(SetEvent(completed)!=FALSE,"Host second-frame original done");
+    std::printf("M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_HOST64_PASS"
+                " ordinal=0 uid=%u session_same=1\n",replyUid+1);
     std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6 trailing_native=1 original_head_probe=1\n");
     std::printf("M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS original_uid=%u wire64=1 real_reply_publisher=1 original_source_uid_ordinal_witness=1\n",replyUid);
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
