@@ -40,7 +40,7 @@ This compares **M's actual original M105 ResourceApi implementation** against S3
 | Windows MSVC x64 churn total lifecycle | 232.034 | 330.801 | +42.6% |
 | Linux GCC x64 churn total lifecycle | 167.134 | 200.004 | +19.7% |
 
-Separate median operation costs, ns/op:
+For churn, the displayed total is the **sum of four independently computed per-phase medians**, not the median of a paired end-to-end transaction. Separate median operation costs, ns/op:
 
 | Platform and route | Register | Acquire Pin | Release Pin | Retire |
 |---|---:|---:|---:|---:|
