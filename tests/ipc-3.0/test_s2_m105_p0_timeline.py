@@ -179,15 +179,15 @@ class S2M105P0FreezeTests(unittest.TestCase):
         # Device::Present wrapper may never run. The original SwapChain
         # marker is AFTER the existing original ClientMessage publishes.
         c=client(0,
-            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n"
-            "22:23:20.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\\n"
-            "22:23:20.010 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\\n"
-            "22:23:23.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=120\\n"
-            "22:23:23.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=120\\n"
-            "22:23:23.011 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=120 hr=0\\n")
+            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+            "22:23:20.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+            "22:23:20.010 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1 hr=0\n"
+            "22:23:23.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=120\n"
+            "22:23:23.002 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=120\n"
+            "22:23:23.011 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=120 hr=0\n")
         h=host(
-            "22:23:20.004 M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\\n"
-            "22:23:20.008 M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\\n")
+            "22:23:20.004 M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=1\n"
+            "22:23:20.008 M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=1 hr=0\n")
         r=run_zip({"capture/bridge-client.log":c,
                    "capture/bridge-host-x64.log":h})
         row=r["per_original_session"][0]
@@ -203,9 +203,9 @@ class S2M105P0FreezeTests(unittest.TestCase):
 
     def test_actual_swapchain_sync_timeout_is_explicit_not_imputed(self):
         c=client(0,
-            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n"
-            "22:23:20.003 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\\n"
-            "22:23:21.003 M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count=1\\n")
+            "22:23:20.000 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n"
+            "22:23:20.003 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count=1\n"
+            "22:23:21.003 M105_GAME_CLIENT_SWAP_PRESENT_SYNC_TIMEOUT count=1\n")
         r=run_zip({"repro/bridge-client.log":c,
                    "repro/bridge-host-x64.log":host()})
         row=r["per_original_session"][0]
@@ -215,7 +215,7 @@ class S2M105P0FreezeTests(unittest.TestCase):
         self.assertEqual(row["client_original_swap_present"]["enqueue_without_observed_return"],[1])
 
     def test_actual_swap_enter_without_queue_enqueue_is_not_host_stall_proof(self):
-        c=client(0,"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\\n")
+        c=client(0,"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count=1\n")
         row=run_zip({"repro/bridge-client.log":c,
                      "repro/bridge-host-x64.log":host()})["per_original_session"][0]
         self.assertEqual(row["first_missing_or_divergent_observation"],
@@ -224,9 +224,9 @@ class S2M105P0FreezeTests(unittest.TestCase):
 
     def test_swap_samples_1_2_3_16_60_120_600_not_continuous_frames(self):
         c=client(0,"".join(
-            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count={k}\\n"
-            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count={k}\\n"
-            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count={k} hr=0\\n"
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENTER count={k}\n"
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED count={k}\n"
+            f"22:23:20 M105_GAME_CLIENT_SWAP_PRESENT_RETURN count={k} hr=0\n"
             for k in [1,2,3,16,60,120,600]))
         row=run_zip({"run/bridge-client.log":c,
                      "run/bridge-host-x64.log":host()})["per_original_session"][0]
