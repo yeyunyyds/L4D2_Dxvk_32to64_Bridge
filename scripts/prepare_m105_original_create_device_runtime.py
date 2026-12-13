@@ -22,7 +22,8 @@ GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && 
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
   "m105_original_create_device_client.h":"c7c5cd9db4b8cc1ec20ea9cf9c0a7e39a87dd2c7",
-  "m105_original_create_device_host.h":"3330ed4f82e4736f2badeee70d244dcef4dfcdf8",
+  "m105_original_create_device_host.h":"e5c491784a65935580927123ebb7bce9237d4b43",
+  "m102_m105_original_host_loan_fence.h":"ddabba76dc8ae99ff1b2a9b0239e3ac86d1e856e",
   "m105_original_reset_drain_protocol.h":"9c24f272a49d5a235f6bcbb24f74cf8559320713",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -48,6 +49,14 @@ def main():
     target.write_bytes(data)
     updates[target.relative_to(ROOT).as_posix()]={"before":None,"after":sha(data)}
   host=hostBefore.decode("utf-8")
+  # The earlier original Host V2 dispatcher is the only genuine owned
+  # 0xfffe FIFO read path. Replace its unguarded Endpoint lookup with
+  # the SAME persistent CreateDevice/S3 Owner's LoanFence Ticket wrapper.
+  # No second queue/read, no imagined GPU completion or forged Pool credit.
+  host=once(host,
+      "if(!ldb_m105_host_runtime::consumeOriginalHead<DeviceBridge>())",
+      "if(!ldb_m105_create_device::originalGameOwner<DeviceBridge>()"
+      ".consumeOriginalHeadWithLoanFence())")
   host=once(host,'#include "ipc_full/m105_original_s3_device_binding.h"',
       '#include "ipc_full/m105_original_s3_device_binding.h"\n'
       +GUARD_HOST+'\n'
@@ -204,6 +213,8 @@ def main():
     "original_reset_drain_host_switch_staged_refuse_only":True,
     "original_reset_requires_real_source_stop_and_pool_loan_proof":True,
     "original_reset_host_upload_pool_snapshot_real":True,
+    "original_host_persistent_s3_ticket_before_global_endpoint":True,
+    "original_host_s3_ticket_close_before_epoch_retire":True,
     "reset_protocol_runtime_gameplay_enabled":False,
     "default_legacy":True,
     "source_sha":updates,
