@@ -16,7 +16,7 @@ PREV=ROOT/"work/m105-original-resource-callsites-overlay.json"
 HOST_PREV=ROOT/"work/m105-host-original-head-v2-overlay.json"
 OUT=ROOT/"work/m105-original-client-create-destroy-overlay.json"
 LOCK={
- "m105_original_client_resource_callsites.h":"c374153a95eff1adaa81c3267f7d4402362592d5",
+ "m105_original_client_resource_callsites.h":"306499d8fc0faf19ad0b20f6a08b621248964395",
  "m105_original_client_receipt_bridge_methods.inl":"7e58524941f0156bcdd622705681bad8929195ab",
 }
 GUARD='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK'
@@ -85,7 +85,7 @@ def main():
   else:
    send='      c.send_many(Length, Usage, Format, Pool, (uint32_t) pLssIndexBuffer->getId());'
   hint=(GUARD+'\n'
-     '      if(ldb_m105_client_lifecycle::ready()) {\n'
+     '      if(ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()))) {\n'
      '        ldb_m105_control::Hint m105Hint{};\n'
      '        (void)ldb_m105_client_lifecycle::makeOriginalControlHint(\n'
      f'            m105OriginalSourceId,ldb_m100::Kind::{kind},\n'
@@ -107,7 +107,7 @@ def main():
    # response condition. This preserves that existing cleanup/telemetry.
    section=once(section,anchor,
      GUARD+'\n'
-     '    if(ldb_m105_client_lifecycle::ready())\n'
+     '    if(ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId())))\n'
      '      return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
      '          m105OriginalSourceId,ldb_m100::Kind::Texture2D,\n'
      '          currentUID,m105OriginalOrdinal,&serverResponded);\n'
@@ -119,7 +119,7 @@ def main():
              ' D3DERR_INVALIDCALL, currentUID);')
    section=once(section,optional,
       GUARD+'\n'
-      '    if(ldb_m105_client_lifecycle::ready())\n'
+      '    if(ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId())))\n'
       '      return ldb_m105_client_lifecycle::originalCreateResponse<DeviceBridge>(\n'
       f'          m105OriginalSourceId,ldb_m100::Kind::{kind},currentUID,m105OriginalOrdinal);\n'
       '#endif\n'+optional)
@@ -150,7 +150,7 @@ def main():
   anchor=f"HRESULT Direct3DDevice9Ex_LSS<EnableSync>::{function}("
   start=s.index(anchor);br=s.index("{\n",start)+2
   s=s[:br]+(GUARD+
-    '\n  if(ldb_m105_client_lifecycle::originalResetMustStop())\n'
+    '\n  if(ldb_m105_client_lifecycle::originalResetMustStop(uint64_t(getId())))\n'
     '    return D3DERR_DEVICELOST; // M105 epoch migration not yet bound\n'
     '#endif\n')+s[br:]
  CLIENT.write_text(s,encoding="utf-8",newline="\n")
@@ -179,7 +179,7 @@ def main():
     '  {\n'
     f'    ClientMessage c{{ {command}, getId() }};\n'
     '    m105Uid=c.get_uid();m105Ordinal=uint64_t(c.get_counter());\n'
-    '    if(ldb_m105_client_lifecycle::ready()) {\n'
+    '    if(m105Fence>0) {\n'
     '      ldb_m105_control::Hint m105Hint{};\n'
     '      (void)ldb_m105_client_lifecycle::makeOriginalControlHint(\n'
     f'          uint32_t(getId()),ldb_m100::Kind::{kind},\n'
@@ -197,6 +197,9 @@ def main():
  OUT.write_text(json.dumps({
    "schema":"ldb.ipc3.m105.actual-original-client-lifecycle-defaultoff.v1",
    "original_client_source_create_hooks":3,
+   "original_client_create_scoped_to_exact_device":True,
+   "original_client_destroy_hint_only_for_receipted_resources":True,
+   "original_client_reset_does_not_block_other_devices":True,
    "original_texture_failure_cleanup_preserved":True,
    "original_client_source_retire_hooks":3,
    "original_client_reset_epoch_barriers":2,
