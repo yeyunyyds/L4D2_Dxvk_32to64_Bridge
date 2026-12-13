@@ -144,11 +144,14 @@ public:
   // authority to attribute any Host Present to the original game device.
   // Returned pointer is BORROWED only for the immediately enclosing reader
   // callback; do not cache or use after that callback or concurrent teardown.
-  IDirect3DDevice9* sampledOriginalPresentDeviceOnReader(
-      IDirect3DDevice9* actualPresentDevice) const noexcept {
+  bool originalPresenterOnQueueReaderThread() const noexcept {
     const DWORD owner=presentingOriginalReaderThread_.load(
         std::memory_order_acquire);
-    if(!owner || GetCurrentThreadId()!=owner || !actualPresentDevice)
+    return owner && GetCurrentThreadId()==owner;
+  }
+  IDirect3DDevice9* sampledOriginalPresentDeviceOnReader(
+      IDirect3DDevice9* actualPresentDevice) const noexcept {
+    if(!originalPresenterOnQueueReaderThread() || !actualPresentDevice)
       return nullptr;
     // Session and S3 are accessed ONLY after same-reader proof; the one
     // original queue reader serializes offer, Present sampling, and detach.
