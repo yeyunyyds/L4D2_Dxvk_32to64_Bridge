@@ -8,6 +8,7 @@
 #error "Original M105 CreateDevice Host install is x64 only"
 #endif
 #include "m105_original_create_device_protocol.h"
+#include "m105_original_reset_drain_protocol.h"
 #include "m105_original_s3_device_binding.h"
 #include <Windows.h>
 #include <cstdint>
@@ -45,6 +46,7 @@ class OriginalHostCreateDeviceOwner {
   std::unique_ptr<HostSession> session_{};
   std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> s3_{};
   ldb_m105::DeviceKey installedKey_{};
+  uint32_t installedOriginalX86DeviceHandle_=0;
 public:
   OriginalHostCreateDeviceOwner()=default;
   OriginalHostCreateDeviceOwner(const OriginalHostCreateDeviceOwner&)=delete;
@@ -107,13 +109,46 @@ public:
       return false;
     }
     installedKey_=key;
+    installedOriginalX86DeviceHandle_=x86DeviceHandle;
     session_=std::move(session);
     s3_=std::move(verified);
     return true;
   }
   bool installed()const noexcept {
     return session_ && session_->ready() && s3_ &&
-      installedKey_.hostDeviceId!=0;
+      installedKey_.hostDeviceId!=0 &&
+      installedOriginalX86DeviceHandle_!=0;
+  }
+  // Runtime integration seam for 0xfffc on the SAME original Host FIFO.
+  // The external caller must ALREADY own this exact original command head,
+  // and must independently prove x86 publication stopped and the original
+  // UploadPool loans drained; the untrusted Wire fields do not prove that.
+  // This method also requires the Host's real S3 ledger/COM epoch retirement
+  // before manufacturing a UID-correlated S_OK acknowledgement.
+  // It is NOT wired into the game switch by default yet.
+  bool receiveOriginalResetDrain(
+      const ldb_m105_reset::OriginalDrainOffer& request,
+      uint32_t ownedOriginalUid,uint32_t ownedX86DeviceHandle,
+      bool authenticOriginalQueueHeadOwned,
+      bool authenticatedClientPublicationStopped,
+      bool originalPoolLoansAllReturned,
+      ldb_m105_reset::OriginalDrainAccept& response) {
+    response={};
+    if(!installed() || !authenticOriginalQueueHeadOwned ||
+       !authenticatedClientPublicationStopped ||
+       !originalPoolLoansAllReturned ||
+       ownedX86DeviceHandle!=installedOriginalX86DeviceHandle_ ||
+       !ldb_m105_reset::validOffer(request,ownedOriginalUid,
+            ownedX86DeviceHandle,installedKey_))
+      return false;
+    const auto oldKey=installedKey_;
+    // This checks actual original ingress, ledger quiescence and the S3
+    // registry's pin/Release barrier. No fake drain success permitted.
+    if(!detachAfterRealDrain(request.nextEpoch,true,true))
+      return false;
+    return ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
+       request,ownedOriginalUid,ownedX86DeviceHandle,oldKey,
+       true,!installed(),response);
   }
   // M later wires a full source-stop/loan-drain/Reset handshake and calls
   // this exact owner, not a new guessed S3 callback or COM pointer.
@@ -125,7 +160,8 @@ public:
            *session_,*s3_,nextEpoch,
            originalClientStopped,allOriginalLoansReturned))
       return false;
-    session_.reset();s3_.reset();installedKey_={};return true;
+    session_.reset();s3_.reset();installedKey_={};
+    installedOriginalX86DeviceHandle_=0;return true;
   }
 };
 } // namespace ldb_m105_create_device
