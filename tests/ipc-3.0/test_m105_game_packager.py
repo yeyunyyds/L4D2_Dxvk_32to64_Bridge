@@ -38,7 +38,8 @@ class M105GamePackageTests(unittest.TestCase):
         self.dxvk.write_bytes(fake_pe(0x8664, mod.EXPORT+b" Direct3DCreate9"))
         self.cfg.write_text("client.targetProcess = left4dead2.exe\n"
                             "forceX64Server = True\n"
-                            "client.m105OriginalGameSession = False\n")
+                            "client.m105OriginalGameSession = False\n"
+                            "client.m105OriginalDrawMode = 0\n")
     def build(self):
         return mod.build(self.client,self.host,self.host32,self.dxvk,self.cfg,self.out,"a"*40,"1")
     def test_matched_bundle_default_off_and_separate_one_time_optin(self):
@@ -51,6 +52,9 @@ class M105GamePackageTests(unittest.TestCase):
             meta=json.loads(f.read("M105-BUILD-INFO.json"))
             self.assertIs(meta["default_opt_in_enabled"],False)
             self.assertIs(meta["gameplay_validated"],False)
+            self.assertEqual(meta["original_draw_mode_default"],0)
+            self.assertTrue(meta["previous_continuous_draw_gameplay_frozen"])
+            self.assertIn(b"client.m105OriginalDrawMode = 0",f.read("M105-EXPLICIT-OPTIN.bridge.conf"))
             self.assertIsNone(meta["real_game_first_frame"])
             self.assertIn(b"= False",f.read("bin/.l4d2bridge/bridge.conf"))
             self.assertIn(b"= True",f.read("M105-EXPLICIT-OPTIN.bridge.conf"))
@@ -73,8 +77,14 @@ class M105GamePackageTests(unittest.TestCase):
         self.cfg.write_text("client.targetProcess = left4dead2.exe\n"
                             "forceX64Server = True\n"
                             "client.m105OriginalGameSession = False\n"
-                            "client.m105OriginalGameSession = False\n")
+                            "client.m105OriginalGameSession = False\n"
+                            "client.m105OriginalDrawMode = 0\n")
         with self.assertRaisesRegex(ValueError,"default game mode"):self.build()
+    def test_no_continuous_draw_mode_in_default_or_explicit_optin(self):
+        self.cfg.write_text(self.cfg.read_text().replace(
+            "client.m105OriginalDrawMode = 0","client.m105OriginalDrawMode = 2"))
+        with self.assertRaisesRegex(ValueError,"handshake-only"):self.build()
+        self.assertFalse(self.out.exists())
     def test_refuse_overwrite_and_unsupported_sha(self):
         with self.assertRaisesRegex(ValueError,"immutable source commit"):
             mod.build(self.client,self.host,self.host32,self.dxvk,self.cfg,self.out,"wrong","1")
