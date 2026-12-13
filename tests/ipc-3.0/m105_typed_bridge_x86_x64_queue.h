@@ -88,16 +88,29 @@ int wmain(int argc,wchar_t** argv) {
     calls[4].startRegister=5;calls[4].registerCount=1;calls[4].vectors=ps.data();
     calls[5].kind=ldb_m101_callsite::CallKind::DrawIndexed;
     calls[5].indexed=DrawIndexed{4,0,0,3,0,1};
+    auto invalid=calls;
+    invalid[2].originalResourceId=0; // legitimate scalar unbind fallback
+    uint32_t rejectedUid=UINT32_MAX;
+    m105Check(M105Device::m105SubmitOriginalTyped(
+         Session,Stream,Epoch,invalid.data(),uint32_t(invalid.size()),
+         trust,authority,rejectedUid)==bridge_util::Result::Failure &&
+         rejectedUid==0,"unsupported typed call must not allocate an original UID");
     uint32_t first=UINT32_MAX;
     m105Check(M105Device::m105SubmitOriginalTyped(
          Session,Stream,Epoch,calls.data(),uint32_t(calls.size()),
          trust,authority,first)==bridge_util::Result::Success &&
          first==(firstOriginalBlock?0u:1u),
          "actual original DeviceBridge typed mapping and source UID");
+    uint32_t trailingUid=UINT32_MAX;
+    m105Check(M105Device::submitNativeScalar(
+         Commands::IDirect3DDevice9Ex_SetSamplerState,42u,
+         std::array<uint32_t,3>{{0,1,2}},trailingUid)==bridge_util::Result::Success &&
+         trailingUid==first+6,"original trailing Native UID must follow typed records");
+    m105Check(M105Device::flushCommands(),"flush trailing Native control order");
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
               "x64 host original FIFO completion timeout");
     m105Check(dw.commands->healthy(),"original x86 queue healthy");
-    std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1\n");
+    std::printf("M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS records=6 source_lock=1 preflight_no_uid=1 trailing_native=1\n");
     std::printf("M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS"
               " records=6 original_uid_begin=%u first_queue=%u new_queue=0\n",
               first,firstOriginalBlock?1u:0u);
@@ -150,8 +163,21 @@ int wmain(int argc,wchar_t** argv) {
       });
     m105Check(state==bridge_util::Result::Success && verified,
               "original x64 queue lease/UID+one-decoder/credit");
+    m105Check(M105Device::waitForCommand(
+       Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+       "Host trailing Native after typed block");
+    const int trailing=M105Device::drainNativeScalar(
+      [&](const pscs_core::Header& h,const uint8_t* body) {
+        uint32_t a[3]{};
+        if(h.bytes!=12)return false;
+        std::memcpy(a,body,12);
+        return h.uid==(firstOriginalBlock?6u:7u) &&
+          h.opcode==Commands::IDirect3DDevice9Ex_SetSamplerState &&
+          a[0]==0 && a[1]==1 && a[2]==2;
+      },1);
+    m105Check(trailing==1,"Host preserved trailing Native after typed M100");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
-    std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6\n");
+    std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6 trailing_native=1\n");
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"
               " first_queue=%u\n",firstOriginalBlock?1u:0u);
