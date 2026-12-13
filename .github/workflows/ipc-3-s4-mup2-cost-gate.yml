@@ -1,0 +1,23 @@
+name: IPC3 S4 MUP1 MUP2 physical-cost audit
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_mup2_gate.py
+      - tests/test_s4_m105_mup2_gate.py
+      - .github/workflows/ipc-3-s4-mup2-cost-gate.yml
+  workflow_dispatch:
+jobs:
+  mup2-evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline physical-credit and evidence regression
+        run: python -m unittest discover -s tests -p test_s4_m105_mup2_gate.py -v
