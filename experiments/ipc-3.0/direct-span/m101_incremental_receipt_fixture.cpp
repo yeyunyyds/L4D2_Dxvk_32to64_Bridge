@@ -486,6 +486,44 @@ int main(int argc,char** argv) {
           b.phase()==Phase::Poisoned,
           "lost original pending gate must reject even unchanged frontier");
     }
+    // A real old source UID issue callback can fail or throw AFTER
+    // assigning the UID. No game-side fallback is possible then.
+    {
+      std::vector<uint8_t> pool(prefixBytes(8)+4096);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,602,21,102),
+           8,id,true,testGate(21,602)),"source callback failure lease");
+      uint32_t out=0;
+      const auto failing=[](uint32_t& uid)->bool{
+        uid=1100;throw std::runtime_error("uncertain original UID issuance");
+      };
+      chk(b.appendSourceCall(c.calls[0],authority,id,true,
+              failing,out)==AppendResult::Fatal &&
+          out==UINT32_MAX && b.phase()==Phase::Poisoned &&
+          !b.finalize([](uint32_t,const Envelope&){return true;},true),
+          "original source UID issuance exception: poison, never scalar-replay");
+    }
+    // Host-backed source resource receipt callback failure must occur
+    // before ANY original UID is minted, and still poisons the session.
+    {
+      std::vector<uint8_t> pool(prefixBytes(8)+4096);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,603,22,103),
+           8,id,true,testGate(22,603)),"source lookup exception lease");
+      ResourceAuthority throwing{
+        nullptr,
+        [](void*,const TrustedIdentity&,uint32_t,Kind,
+           ResourceToken*)->bool{
+          throw std::runtime_error("source receipt unavailable");
+        }
+      };
+      uint32_t out=0,n=0;
+      chk(b.appendSourceCall(c.calls[0],throwing,id,true,
+             [&](uint32_t& issued)->bool{
+               issued=1110;++n;return true;},out)==AppendResult::Fatal &&
+          b.phase()==Phase::Poisoned && n==0 && out==UINT32_MAX,
+          "no UID on throw before metadata validation");
+    }
     // Case E: before first publication lease cancellation; no hidden queue.
     {
       std::vector<uint8_t> pool(prefixBytes(8)+MaxBlockBytes);
