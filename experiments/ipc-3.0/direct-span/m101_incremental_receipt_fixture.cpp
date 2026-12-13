@@ -108,6 +108,26 @@ static void checkBorrow(const std::vector<uint8_t>& pool,uint32_t physical,
   chk(!verifyOriginalUid(b,first+uids.size(),UINT32_MAX),
       "out-of-bound ordinal never authorized");
 }
+// Test-only proxy for the *actual* original StreamWriter publication head and
+// original reserved lease fence. Production MUST bind the real PSCS hooks.
+struct SourceQueueGate {
+  uint64_t published=0,lease=0;
+  bool exclusive=false;
+};
+static SourceQueueGate sourceGate{};
+static OriginalQueueGate testGate(uint64_t seq,uint64_t lease) {
+  sourceGate={seq,lease,true};
+  return OriginalQueueGate{
+    &sourceGate,
+    [](void* ctx)noexcept ->uint64_t{
+      return static_cast<SourceQueueGate*>(ctx)->published;
+    },
+    [](void* ctx,uint64_t expected)noexcept ->bool{
+      const auto* g=static_cast<SourceQueueGate*>(ctx);
+      return g->exclusive && g->lease==expected;
+    }
+  };
+}
 int main(int argc,char** argv) {
   try {
     chk(argc==2,"usage fixture m100-golden.hex");
@@ -124,7 +144,7 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes,0xd3);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,\n                  testGate(42,0x1122334455667788ULL)),
           "one ORIGINAL PSCS lease, not another packet");
       for(uint32_t i=0;i<6;++i) {
         chk(b.eligible(c.calls[i],authority,id,true)==AppendResult::Appended,
@@ -160,7 +180,7 @@ int main(int argc,char** argv) {
       chk(offset==320 && offset-prefixBytes(6)==232,
           "V1 variable-prefix shift is 232B on six-record block");
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,\n                  testGate(42,0x1122334455667788ULL)),
           "large incremental reserve");
       for(uint32_t i=0;i<6;++i)
         chk(b.append(c.calls[i],500+i,authority,id,true)==AppendResult::Appended,
@@ -240,7 +260,7 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,7000,78,5000),Max,id,true),"48-record credit");
+                  grant(id,7000,78,5000),Max,id,true,testGate(78,7000)),"48-record credit");
       for(uint32_t d=0;d<Draws;++d)
         for(uint32_t i=0;i<6;++i) {
           const uint32_t entry=d*6+i;
@@ -280,7 +300,7 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,200,10,80),16,id,true),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,200,10,80),16,id,true,testGate(10,200)),
           "barrier lease");
       chk(b.append(c.calls[0],100,authority,id,true)==AppendResult::Appended,
           "original source VB");
@@ -309,7 +329,7 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(16)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,300,11,90),16,id,true),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,300,11,90),16,id,true,testGate(11,300)),
           "original gap lease");
       chk(b.append(c.calls[0],600,authority,id,true)==AppendResult::Appended &&
           b.append(c.calls[1],608,authority,id,true)==AppendResult::Appended,
@@ -330,7 +350,7 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(K)+tiny.capacity);
       Batch b{};
       chk(tiny.capacity==124 && b.begin(pool.data(),uint32_t(pool.size()),
-            tiny,K,id,true),"real bounded 124B grant");
+            tiny,K,id,true,testGate(13,501)),"real bounded 124B grant");
       chk(b.append(c.calls[0],990,authority,id,true)==AppendResult::Appended,
           "first VB exactly exhausts original M100 bytes");
       chk(b.eligible(c.calls[1],authority,id,true)==
@@ -367,7 +387,7 @@ int main(int argc,char** argv) {
       fullGrant.capacity=MaxBlockBytes;
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  fullGrant,K,id,true),"full original grant");
+                  fullGrant,K,id,true,testGate(14,502)),"full original grant");
       for(uint32_t i=0;i<29;++i)
         chk(b.append(large,1000+i,authority,id,true)==
             AppendResult::Appended,"29 max-size shader calls append");
@@ -385,11 +405,47 @@ int main(int argc,char** argv) {
       chk(decodeOnce(view.m100Block,view.m100Bytes,h,d)==Delivery::Accepted &&
           d.count==29,"bounded full shader 29-record DXVK decode");
     }
+    // A separately published original Native/control record CANNOT overtake
+    // an open MUP2 block. If old writer frontier changes without first
+    // flushing, MUP2 must hard-stop instead of silently reordering UIDs.
+    {
+      std::vector<uint8_t> pool(prefixBytes(8)+4096);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+           grant(id,600,19,100),8,id,true,testGate(19,600)),
+          "original FIFO reservation with exclusive lease evidence");
+      chk(b.append(c.calls[0],1000,authority,id,true)==
+          AppendResult::Appended,"owner records first old UID");
+      sourceGate.published=20; // M-only original Native published out of order
+      chk(b.eligible(c.calls[1],authority,id,true)==AppendResult::Fatal &&
+          !b.finalize([](uint32_t,const Envelope&){return true;},true) &&
+          b.phase()==Phase::Poisoned,
+          "foreign original FIFO advancement must fail closed, never reorder");
+      sourceGate.published=19;sourceGate.exclusive=false;
+      chk(!b.cancel([]{return true;},true),
+          "poisoned original queue cannot silently refund/replay");
+    }
+    // Even if FIFO head is unchanged, a foreign original submission may
+    // steal the exclusive gate before publication (pending native block).
+    {
+      std::vector<uint8_t> pool(prefixBytes(8)+4096);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+           grant(id,601,20,101),8,id,true,testGate(20,601)),
+          "original writer gate reserved");
+      chk(b.append(c.calls[0],1001,authority,id,true)==
+          AppendResult::Appended,"exclusive original source append");
+      sourceGate.exclusive=false;
+      chk(b.eligible(c.calls[1],authority,id,true)==AppendResult::Fatal &&
+          !b.finalize([](uint32_t,const Envelope&){return true;},true) &&
+          b.phase()==Phase::Poisoned,
+          "lost original pending gate must reject even unchanged frontier");
+    }
     // Case E: before first publication lease cancellation; no hidden queue.
     {
       std::vector<uint8_t> pool(prefixBytes(8)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,400,12,91),8,id,true),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,400,12,91),8,id,true,testGate(12,400)),
           "cancel reserved original pool");
       chk(!b.cancel([]{return false;},true) && b.phase()==Phase::Building,
           "original allocator must ACK cancellation");
@@ -401,7 +457,7 @@ int main(int argc,char** argv) {
     {
       std::vector<uint8_t> pool(prefixBytes(6)+MaxBlockBytes);
       Batch b{};
-      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,700,0,0),6,id,true),
+      chk(b.begin(pool.data(),uint32_t(pool.size()),grant(id,700,0,0),6,id,true,testGate(0,700)),
           "actual source original seq0 allowed only opt-in");
       for(uint32_t i=0;i<6;++i)
         chk(b.append(c.calls[i],i,authority,id,true)==AppendResult::Appended,
