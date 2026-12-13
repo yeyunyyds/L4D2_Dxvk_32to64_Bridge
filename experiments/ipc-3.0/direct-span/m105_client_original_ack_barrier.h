@@ -52,7 +52,12 @@ public:
     // S_FALSE is a verified Host *pre-activation* decline and only then
     // may the caller continue unextended legacy.  Other HRESULT values
     // and untrusted blobs never activate a source.
-    if(hresult==1){phase_=Phase::HostDeclined;return true;}
+    if(hresult==1){
+      // Old original Host S_FALSE must contain HRESULT ONLY; an attached
+      // positive V2 Accept blob would make the result ambiguous.
+      if(accept){phase_=Phase::Poisoned;return false;}
+      phase_=Phase::HostDeclined;return true;
+    }
     if(hresult!=0 || !accept ||
        !ldb_m105_create_device::verifyAccept(
            offer_,*accept,dequeuedOriginalUid,true,host_)){
