@@ -5,6 +5,8 @@ on:
     paths:
       - experiments/ipc-3.0/direct-span/m105_original_create_device_host.h
       - tests/test_m105_original_host_real_s3_link.cpp
+      - experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h
+      - experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h
       - .github/workflows/s1-m105-p0-owner-present-provenance.yml
   workflow_dispatch:
 permissions:
@@ -33,10 +35,12 @@ jobs:
           $end = $src.IndexOf('// Called from the actual original Host64 DeviceBridge queue loop', $start)
           if ($start -lt 0 -or $end -le $start) { throw 'S1 original Owner reader gate absent' }
           $method = $src.Substring($start, $end-$start)
-          $thread = $method.IndexOf('GetCurrentThreadId()!=owner')
+          $thread = $method.IndexOf('!originalPresenterOnQueueReaderThread()')
           $installed = $method.IndexOf('!installed()')
           $verified = $method.IndexOf('s3_->isFor(installedKey_,actualPresentDevice)')
           if ($thread -lt 0 -or $installed -le $thread -or $verified -le $installed) { throw 'S1 source gate must refuse foreign callbacks before S3/Owner lookup' }
-          if ($method.Contains('ldb_m105_host_runtime::active()')) { throw 'S1 false global active session attribution' }
+          if ($method.Contains('ldb_m105_host_runtime::active()') -or !$src.Contains('GetCurrentThreadId()==owner')) { throw 'S1 missing exact original queue thread identity check' }
+          $probe = Get-Content experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h -Raw
+          if (!$probe.Contains('if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};') -or !$probe.Contains('owner.sampledOriginalPresentDeviceOnReader(device)') -or !$probe.Contains('owner.sampledOriginalPresentDeviceOnReader(actualDevice)')) { throw 'S1 optional Device/SwapChain wrapper lacks original Owner and reader protection' }
           if (!$src.Contains('presentingOriginalReaderThread_.store(GetCurrentThreadId(),') -or !$src.Contains('presentingOriginalReaderThread_.store(0,std::memory_order_release)')) { throw 'missing genuine accepted/retired reader session publication' }
           Write-Host 'S1_M105_P0_ORIGINAL_HOST_READ_THREAD_SOURCE_LOCK_PASS'
