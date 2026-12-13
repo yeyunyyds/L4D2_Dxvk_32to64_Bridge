@@ -147,6 +147,39 @@ struct OriginalSourceCursor {
     return context && peekNextOrdinal && issueOriginalPair;
   }
 };
+// Host receipt validation must not accept self-consistent UID bytes merely
+// because they were inside a borrowed original UploadPool span. M's actual
+// original ordered UID oracle is a separate authority, supplied by original
+// PSCS queue ownership / authenticated source witness. Never derive it from
+// the MUP2 envelope or from ordinal arithmetic.
+struct OriginalUidOracle {
+  void* context=nullptr;
+  bool (*verify)(void*,uint64_t ordinal,uint32_t originalUid) noexcept=nullptr;
+  bool ready()const noexcept{return context && verify;}
+};
+inline bool borrowWithOriginalOracle(
+                   const uint8_t* physical,uint32_t committed,
+                   uint32_t originalPoolCapacity,uint32_t expectedMaxUids,
+                   uint64_t session,uint32_t stream,uint32_t epoch,
+                   uint64_t leaseId,uint64_t blockSeq,
+                   const OriginalUidOracle& original,Borrowed& out) {
+  out={};
+  if(!original.ready())return false;
+  Borrowed staged{};
+  if(!borrow(physical,committed,originalPoolCapacity,expectedMaxUids,
+             session,stream,epoch,leaseId,blockSeq,staged))
+    return false;
+  uint32_t last=0;
+  for(uint32_t i=0;i<staged.proof.uidCount;++i) {
+    uint32_t uid=UINT32_MAX;
+    std::memcpy(&uid,staged.uidBytes+4u*i,sizeof(uid));
+    if(uid==UINT32_MAX || (i && uid<=last) ||
+       !original.verify(original.context,staged.proof.firstSequence+i,uid))
+      return false;
+    last=uid;
+  }
+  out=staged;return true;
+}
 enum class AppendResult:uint8_t {
   Appended, LegacyBeforeUid, FlushBeforeNextUid, Fatal
 };
