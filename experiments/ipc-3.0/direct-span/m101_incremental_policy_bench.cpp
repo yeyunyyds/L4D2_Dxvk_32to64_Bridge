@@ -370,6 +370,48 @@ static void audit(unsigned draws,bool churn,unsigned iterations){
       proxyWaitPerDraw);
   }
 }
+// Source-only genuine ABBA comparisons vs realistic per-call MUP1 and
+// previous MUP2 three-lookups; the ideal pre-collected batch is separate.
+static void directPaired(unsigned draws,bool churn,unsigned iterations){
+  const std::array<Policy,3> next{{Policy::SinglePass8,
+      Policy::SinglePass16,Policy::SinglePass64}};
+  const std::array<Policy,3> previous{{Policy::Incremental8,
+      Policy::Incremental16,Policy::Incremental64}};
+  for(size_t k=0;k<next.size();++k){
+    for(const Policy base:{Policy::PerCallV1,previous[k]}){
+      const Policy candidate=next[k];
+      sample(base,draws,churn,100);
+      sample(candidate,draws,churn,100);
+      std::vector<double> controls,effects;
+      unsigned wins=0;
+      for(int round=0;round<2;++round){
+        const double a=perK(sample(base,draws,churn,iterations));
+        const double b=perK(sample(base,draws,churn,iterations));
+        controls.push_back((b/a-1.)*100.);
+      }
+      const double noise=std::max(std::fabs(controls[0]),
+                                  std::fabs(controls[1]));
+      for(int round=0;round<6;++round){
+        const auto a1=sample(base,draws,churn,iterations);
+        const auto b1=sample(candidate,draws,churn,iterations);
+        const auto b2=sample(candidate,draws,churn,iterations);
+        const auto a2=sample(base,draws,churn,iterations);
+        const double a=(perK(a1)+perK(a2))*0.5;
+        const double b=(perK(b1)+perK(b2))*0.5;
+        const double delta=(b/a-1.)*100.;
+        effects.push_back(delta);
+        if(delta<0)++wins;
+      }
+      const double effect=median(effects);
+      const bool gate=wins>=5 &&
+        effect < -std::max(5.0,noise*2.0);
+      std::printf("%u,%s,%s,%s,%+.3f,%.3f,%u,%s\n",
+        draws,churn?"churn":"static",policyName(base),
+        policyName(candidate),effect,noise,wins,
+        gate?"isolated_candidate":"not_proven");
+    }
+  }
+}
 int main(int argc,char** argv){
   try {
     unsigned iterations=600;
@@ -386,6 +428,12 @@ int main(int argc,char** argv){
               "uncontended_proxy_lock_acquire_wall_ns_per_draw");
     for(unsigned n:{1u,2u,4u,8u})for(bool churn:{false,true})
       audit(n,churn,iterations);
+    std::puts("M101_PAIRWISE_ABBA_NOT_ORIGINAL_GAME");
+    std::puts("draws,resource,baseline,onepass_candidate,"
+              "median_candidate_vs_baseline_pct,AA_noise_pct,"
+              "candidate_wins_of_6,isolated_source_gate");
+    for(unsigned n:{1u,2u,4u,8u})for(bool churn:{false,true})
+      directPaired(n,churn,iterations);
     std::printf("M101_POLICY_COST_DONE sink=%llu\n",
                 static_cast<unsigned long long>(sink));
     return 0;
