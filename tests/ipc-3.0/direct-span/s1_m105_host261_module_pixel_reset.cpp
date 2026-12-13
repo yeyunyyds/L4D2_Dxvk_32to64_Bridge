@@ -26,6 +26,7 @@
 #include "m102_m105_verified_adapter.h"
 #include "m105_host_original_queue_dxvk_dispatch.h"
 #include "m105_original_s3_device_binding.h"
+#include "m105_p0_present_surface_probe.h"
 #include <cwchar>
 namespace {
 void require(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
@@ -475,8 +476,45 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
               "P0 same D3D9 device implicit swapchain backbuffer");
       checked(d->GetSwapChain(0,swapchain.out()),
               "P0 original D3D9 implicit swapchain");
+      // Real same-device offscreen render target was used by the earlier
+      // valid Public V2 static draw. A native Present can return S_OK
+      // without ever showing THAT offscreen surface unless it is copied
+      // to the chain; detect this important distinction without readback.
+      const auto offscreen=ldb_m105_p0_surface::inspect(
+           d.p,swapchain.p,window);
+      require(offscreen.deviceSupplied&&offscreen.chainResolved&&
+              offscreen.chainBelongsToDevice&&offscreen.presentParametersRead&&
+              offscreen.creationParametersRead&&offscreen.backbufferRead&&
+              offscreen.renderTargetRead&&offscreen.backbufferValidDimensions&&
+              offscreen.renderTargetValidDimensions&&
+              !offscreen.rtIsPresentBackbuffer&&
+              offscreen.presentWindowAlive&&
+              offscreen.presentWindowOwnProcess&&
+              offscreen.presentWindowHasClientArea&&
+              offscreen.presentWindowHasMonitor,
+              "P0 real DXVK offscreen V2 RT vs implicit Presenter mismatch not detected");
       checked(d->SetRenderTarget(0,backBuffer.p),
               "P0 render real implicit swapchain instead of offscreen fixture RT");
+      const auto onscreen=ldb_m105_p0_surface::inspect(
+           d.p,swapchain.p,window);
+      require(onscreen.chainBelongsToDevice&&
+              onscreen.rtIsPresentBackbuffer&&
+              onscreen.surfaceDimensionsEqual&&
+              onscreen.presentWindowAlive&&
+              onscreen.presentWindowHasClientArea&&
+              onscreen.backbufferWidth==Side&&
+              onscreen.backbufferHeight==Side&&
+              onscreen.explicitDestWindowOverride,
+              "P0 same Device9 direct native presenter/window/backbuffer attestation failed");
+      std::printf(
+        "S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
+        "same_d3d9_device=1 swap_chain=1 "
+        "offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
+        "live_dest_hwnd=1 client_area_nonzero=1 "
+        "backbuffer_width=%u backbuffer_height=%u "
+        "no_extra_present=1 no_gpu_readback=1 "
+        "displayed_pixels_proven=0 game_process=0\n",
+        onscreen.backbufferWidth,onscreen.backbufferHeight);
       const D3DVIEWPORT9 fullViewport{0,0,Side,Side,0.f,1.f};
       checked(d->SetViewport(&fullViewport),"P0 full swapchain viewport");
       checked(d->SetVertexDeclaration(decl.p),"P0 bind native declaration");
@@ -522,6 +560,14 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
         MSG message{};
         while(PeekMessageW(&message,window,0,0,PM_REMOVE)){
           TranslateMessage(&message);DispatchMessageW(&message);
+        }
+        if(frame==3||frame==8) {
+          const auto sampled=ldb_m105_p0_surface::inspect(
+              d.p,swapchain.p,window);
+          require(sampled.chainBelongsToDevice&&sampled.rtIsPresentBackbuffer&&
+                  sampled.presentWindowAlive&&
+                  sampled.presentWindowHasClientArea,
+                  "P0 original V2/legacy changed real implicit Present RT or HWND identity");
         }
         const bool typed=frame==2;
         // Up to the first typed block keep the ordinary fully rebound
