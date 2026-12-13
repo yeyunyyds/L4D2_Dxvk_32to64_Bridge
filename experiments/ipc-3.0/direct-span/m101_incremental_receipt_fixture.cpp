@@ -320,6 +320,69 @@ int main(int argc,char** argv) {
           !b.cancel([]{return true;},true),
           "duplicate UID fail closed without scalar replay or refund");
     }
+    // Case E0: exact original pool credit projection must reject a
+    // *legitimate* next D3D9 call BEFORE the old source UID is issued.
+    // With a 124B M100 grant, VB fits (80+16+28), IB cannot fit.
+    {
+      constexpr uint32_t K=8;
+      auto tiny=grant(id,501,13,100);
+      tiny.capacity=sizeof(BlockHeader)+sizeof(RecordHeader)+sizeof(BindVB);
+      std::vector<uint8_t> pool(prefixBytes(K)+tiny.capacity);
+      Batch b{};
+      chk(tiny.capacity==124 && b.begin(pool.data(),uint32_t(pool.size()),
+            tiny,K,id,true),"real bounded 124B grant");
+      chk(b.append(c.calls[0],990,authority,id,true)==AppendResult::Appended,
+          "first VB exactly exhausts original M100 bytes");
+      chk(b.eligible(c.calls[1],authority,id,true)==
+          AppendResult::FlushBeforeNextUid,
+          "pre-UID capacity prevents post-assignment partial rejection");
+      chk(b.count()==1 && b.phase()==Phase::Building,
+          "original last UID still belongs to committed source call");
+      chk(b.finalize([](uint32_t n,const Envelope& e){
+            return n==prefixBytes(K)+124 && e.uidCount==1;},true),
+          "early seal at original capacity boundary");
+      Borrowed view{};
+      chk(borrow(pool.data(),uint32_t(b.counters().committedPhysical),
+          uint32_t(pool.size()),K,id.sessionNonce,id.streamId,
+          id.deviceEpoch,501,13,view),"source smaller original lease valid");
+      BlockHeader h{};std::memcpy(&h,view.m100Block,sizeof(h));
+      DecodedBatch d{};
+      chk(decodeOnce(view.m100Block,view.m100Bytes,h,d)==Delivery::Accepted &&
+          d.count==1 && d.records[0].uid==990,
+          "exact credit projection yields original first UID untouched");
+    }
+    // Case E1: even with 64 record slots, MaxPayload 8192 is the true
+    // 16-float4 source-body limiter, not recordCount. 29*276=8004 fit;
+    // the 30th (8280) must flush *before* source UID issuance.
+    {
+      constexpr uint32_t K=64;
+      std::array<float,64> vectors{};
+      for(uint32_t i=0;i<64;++i)vectors[i]=float(i)*0.125f;
+      Call large{};
+      large.kind=CallKind::SetVSFloat;
+      large.startRegister=12;large.registerCount=16;
+      large.vectors=vectors.data();
+      std::vector<uint8_t> pool(prefixBytes(K)+MaxBlockBytes);
+      Batch b{};
+      chk(b.begin(pool.data(),uint32_t(pool.size()),
+                  grant(id,502,14,300),K,id,true),"full original grant");
+      for(uint32_t i=0;i<29;++i)
+        chk(b.append(large,1000+i,authority,id,true)==
+            AppendResult::Appended,"29 max-size shader calls append");
+      chk(b.eligible(large,authority,id,true)==AppendResult::FlushBeforeNextUid &&
+          b.count()==29 && b.phase()==Phase::Building,
+          "29 VS float upper limit, 30th UID must remain unassigned");
+      chk(b.finalize([](uint32_t,const Envelope&){return true;},true),
+          "large shader batch early seal");
+      Borrowed view{};
+      chk(borrow(pool.data(),uint32_t(b.counters().committedPhysical),
+          uint32_t(pool.size()),K,id.sessionNonce,id.streamId,
+          id.deviceEpoch,502,14,view),"large original loan accepted");
+      BlockHeader h{};std::memcpy(&h,view.m100Block,sizeof(h));
+      DecodedBatch d{};
+      chk(decodeOnce(view.m100Block,view.m100Bytes,h,d)==Delivery::Accepted &&
+          d.count==29,"bounded full shader 29-record DXVK decode");
+    }
     // Case E: before first publication lease cancellation; no hidden queue.
     {
       std::vector<uint8_t> pool(prefixBytes(8)+MaxBlockBytes);
