@@ -20,6 +20,7 @@ OUT=ROOT/"work/m105-source-typed-bridge-overlay.json"
 EXPECTED_MAPPER="c09efc7d14d253a86cb14a2abda3f71fe055dd93"
 EXPECTED_TYPED="c7f618abea0583cd90232721d8adcd83ea69464e"
 EXPECTED_M101="7f19b983a0332e611199b60f849703bcc5d275d2"
+EXPECTED_RECEIPTS="925867b838eb5ac574bda2b3fad1d99b9a3dbecf"
 
 def sha(b):return hashlib.sha256(b).hexdigest()
 def gitblob(b):
@@ -40,7 +41,8 @@ def main():
         raise RuntimeError("M105 original DeviceBridge base drift")
     mapper=load_bytes(M105/"m101_d3d9_typed_mapper.h")
     typed=load_bytes(M105/"m105_original_typed_bridge_methods.inl")
-    if gitblob(mapper)!=EXPECTED_MAPPER or gitblob(typed)!=EXPECTED_TYPED:
+    receipts=load_bytes(M105/"m105_source_resource_receipts.h")
+    if gitblob(mapper)!=EXPECTED_MAPPER or gitblob(typed)!=EXPECTED_TYPED or gitblob(receipts)!=EXPECTED_RECEIPTS:
         raise RuntimeError("S2 typed contract / M105 source snippet changed")
     existing=DEST/"m101_direct_writer.h"
     # Original transport's staged Writer must be present; do NOT overwrite it.
@@ -50,6 +52,9 @@ def main():
     target=DEST/"m101_d3d9_typed_mapper.h"
     if target.exists():raise RuntimeError("typed mapper already staged")
     target.write_bytes(mapper)
+    rtarget=DEST/"m105_source_resource_receipts.h"
+    if rtarget.exists():raise RuntimeError("resource receipts already staged")
+    rtarget.write_bytes(receipts)
     txt=original.decode("utf-8")
     txt=once(txt,'#include "ipc_full/m101_direct_writer.h"',
        '#include "ipc_full/m101_direct_writer.h"\n'
@@ -68,13 +73,15 @@ def main():
       "original_writer_mutex_and_uid":True,
       "mapper_git_blob_sha":EXPECTED_MAPPER,
       "typed_method_git_blob_sha":EXPECTED_TYPED,
+      "resource_receipts_git_blob_sha":EXPECTED_RECEIPTS,
       "original_writer_git_blob_sha":EXPECTED_M101,
       "new_or_modified_ipc_queues":0,
       "gameplay_callsites_connected":False,
       "host_dispatch_connected":False,
       "runtime_default_enabled":False,
       "source_sha":{key:{"before":sha(original),"after":sha(CLIENT.read_bytes())},
-        target.relative_to(ROOT).as_posix():{"before":None,"after":sha(mapper)}}
+        target.relative_to(ROOT).as_posix():{"before":None,"after":sha(mapper)},
+        rtarget.relative_to(ROOT).as_posix():{"before":None,"after":sha(receipts)}}
     },sort_keys=True,indent=2)+"\n",encoding="utf-8")
     print("M105_ACTUAL_TYPED_DEVICEBRIDGE_STAGED_PASS source_uid=original "
           "mapper=S2 same_lock=1 game_hook=0 host_dispatch=0 default_off=1")
