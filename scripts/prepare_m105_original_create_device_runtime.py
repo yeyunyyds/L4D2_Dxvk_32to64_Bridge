@@ -23,7 +23,7 @@ GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && 
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
   "m105_original_create_device_client.h":"7d6c5d9656bfc8ffdad2f70761b4f293db813705",
-  "m105_original_create_device_host.h":"d3a64e96baa11fca248a1293a7ee364329faec6b",
+  "m105_original_create_device_host.h":"7b71c467edbb5069473b933da514505461687da9",
   "m102_m105_original_host_loan_fence.h":"176374f3d28c1cbffde36ea4b5d091d632b43cf0",
   "m105_original_reset_drain_protocol.h":"9c24f272a49d5a235f6bcbb24f74cf8559320713",
 }
