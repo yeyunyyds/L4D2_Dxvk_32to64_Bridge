@@ -74,6 +74,9 @@ void realRegistryCallbackStillInFlight(){
   assert(registry.reset(3)==Status::Busy);
   native.allowNativeRelease();retire.join();
   assert(result==Status::Ok && native.refs==1);
+  // Pre-existing native device loss is NOT a reason to reject recovery.
+  // DeviceLost has returned all old strong refs and native callbacks first.
+  registry.deviceLost();
   assert(registry.preflightHostEpochRevocation(2)==Status::Ok);
   assert(registry.reset(3)==Status::Ok);
   assert(registry.preflightHostEpochRevocation(2)==Status::WrongEpoch);
@@ -99,6 +102,9 @@ void genuineVerifiedHostWrapperPreflight(){
   assert(verified.preflightOriginalHostRevocation(host)==Status::Busy);
   native.allowNativeRelease();retire.join();
   assert(result==Status::Ok && native.refs==1);
+  // A preexisting deviceLost clears old owners yet next Reset is the
+  // intended recovery path. Host preflight must allow this after Release.
+  verified.deviceLost();
   assert(verified.preflightOriginalHostRevocation(host)==Status::Ok);
   auto next=host;next.deviceEpoch=3;
   assert(verified.resetAfterRetirement(host,next)==Status::Ok);
@@ -112,6 +118,7 @@ int main(){
   std::puts("S3_M105_HOST_PENDING_COM_DROP_PREFLIGHT_PASS"
             " real_registry=1 real_verified_wrapper=1"
             " public_pins_zero_but_drop_busy=1 native_callback_no_mutex=1"
-            " wrong_epoch_refused=1 original_source_stop=0"
+            " wrong_epoch_refused=1 prior_device_lost_recoverable=1"
+            " original_source_stop=0"
             " game_reset=0");
 }
