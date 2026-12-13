@@ -22,7 +22,7 @@ GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && 
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
   "m105_original_create_device_client.h":"148e6ce8126f12ac98a018cb61d09c99c47a4212",
-  "m105_original_create_device_host.h":"b74f59fec15b465c81ea5983993b9dcedfc063fa",
+  "m105_original_create_device_host.h":"3330ed4f82e4736f2badeee70d244dcef4dfcdf8",
   "m105_original_reset_drain_protocol.h":"9c24f272a49d5a235f6bcbb24f74cf8559320713",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -58,6 +58,36 @@ def main():
   # It can never be emitted without explicit source opt-in; an old non-M105
   # Host will reject it with a source-fatal timeout, not silently fastpath.
   anchor="      case IDirect3D9Ex_CreateDeviceEx:\n"
+  # Stage the genuine existing FIFO 0xfffc Reset command with a strict
+  # REFUSE-ONLY proof gate. Do NOT pass invented source-stop/loan-drain
+  # booleans: S2 must first wire genuine original Writer and Host credits.
+  # This proves the Host parser shares the SAME Owner as 0xfffd Create, but
+  # does not claim game Reset works. Fail closed as S_FALSE.
+  drainCase=(
+    "      case static_cast<Commands::D3D9Command>(0xfffcu):\\n"
+    "      {\\n"
+    "        const uint32_t m105ResetSource=rpcHeader.pHandle;\\n"
+    "        void* m105ResetBytes=nullptr;\\n"
+    "        const auto m105ResetSize=DeviceBridge::get_data(&m105ResetBytes);\\n"
+    "        ldb_m105_reset::OriginalDrainOffer m105ResetOffer{};\\n"
+    "        const bool m105ResetFrame=m105ResetBytes && m105ResetSize==sizeof(m105ResetOffer);\\n"
+    "        if(m105ResetFrame)std::memcpy(&m105ResetOffer,m105ResetBytes,sizeof(m105ResetOffer));\\n"
+    "        auto& m105Owner=ldb_m105_create_device::originalGameOwner<DeviceBridge>();\\n"
+    "        ldb_m105_reset::OriginalDrainAccept m105ResetAck{};\\n"
+    "        // REQUIRE original Client writer-stop + Host UploadPool-drain proofs.\\n"
+    "        // Both proofs are deliberately UNWIRED: NEVER fabricate S_OK.\\n"
+    "        const bool m105ResetAccepted=m105ResetFrame &&\\n"
+    "          m105Owner.receiveOriginalResetDrain(m105ResetOffer,\\n"
+    "              uint32_t(currentUID),m105ResetSource,true,false,false,m105ResetAck);\\n"
+    "        {\\n"
+    "          ServerMessage reply(Commands::Bridge_Response,currentUID);\\n"
+    "          reply.send_data(HRESULT(m105ResetAccepted?S_OK:S_FALSE));\\n"
+    "          if(m105ResetAccepted)reply.send_data(uint32_t(sizeof(m105ResetAck)),&m105ResetAck);\\n"
+    "        }\\n"
+    "        if(!m105ResetAccepted)Logger::info(\\\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN\\\");\\n"
+    "        break;\\n"
+    "      }\\n"
+  )
   injected=(GUARD_HOST+"\n"
     "      case static_cast<Commands::D3D9Command>(0xfffdu):\n"
     "      {\n"
@@ -67,7 +97,7 @@ def main():
     "        ldb_m105_create_device::OriginalOffer m105Offer{};\n"
     "        const bool m105Frame=m105Raw && m105Size==sizeof(m105Offer);\n"
     "        if(m105Frame)std::memcpy(&m105Offer,m105Raw,sizeof(m105Offer));\n"
-    "        static ldb_m105_create_device::OriginalHostCreateDeviceOwner<DeviceBridge> m105Owner{};\n"
+    "        auto& m105Owner=ldb_m105_create_device::originalGameOwner<DeviceBridge>();\n"
     "        auto m105Dev=gpD3DDevices.find(m105OldX86Device);\n"
     "        ldb_m105_create_device::OriginalAccept m105Accept{};\n"
     "        const bool m105Accepted=m105Frame &&\n"
@@ -84,6 +114,7 @@ def main():
     "        else Logger::info(\"M105_GAME_HOST_ORIGINAL_SESSION_DECLINED\");\n"
     "        break;\n"
     "      }\n"
+    +drainCase+
     "#endif\n"+anchor)
   host=once(host,anchor,injected)
   # Host Present early milestones 1/2/3/16/60 and later 120/600,
@@ -165,6 +196,9 @@ def main():
     "bridge_conf_option":"client.m105OriginalGameSession",
     "bridge_conf_default_enabled":False,
     "one_device_one_attempt":True,
+    "original_reset_drain_host_switch_staged_refuse_only":True,
+    "original_reset_requires_real_source_stop_and_pool_loan_proof":True,
+    "reset_protocol_runtime_gameplay_enabled":False,
     "default_legacy":True,
     "source_sha":updates,
     "source_blobs":LOCK,
