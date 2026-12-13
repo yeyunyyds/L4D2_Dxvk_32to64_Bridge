@@ -76,7 +76,12 @@ def inspect(cpp: str,header: str,source_ino: str) -> dict:
                 header.find("  static ",header.index("  static Result m105SubmitOriginalDirect(")+20)>=0
                 ) else header[header.index("  static Result m105SubmitOriginalDirect("):]
     for label,part in (("typed",typed),("direct",direct)):
-        guard=part.find(WRITER_GATE)
+        # The actual C53 Typed code is wrapped across lines before the
+        # .admitTypedPublicationUnderWriterLock() member call.
+        gateMatch=re.search(
+            r"m105OriginalResetWriterBarrier\(\)\s*\.\s*"
+            r"admitTypedPublicationUnderWriterLock\(\)",part)
+        guard=gateMatch.start() if gateMatch else -1
         writerLock=part.find("std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex)")
         require(writerLock>=0 and guard>writerLock,
                 label+" original PSCS must check same Writer mutex")
