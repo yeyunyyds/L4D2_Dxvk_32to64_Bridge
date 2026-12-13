@@ -36,54 +36,81 @@ bool maySubmitActualMup1(const OriginalAckGate& originalPreArm,
          client.readyForDevice(originalDeviceHandle);
 }
 
-// A *single* handoff to M's real old Client Runtime::arm. PR #82 has
-// reached ReadyToArm only after authentic original Offer UID correlated
-// Accept and independent Host/source NEXT-UID+ordinal equality.
-// PR #81 verifies an independent current old writer snapshot once more,
-// immediately before invoking M's original Client Runtime::arm callback.
-// No calculation of source next ordinal from the offer/accept is allowed.
+// One positive original Reply -> both PR #82 and PR #81 gates.
+// IMPORTANT: PR #82 only exposes source identity after commit; it does
+// not expose the Host Device ID recorded inside its private Host key.
+// Therefore a later, separately supplied Accept/Host ID could be swapped.
+// This atomic *handoff* calls onOriginalReply() with the EXACT Accept that
+// is then used to validate the HostConfirmedBarrier and M Source arm.
+// Do not call onOriginalReply/commit separately in a production caller;
+// that would lose the same-reply identity linkage.
 template<size_t N,class ExistingMClientArm>
-bool armOnceFromOriginalPrearm(
-        const OriginalAckGate& originalPreArm,
+bool completeOriginalAckAndArmOnce(
+        OriginalAckGate& pre,
         ClientActivationGate<N>& client,
-        const OriginalOffer& actualOriginalOffer,
-        const OriginalAccept& authenticatedOriginalAccept,
-        const TrustedIdentity& source,
-        const HostConfirmedBarrier& hostProof,
+        const OriginalOffer& originalOffer,
+        const OriginalAccept& oldReplyAccept,
+        uint32_t dequeuedOriginalReplyUid,
+        bool originalUidCorrelatedReplyActuallyConsumed,
+        const HostConfirmedBarrier& independentlyHostProved,
         const OriginalCursor& originalWriterCursor,
+        uint32_t independentlyAuthenticatedHostNextUid,
+        uint64_t independentlyAuthenticatedHostNextOrdinal,
         bool originalSourceWriterMutexHeld,
-        bool actualOldAckFullyConsumed,
+        bool realOriginalControlBarrierDrained,
         ExistingMClientArm&& armExistingMClientRuntime) {
-  if(originalPreArm.phase()!=Phase::ReadyToArm ||
-     !originalPreArm.sourceMaySubmitM100() ||
-     !originalSourceWriterMutexHeld || !actualOldAckFullyConsumed ||
-     client.phase()!=ldb_m105_s2_client_gate::Phase::Off)
+  if(pre.phase()!=Phase::WaitingOriginalReply ||
+     client.phase()!=ldb_m105_s2_client_gate::Phase::Off ||
+     !originalUidCorrelatedReplyActuallyConsumed ||
+     !originalSourceWriterMutexHeld || !realOriginalControlBarrierDrained ||
+     dequeuedOriginalReplyUid!=originalOffer.originalCommandUid)
     return false;
-  ldb_m105::DeviceKey actual{};
-  if(!ldb_m105_create_device::verifyAccept(
-         actualOriginalOffer,authenticatedOriginalAccept,
-         actualOriginalOffer.originalCommandUid,
-         actualOldAckFullyConsumed,actual))
+  // This must be the actually dequeued old Bridge_Response S_OK+80B,
+  // never a cloned later positive payload or a second confirmation lane.
+  if(!pre.onOriginalReply(dequeuedOriginalReplyUid,true,0,
+                           &oldReplyAccept))
     return false;
-  if(actual.sessionNonce!=hostProof.actualHost.sessionNonce ||
-     actual.streamId!=hostProof.actualHost.streamId ||
-     actual.deviceEpoch!=hostProof.actualHost.deviceEpoch ||
-     actual.hostDeviceId!=hostProof.actualHost.hostDeviceId ||
-     authenticatedOriginalAccept.originalX86DeviceHandle!=
-         source.sourceDeviceIdentity ||
-     hostProof.sourceDeviceHandle!=source.sourceDeviceIdentity ||
-     actual.sessionNonce!=source.sessionNonce ||
-     actual.streamId!=source.streamId ||
-     actual.deviceEpoch!=source.deviceEpoch ||
-     hostProof.originalHandshakeReplyUid!=
-         actualOriginalOffer.originalCommandUid ||
-     hostProof.nextOriginalUid<=actualOriginalOffer.originalCommandUid)
+  const auto expected=ldb_m105::DeviceKey{
+       oldReplyAccept.hostSessionNonce,oldReplyAccept.streamId,
+       oldReplyAccept.deviceEpoch,oldReplyAccept.hostDeviceId};
+  const auto& actual=independentlyHostProved.actualHost;
+  if(actual.sessionNonce!=expected.sessionNonce ||
+     actual.streamId!=expected.streamId ||
+     actual.deviceEpoch!=expected.deviceEpoch ||
+     actual.hostDeviceId!=expected.hostDeviceId ||
+     originalOffer.originalX86DeviceHandle!=
+        independentlyHostProved.sourceDeviceHandle ||
+     independentlyHostProved.originalHandshakeReplyUid!=
+        originalOffer.originalCommandUid ||
+     independentlyHostProved.nextOriginalUid!=
+        independentlyAuthenticatedHostNextUid ||
+     independentlyHostProved.nextOriginalOrdinal!=
+        independentlyAuthenticatedHostNextOrdinal) {
+    pre.onReplyTimeoutOrLostHost(); // ReplyVerified -> Poisoned
     return false;
-  // Crucially, armAfterOriginalHostConfirmation() alone executes the
-  // actual original M Client Runtime::arm supplied callback ONCE.
+  }
+  uint32_t actualOriginalNextUid=UINT32_MAX;
+  uint64_t actualOriginalNextOrdinal=UINT64_MAX;
+  if(!originalWriterCursor.read(&actualOriginalNextUid,
+                                 &actualOriginalNextOrdinal)) {
+    pre.onReplyTimeoutOrLostHost();
+    return false;
+  }
+  TrustedIdentity source{};
+  if(!pre.commitOriginalSourceFrontier(
+         actualOriginalNextUid,actualOriginalNextOrdinal,
+         independentlyAuthenticatedHostNextUid,
+         independentlyAuthenticatedHostNextOrdinal,
+         originalSourceWriterMutexHeld,realOriginalControlBarrierDrained,
+         &source))
+    return false;
+  // A second source-cursor snapshot checks no concurrent old Native
+  // source command interposed before the actual M Runtime::arm.
+  // A race here keeps client OFF; must never switch to Native after
+  // ambiguous publication or auto-infer the next UID.
   return client.armAfterOriginalHostConfirmation(
-      hostProof,source,originalWriterCursor,originalSourceWriterMutexHeld,
-      armExistingMClientRuntime);
+       independentlyHostProved,source,originalWriterCursor,
+       originalSourceWriterMutexHeld,armExistingMClientRuntime);
 }
 
 // A real Source must also fence the existing M Runtime on any active old
