@@ -41,6 +41,12 @@ int main(){
   H::OriginalD3D9S3Device unattached(key,nullptr);
   needs(!unattached.isFor(key,nullptr),"no fabricated original Host COM");
   needs(!unattached.actualVerifiedApi().context,"null D3D9 cannot issue S3 ResourceApi");
+  needs(!H::actualDxvkModuleOwnsHostDevice(
+            nullptr,GetModuleHandleW(L"kernel32.dll")),
+        "module exports without an actual D3D9 COM dispatch never bind");
+  needs(!unattached.proveOldEpochDrained(key.deviceEpoch+1) &&
+        !unattached.quiescent(),
+        "null Host device cannot assert that private S3 pendingDrops drained");
   M::Negotiated agreement{ldb_m100::Abi,0,
       ldb_m100::SupportedCapabilities,ldb_m100::SupportedCapabilities,
       ldb_m100::SupportedCapabilities,M::CanonicalM100V1Fingerprint,
@@ -95,7 +101,8 @@ int main(){
         ==S::Status::Ok,"S3 reset honors final COM release before new epoch");
   std::puts("M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_PASS"
             " verified_registry=1 original_uid=1 pin_release=1"
-            " reset_busy=1 fail_closed_com=1 no_game_bind=1");
+            " reset_busy=1 s3_pending_drop_gate=1"
+            " com_module_owner_gate=1 fail_closed_com=1 no_game_bind=1");
   return 0;
  }catch(const std::exception& e) {
    std::fprintf(stderr,"M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_FAIL %s\n",e.what());
