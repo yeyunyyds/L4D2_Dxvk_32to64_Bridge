@@ -134,6 +134,28 @@ inline bool disarmAfterQuiescence() noexcept {
   s.oneShotDrawClaimed.store(0,std::memory_order_release);
   return true;
 }
+// Same original Writer mutex, exact 0xfffc Host ACK. Empty source can
+// disarm now; live S2 registrations stay quarantined until BACKEND Reset.
+inline bool originalResetHostEpochRevokedAfterAck() noexcept {
+  auto& s=runtime();
+  if(!s.enabled || s.faulted)return false;
+  if(s.receipts.quiescent())return disarmAfterQuiescence();
+  return s.receipts.resetFrozen() &&
+      s.receipts.acknowledgeHostEpochRevocation(s.identity,true,true);
+}
+// The original UID/HRESULT backend Reset success has been checked, and
+// the Writer mutex remains locked; old live tokens must be retired BEFORE
+// the normal old writer can reopen. Failed backend Reset never calls this.
+inline bool originalBackendResetFinishSource() noexcept {
+  auto& s=runtime();
+  if(!s.enabled)return true; // empty-ledger disarmed at actual Host ACK
+  if(s.faulted || !s.receipts.finishAfterBackendReset(
+       s.identity,true,true))return false;
+  s.enabled=false;s.identity={};s.authenticatedHostDeviceId=0;
+  s.faulted=false;s.drawMode.store(0,std::memory_order_release);
+  s.oneShotDrawClaimed.store(0,std::memory_order_release);
+  return true;
+}
 template<class OriginalBridge>
 HRESULT originalCreateResponse(uint32_t sourceId,ldb_m100::Kind kind,
                                uint32_t uid,uint64_t ordinal,

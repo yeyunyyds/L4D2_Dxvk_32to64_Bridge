@@ -160,7 +160,13 @@ OriginalResetOpen requestResetDrainOnOriginalQueue(
   uint64_t priorOrdinal=UINT64_MAX;
   if(!OriginalBridge::m105SealOriginalWriterForReset(
       uint64_t(exactOriginalX86Device),reservedUid,priorOrdinal,
-      [&](){return source.receipts.quiescent();})) {
+      [&](){
+        // The genuine Writer mutex and all four publisher admissions
+        // are fenced together. Pending Retire tombstones fail closed.
+        if(source.receipts.quiescent())return true;
+        return source.receipts.freezeForHostEpochRevocation(
+            source.identity,true,true);
+      })) {
     ldb_m105_client_lifecycle::poison();return OriginalResetOpen::StopDevice;
   }
   ldb_m105_reset::OriginalDrainOffer offer{};
@@ -181,7 +187,8 @@ OriginalResetOpen requestResetDrainOnOriginalQueue(
         uint64_t(command.get_counter())==priorOrdinal &&
         ldb_m105_reset::makeOffer(oldHostKey,exactOriginalX86Device,
             reservedUid,uint64_t(command.get_counter()),challenge,
-            true,source.receipts.quiescent(),offer);
+            true,source.receipts.quiescent() ||
+                source.receipts.resetFrozen(),offer);
     if(validOfferReady) {
       command.send_data(uint32_t(sizeof(offer)),&offer);
       validOfferReady=OriginalBridge::healthy() &&
@@ -223,14 +230,15 @@ OriginalResetOpen requestResetDrainOnOriginalQueue(
       !OriginalBridge::m105FinishOriginalResetAfterAck(
           uint64_t(exactOriginalX86Device),reservedUid,true,
           [&](){
-            return ldb_m105_client_lifecycle::disarmAfterQuiescence();
+            return ldb_m105_client_lifecycle::
+                originalResetHostEpochRevokedAfterAck();
           })) {
     ldb_m105_client_lifecycle::poison();
     return OriginalResetOpen::StopDevice;
   }
-  // All old published V2 commands and Host S3 identity were retired.
-  // The existing game Reset operation may now use the legacy path; new
-  // M105 must negotiate a NEW epoch independently after backend success.
+  // All old V2 commands and Host S3 identity have been retired. When
+  // source VB/IB/Tex were live they stay S2-Frozen/HostRevoked until the
+  // actual original backend Reset S_OK. Writer is BackendResetOnly.
   return OriginalResetOpen::OldEpochDrained;
   return OriginalResetOpen::StopDevice;
 }

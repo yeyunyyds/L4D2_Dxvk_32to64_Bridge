@@ -50,6 +50,11 @@ int main() {
     ck(b.admitOriginalCommand(0x0030,10,true,originalDevice,0x0030,0x0031) &&
        b.state()==State::BackendResetPublished && !b.admitTypedPublicationUnderWriterLock(),
        "only same-source backend Reset opcode after 0xfffc");
+    ck(b.canCompleteAfterVerifiedBackendReset(originalDevice,10,11,true,true) &&
+       !b.canCompleteAfterVerifiedBackendReset(originalDevice,11,11,true,true) &&
+       !b.canCompleteAfterVerifiedBackendReset(originalDevice,10,11,false,true) &&
+       b.state()==State::BackendResetPublished,
+       "read-only backend UID preflight must not clear Source or Writer");
     ck(b.completeAfterVerifiedBackendReset(originalDevice,10,11,true,true) &&
        b.state()==State::Open && b.admitTypedPublicationUnderWriterLock(),
        "only UID verified backend Reset success unlocks original writer");

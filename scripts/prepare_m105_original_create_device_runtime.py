@@ -22,10 +22,10 @@ GUARD_CLIENT="#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_
 GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK"
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
-  "m105_original_create_device_client.h":"7d6c5d9656bfc8ffdad2f70761b4f293db813705",
+  "m105_original_create_device_client.h":"51c08569c4288dc832bfcf830c61ff179c773a75",
   "m105_original_create_device_host.h":"1282fbf339ecd5aba52b4a4e9e9b1af2497ff4d6",
   "m102_m105_original_host_loan_fence.h":"176374f3d28c1cbffde36ea4b5d091d632b43cf0",
-  "m105_original_reset_drain_protocol.h":"9c24f272a49d5a235f6bcbb24f74cf8559320713",
+  "m105_original_reset_drain_protocol.h":"c9e3a1cccd7e9bd19caff94a7bca770f28de6a8c",
 }
 def sha(b):return hashlib.sha256(b).hexdigest()
 def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
@@ -256,7 +256,9 @@ def main():
     after=(response+'\n'+GUARD_CLIENT+'\n'
       '  if(m105ResetBackendExpected &&\n'
       '     !DeviceBridge::m105CompleteOriginalBackendResetAfterReply(\n'
-      '         uint64_t(getId()),uint32_t(currentUID),result==D3D_OK)) {\n'
+      '         uint64_t(getId()),uint32_t(currentUID),result==D3D_OK,\n'
+      '         [](){return ldb_m105_client_lifecycle::\n'
+      '             originalBackendResetFinishSource();})) {\n'
       '    ldb_m105_client_lifecycle::poison();\n'
       '    return D3DERR_DEVICELOST;\n'
       '  }\n'
@@ -292,6 +294,8 @@ def main():
     "original_host_persistent_s3_ticket_before_global_endpoint":True,
     "original_host_s3_ticket_close_before_epoch_retire":True,
     "real_client_reset_drain_callsites":2,
+    "real_client_live_receipt_freeze_under_original_writer_lock":True,
+    "real_client_frozen_backend_reset_finalizer_callsites":2,
     "host_reset_source_stop_authenticated":False,
     "real_original_producer_stop_witness_readonly":True,
     "host_stop_witness_positive_gate_enabled":False,

@@ -65,18 +65,19 @@ inline bool validOffer(const OriginalDrainOffer& o,
     o.oldEpoch && o.oldEpoch==installedHostKey.deviceEpoch &&
     o.oldEpoch<UINT32_MAX && o.nextEpoch==o.oldEpoch+1;
 }
-// Called only under the original x86 DeviceBridge writer fence AFTER its
-// source receipt table is empty. These two local conditions are necessary
+// Called under the original x86 DeviceBridge Writer mutex AFTER its
+// source authority is either truly empty OR S2 live-receipt-frozen.
+// These local conditions are necessary
 // but not sufficient: Host must independently check ordered FIFO loans,
 // S3 ledger and all COM release callbacks BEFORE acknowledging the drain.
 inline bool makeOffer(const ldb_m105::DeviceKey& installedKey,
                       uint32_t originalX86Device,
                       uint32_t ownedOriginalUid,uint64_t originalOrdinal,
                       uint64_t freshChallenge,bool originalWriterFenced,
-                      bool sourceReceiptsQuiescent,
+                      bool sourceReceiptsFenced,
                       OriginalDrainOffer& out) noexcept {
   out={};
-  if(!originalWriterFenced || !sourceReceiptsQuiescent ||
+  if(!originalWriterFenced || !sourceReceiptsFenced ||
      !installedKey.deviceEpoch || installedKey.deviceEpoch==UINT32_MAX)
     return false;
   out.originalX86DeviceHandle=originalX86Device;

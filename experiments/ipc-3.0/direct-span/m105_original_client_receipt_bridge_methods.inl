@@ -119,12 +119,21 @@
     }
     if(uint64_t(s_cmdUID)>=UINT32_MAX ||
        uint64_t(s_cmdCounter)==UINT64_MAX ||
-       !sourceIsQuiescent())
-      return false;
+       !sourceIsQuiescent()) {
+      // Source may already have frozen its registrations. A failed seal
+      // must not leave old Native commands publishing with live tokens.
+      m105OriginalResetWriterBarrier().poison();return false;
+    }
     nextUid=uint32_t(s_cmdUID);
     priorOrdinal=uint64_t(s_cmdCounter);
-    return m105OriginalResetWriterBarrier().seal(
-        exactOriginalDevice,nextUid,priorOrdinal,true,true,true);
+    // This source callback executed with the real Writer mutex held and
+    // original pending queue flushed. It either proved zero live tokens
+    // or atomically froze S2 source registration authority.
+    if(!m105OriginalResetWriterBarrier().seal(
+         exactOriginalDevice,nextUid,priorOrdinal,true,true,true)) {
+      m105OriginalResetWriterBarrier().poison();return false;
+    }
+    return true;
   }
   // Must execute only AFTER the true original DeviceBridge writer mutex
   // is acquired by Bridge<BridgeId::Device>::Command's constructor.
@@ -180,10 +189,12 @@
         sameOriginalUidAckAuthenticated,true,
         [&]() {return disarm();});
   }
-  // Real Client Reset/ResetEx uses the pinned mandatory UID-correlated
-  // Bridge_Response. Only a successful backend result unlocks the Writer.
+  // Only the real original backend Reset UID/HRESULT may reopen Writer.
+  // Finalize S2's quarantined token cache under this exact same mutex.
+  template<class FinishSource>
   static bool m105CompleteOriginalBackendResetAfterReply(
-       uint64_t originalDevice,uint32_t backendUid,bool returnedSOK) {
+       uint64_t originalDevice,uint32_t backendUid,bool returnedSOK,
+       FinishSource&& sourceFinish) {
     if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
        !s_pWriterChannel || !originalDevice)return false;
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
@@ -191,15 +202,17 @@
        s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire)) {
       m105OriginalResetWriterBarrier().poison();return false;
     }
-    // Do NOT reopen the normal publisher if the physical stop witness
-    // could not be cleared at the same original Writer mutex frontier.
-    if(!returnedSOK || !backendUid ||
-       !s_pWriterChannel->commands ||
+    auto& gate=m105OriginalResetWriterBarrier();
+    // Read-only UID/phase check MUST precede all irreversible source
+    // token cleanup. Failure leaves both Producer STOP and gate sealed.
+    if(!gate.canCompleteAfterVerifiedBackendReset(
+           originalDevice,backendUid,uint32_t(s_cmdUID),returnedSOK,true) ||
+       !sourceFinish() || !s_pWriterChannel->commands ||
        !s_pWriterChannel->commands->m105ClearOriginalResetStop(
             backendUid-1,uint32_t(originalDevice))) {
-      m105OriginalResetWriterBarrier().poison();return false;
+      gate.poison();return false;
     }
-    return m105OriginalResetWriterBarrier().completeAfterVerifiedBackendReset(
+    return gate.completeAfterVerifiedBackendReset(
         originalDevice,backendUid,uint32_t(s_cmdUID),true,true);
   }
 

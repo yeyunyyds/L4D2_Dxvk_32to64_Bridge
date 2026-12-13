@@ -24,9 +24,9 @@ public:
   }
   bool seal(uint64_t source,uint32_t nextOriginalUid,
             uint64_t priorOrdinal,bool originalWriterLockHeld,
-            bool originalPendingQueueFlushed,bool sourceReceiptsEmpty) noexcept {
+            bool originalPendingQueueFlushed,bool sourceReceiptsFenced) noexcept {
     if(state_!=State::Open || !source || !originalWriterLockHeld ||
-       !originalPendingQueueFlushed || !sourceReceiptsEmpty ||
+       !originalPendingQueueFlushed || !sourceReceiptsFenced ||
        nextOriginalUid>=UINT32_MAX-1 || priorOrdinal==UINT64_MAX)
       return false;
     sourceDevice_=source;resetOfferUid_=nextOriginalUid;
@@ -89,13 +89,22 @@ public:
     // finished. Do not unlock any other old-epoch source publisher.
     state_=State::BackendResetOnly;return true;
   }
+  // Read-only check used BEFORE the actual Source live receipts are
+  // retired or the physical Producer STOP witness is released.
+  bool canCompleteAfterVerifiedBackendReset(
+       uint64_t source,uint32_t backendUid,uint32_t actualNextUid,
+       bool authenticatedSuccess,bool writerLockHeld)const noexcept {
+    return state_==State::BackendResetPublished && writerLockHeld &&
+       authenticatedSuccess && source && source==sourceDevice_ &&
+       resetOfferUid_<UINT32_MAX-1 && backendUid==resetOfferUid_+1 &&
+       backendUid!=UINT32_MAX && actualNextUid==backendUid+1;
+  }
   bool completeAfterVerifiedBackendReset(uint64_t source,uint32_t backendUid,
        uint32_t actualNextUid,bool authenticatedSuccess,
        bool writerLockHeld) noexcept {
-    if(state_!=State::BackendResetPublished || !writerLockHeld ||
-       !authenticatedSuccess || !source || source!=sourceDevice_ ||
-       resetOfferUid_>=UINT32_MAX-1 || backendUid!=resetOfferUid_+1 ||
-       backendUid==UINT32_MAX || actualNextUid!=backendUid+1) {
+    if(!canCompleteAfterVerifiedBackendReset(
+         source,backendUid,actualNextUid,authenticatedSuccess,
+         writerLockHeld)) {
       state_=State::Poisoned;return false;
     }
     state_=State::Open;sourceDevice_=0;resetOfferUid_=UINT32_MAX;
