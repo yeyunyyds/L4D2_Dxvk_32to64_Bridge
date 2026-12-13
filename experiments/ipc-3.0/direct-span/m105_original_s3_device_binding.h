@@ -31,6 +31,23 @@ inline void comAddRef(void* p)noexcept {
 inline void comRelease(void* p)noexcept {
   if(p)reinterpret_cast<IUnknown*>(p)->Release();
 }
+// A valid export alone is not proof that the D3D9 device actually belongs
+// to the same DXVK261 module. Check the canonical vtable's first dispatch
+// address at the original Host CreateDevice gate. A proxy/wrapper or unknown
+// module must stay on legacy; never authorize another DLL's receiver.
+inline bool actualDxvkModuleOwnsHostDevice(IDirect3DDevice9* device,
+                                           HMODULE module)noexcept {
+  if(!device || !module)return false;
+  const void* const* const vtable=
+      *reinterpret_cast<const void* const* const*>(device);
+  if(!vtable || !vtable[0])return false;
+  HMODULE owner=nullptr;
+  const DWORD flags=GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+  if(!GetModuleHandleExW(flags,
+       reinterpret_cast<LPCWSTR>(vtable[0]),&owner))return false;
+  return owner==module;
+}
 inline bool same(const DeviceKey& a,const DeviceKey& b)noexcept {
   return a.sessionNonce==b.sessionNonce && a.streamId==b.streamId &&
          a.deviceEpoch==b.deviceEpoch && a.hostDeviceId==b.hostDeviceId;
@@ -108,7 +125,9 @@ bool installRealS3OriginalSession(
     const ldb_m105::Negotiated& agreement,
     bool originalClientReadyAndStoppedAtBarrier) {
   if(!originalClientReadyAndStoppedAtBarrier ||
-     !s3.isFor(trusted,actualHostDevice))return false;
+     !s3.isFor(trusted,actualHostDevice) ||
+     !actualDxvkModuleOwnsHostDevice(actualHostDevice,actualDxvkModule))
+     return false;
   auto* witness=session.originalWitnessForS3Binding();
   if(!s3.bindOriginalWitness(witness,trusted,actualHostDevice))return false;
   return session.installAfterAuthenticatedOriginalHandshake(
