@@ -54,3 +54,26 @@ Interpret the two data layers without collapsing them:
 - A DXVK261 software-Vulkan/Windows runner with a generic Win32 HWND does not reproduce the game Host presenter child window, original Client32↔Host64 scheduling, engine input/audio/render thread priority, DWM/swapchain ownership, or player monitor. Actual displayed image can remain stale even when backbuffer pixels vary and Present reports D3D_OK.
 
 If native phase passes, the next *S1-specific* one-variable native evidence can remove redundant post-V2 rebinds and/or test a sequence without per-frame readback. **Do not request another player run for that experiment**; M's already prepared Mode0 and conditional Mode1 combined pack remains the only user-facing diagnostic.
+
+
+## Terminal true official DXVK261 receipt — CI SUCCESS
+
+[Win64 MSVC actual DXVK261 / Lavapipe CI **#49080851559 SUCCESS**](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49080851559), job **150975299362**. Entire pipeline, including six Python negative reviewer unit tests, actual original M x86 source bytes, exact source lock, 9 native Present returns, original public V2/S3, same D3D9 Reset and C62/M79, completed successfully.
+
+The job printed this genuine actual-API native evidence, not merely a test source expectation:
+
+```text
+S1_M105_HOST261_ACTUAL_MODULE_OWNERSHIP_PASS export_query=1 export_factory=1 canonical_device=1 wrong_module_refused=1 selected_dll_path=1
+S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN frame=0 route=legacy v2_blocks=0 completed_presents=1 backbuffer_fnv=2324ec04 changed_pixels=0 colored=5882 present_hr=00000000 present_qpc_us=218.700 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN frame=1 route=legacy v2_blocks=0 completed_presents=2 backbuffer_fnv=83d008ea changed_pixels=5882 colored=5882 present_hr=00000000 present_qpc_us=18.800 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN frame=2 route=single_v2 v2_blocks=1 completed_presents=3 backbuffer_fnv=2324ec04 changed_pixels=5882 colored=5882 present_hr=00000000 present_qpc_us=12.400 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN frame=3 route=legacy v2_blocks=0 completed_presents=4 backbuffer_fnv=83d008ea changed_pixels=5882 colored=5882 present_hr=00000000 present_qpc_us=11.200 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_FRAME_PRESENT_RETURN frame=8 route=legacy v2_blocks=0 completed_presents=9 backbuffer_fnv=2324ec04 changed_pixels=5882 colored=5882 present_hr=00000000 present_qpc_us=11.400 displayed_pixels_proven=0 game_process=0
+S1_M105_P0_NATIVE_V2_TO_LEGACY_PRESENT_CONTINUITY_PASS frames=9 pre_legacy=2 unique_v2=1 post_legacy=6 same_d3d9_device=1 device_present_return=1 swapchain_present_return=1 moving_backbuffer=1 displayed_pixels_proven=0 game_process=0
+S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS static_registration_checks=6 original_pins=5385 checked_pins=5382 actual_dxvk261=1 internal_path=0
+S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS real_dxvk_d3d9_com=1 vb_ib_texture=3 live_slot_refusal=1 retired_pin_refusal=1 no_double_detach=1 same_module=1 no_game_arm=1
+S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS same_module=1 public_uid_v2=1 vtable_owner=1 original_and_checked=1 true_d3d9_reset=1 epoch=3 generation=5 fullframe_equal=1 float_constants_equal=1 stale_no_effect=1
+S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN
+```
+
+These exact frame hashes alternate on **the GPU-rendered native implicit backbuffer before each successful Present**. They are not actual game screenshots or proof DWM showed a different image. Each frame's readback may synchronize GPU work and the 9-frame test explicitly re-applies full old D3D9 state before *each* old Draw. To specifically test whether V2 leaves a compatible native legacy cached state, S1 created the **separate no-rebind** [Draft PR #89](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/pull/89), [Win64 official261 CI #49082805412](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49082805412) (pending as of this appended report). That stricter test asks the **first subsequent legacy Draw to execute with zero Set* calls**, then only SetTexture in five later legacy frames. The original #88 CI still remains the proven full-rebind control.
