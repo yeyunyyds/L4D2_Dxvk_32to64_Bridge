@@ -23,9 +23,9 @@ EXPECTED_M101="7f19b983a0332e611199b60f849703bcc5d275d2"
 
 def sha(b):return hashlib.sha256(b).hexdigest()
 def gitblob(b):
-    return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\\0"+b).hexdigest()
+    return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
 def load_bytes(path):
-    return path.read_bytes().replace(b"\\r\\n",b"\\n")
+    return path.read_bytes().replace(b"\r\n",b"\n")
 def main():
     receipt=json.loads(PREV.read_text(encoding="utf-8"))
     assert receipt["uses_original_stream_writer_fifo"]
@@ -52,15 +52,15 @@ def main():
     target.write_bytes(mapper)
     txt=original.decode("utf-8")
     txt=once(txt,'#include "ipc_full/m101_direct_writer.h"',
-       '#include "ipc_full/m101_direct_writer.h"\\n'
+       '#include "ipc_full/m101_direct_writer.h"\n'
        '#include "ipc_full/m101_d3d9_typed_mapper.h"')
     # The official M105 method still exists. The new one is added INSIDE
     # the real DeviceBridge class and compiles only with experimental flag.
     txt=once(txt,"  static Result m105SubmitOriginalDirect(",
-             typed.decode("utf-8")+"\\n  static Result m105SubmitOriginalDirect(")
+             typed.decode("utf-8")+"\n  static Result m105SubmitOriginalDirect(")
     if txt.count("static Result m105SubmitOriginalTyped(")!=1:
         raise RuntimeError("new method missing/duplicated")
-    CLIENT.write_text(txt,encoding="utf-8",newline="\\n")
+    CLIENT.write_text(txt,encoding="utf-8",newline="\n")
     OUT.parent.mkdir(parents=True,exist_ok=True)
     OUT.write_text(json.dumps({
       "schema":"ldb.ipc3.m105.actual-original-typed-client.v1",
@@ -75,7 +75,7 @@ def main():
       "runtime_default_enabled":False,
       "source_sha":{key:{"before":sha(original),"after":sha(CLIENT.read_bytes())},
         target.relative_to(ROOT).as_posix():{"before":None,"after":sha(mapper)}}
-    },sort_keys=True,indent=2)+"\\n",encoding="utf-8")
+    },sort_keys=True,indent=2)+"\n",encoding="utf-8")
     print("M105_ACTUAL_TYPED_DEVICEBRIDGE_STAGED_PASS source_uid=original "
           "mapper=S2 same_lock=1 game_hook=0 host_dispatch=0 default_off=1")
 if __name__=="__main__":main()
