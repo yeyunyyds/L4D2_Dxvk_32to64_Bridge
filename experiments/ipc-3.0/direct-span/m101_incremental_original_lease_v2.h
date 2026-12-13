@@ -127,8 +127,9 @@ class Batch {
        sourceGrant.capabilities!=m100::SupportedCapabilities)
       return false;
     const uint32_t prefix=prefixBytes(maxUidRecords);
-    if(!prefix || physicalCapacity<prefix+m100::MaxBlockBytes ||
-       sourceGrant.capacity!=m100::MaxBlockBytes)return false;
+    if(!prefix || sourceGrant.capacity<sizeof(m100::BlockHeader)+sizeof(m100::RecordHeader) ||
+       sourceGrant.capacity>m100::MaxBlockBytes ||
+       physicalCapacity<prefix+sourceGrant.capacity)return false;
     // Writer only ever receives final shared memory, at a fixed offset.
     // Original credit/leaseId/blockSequence supplied by original PSCS.
     sourceGrant.mappedBytes=originalPoolRegion+prefix;
