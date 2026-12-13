@@ -1,0 +1,23 @@
+name: IPC3 S4 known Mode0 frozen visual counterexample
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_mode0_freeze_counterexample.py
+      - tests/test_s4_m105_mode0_freeze_counterexample.py
+      - .github/workflows/ipc-3-s4-m105-mode0-freeze.yml
+  workflow_dispatch:
+jobs:
+  mode0-negative:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Original Mode0 frozen main-menu RED reproduction and mutations
+        run: python -m unittest discover -s tests -p test_s4_m105_mode0_freeze_counterexample.py -v
