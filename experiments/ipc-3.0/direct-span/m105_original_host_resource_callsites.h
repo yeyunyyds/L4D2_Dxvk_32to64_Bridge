@@ -63,9 +63,23 @@ inline bool admitted(const Endpoint* e) {
 // DeviceBridge::Command before its destructor published the old command.
 // Host reads it only after the genuine ordered head and original UID were
 // already consumed. It is deliberately not a second IPC channel.
-inline bool originalControlHintRequired() {
+// Resource command hint extension is per authenticated original x86
+// device, NOT global to all devices sharing the same Host Bridge process.
+// A legacy Create from another original device carries no trailing blob.
+inline bool originalCreateHintRequired(uint32_t originalX86DeviceHandle) {
   auto* e=active().load(std::memory_order_acquire);
-  return e && admitted(e);
+  return originalX86DeviceHandle &&
+         ingress().originalX86DeviceHandle==originalX86DeviceHandle &&
+         admitted(e);
+}
+// Original Destroy carries a resource handle, NOT the source device handle.
+// Only sources with confirmed Host S3 lifecycle ownership may carry the
+// extended Retire hint. A pre-arm legacy object retains its old Destroy.
+inline bool originalRetireHintRequired(uint32_t originalResourceId) {
+  auto* e=active().load(std::memory_order_acquire);
+  if(!originalResourceId || !admitted(e))return false;
+  ldb_m100::ResourceToken activeToken{};
+  return e->lifecycle->current(e->trusted,originalResourceId,&activeToken);
 }
 inline bool observeOriginalControlHint(
     uint32_t currentOriginalUid,uint32_t originalSourceResourceId,
@@ -127,10 +141,12 @@ inline OriginalLifetimeResult onOriginalRetired(
     ? OriginalLifetimeResult::ExtendedReceiptSent
     : OriginalLifetimeResult::StopNoReplay;
 }
-inline bool originalResetMustStop() {
-  // Actual epoch migration + original queue drain must be installed before
-  // Reset is allowed on an enabled original M105 stream.
+inline bool originalResetMustStop(uint32_t originalX86DeviceHandle) {
+  // One experimental device must not block Reset on unrelated legacy
+  // devices. Exact authenticated source device ownership is mandatory.
   auto* e=active().load(std::memory_order_acquire);
-  return e && ingress().exactEndpoint==e;
+  return originalX86DeviceHandle &&
+    ingress().originalX86DeviceHandle==originalX86DeviceHandle &&
+    e && ingress().exactEndpoint==e;
 }
 } // namespace ldb_m105_host_runtime
