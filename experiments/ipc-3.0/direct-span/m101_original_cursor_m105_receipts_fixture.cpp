@@ -134,15 +134,48 @@ static bool begin(i::Batch& batch,std::vector<uint8_t>& pool,
           grant(queue.nextQueueSequence,queue.lease,ordinal),
           cap,ident(),true,queue.gate(),negotiated(ident(),cap));
 }
+struct TestHostOriginalUidOracle {
+  uint64_t firstOrdinal=0;
+  const std::vector<uint32_t>* originalUids=nullptr;
+  static bool verify(void* ctx,uint64_t ordinal,uint32_t uid)noexcept {
+    const auto& source=*static_cast<TestHostOriginalUidOracle*>(ctx);
+    if(!source.originalUids || ordinal<source.firstOrdinal ||
+       ordinal-source.firstOrdinal>=source.originalUids->size())
+      return false;
+    return source.originalUids->at(size_t(ordinal-source.firstOrdinal))==uid;
+  }
+  i::OriginalUidOracle callback()noexcept {
+    return i::OriginalUidOracle{this,&verify};
+  }
+};
 static void accepted(const std::vector<uint8_t>& pool,
                      const i::Batch& batch,uint32_t cap,
                      uint32_t expectedCount,
                      const std::vector<uint32_t>& expectedUids) {
   i::Borrowed view{};
-  check(i::borrow(pool.data(),batch.counters().committedPhysical,
+  TestHostOriginalUidOracle oracle{1000,&expectedUids};
+  check(i::borrowWithOriginalOracle(
+          pool.data(),batch.counters().committedPhysical,
           uint32_t(pool.size()),cap,ident().sessionNonce,1,2,
-          batch.counters().records?0x1122334455667788ULL:1,
-          42,view),"v2 original physical verified");
+          0x1122334455667788ULL,42,oracle.callback(),view),
+          "only original Host ordered UID oracle permits MUP2 payload");
+  // An attacker can change the MUP2 UID *metadata* without changing
+  // M100's FNV. The original Host queue UID oracle must catch this
+  // self-consistent-looking physical loan before any DXVK/S3 effects.
+  std::vector<uint8_t> altered=pool;
+  uint32_t fakeUid=expectedUids[1]+1;
+  std::memcpy(altered.data()+sizeof(i::Envelope)+4,&fakeUid,sizeof(fakeUid));
+  i::Borrowed refused{};
+  check(!i::borrowWithOriginalOracle(
+          altered.data(),batch.counters().committedPhysical,
+          uint32_t(altered.size()),cap,ident().sessionNonce,1,2,
+          0x1122334455667788ULL,42,oracle.callback(),refused) &&
+          refused.uidBytes==nullptr,"forged metadata UID zero-effect refusal");
+  check(!i::borrowWithOriginalOracle(
+          pool.data(),batch.counters().committedPhysical,
+          uint32_t(pool.size()),cap,ident().sessionNonce,1,2,
+          0x1122334455667788ULL,42,{},refused),
+          "Host missing original UID oracle refuses entire MUP2 loan");
   m::BlockHeader head{};
   std::memcpy(&head,view.m100Block,sizeof(head));
   m::DecodedBatch d{};
@@ -251,10 +284,27 @@ int main(int argc,char** argv){
         !b.cancel([]{return true;},true),
         "minted UID with changed ordinal cannot be refunded or replayed");
   }
+  // Native source ordinal exhaustion: M100 may carry the penultimate
+  // original ordinal, but never invent/wrap the final impossible cursor.
+  {
+    i::Batch b{};OriginalQueue q{};OriginalSource src{};
+    const uint64_t nearWrap=UINT64_MAX-1;
+    src.ordinal=nearWrap;
+    check(begin(b,pool,q,nearWrap),"original counter near wrap begin");
+    uint32_t minted=UINT32_MAX;
+    check(b.appendSourceCallAttested(data.calls[1],auth,identity,true,
+             src.cursor(),minted)==i::AppendResult::Appended,
+          "one source ordinal before wrap accepted");
+    const auto prior=src.issued;
+    check(b.appendSourceCallAttested(data.calls[1],auth,identity,true,
+             src.cursor(),minted)==i::AppendResult::Fatal &&
+          src.issued==prior && b.phase()==i::Phase::Poisoned,
+          "no source UID minted at UINT64_MAX ordinal");
+  }
   std::cout<<"M101_S2_M105_ORIGINAL_CURSOR_PASS "
               "m_owned_source_receipts=1 uid_not_ordinal=1 "
               "unpublished_native_counter_gap=reject "
-              "source_retire_fence=1 original_304B=1 game_runtime=0\n";
+              "source_retire_fence=1 authentic_uid_oracle=1 ordinal_wrap=reject original_304B=1 game_runtime=0\n";
   return 0;
  }catch(const std::exception& e){
   std::cerr<<"M101_S2_M105_ORIGINAL_CURSOR_FAIL "<<e.what()<<"\n";
