@@ -24,6 +24,8 @@ on:
       - 'scripts/prepare_m105_original_reply_process_fixture.py'
       - 'scripts/prepare_pscs_m105_original_upload_transport.py'
       - 'tests/ipc-3.0/m105_original_reply_x86_x64_queue.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
+      - 'tests/ipc-3.0/direct-span/test_m105_original_host_loan_fence_owner.cpp'
   workflow_dispatch:
 concurrency:
   group: ipc3-m105-matched-game-${{ github.ref }}
@@ -148,6 +150,8 @@ jobs:
           python scripts/prepare_m105_original_create_device_runtime.py
           if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice source/Host response staging drift'}
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_client_create_device_success_hook_count']==1 and m['original_host_create_device_offer_case_count']==1 and m['original_host_reject_has_explicit_uid_correlated_S_FALSE'] and m['original_host_accept_requires_real_dxvk261_v2_export_and_s3_verified_com'] and m['original_source_accept_requires_matching_original_uid_and_challenge'] and m['source_ambiguous_reply_forces_device_lost_without_legacy_fallback'] and m['no_new_queue'] and m['no_m100_abi_change'] and not m['game_session_auto_enabled'] and m['explicit_one_shot_opt_in_required'] and m['default_legacy']; print('M105_ORIGINAL_CREATEDEVICE_EXPLICIT_OPTIN_ONLY_SOURCE_GATE_PASS')"
+          python -c "from pathlib import Path; import json; m=json.loads(Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_host_persistent_s3_ticket_before_global_endpoint'] and m['original_host_s3_ticket_close_before_epoch_retire']; root=Path('.deps/dxvk-remix/bridge/src'); host=(root/'server/main.cpp').read_text(); owner=(root/'util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'originalGameOwner<DeviceBridge>().consumeOriginalHeadWithLoanFence()' in host; assert 'acquireBeforeEndpoint(installedKey_)' in owner and 'tryOneFinalDrain' in owner and 'closeToNewBorrows' in owner; print('M105_ACTUAL_ORIGINAL_HOST_PERSISTENT_S3_TICKET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 S3 original Host loan admission and monotonic close source not fully wired'}
           if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice strict opt-in manifest invalid'}
           python -c "from pathlib import Path; c=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device_base.cpp').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'client.m105OriginalGameSession' in c and 'originalGameCreateAttempted' in c and 'M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED' in c and 'M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED' in Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert 'offer.originalCommandUid+1' not in h and 'offer.originalCommandOrdinal+1' not in h and 'armAfterObservedOriginalFence' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_control_uid_witness.h').read_text(); print('M105_GAME_EXPLICIT_OPTIN_TRUE_FIFO_FENCE_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'M105 actual game source missing opt-in or still guessing Host frontier'}
