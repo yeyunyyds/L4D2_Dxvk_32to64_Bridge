@@ -185,6 +185,33 @@ int main(int argc,char** argv) {
     ck(failed.cancel([](const Grant&){return true;}),
        "original credit refund only BEFORE publish");
     reg.retired=false;
+    // A forged duplicate of an already issued original UID cannot be
+    // inserted into an otherwise valid direct block.
+    const std::array<uint32_t,6> duplicated{{500,500,502,503,504,505}};
+    auto invalidGrant=g;invalidGrant.blockSequence=45;invalidGrant.leaseId=9992;
+    std::array<uint8_t,4096> invalidSpan{};
+    invalidGrant.mappedBytes=invalidSpan.data();
+    Writer duplicateWriter{};
+    ck(duplicateWriter.begin(invalidGrant),"duplicate UID begin");
+    ck(!appendBatchAuthorized(duplicateWriter,calls.data(),6,trust,
+                              authority,duplicated.data()) &&
+       duplicateWriter.recordCount()==1,
+       "duplicate source UID must stop before second record and never publish");
+    ck(duplicateWriter.cancel([](const Grant&){return true;}),
+       "aborted duplicate no original queue publication");
+    // Verify the complete M100 v1 maximum single-call FloatRange payload.
+    std::array<float,64> sixteenVectors{};
+    for(uint32_t i=0;i<64;++i)sixteenVectors[i]=float(i)*0.125f;
+    Call bigFloat{};
+    bigFloat.kind=CallKind::SetVSFloat;
+    bigFloat.startRegister=240;bigFloat.registerCount=16;
+    bigFloat.vectors=sixteenVectors.data();
+    Prepared oneFloat{};
+    ck(prepare(bigFloat,trust,authority,oneFloat)==Result::FastEligible &&
+       oneFloat.bytes==MaxFloatPayload,
+       "16 register exact upper bound and no oversized packet");
+    ck(preflightBatch(nullptr,0,trust,authority)==Result::LegacyBeforePublish,
+       "empty fast batch refused before old UID allocation");
     // Source sequence zero must NOT be replaced with artificial priming UID
     // or an added offset. It is allowed ONLY under M's opt-in macro.
     const std::array<uint32_t,6> gapped{{600,602,607,610,625,650}};
