@@ -18,6 +18,8 @@ struct Snapshot {
   bool deviceSupplied=false;
   bool chainResolved=false;
   bool chainBelongsToDevice=false;
+  bool authenticatedSessionDeviceSupplied=false;
+  bool presentBelongsToAuthenticatedSession=false;
   bool creationParametersRead=false;
   bool presentParametersRead=false;
   bool backbufferRead=false;
@@ -49,7 +51,8 @@ struct Snapshot {
 inline Snapshot inspect(
     IDirect3DDevice9* device,
     IDirect3DSwapChain9* suppliedChain=nullptr,
-    HWND destinationOverride=nullptr) noexcept {
+    HWND destinationOverride=nullptr,
+    IDirect3DDevice9* authenticatedSessionDevice=nullptr) noexcept {
   Snapshot s{};
   if(!device)return s;
   s.deviceSupplied=true;
@@ -65,6 +68,14 @@ inline Snapshot inspect(
   const HRESULT ownerHr=chain->GetDevice(&chainDevice);
   s.chainDeviceHRESULT=static_cast<uint32_t>(ownerHr);
   s.chainBelongsToDevice=SUCCEEDED(ownerHr)&&chainDevice==device;
+  // A global active M105 Endpoint says nothing about whether THIS Present
+  // belongs to it. The expected pointer must come from an independently
+  // lifetime-protected original Host Owner/endpoint, not an unguarded global
+  // active() load that might race with Reset/teardown. Never dereference it.
+  s.authenticatedSessionDeviceSupplied=authenticatedSessionDevice!=nullptr;
+  s.presentBelongsToAuthenticatedSession=
+      s.authenticatedSessionDeviceSupplied && s.chainBelongsToDevice &&
+      device==authenticatedSessionDevice;
   if(chainDevice)chainDevice->Release();
 
   D3DDEVICE_CREATION_PARAMETERS creation{};
