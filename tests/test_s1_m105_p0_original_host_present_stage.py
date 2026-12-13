@@ -25,19 +25,28 @@ def original():
 
 
 class S1OptionalOwnerStageTests(unittest.TestCase):
-    def test_exact_two_old_backend_calls_unchanged_and_optin_only(self):
+    def test_exactly_one_original_backend_dispatch_per_present_with_backend_thread_metadata(self):
         source=original()
         out=stage.patch(source)
-        self.assertEqual(out.count(stage.GUARD),3)
+        self.assertEqual(out.count(stage.GUARD),7)
         self.assertIn(stage.FLAG,stage.GUARD)
         self.assertEqual(out.count("S1_M105_GAME_HOST_PRESENT_OWNER path="),2)
-        self.assertEqual(out.count("sampled"),0)
-        self.assertEqual(out.count("m105P0OwnerPresent"),12)
-        for method,path,_ in stage.PRESENT:
-            original_backend='        const auto hresult = l4d2_api_wait::backend([&]() { return '+method+'; });'
-            self.assertEqual(out.count(original_backend),1)
-            self.assertLess(out.index('S1_M105_GAME_HOST_PRESENT_OWNER path='+path),
-                            out.index(original_backend))
+        self.assertGreaterEqual(out.count("m105P0OwnerPresent"),20)
+        for label in ("session_tag=", "stream=", "epoch=",
+                      "swapchain_tag=", "window_tag=", "phase=BEFORE_PRESENT_ON_BACKEND"):
+            self.assertEqual(out.count(label),2, "each existing Present sample path")
+        self.assertEqual(out.count('const auto hresult = l4d2_api_wait::backend([&]() {'),2)
+        self.assertEqual(out.count('captureOnOriginalReader<DeviceBridge>()'),2)
+        self.assertEqual(out.count('BorrowedOriginalPresentClaim{}'),2)
+        for method,path,call in stage.PRESENT:
+            self.assertEqual(out.count('          return '+method+';'),1,
+                             "exactly one original real Present per backend closure")
+            self.assertEqual(out.count('m105P0OwnerPresent='+call+';'),1)
+            self.assertLess(out.index('captureOnOriginalReader<DeviceBridge>()'),
+                            out.index('l4d2_api_wait::backend([&]() {'))
+            self.assertGreater(out.index('S1_M105_GAME_HOST_PRESENT_OWNER path='+path),
+                               out.index('          return '+method+';'))
+        self.assertNotIn('l4d2_api_wait::backend([&]() { return p',out)
         self.assertNotIn('GetRenderTargetData',out)
         self.assertNotIn('Flush(',out)
 
@@ -65,6 +74,13 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         after=stage.patch_owner(data.decode())
         self.assertIn('sampledOriginalPresentDeviceOnReader(',after)
         self.assertIn('originalPresenterOnQueueReaderThread()',after)
+        self.assertIn('sampledOriginalPresentKeyOnReader(',after)
+        self.assertIn('sampledOriginalPresenterClaimOnReader(',after)
+        self.assertIn('originalPresenterExpectedDevice_=realHostDevice;',after)
+        self.assertIn('originalPresenterExpectedDevice_=nullptr;',after)
+        self.assertIn('loanFence_->closed()',after)
+        self.assertIn('out=installedKey_;',after)
+        self.assertIn('out={};',after)
         self.assertIn('s3_->isFor(installedKey_,actualPresentDevice)',after)
         self.assertIn('presentingOriginalReaderThread_.store(0,',after)
         self.assertLess(after.index('!originalPresenterOnQueueReaderThread()'),
@@ -83,11 +99,34 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'source drift'):
             stage.patch_owner(stage.patch_owner(data))
 
+    def test_opaque_identity_is_diagnostic_not_authority(self):
+        surface=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h').read_text()
+        wrapper=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h').read_text()
+        owner=(ROOT/'scripts/s1_m105_stage_original_host_present_owner.py').read_text()
+        self.assertIn('if(!value||!salt)return 0;',surface)
+        self.assertIn('s.presentBelongsToAuthenticatedSession && opaqueSessionSalt',surface)
+        self.assertIn('s.swapchainTag=opaqueComparisonTag(',surface)
+        self.assertIn('s.windowTag=opaqueComparisonTag(',surface)
+        self.assertIn('result.deviceEpoch=key.deviceEpoch;',wrapper)
+        self.assertIn('result.streamId=key.streamId;',wrapper)
+        self.assertIn('key.hostDeviceId,key.sessionNonce',wrapper)
+        self.assertIn('static const uint64_t salt=',wrapper)
+        self.assertIn('originalHostSecureNonce(random)',wrapper)
+        self.assertIn('phase=BEFORE_PRESENT_ON_BACKEND',owner)
+        self.assertNotIn('originalHostSecureNonce(',owner)
+        self.assertNotIn('GetRenderTargetData',surface)
+        self.assertNotIn('Present(',wrapper)
+
     def test_uninstalled_owner_has_no_global_active_reader_escape(self):
         text=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h').read_text()
-        self.assertNotIn('active()',text)
-        self.assertGreaterEqual(text.count('if(!owner.originalPresenterOnQueueReaderThread())return Snapshot{};'),2)
-        self.assertIn('if(proven)',text)
+        self.assertNotIn('ldb_m105_host_runtime::active()',text)
+        self.assertIn('owner.sampledOriginalPresenterClaimOnReader(claim.expected,claim.key)',text)
+        self.assertIn('if(!claim || !actualChain)return Snapshot{};',text)
+        self.assertIn('claim.expected!=actualDevice',text)
+        self.assertIn('claim.expected',text)
+        self.assertIn('annotateSession(result,claim.key)',text)
+        self.assertIn('device->Release()',text)
+        self.assertIn('processComparisonSalt()',text)
         self.assertIn('device->Release()',text)
         self.assertNotIn('GetRenderTargetData',text)
 

@@ -141,3 +141,7 @@ M 的 `prepare_m105_original_s3_verified_host.py` 和 `scripts/s1_m105_host261_s
 在已经存在的 official261 S1 native Vulkan Raster Fixture 中追加一次 **real OriginalHostCreateDeviceOwner + original Host S3 VerifiedRegistry + official DXVK261 Device9** 的内部 Host 退役测试。不额外启动另一个 renderer。使用真实 VB9 COM 对象、原 Create 56B Offer、S3 原 32B Resource Hint、64B 回执发布回调与 72B Reset ACK 验证，在 Test-supplied Source STOP / old UploadPool 已回收的输入条件下，真实 HostLoanFence 一次性调用 Ledger 活资源 COM AddRef 退役、VerifiedRegistry strict Reset、原 Endpoint detach，验证旧 VB9 的游戏持有 COM 引用仍可 GetDesc，以及错 UID / 未证明 STOP / Pool 未清空必定提前拒绝。
 
 **关键范围界限**：这一用例 Host 的 sourceStop/Pool 两布尔由本地测试传入，绝非实际物理 Client32 STOP/Pool 的原队列证明；也没有真正执行原 Host/DXVK `IDirect3DDevice9::Reset` 或看到动态用户屏幕。因此不得据此打开原游戏 `m105ResetPositiveGateEnabled=false`，不得宣称正向 E2E 已完成。前一实物双进程负例测试仍只证明同 UID S_FALSE。此新的单实例 official261 fixture 是验证 Host 正向 S3 COM 子系统本身，而非提供新的玩家包。
+
+## S1 Presenter 同会话/窗口/SwapChain 比较标记同步
+
+由之前静态源锁 `ea265d3` 升级至已通过 S1 [CI #49168514566 Win64 actual original C53 Host](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49168514566) 的精确 `ea2fd355b1ccaf86366c085c210e519380883fe2`。仅更新 S1 四个附加文件，不改 M 原 Host Owner / Reset / Client / S3 源。原 Host Presenter 记录 source-locked 同后端处理位置的 `session_tag`, `stream`, `epoch`, `swapchain_tag`, `window_tag` 与 `phase=BEFORE_PRESENT_ON_BACKEND`，其中 opaque comparison tag 不是原始指针、只可同一会话/同一宿主进程内比较，全部来源不可信时 fail closed 记 0。可用于 S4 对比 Device 与 Swapchain Host Present 是否指向同一真实 session/window/chain，但不代表显示器像素变动，也不解决约 9.7s 原 Client Present 间隔。只运行匹配 M 原真实 Host64 的 S1 可选诊断 CI，仍不默认安装/启用玩家游戏。
