@@ -38,3 +38,32 @@ K=64、N=6 时一次物理提交是 **320B metadata + 304B M100 = 624B**，而�
 - 单进程 source-only fixture 反复使用实际现有 `m101::Writer`，检查6条典型 public D3D9 记录直接写入唯一物理 span、原 304B golden 不变、真实 source UID 序列及跳号、V1 拒绝V2、V2 bound/epoch/lease/padding 拒绝、FNV损坏必在 DXVK authoritative decode 拒绝、非快路径命令必须按序 flush、重复 UID poison/无重放、原 allocator 有效 cancel、首次 seq0/UID0。**这不是原生产 PSCS 的真实跨进程 transport；不产生可安装游戏 DLL。**
 - 真正生产落地由 **M** 判断是否引入 MUP2 metadata + 版本协商，或改用其他同等无二次完整命令体搬移的策略。若 M 坚持 MUP1 V1，则只可继续采用已完成的**整块一次性 Typed Call[] 方法**，不能谎称已经实现跨公开 D3D9 API 的原位流式 batching。
 - M 还须连通真实 D3D9资源原 Create/Destroy/Reset→x86 source identity/token↔S3 Host 可信 registration/retire ACK、Host FIFO→DXVK261 V2 自动分派、游戏原回复/Reset/退出；没有该完整路径时继续默认关闭。
+
+## 2026-12-13 增量原 UID 单次查验与原 FIFO 所有权门禁
+
+代码 `Batch::begin(..., OriginalQueueGate)` 现在**强制接受原生产所有权证据**：由 M 原 `StreamWriter::publications()` 提供物理队首序号，并由原 `DeviceBridge`/原 mutex 内维护独占 lease gate。每次 `eligible/append/finalize/cancel` 必须在原锁下复核同一 `queueSequence + leaseId`。队首被其他 Native 提前发布、兼容命令正在原 Writer pending、租约丢失、Reset 或断线，均必须停止，不能事后让旧 UID 的绘图命令越过控制命令。**此 gate 的生产回调尚未在 M 原源码安装**；单进程测试使用明确标记的假队首/假独占标志，证明拒绝语义而非真实 PSCS 运行。
+
+新增 `Batch::appendSourceCall` 是可由 M 在同一个**实际原 writer+resource mutex 临界区内**调用的快路径入口：只做一次可信资源 token 查验，复制一条 caller 传入的当次参数到至多260B本地单记录，先证明原池 credit/负载上限，**再**调用 M 提供的原 `s_cmdUID` 发号回调，随即由 M101 写最终 shared span。原调用退出后可立即覆盖/释放 VS/PS 浮点数组，不会被异步持有。失去原锁、资源 callback 抛异常、原发号回调失败/抛异常（可能已发号）均使批次 fail-closed/poison，**不允许标量重放**。
+
+独立测试还覆盖原 pool **124B** 最小只容一条 VB 的边界、`29×(16+260)` shader byte 上限（第30条提前 flush）、资源与队首突变、错 UID/重号、区分 MUP1 和 MUP2、48记录有 UID gaps 的完整 decode、UID callback 零次/一次及源 shader caller内存修改不影响已复制的 304B 完整黄金数据。原始 M100 ABI 与 FNV 计算不变。
+
+## 三平台 A/A + ABBA 成本对照（仅 source-only）
+
+复用原 `m101_direct_writer.h`、M 定版 MUP1 V1 receipt Git blob `4e632b5375a91f3db73a632c8194098713ea4220`，同一 D3D9 内容与每条 UID、相同 1/2/4/8 Draw、资源固定/churn。MUP1 与 MUP2 都保留原 M100 内容、记录和 FNV；发布边界**因策略本身而不同**。每个方案每档：2次 A/A 漂移，6组 ABBA，300块/次，Windows x86 MSVC Release `QueryThreadCycleTime`、x64 及 GCC Linux 原生线程 CPU。门槛：6对至少5对更快，中位数改善超过 `max(5%,2×A/A最大噪声)`，只标记 `isolated_candidate`，不自动合入。
+
+**最重要的合法比较不是理想的已收集 MUP1 批次，而是分次 public API 到达时的 MUP1 单记录发布模型：**
+
+| Draw/组 | Windows x86 K=8 单查验相对 MUP1 单记录 | K=16 | K=64 |
+|---:|---:|---:|---:|
+| 1 | +1.65% / +1.39% | +0.72% / +1.46% | +1.46% / +1.25% |
+| 2 | +5.08% / +5.42% | **-7.18% / -7.17%** | **-7.75% / -7.69%** |
+| 4 | +1.02% / +0.60% | **-5.87% / -5.65%** | **-12.09% / -11.20%** |
+| 8 | +1.68% / +1.60% | **-7.63% / -7.87%** | **-13.93% / -14.12%** |
+
+第一数字固定资源，第二数字资源 churn。加粗的 x86 源码夹具格在当前 6/6 ABBA 均胜且超过双倍 A/A 噪声门槛；1 Draw 和 K8 不应晋级。**注意：单记录 MUP1 是一种可逐调用的技术对照，但不等于实际 Native+C53 已在多个调用之间积累、批量 flush 的现有生产通道；因此表格不能代表原桥整链收益。** 理想一次性 MUP1 的纯 Client CPU 依然明显低于 MUP2，因为它直接有完整 Call[]、只需一次本地锁。其获取 Call[] 的真实复制/保存成本在当前夹具中**未计**。
+
+同样在 Windows x86 中，同容量 MUP2 的 `appendSourceCall` 单次资源查验版本相对旧的 `eligible→append→prepare` 重复资源查验版本，在全部1/2/4/8 Draw × 静态/churn × K8/16/64 中，配对单元 CPU 下降约 **16%–19%**；全24档 6/6胜出，且均过门槛。这只是**来源 CPU 的重复检索节约**，不是删掉实际 D3D9 Setter、UID或接收端校验。
+
+**物理成本，均以相同六记录/Draw负载核算：** 当只有1 Draw时，MUP1单记录×6块提交1112B/Draw；MUP2 K8、K16、K64 分别400B、432B、624B/Draw。8 Draw聚为一组时，MUP2 K64物理提交274B/Draw，K16为302B/Draw，K8为356B/Draw。模拟一个 `4096B` 原 grant 时，原 pool reserved credit按 `metadata + 4096B` **理想化**计算；GitHub runner 中的模拟 `std::mutex` 非原PSCS锁，QPC/Wall lock-wait/CPU 不是实际游戏里原 mutex 的争用时间。**原池页面大小、信用等待、Host wake/解码、GPU纹理更新、真实批次分布、P99 和 FPS 均未测量。** 不应该使用任何一条客户端离线 CPU 比例声称游戏收益。
+
+本实验的工程判定是：**MUP2固定偏移+原 UID/队首保护在独立原位 Writer 源码中有可验证的能力，单查验版本在较大批次有候选 Client CPU 优势，但尚不足以替换MUP1，也不能据此创建M106实机包。** M 当前优先打通 MUP1 游戏 Create/Destroy/Reset/有序生命周期 ACK、Host Endpoint官方DXVK261；S2仅保留隔离 MUP2 v2 元数据协议与 M 原 FIFO Gate 的接入契约，并交 S4 后续实测决定是否升级。
