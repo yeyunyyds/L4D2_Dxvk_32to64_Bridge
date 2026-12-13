@@ -90,6 +90,27 @@ int main(){
   ck(ledger.current(d,101,&out) && out.slot==1 && out.generation==3,
       "persistent slot generation cannot go backwards");
   ck(ledger.retired(d,101,11,11),"final source tombstone retire");
+  // After bounded N=3 distinct IDs become retired, a fourth new source ID
+  // MUST reuse one fully retired HOST slot, never an unretired or poisoned
+  // slot, and always increment its high-water generation (no stale token).
+  ck(ledger.created(d,99,Kind::VertexBuffer,
+      reinterpret_cast<void*>(uintptr_t(1)),12,12),
+      "third distinct source handle fills bounded S3 ledger");
+  ck(ledger.current(d,99,&out)&&out.slot==3&&out.generation==1,
+      "third Handle mapped into bounded Host slot3");
+  ck(ledger.retired(d,99,13,13),"retire third handle");
+  ck(ledger.created(d,0xe0000002u,Kind::IndexBuffer,
+      reinterpret_cast<void*>(uintptr_t(1)),14,14),
+      "fourth distinct handle reuses confirmed-retired Host slot");
+  ck(ledger.current(d,0xe0000002u,&out)&&out.slot==1&&out.generation==4,
+      "Host bounded slot must advance generation on different ID");
+  ck(ledger.retired(d,0xe0000002u,15,15),"retire fourth source");
+  ck(ledger.created(d,101,Kind::VertexBuffer,
+      reinterpret_cast<void*>(uintptr_t(1)),16,16),
+      "old original handle may return without stale token ABA");
+  ck(ledger.current(d,101,&out) && out.slot==1&&out.generation==5,
+      "recycled Host slot retains high-water across original IDs");
+  ck(ledger.retired(d,101,17,17),"retire re-introduced old source");
   ck(ledger.clearAfterDrain(),"no active S3 refs, clear after original drain");
   ck(!ledger.current(d,101,&out),"no stale source lookup");
   Ledger<3> failed;
