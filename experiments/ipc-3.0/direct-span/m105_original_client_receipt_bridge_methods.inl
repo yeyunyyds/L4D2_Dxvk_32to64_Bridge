@@ -85,7 +85,54 @@
        s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
       return -1;
     if(!source.lookup(trust,sourceId,kind,token))
-      return 0; // legacy-only untracked resource, not a fast-path token
+      // An issued-but-unconfirmed Create or an already fenced Retire
+      // CANNOT be replayed as an old unextended legacy Destroy.
+      return source.issuedOrOwned(trust,sourceId,kind) ? -1 : 0;
     return source.beginRetire(trust,sourceId,*token)?1:-1;
+  }
+  // Called AFTER the old Create command destructor has published the
+  // original UID+Hint, but BEFORE waiting for Host Bridge_Response.
+  // This is the same M-owned source Receipts table, not a parallel table.
+  static bool m105TrackOriginalUnconfirmedCreate(
+      ldb_m105_source::Receipts<4096>& source,
+      const ldb_m101_callsite::TrustedIdentity& trust,
+      uint32_t sourceId,ldb_m100::Kind kind) {
+    if(!s_pWriterChannel || !s_pWriterChannel->commands ||
+       !sourceId)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    if(s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+      return false;
+    return source.beginUnconfirmedCreate(trust,sourceId,kind);
+  }
+  // Only the already-matched negative old HRESULT proves no Host resource.
+  // Failure to find the exact pending entry is fatal, not legacy success.
+  static bool m105ConfirmOriginalNoHostCreate(
+      ldb_m105_source::Receipts<4096>& source,
+      const ldb_m101_callsite::TrustedIdentity& trust,
+      uint32_t sourceId,ldb_m100::Kind kind) {
+    if(!s_pWriterChannel || !s_pWriterChannel->commands ||
+       !sourceId)return false;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    if(s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+      return false;
+    return source.confirmedNoHostCreate(trust,sourceId,kind,true);
+  }
+  // Negative only when original source ownership CANNOT safely be
+  // resolved. 0=legacy, 1=owned by poisoned/active source session.
+  // A poisoned Runtime must NOT turn its cached token into an unextended
+  // legacy Destroy just because Runtime::ready() is now false.
+  static int m105OriginalSourceIssueOrOwner(
+      const ldb_m105_source::Receipts<4096>& source,
+      const ldb_m101_callsite::TrustedIdentity& trust,
+      uint32_t sourceId,ldb_m100::Kind kind) {
+    if(!s_pWriterChannel || !s_pWriterChannel->commands ||
+       !sourceId)return -1;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    if(s_commandOwned ||
+       s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire))
+      return -1;
+    return source.issuedOrOwned(trust,sourceId,kind)?1:0;
   }
 #endif
