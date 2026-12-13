@@ -23,6 +23,7 @@ on:
       - 'config/bridge.conf'
       - 'scripts/prepare_m105_original_reply_process_fixture.py'
       - 'scripts/prepare_pscs_m105_original_upload_transport.py'
+      - 'tests/ipc-3.0/m105_original_reply_x86_x64_queue.h'
   workflow_dispatch:
 concurrency:
   group: ipc3-m105-matched-game-${{ github.ref }}
@@ -198,6 +199,11 @@ jobs:
               ($l.Split('M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS').Count - 1) -ne 2) {
             throw 'M105 original CreateDevice offer UID and Host 56B negative S_FALSE contract absent'
           }
+          if (($l.Split('M105_ORIGINAL_RESET_HEAD_CLIENT32_FAILCLOSED_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ORIGINAL_RESET_HEAD_HOST64_POOL_PASS').Count - 1) -ne 2) {
+            throw 'M105 real same-FIFO 0xfffc source seal/Host whole-Pool positive head & failclosed ACK absent'
+          }
+          Write-Host 'M105_REAL_RESET_0XFFFC_SOURCE_STOP_HOST_POOL_POSITIVE_PROOF_PASS'
           Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
       - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
         shell: pwsh
