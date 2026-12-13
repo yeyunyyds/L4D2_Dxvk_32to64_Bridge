@@ -99,6 +99,79 @@ int main(){
   needs(verified.reset(S::fromM105(key),
         {key.sessionNonce,key.streamId,key.deviceEpoch+1,key.hostDeviceId})
         ==S::Status::Ok,"S3 reset honors final COM release before new epoch");
+  // Optional genuine Windows D3D9 device exercise. The GitHub CI VM may
+  // lack a graphics adapter; if so do NOT claim a positive COM test. The
+  // deterministic registry/UID/Pin above remains mandatory everywhere.
+  IDirect3D9* runtime=Direct3DCreate9(D3D_SDK_VERSION);
+  HWND wnd=CreateWindowExW(0,L"STATIC",L"M105S3COM",
+         WS_OVERLAPPEDWINDOW,0,0,64,64,nullptr,nullptr,
+         GetModuleHandleW(nullptr),nullptr);
+  bool nativeD3D9Positive=false;
+  if(runtime && wnd) {
+    D3DPRESENT_PARAMETERS pp{};
+    pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+    pp.BackBufferWidth=64;pp.BackBufferHeight=64;pp.hDeviceWindow=wnd;
+    IDirect3DDevice9* native=nullptr;
+    const HRESULT result=runtime->CreateDevice(
+       D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,wnd,
+       D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,&native);
+    if(SUCCEEDED(result) && native) {
+      HMODULE realD3DModule=nullptr;
+      const void* const* const vt=
+           *reinterpret_cast<const void* const* const*>(native);
+      needs(vt && vt[0] && GetModuleHandleExW(
+          GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+          GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+          reinterpret_cast<LPCWSTR>(vt[0]),&realD3DModule)!=FALSE,
+          "real Host D3D9 canonical dispatch module resolves");
+      needs(H::actualDxvkModuleOwnsHostDevice(native,realD3DModule) &&
+           !H::actualDxvkModuleOwnsHostDevice(
+              native,GetModuleHandleW(L"kernel32.dll")),
+           "exact D3D9 dispatch owner must match requested module");
+      IDirect3DVertexBuffer9* realVB=nullptr;
+      needs(SUCCEEDED(native->CreateVertexBuffer(
+          96,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&realVB,nullptr)) && realVB,
+          "real native x64 Host COM vertex buffer exists");
+      {
+        H::OriginalD3D9S3Device real(key,native);
+        needs(real.isFor(key,native) &&
+              real.bindOriginalWitness(
+                session.originalWitnessForS3Binding(),key,native),
+              "real D3D9 Host + same original session witness");
+        auto actual=real.actualVerifiedApi();
+        needs(actual.context!=nullptr,
+              "true S3 ResourceApi attached to original host owner");
+        const ldb_m100::ResourceToken nativeToken{
+           1,1,key.deviceEpoch,uint16_t(Kind::VertexBuffer),0};
+        needs(actual.onRegister(actual.context,key,nativeToken,realVB),
+              "real Win64 VB canonical COM QueryInterface/GetDevice verified");
+        M::PinnedResource realPin{};
+        needs(actual.resolveAndPin(actual.context,key,nativeToken,&realPin) &&
+              realPin.hostLocalObject==realVB,
+              "real S3 registry resolves genuine COM VB with pin cookie");
+        needs(!real.proveOldEpochDrained(key.deviceEpoch+1),
+              "real S3 epoch transition refuses live COM Pin or slot");
+        needs(actual.onRetire(actual.context,key,nativeToken),
+              "real original Host S3 retirement of COM");
+        needs(!real.proveOldEpochDrained(key.deviceEpoch+1),
+              "S3 refuses Reset while last receiver pin owns COM");
+        actual.releasePin(actual.context,key,&realPin);
+        needs(real.proveOldEpochDrained(key.deviceEpoch+1) &&
+              real.quiescent(),
+              "real COM Release fully returned before trusted epoch barrier");
+      }
+      realVB->Release();
+      native->Release();
+      nativeD3D9Positive=true;
+    } else if(native) native->Release();
+  }
+  if(runtime)runtime->Release();
+  if(wnd)DestroyWindow(wnd);
+  if(nativeD3D9Positive)
+    std::puts("M105_ORIGINAL_HOST_REAL_WIN_D3D9_S3_COM_PASS"
+              " qinterface=1 canonical_owner=1 pin=1 epoch_drain=1");
+  else
+    std::puts("M105_ORIGINAL_HOST_REAL_WIN_D3D9_COM_UNAVAILABLE_NOT_POSITIVE");
   std::puts("M105_ORIGINAL_HOST_REAL_S3_SOURCE_LINK_PASS"
             " verified_registry=1 original_uid=1 pin_release=1"
             " reset_busy=1 s3_pending_drop_gate=1"
