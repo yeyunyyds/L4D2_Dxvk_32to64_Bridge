@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Source-neutral M105 real-game display-freeze evidence from original log ZIP.
+
+Never infer visual pixels/FPS from a successful original MUP1 block.
+Inspect ZIP streams directly, do not extract private game logs into source.
+"""
+import argparse
+import json
+import re
+import zipfile
+from collections import defaultdict
+from pathlib import PurePosixPath
+
+MODE=re.compile(r"M105_GAME_CLIENT_DIRECT_DRAW_MODE=(\d+)")
+PRESENT=re.compile(r"M105_GAME_(CLIENT|HOST)_PRESENT_(ENTER|RETURN).*?count=(\d+)")
+
+def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
+    enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
+    draw_modes=MODE.findall(client)
+    phase={
+        "client_armed":"M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED" in client,
+        "host_accepted":"M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED" in host,
+        "first_v2_accepted":"M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED" in host,
+    }
+    present={}
+    for source,log in (("client",client),("host",host)):
+        seen=defaultdict(set)
+        for side,kind,count in PRESENT.findall(log):
+            if side.lower()==source:seen[kind.lower()].add(int(count))
+        present[source]={"enter":sorted(seen["enter"]),"return":sorted(seen["return"])}
+    mode=int(draw_modes[-1]) if draw_modes else None
+    config=enabled[-1] if enabled else None
+    if config!="True":
+        stage="M105_NOT_CONFIRMED_ENABLED"
+    elif not all(phase.values()):
+        stage="HANDSHAKE_OR_FIRST_BLOCK_NOT_CONFIRMED"
+    elif mode is None:
+        stage="FIRST_BLOCK_ACCEPTED_BUT_PRESENT_UNINSTRUMENTED"
+    else:
+        c,h=present["client"],present["host"]
+        if not c["enter"]:
+            stage="CLIENT_PRESENT_NOT_OBSERVED_IN_DIAGNOSTIC_LOG"
+        elif any(n not in c["return"] for n in c["enter"]):
+            stage="CLIENT_PRESENT_ENTER_WITHOUT_MATCHING_RETURN"
+        elif h["enter"] and any(n not in h["return"] for n in h["enter"]):
+            stage="HOST_PRESENT_ENTER_WITHOUT_MATCHING_RETURN"
+        elif c["return"] and h["return"]:
+            stage="CLIENT_AND_HOST_PRESENT_RETURN_OBSERVED_PIXELS_UNPROVEN"
+        else:
+            stage="CLIENT_PRESENT_RETURN_OBSERVED_HOST_NOT_OBSERVED"
+    return {
+        "effective_m105_config":config,"configured_draw_mode_logged":mode,
+        "markers":phase,"sampled_present":present,
+        "display_frozen_user_report":observed_frozen,"evidence_stage":stage,
+        "pixels_updated_proven":False,"frames_per_second_proven":False,
+    }
+
+def analyze_zip(path,observed_frozen: bool=False)->dict:
+    pairs=defaultdict(dict)
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            filename=PurePosixPath(info.filename)
+            if filename.name not in ("bridge-client.log","bridge-host-x64.log"):
+                continue
+            if info.file_size>16*1024*1024:
+                raise ValueError("refuse oversized individual bridge log")
+            folder=str(filename.parent)
+            kind="client" if filename.name=="bridge-client.log" else "host"
+            if kind in pairs[folder]:raise ValueError("duplicate session log "+kind)
+            with archive.open(info) as stream:
+                pairs[folder][kind]=stream.read().decode("utf-8","replace")
+    if not pairs:raise ValueError("no original game Client/Host logs in ZIP")
+    sessions=[]
+    for folder,logs in sorted(pairs.items()):
+        if "client" not in logs or "host" not in logs:
+            sessions.append({"session":folder,"evidence_stage":"MISSING_CLIENT_OR_HOST_LOG"})
+        else:
+            row=summarize_session(logs["client"],logs["host"],observed_frozen)
+            row["session"]=folder
+            sessions.append(row)
+    return {
+        "schema":"ldb.m105.display-freeze-evidence.v1",
+        "sessions":sessions,"real_game_rendering_verified":False,
+        "note":"First V2 Accepted is NOT proof of updating pixels, Present, FPS or playable gameplay.",
+    }
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("zip_path")
+    ap.add_argument("--user-observed-frozen",action="store_true")
+    args=ap.parse_args()
+    print(json.dumps(analyze_zip(args.zip_path,args.user_observed_frozen),
+                     indent=2,sort_keys=True))
+
+if __name__=="__main__":
+    main()
