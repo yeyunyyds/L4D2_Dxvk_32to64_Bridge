@@ -27,9 +27,16 @@ def main():
     code=p.read_text(encoding="utf-8")
     line='#include "full_bridge_cases.cpp"'
     if code.count(line)!=1:raise RuntimeError("M105 original fixture Dispatch changed")
-    # The old extraction intentionally strips top-level util_bridgecommand.h
-    # includes. Restore only the source-locked M101 type before its class body.
-    p.write_text('#include "ipc_full/m101_direct_writer.h"\n'
+    # The extraction intentionally strips original util_bridgecommand.h
+    # top-level includes. Rehydrate the exact source-locked class types.
+    # The new original Writer Reset barrier lives in that include set.
+    actual_barrier=ROOT/".deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_reset_source_barrier.h"
+    extracted_barrier=OUT/"ipc_full/m105_original_reset_source_barrier.h"
+    if (not actual_barrier.is_file() or not extracted_barrier.is_file() or
+        actual_barrier.read_bytes()!=extracted_barrier.read_bytes()):
+        raise RuntimeError("M105 original Writer Reset barrier not extracted from actual Bridge")
+    p.write_text('#include "ipc_full/m105_original_reset_source_barrier.h"\n'
+                 '#include "ipc_full/m101_direct_writer.h"\n'
                  '#include "ipc_full/m101_d3d9_typed_mapper.h"\n'
                  '#include "ipc_full/m105_source_resource_receipts.h"\n'
                  '#include "ipc_full/m105_original_lifecycle_reply_wire.h"\n'+
@@ -51,6 +58,9 @@ def main():
       "original_host_queue_head_gate":True,
       "authentic_original_reply_pipe":True,
       "resource_wire64_abi":True,
+      "original_writer_reset_barrier_source_locked":True,
+      "original_writer_reset_barrier_sha256":hashlib.sha256(
+          actual_barrier.read_bytes()).hexdigest(),
       "original_legacy_hresult_plus_token_blob":True,
       "gameplay_tested":False,
       "original_devbridge_header_sha256":actual_hash,
