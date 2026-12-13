@@ -238,5 +238,17 @@ class S2M105P0FreezeTests(unittest.TestCase):
                          "host_present_enter_not_observed")
 
 
+    def test_repeated_same_folder_old_sessions_are_ambiguous(self):
+        c=(client(0)+"22:25:37 M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED\n")
+        h=(host()+"22:25:37 M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED\n")
+        row=run_zip({"one/bridge-client.log":c,
+                     "one/bridge-host-x64.log":h})["per_original_session"][0]
+        self.assertIn("multiple_game_sessions_or_duplicate_markers_in_same_log",
+                      row["review_flags"])
+        self.assertEqual(row["first_missing_or_divergent_observation"],
+                         "multiple_session_markers_unpaired_by_uid")
+        self.assertFalse(row["session_uid_or_original_stream_proven"])
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
