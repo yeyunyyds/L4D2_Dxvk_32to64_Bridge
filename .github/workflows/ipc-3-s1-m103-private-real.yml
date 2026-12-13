@@ -16,6 +16,7 @@ on:
       - 'scripts/s1_261_m103_private_exec.py'
       - 'tests/ipc-3.0/direct-span/s1_m103_private_real_dxvk.cpp'
       - 'tests/ipc-3.0/direct-span/s1_m103_private_pairs.cpp'
+      - 'tests/ipc-3.0/direct-span/s1_m103_private_reset.cpp'
       - 'scripts/s1_m103_review_private_pairs.py'
       - 'experiments/ipc-3.0/direct-span/**'
       - 'scripts/s1_261_m103_direct_span.py'
@@ -171,6 +172,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M100 original 304B native fixture MSVC compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_real_dxvk.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 real DXVK261 golden pixel fixture MSVC compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_private_reset.exe ldb/tests/ipc-3.0/direct-span/s1_m103_private_reset.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M103 real same-device Reset/epoch and replacement x64 fixture compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_private_pairs.exe ldb/tests/ipc-3.0/direct-span/s1_m103_private_pairs.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
           if ($LASTEXITCODE -ne 0) { throw 'M103 original UID V2 real paired cost fixture compile failed' }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_private_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_private_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
@@ -234,6 +237,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M103 original UID V2 public SetDraw baseline regression' }
           & ./s1_m103_private_real.exe $dll.FullName m105-original-x86-source.bin --private | Tee-Object -FilePath s1-m103-private-real.log
           if ($LASTEXITCODE -ne 0) { throw 'M103 strict UID V2 internal DXVK private State/Draw or pixels regression' }
+          & ./s1_m103_private_reset.exe $dll.FullName m105-original-x86-source.bin | Tee-Object -FilePath s1-m103-reset-public.log
+          if ($LASTEXITCODE -ne 0) { throw 'M103 same original real D3D9 Reset Public V2 / S3 new epoch replacement failed' }
+          & ./s1_m103_private_reset.exe $dll.FullName m105-original-x86-source.bin --private | Tee-Object -FilePath s1-m103-reset-private.log
+          if ($LASTEXITCODE -ne 0) { throw 'M103 same original real D3D9 Reset PRIVATE V2 S3 epoch/replacement failed' }
           & ./s1_m103_private_pairs.exe $dll.FullName m105-original-x86-source.bin --paired-cost | Tee-Object -FilePath s1-m103-private-paired-cost.log
           if ($LASTEXITCODE -ne 0) { throw 'M103 true public vs internal 1/2/4/8 Draw paired real S3 texture pixel test failed' }
           python ldb/scripts/s1_m103_review_private_pairs.py --input s1-m103-private-paired-cost.log --output s1-m103-private-paired-cost.json
@@ -291,6 +298,8 @@ jobs:
             s1-m103-private-real.log
             s1-m103-private-paired-cost.log
             s1-m103-private-paired-cost.json
+            s1-m103-reset-public.log
+            s1-m103-reset-private.log
             s1-m103-real-dxvk.log
             m105-m102-m103-native-raster.log
             m105-original-x86-source.bin
