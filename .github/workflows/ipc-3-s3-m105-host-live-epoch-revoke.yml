@@ -1,0 +1,86 @@
+name: IPC3 S3 M105 original Host live VBIBTex epoch revoke (source-only)
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_live_epoch_revoke.*'
+      - 'scripts/s3_m105_stage_live_epoch_revoke.py'
+      - '.github/workflows/ipc-3-s3-m105-host-live-epoch-revoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 640c14d0ff10b4f483035691de957acbdd5a4121
+          path: m
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Stage exact actual M Host Ledger + real S3 registry and execute
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C m rev-parse HEAD).Trim() -ne "640c14d0ff10b4f483035691de957acbdd5a4121") {throw "M pinned branch drift"}
+          $prefix="experiments/ipc-3.0/direct-span"
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "m/$prefix/m100_*.h" stage/
+          Copy-Item "m/$prefix/m105_integration_seam.h" stage/
+          Copy-Item "s3/$prefix/m102_registry.h" stage/
+          Copy-Item "s3/$prefix/m102_registry.cpp" stage/
+          Copy-Item "s3/$prefix/m102_m105_host_live_epoch_revoke_fixture.cpp" stage/
+          python s3/scripts/s3_m105_stage_live_epoch_revoke.py "m/$prefix/m105_host_source_lifecycle_receipts.h" "s3/$prefix/m102_m105_host_live_epoch_revoke.inl" "stage/m105_host_source_lifecycle_receipts.h"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I stage stage/m102_registry.cpp stage/m102_m105_host_live_epoch_revoke_fixture.cpp /Fe:s3_host_live_epoch_revoke.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_host_live_epoch_revoke.exe | Tee-Object -FilePath s3_host_live_epoch_revoke.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_host_live_epoch_revoke.log -Pattern "S3_M105_REAL_LEDGER_LIVE_EPOCH_REVOKE_PASS" -Quiet)) {throw "Missing positive native marker"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ORIGINAL-HOST-LIVE-EPOCH-REVOKE-WIN64
+          if-no-files-found: error
+          path: |
+            s3_host_live_epoch_revoke.exe
+            s3_host_live_epoch_revoke.log
+            stage/m105_host_source_lifecycle_receipts.h
+            stage/m102_registry.h
+            stage/m102_m105_host_live_epoch_revoke_fixture.cpp
+  linux-gcc-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 640c14d0ff10b4f483035691de957acbdd5a4121
+          path: m
+      - name: Stage exact actual M Host Ledger + real S3 registry and execute
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C m rev-parse HEAD)" = "640c14d0ff10b4f483035691de957acbdd5a4121"
+          prefix=experiments/ipc-3.0/direct-span
+          mkdir stage
+          cp m/$prefix/m100_*.h m/$prefix/m105_integration_seam.h stage/
+          cp s3/$prefix/m102_registry.h s3/$prefix/m102_registry.cpp s3/$prefix/m102_m105_host_live_epoch_revoke_fixture.cpp stage/
+          python3 s3/scripts/s3_m105_stage_live_epoch_revoke.py m/$prefix/m105_host_source_lifecycle_receipts.h s3/$prefix/m102_m105_host_live_epoch_revoke.inl stage/m105_host_source_lifecycle_receipts.h
+          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic -I stage stage/m102_registry.cpp stage/m102_m105_host_live_epoch_revoke_fixture.cpp -o s3_host_live_epoch_revoke
+          ./s3_host_live_epoch_revoke | tee s3_host_live_epoch_revoke.log
+          grep -q S3_M105_REAL_LEDGER_LIVE_EPOCH_REVOKE_PASS s3_host_live_epoch_revoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ORIGINAL-HOST-LIVE-EPOCH-REVOKE-LINUX
+          if-no-files-found: error
+          path: |
+            s3_host_live_epoch_revoke.log
+            stage/m105_host_source_lifecycle_receipts.h
+            stage/m102_m105_host_live_epoch_revoke_fixture.cpp
