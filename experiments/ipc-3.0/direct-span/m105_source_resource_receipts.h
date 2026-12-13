@@ -44,6 +44,18 @@ template<size_t N=256> class Receipts {
       id.negotiatedFullV1;
   }
 public:
+  // An original Reset/epoch transition may not clear this source table
+  // while ANY acknowledged resource or unacknowledged retire tombstone
+  // exists. The caller MUST also separately prove ordered FIFO drain,
+  // Host ledger drain and all S3 COM pin/Release completion.
+  // This is a LOCAL necessary condition only, never a Host approval.
+  // Caller holds the original DeviceBridge writer/resource lock.
+  bool quiescent() const noexcept {
+    if(!ready_)return false;
+    for(const auto& e:entries_)
+      if(e.active || e.retiring)return false;
+    return true;
+  }
   // Requires old queue drained and Host resource epoch invalidated first.
   void reset() noexcept {entries_={};identity_={};ready_=false;}
   bool start(const TrustedIdentity& id) noexcept {
