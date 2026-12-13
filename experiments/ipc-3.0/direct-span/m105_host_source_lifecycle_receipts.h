@@ -83,6 +83,13 @@ public:
     installed_=true;return true;
   }
   bool ready()const noexcept{return installed_&&!faulted_;}
+  bool matches(const DeviceKey& d,const ResourceApi& api)const noexcept {
+    return scope(d) && api.context==api_.context &&
+      api.onRegister==api_.onRegister && api.onRetire==api_.onRetire &&
+      api.resolveAndPin==api_.resolveAndPin &&
+      api.releasePin==api_.releasePin &&
+      api.verifyOriginalUid==api_.verifyOriginalUid;
+  }
   bool faulted()const noexcept{return faulted_;}
   // Called after a successful ORIGINAL Create* Host D3D9 operation,
   // BEFORE the original Create success acknowledgement. The source may
