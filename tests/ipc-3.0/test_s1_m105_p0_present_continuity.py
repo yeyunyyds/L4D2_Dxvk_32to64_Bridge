@@ -12,6 +12,8 @@ def sample():
     lines[0]=(
         "S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
         "same_d3d9_device=1 swap_chain=1 "
+        "authenticated_session_device=1 wrong_session_refused=1 "
+        "unknown_session_not_inferred=1 "
         "offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
         "live_dest_hwnd=1 client_area_nonzero=1 "
         "backbuffer_width=128 backbuffer_height=128 "
@@ -80,6 +82,16 @@ class S1P0NoRebindTest(unittest.TestCase):
                                     "offscreen_rt_detected=0"))
         with self.assertRaises(ValueError):
             review(sample().replace("no_gpu_readback=1","no_gpu_readback=0"))
+    def test_no_misattributed_global_active_present(self):
+        with self.assertRaises(ValueError):
+            review(sample().replace("wrong_session_refused=1",
+                                    "wrong_session_refused=0"))
+        with self.assertRaises(ValueError):
+            review(sample().replace("unknown_session_not_inferred=1",
+                                    "unknown_session_not_inferred=0"))
+        with self.assertRaises(ValueError):
+            review(sample().replace("authenticated_session_device=1",
+                                    "authenticated_session_device=0"))
     def test_no_duplicate_receipt(self):
         with self.assertRaises(ValueError):
             review(sample()+"\n"+MARKER+"\n")

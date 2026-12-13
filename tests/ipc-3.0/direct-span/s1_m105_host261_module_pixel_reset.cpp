@@ -481,9 +481,12 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
       // without ever showing THAT offscreen surface unless it is copied
       // to the chain; detect this important distinction without readback.
       const auto offscreen=ldb_m105_p0_surface::inspect(
-           d.p,swapchain.p,window);
+           d.p,swapchain.p,window,d.p);
       require(offscreen.deviceSupplied&&offscreen.chainResolved&&
-              offscreen.chainBelongsToDevice&&offscreen.presentParametersRead&&
+              offscreen.chainBelongsToDevice&&
+              offscreen.authenticatedSessionDeviceSupplied&&
+              offscreen.presentBelongsToAuthenticatedSession&&
+              offscreen.presentParametersRead&&
               offscreen.creationParametersRead&&offscreen.backbufferRead&&
               offscreen.renderTargetRead&&offscreen.backbufferValidDimensions&&
               offscreen.renderTargetValidDimensions&&
@@ -496,8 +499,22 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
       checked(d->SetRenderTarget(0,backBuffer.p),
               "P0 render real implicit swapchain instead of offscreen fixture RT");
       const auto onscreen=ldb_m105_p0_surface::inspect(
-           d.p,swapchain.p,window);
+           d.p,swapchain.p,window,d.p);
+      // A global Host M105 session can exist while a DIFFERENT D3D9 device
+      // presents. Do not label that foreign Present as game-session progress.
+      // The non-session D3D9 factory object is only compared as a pointer;
+      // the expected pointer is NEVER dereferenced by inspect().
+      const auto wrongSession=ldb_m105_p0_surface::inspect(
+           d.p,swapchain.p,window,reinterpret_cast<IDirect3DDevice9*>(api.p));
+      const auto sessionUnknown=ldb_m105_p0_surface::inspect(
+           d.p,swapchain.p,window,nullptr);
       require(onscreen.chainBelongsToDevice&&
+              onscreen.authenticatedSessionDeviceSupplied&&
+              onscreen.presentBelongsToAuthenticatedSession&&
+              wrongSession.authenticatedSessionDeviceSupplied&&
+              !wrongSession.presentBelongsToAuthenticatedSession&&
+              !sessionUnknown.authenticatedSessionDeviceSupplied&&
+              !sessionUnknown.presentBelongsToAuthenticatedSession&&
               onscreen.rtIsPresentBackbuffer&&
               onscreen.surfaceDimensionsEqual&&
               onscreen.presentWindowAlive&&
@@ -509,6 +526,8 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
       std::printf(
         "S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS "
         "same_d3d9_device=1 swap_chain=1 "
+        "authenticated_session_device=1 wrong_session_refused=1 "
+        "unknown_session_not_inferred=1 "
         "offscreen_rt_detected=1 restored_implicit_backbuffer=1 "
         "live_dest_hwnd=1 client_area_nonzero=1 "
         "backbuffer_width=%u backbuffer_height=%u "
@@ -563,8 +582,10 @@ void run(HMODULE module,const wchar_t* expectedModulePath,std::vector<uint8_t> p
         }
         if(frame==3||frame==8) {
           const auto sampled=ldb_m105_p0_surface::inspect(
-              d.p,swapchain.p,window);
-          require(sampled.chainBelongsToDevice&&sampled.rtIsPresentBackbuffer&&
+              d.p,swapchain.p,window,d.p);
+          require(sampled.chainBelongsToDevice&&
+                  sampled.presentBelongsToAuthenticatedSession&&
+                  sampled.rtIsPresentBackbuffer&&
                   sampled.presentWindowAlive&&
                   sampled.presentWindowHasClientArea,
                   "P0 original V2/legacy changed real implicit Present RT or HWND identity");
