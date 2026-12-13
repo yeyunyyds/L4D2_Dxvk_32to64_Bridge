@@ -23,6 +23,14 @@
 
 - `m105_original_create_device_host.h` + 原 Host `prepare_m105_original_create_device_runtime.py`：Create/Reset 使用同一个真实 Host S3 Owner，原 DeviceBridge `0xfffc` switch 已存在，**尚未接入有效 writer-stop/loan-drain 证明**，所以始终拒绝 Reset 且不会向客户端谎报成功。
 
+## 最新原始跨进程构建与 Host UploadPool 证据
+
+C53 的原 `DeviceBridge::Command` 构造器是经过重构的 timed-lock + `Command::abort()`，不再是上游 NVIDIA 的裸 `m_mutex.lock(); #endif` 边界。M 原客户端埋点已改为在**真正取得 C53 Writer 锁以后、`begin()` 与 UID 发布以前**注入发布屏障，拒绝非法旧命令时通过该类自有 `abort()` 清理；没有全局 `gbBridgeRunning=false` 的误杀。早期 CI 发现原跨进程夹具提取了 `util_bridgecommand.h` 类体却漏掉其新顶层 Reset barrier include；`prepare_m105_original_reply_process_fixture.py` 现逐字节确认复制自已锁定的原 `ipc_full/m105_original_reset_source_barrier.h`，并恢复同一头文件，真实 Client32/Host64 编译门禁 #49088594562 SUCCESS。
+
+Host 原始 UploadPool **不再全靠外部 bool**：`prepare_pscs_m105_original_upload_transport.py` 现在增加 `m105NoOutstandingOriginalLoans()`，在真实共享 `Lease` 数组读原子状态；状态 `1=producer` 或 `2=published/borrowed` 均视为未归还，`0=free` 与 `3=reader-released` 才允许“贷款快照无在途”。`MessageQueue::m105AllOriginalLoansReturnedAtResetHead()` 限定 Host 正在消费自己的 **0xfffc 当前原 FIFO 头**（且不存在当前 external borrow）；游戏 Host case 使用真实队列实例读取并记录 `loans_returned=0/1`。
+
+**这仍是快照而非安全 Reset 授权。** 原 Client Writer 必须被真实 fence 阻止后续所有原 Native/Direct/Typed 出版，才可将 Host `authenticatedClientPublicationStopped` 置为真；目前 Host case 仍明确传入 `false` 并 **始终返回原同 UID `S_FALSE`**。不得将一次 SharedPool 读数或客户端自报停止当成 Host 的 epoch 权限，不得偷换为成功的 `Reset`。新的原 x86/x64/MSVC 与 DXVK261 同源 CI 编译完成前，不标注该快照为实际 Host 运行通过。
+
 ## 已通过的否定门禁
 
 `test_m105_reset_receipt_quiescence.cpp`: live VB/IB token、pending Retire、跨 epoch 回执均不得清空 Client 源表。新的 `test_m105_reset_drain_protocol.cpp`: 无原 writer fence、资源未清、无原队列 head、Host 未证明 S3 退役、错 UID/nonce/challenge、旧 ACK 重播、超大或跳跃 epoch 均拒绝。
