@@ -144,7 +144,8 @@ int main(int argc,char** argv) {
       std::vector<uint8_t> pool(prefixBytes(Max)+MaxBlockBytes,0xd3);
       Batch b{};
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,\n                  testGate(42,0x1122334455667788ULL)),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,
+                  testGate(42,0x1122334455667788ULL)),
           "one ORIGINAL PSCS lease, not another packet");
       for(uint32_t i=0;i<6;++i) {
         chk(b.eligible(c.calls[i],authority,id,true)==AppendResult::Appended,
@@ -180,7 +181,8 @@ int main(int argc,char** argv) {
       chk(offset==320 && offset-prefixBytes(6)==232,
           "V1 variable-prefix shift is 232B on six-record block");
       chk(b.begin(pool.data(),uint32_t(pool.size()),
-                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,\n                  testGate(42,0x1122334455667788ULL)),
+                  grant(id,0x1122334455667788ULL,42,1000),Max,id,true,
+                  testGate(42,0x1122334455667788ULL)),
           "large incremental reserve");
       for(uint32_t i=0;i<6;++i)
         chk(b.append(c.calls[i],500+i,authority,id,true)==AppendResult::Appended,
