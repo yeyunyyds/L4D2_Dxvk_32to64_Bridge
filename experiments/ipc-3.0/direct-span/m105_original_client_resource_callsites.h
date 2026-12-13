@@ -41,6 +41,14 @@ inline bool ready() noexcept {
 // An attached M105 session is scoped to ONE exact original D3D9 device.
 // A second legacy source device MUST NOT append new bytes to its old
 // command, consume 64B receipts, or have its Reset blocked.
+// Diagnostics ONLY: a faulted but still-attached session remains the same
+// source device. Present tracing must not disappear at the very Reset that
+// poisoned the stream. This does NOT authorize Create/Retire/typed Draw.
+inline bool wasOriginalGameDevice(uint64_t originalDeviceSourceId) noexcept {
+  const auto& s=runtime();
+  return s.enabled && originalDeviceSourceId!=0 &&
+    s.identity.sourceDeviceIdentity==originalDeviceSourceId;
+}
 inline bool armedForDevice(uint64_t originalDeviceSourceId) noexcept {
   const auto& s=runtime();
   return ready() && originalDeviceSourceId!=0 &&
