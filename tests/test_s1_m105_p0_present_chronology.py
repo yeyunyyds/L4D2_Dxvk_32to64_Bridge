@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
+import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 's1_m105_p0_present_chronology.py'
 spec = importlib.util.spec_from_file_location('s1_chronology', SCRIPT)
@@ -78,6 +80,58 @@ class TimelineTests(unittest.TestCase):
         x=s1.classify(c,'')
         self.assertEqual(x['reset_blocked_after_second_client_return'],False)
         self.assertEqual(x['client_swap_present_count1_to_count2_return_gap_ms'],9700)
+
+
+    def test_zip_two_sessions_strict_pairing_no_cross_join(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'logs.zip'
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('a/bridge-client.log',
+                           row('00.000','M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1') +
+                           row('09.700','M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=2'))
+                z.writestr('a/bridge-host-x64.log',
+                           row('01.000','M105_GAME_HOST_PRESENT_ENTER path=DEVICE count=1'))
+                z.writestr('b/bridge-client.log',
+                           row('00.000','M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1') +
+                           row('00.005','M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=2'))
+                z.writestr('b/bridge-host-x64.log', '')
+            x=s1.analyze_zip(p)
+            self.assertEqual(x['session_count'], 2)
+            self.assertEqual([v['client_swap_present_count1_to_count2_return_gap_ms']
+                              for v in x['sessions']], [9700, 5])
+            self.assertFalse(x['cross_session_event_join_allowed'])
+            self.assertFalse(x['gameplay_freeze_fixed_proven'])
+
+    def test_zip_missing_pair_is_not_repaired_from_other_session(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'logs.zip'
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('a/bridge-client.log','M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1')
+                z.writestr('b/bridge-host-x64.log','M105_GAME_HOST_PRESENT_RETURN path=DEVICE count=1')
+            x=s1.analyze_zip(p)
+            self.assertEqual(x['session_count'],2)
+            self.assertTrue(all(v['evidence_stage']=='MISSING_PAIRED_CLIENT_OR_HOST_LOG'
+                                for v in x['sessions']))
+            self.assertTrue(all(not v['displayed_pixels_updated_proven']
+                                for v in x['sessions']))
+
+    def test_zip_duplicate_and_traversal_and_large_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'logs.zip'
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('a/bridge-client.log','one')
+                z.writestr('a/bridge-client.log','two')
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                s1.analyze_zip(p)
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('../bridge-client.log', 'wrong')
+            with self.assertRaisesRegex(ValueError,'noncanonical'):
+                s1.analyze_zip(p)
+            with zipfile.ZipFile(p, 'w',compression=zipfile.ZIP_DEFLATED) as z:
+                z.writestr('a/bridge-client.log', 'x'*(16*1024*1024+1))
+            with self.assertRaisesRegex(ValueError,'oversized'):
+                s1.analyze_zip(p)
+
 
 if __name__=='__main__':
     unittest.main()
