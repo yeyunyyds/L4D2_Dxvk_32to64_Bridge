@@ -1,0 +1,73 @@
+name: IPC3 S2 M105 original Client writer Reset fence, source only
+on:
+  push:
+    branches:
+      - research/ipc3-s2-m105-original-reset-writer-fence
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_s2_original_reset_writer_fence.h'
+      - 'tests/ipc-3.0/direct-span/m105_s2_original_reset_writer_fence_fixture.cpp'
+      - 'docs/IPC-3.0-S2-M105-RESET-WRITER-FENCE.md'
+      - '.github/workflows/ipc3-s2-m105-original-reset-writer-fence.yml'
+  workflow_dispatch:
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x86
+          - os: windows-latest
+            arch: x64
+          - os: ubuntu-latest
+            arch: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm genuine current-M Reset wire and Source Receipts Git blobs
+        shell: bash
+        run: |
+          mkdir -p s2-m105-reset-proof
+          git fetch --no-tags origin 3235aaa4a4d140207c0c703ddf6bf9a414bbbf6d
+          for file in m105_original_reset_drain_protocol.h m105_source_resource_receipts.h; do
+            git show FETCH_HEAD:experiments/ipc-3.0/direct-span/$file > s2-m105-reset-proof/$file
+          done
+          test "$(git hash-object s2-m105-reset-proof/m105_original_reset_drain_protocol.h)" = "9c24f272a49d5a235f6bcbb24f74cf8559320713"
+          test "$(git hash-object s2-m105-reset-proof/m105_source_resource_receipts.h)" = "a372c1a23aba6ead56924344ab0f76a1d98e85c2"
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('m105_original_reset_drain_protocol.h',
+                       'm105_source_resource_receipts.h'):
+              p=Path('experiments/ipc-3.0/direct-span')/name
+              q=Path('s2-m105-reset-proof')/name
+              assert p.read_bytes().replace(b'\r\n',b'\n')==q.read_bytes().replace(b'\r\n',b'\n'),name
+          print('M105_S2_M_REAL_72B_WIRE_AND_SOURCE_RECEIPT_BLOB_MATCH_PASS')
+          PY
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - name: MSVC native x86/x64 real M protocol plus S2 writer gate
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /O2 /W4 /WX /std:c++17 /Iexperiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\m105_s2_original_reset_writer_fence_fixture.cpp /Fe:s2_m105_reset_fence.exe
+          if errorlevel 1 exit /b 1
+          s2_m105_reset_fence.exe
+          if errorlevel 1 exit /b 1
+      - name: Strict Linux GCC native test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -Iexperiments/ipc-3.0/direct-span tests/ipc-3.0/direct-span/m105_s2_original_reset_writer_fence_fixture.cpp -o s2_m105_reset_fence
+          ./s2_m105_reset_fence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S2-M105-RESET-WRITER-FENCE-${{ matrix.arch }}-SOURCE-ONLY
+          path: |
+            experiments/ipc-3.0/direct-span/m105_s2_original_reset_writer_fence.h
+            tests/ipc-3.0/direct-span/m105_s2_original_reset_writer_fence_fixture.cpp
+            docs/IPC-3.0-S2-M105-RESET-WRITER-FENCE.md
+          if-no-files-found: error
