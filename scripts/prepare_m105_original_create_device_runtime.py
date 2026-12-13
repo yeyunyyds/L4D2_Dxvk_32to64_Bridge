@@ -89,7 +89,8 @@ def main():
   client=once(client,'#include "util_modulecommand.h"',
        '#include "util_modulecommand.h"\n'+GUARD_CLIENT+'\n'
        '#include "ipc_full/m105_original_create_device_client.h"\n#endif')
-  anchor='  Logger::debug("...Device successfully created!");'
+  # LDB source-lock rewrites original eager debug calls to lazy lambdas.
+  anchor='  Logger::debugLazy([&]() { return "...Device successfully created!"; });'
   injection=(GUARD_CLIENT+"\n"
     "  // Original CreateDevice HRESULT has already been verified on the\n"
     "  // same old UID-correlated queue. No opt-in means ZERO new commands.\n"
