@@ -259,15 +259,16 @@ static void testM105CookieDrainedButComStillReleasing(){
     api.releasePin(api.context,device,&pinned);
   });
   o.driverRelease.wait(); // adapter cookie removed but final native COM blocked
-  assert(binding.quiescent());
+  assert(!binding.quiescent()); // detached cookie still executing COM Release
   assert(registry.registryCounters().outstandingPins==1);
   // M MUST use real strict S3 epoch Reset, not binding.quiescent() alone.
   assert(registry.resetAfterRetirement(key,next)==Status::Busy);
   o.driverRelease.unblock();releasing.join();
+  assert(binding.quiescent());
   assert(pinned.referenceCookie==0 && pinned.hostLocalObject==nullptr);
   assert(registry.resetAfterRetirement(key,next)==Status::Ok);
   assert(o.refs.load()==1);
-  std::puts("M102_M105_COOKIE_EMPTY_NOT_COM_DRAINED_PASS map_empty_during_last_release=1 outstanding_pin=1 strict_reset_busy=1 final_com_return=1");
+  std::puts("M102_M105_COOKIE_RELEASE_QUIESCENCE_BARRIER_PASS map_empty_during_last_release=1 detached_pin_still_busy=1 outstanding_pin=1 strict_reset_busy=1 final_com_return=1");
 }
 
 static void testLateOriginalRepliesAfterRebuild(){
