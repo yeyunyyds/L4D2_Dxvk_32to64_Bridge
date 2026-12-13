@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-s2-m105-client-activation-reply-order]
     paths:
       - 'experiments/ipc-3.0/direct-span/m105_s2_original_client_*'
+      - 'experiments/ipc-3.0/direct-span/m105_s2_mup1_prearm_postarm_interop.h'
+      - 'experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp'
       - 'docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md'
       - '.github/workflows/ipc3-s2-m105-client-activation.yml'
   workflow_dispatch:
@@ -47,6 +49,13 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()=='fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a'
           print('S2_M105_ORIGINAL_SOURCE_FINGERPRINTS_PASS')
           PY
+      - name: Import exact independently delivered S2 PR82 original ACK gate
+        shell: bash
+        run: |
+          git fetch --no-tags origin research/ipc3-s2-m105-client-ack-sync-gates
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h > experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h
+          test "$(git hash-object experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h)" = "c0ee27acd3a03303a67521e7457a97c710c8811f"
+          echo "S2_M105_PR82_EXACT_SOURCE_LOCK_PASS"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -57,11 +66,15 @@ jobs:
         run: |
           cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_s2_original_client_activation_fixture.cpp /Fe:m105_s2_activation.exe
           m105_s2_activation.exe
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_s2_prearm_postarm_interop_fixture.cpp /Fe:m105_s2_interop.exe
+          m105_s2_interop.exe
       - name: Compile/run Native Linux strict GCC
         if: runner.os == 'Linux'
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_fixture.cpp -o m105_s2_activation
           ./m105_s2_activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp -o m105_s2_interop
+          ./m105_s2_interop
   source-only:
     needs: source-locked
     runs-on: ubuntu-latest
@@ -72,6 +85,11 @@ jobs:
           mkdir -p s2_m105
           cp experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_gate.h s2_m105/
           cp experiments/ipc-3.0/direct-span/m105_s2_original_client_activation_fixture.cpp s2_m105/
+          cp experiments/ipc-3.0/direct-span/m105_s2_mup1_prearm_postarm_interop.h s2_m105/
+          cp experiments/ipc-3.0/direct-span/m105_s2_prearm_postarm_interop_fixture.cpp s2_m105/
+          git fetch --no-tags origin research/ipc3-s2-m105-client-ack-sync-gates
+          git show FETCH_HEAD:experiments/ipc-3.0/direct-span/m105_client_original_ack_barrier.h > s2_m105/m105_client_original_ack_barrier.h
+          test "$(git hash-object s2_m105/m105_client_original_ack_barrier.h)" = "c0ee27acd3a03303a67521e7457a97c710c8811f"
           cp docs/IPC-3.0-S2-M105-ORIGINAL-CLIENT-ACTIVATION.md s2_m105/
           (cd s2_m105 && sha256sum * > SHA256SUMS)
           printf 'source=%s\nM100V1=unchanged\nMUP1=unchanged\ngame_runtime=not_tested\nM_owns_original_CreateDevice=1\n' "$(git rev-parse HEAD)" > s2_m105/SOURCE_ID
