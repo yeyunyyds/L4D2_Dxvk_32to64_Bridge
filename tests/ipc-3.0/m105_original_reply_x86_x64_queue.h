@@ -352,6 +352,14 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(M105Device::waitForCommand(
        Commands::Bridge_Any,30000)==bridge_util::Result::Success,
        "Host second original M105 block after Present reset");
+    const auto secondHeadState=M105Device::m105OriginalHeadState();
+    if(!M105Device::m105OriginalHeadReady())
+      std::fprintf(stderr,"M105_FRAME_SECOND_HEAD_DIAG bits=0x%x"
+         " queue=%u owner=%u marker=%u healthy=%u\n",
+         secondHeadState,unsigned(bool(secondHeadState&1)),
+         unsigned(bool(secondHeadState&2)),
+         unsigned(bool(secondHeadState&4)),
+         unsigned(bool(secondHeadState&8)));
     m105Check(M105Device::m105OriginalHeadReady(),
        "Host same FIFO read ownership after source Present");
     bool sawSecond=false;
