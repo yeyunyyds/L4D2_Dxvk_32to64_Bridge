@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Original Host64 in-band CreateDevice offer on its EXISTING ordered queue.
+// Explicit client opt-in only; Host never initiates activation by itself.
+// An offer reply that is lost AFTER Host installation must be treated as
+// DEVICELOST by the x86 Client, never as a safe legacy retry.
+#pragma once
+#if !defined(_WIN64)
+#error "Original M105 CreateDevice Host install is x64 only"
+#endif
+#include "m105_original_create_device_protocol.h"
+#include "m105_original_s3_device_binding.h"
+#include <Windows.h>
+#include <cstdint>
+#include <memory>
+#include <new>
+namespace ldb_m105_create_device {
+inline bool originalHostSecureNonce(uint64_t& out) noexcept {
+  out=0;
+  auto* library=GetModuleHandleW(L"advapi32.dll");
+  if(!library)library=LoadLibraryW(L"advapi32.dll");
+  if(!library)return false;
+  using RtlGenRandom=BOOLEAN (WINAPI*)(void*,ULONG);
+  auto* random=reinterpret_cast<RtlGenRandom>(
+      GetProcAddress(library,"SystemFunction036"));
+  return random && random(&out,ULONG(sizeof(out))) && out!=0;
+}
+inline bool originalHostComModule(IDirect3DDevice9* p,
+                                 HMODULE& owner) noexcept {
+  owner=nullptr;
+  if(!p)return false;
+  auto* const* vtable=*reinterpret_cast<void* const* const*>(p);
+  if(!vtable || !vtable[0])return false;
+  const DWORD flags=GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+  return GetModuleHandleExW(flags,
+      reinterpret_cast<LPCWSTR>(vtable[0]),&owner)!=FALSE &&
+      owner!=nullptr &&
+      ldb_m105_s3::actualDxvkModuleOwnsHostDevice(p,owner);
+}
+template<class OriginalBridge>
+class OriginalHostCreateDeviceOwner {
+  using HostSession=
+      ldb_m105_host_session::OriginalHostSession<OriginalBridge>;
+  std::unique_ptr<HostSession> session_{};
+  std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> s3_{};
+  ldb_m105::DeviceKey installedKey_{};
+public:
+  OriginalHostCreateDeviceOwner()=default;
+  OriginalHostCreateDeviceOwner(const OriginalHostCreateDeviceOwner&)=delete;
+  OriginalHostCreateDeviceOwner& operator=(
+      const OriginalHostCreateDeviceOwner&)=delete;
+  // Does NOT emit a reply; caller uses the existing Host ServerMessage
+  // Bridge_Response with the same original request UID. No second queue.
+  // Returns false only when Host has NOT installed a session. It is then
+  // safe for Client to use legacy ONLY on an explicit UID-correlated S_FALSE.
+  bool receiveOriginalOffer(const OriginalOffer& offer,
+                            uint32_t actualOriginalCommandUid,
+                            uint32_t x86DeviceHandle,
+                            IDirect3DDevice9* realHostDevice,
+                            OriginalAccept& reply) {
+    reply={};
+    if(session_ || s3_ || !realHostDevice ||
+       !validOffer(offer,actualOriginalCommandUid,x86DeviceHandle) ||
+       offer.originalCommandUid>=UINT32_MAX-1 ||
+       offer.originalCommandOrdinal>=UINT64_MAX-1 ||
+       ldb_m105_host_runtime::active().load(std::memory_order_acquire))
+      return false;
+    HMODULE actualModule=nullptr;
+    if(!originalHostComModule(realHostDevice,actualModule))return false;
+    uint64_t sessionNonce=0,hostDeviceId=0;
+    if(!originalHostSecureNonce(sessionNonce) ||
+       !originalHostSecureNonce(hostDeviceId) ||
+       sessionNonce==hostDeviceId)
+      return false;
+    const ldb_m105::DeviceKey key{
+       sessionNonce,offer.proposedStreamId,
+       offer.expectedDeviceEpoch,hostDeviceId};
+    const ldb_m105::Negotiated agreement{
+      ldb_m100::Abi,0,
+      ldb_m105::FullV1Capabilities,ldb_m105::FullV1Capabilities,
+      ldb_m105::FullV1Capabilities,
+      ldb_m105::CanonicalM100V1Fingerprint,true,true,true};
+    std::unique_ptr<HostSession> session;
+    std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> verified;
+    try {
+      session.reset(new HostSession());
+      verified.reset(new ldb_m105_s3::OriginalD3D9S3Device(
+           key,realHostDevice));
+    }catch(const std::bad_alloc&) {return false;}
+    // The original Host is processing this exact old queue head in order.
+    // No original x86 game device pointer escaped its constructor until
+    // after the original matching ACK is consumed. If the ACK is lost,
+    // Source FAILS THE DEVICE instead of reverting to old Create/Destroy.
+    if(!ldb_m105_s3::installRealS3OriginalSession(
+          *session,*verified,key,x86DeviceHandle,
+          offer.originalCommandUid+1,offer.originalCommandOrdinal+1,
+          realHostDevice,actualModule,agreement,true))
+      return false;
+    // Accept must correspond to the Host's successfully installed
+    // S3+DXVK261 V2 endpoint; this is NOT a host-session suggestion.
+    if(!makeAccept(offer,actualOriginalCommandUid,x86DeviceHandle,
+                   key,agreement,true,true,reply)) {
+      // Never advertise a safe legacy retry if Host became active.
+      // The command consumer must terminate rather than send S_FALSE.
+      return false;
+    }
+    installedKey_=key;
+    session_=std::move(session);
+    s3_=std::move(verified);
+    return true;
+  }
+  bool installed()const noexcept {
+    return session_ && session_->ready() && s3_ &&
+      installedKey_.hostDeviceId!=0;
+  }
+  // M later wires a full source-stop/loan-drain/Reset handshake and calls
+  // this exact owner, not a new guessed S3 callback or COM pointer.
+  bool detachAfterRealDrain(uint32_t nextEpoch,
+                            bool originalClientStopped,
+                            bool allOriginalLoansReturned) {
+    if(!installed() ||
+       !ldb_m105_s3::detachRealS3OriginalSession(
+           *session_,*s3_,nextEpoch,
+           originalClientStopped,allOriginalLoansReturned))
+      return false;
+    session_.reset();s3_.reset();installedKey_={};return true;
+  }
+};
+} // namespace ldb_m105_create_device
