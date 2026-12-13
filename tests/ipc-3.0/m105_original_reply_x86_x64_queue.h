@@ -11,6 +11,10 @@
 #include "ipc_full/m105_original_lifecycle_reply_wire.h"
 #include "ipc_full/m105_original_host_reply_sender.h"
 #include "ipc_full/m105_original_control_uid_witness.h"
+#include "ipc_full/m105_original_create_device_protocol.h"
+#ifdef REMIX_BRIDGE_CLIENT
+#include "ipc_full/m105_original_create_device_client.h"
+#endif
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -205,6 +209,23 @@ int wmain(int argc,wchar_t** argv) {
        "x64 host second original frame FIFO completion");
     std::printf("M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_CLIENT32_PASS"
                 " uid=%u ordinal=0 session_same=1\n",frameDrawUid);
+    // Real x86 Command(0xfffd) on the SAME original queue; the test Host
+    // explicitly declines because this fixture has no DXVK261 V2 COM.
+    // Source must consume original UID-correlated Bridge_Response S_FALSE,
+    // remain unarmed, and NOT poison an otherwise healthy legacy device.
+    ldb_m105_create_device::authorizeOneOriginalCreate(Stream,Epoch);
+    const auto offerState=
+      ldb_m105_create_device::requestOnOriginalQueue<M105Device>(42u);
+    m105Check(offerState==
+       ldb_m105_create_device::SourceOpen::LegacyHostDeclined &&
+       !ldb_m105_client_lifecycle::runtime().enabled &&
+       !ldb_m105_client_lifecycle::runtime().faulted,
+       "original CreateDevice rejection allows legacy ONLY on authentic S_FALSE");
+    m105Check(ldb_m105_create_device::requestOnOriginalQueue<M105Device>(42u)
+       ==ldb_m105_create_device::SourceOpen::Disabled,
+       "one-shot original x86 opt-in cannot emit a second offer");
+    std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS"
+                " original_uid=1 legacy=1 no_autoarm=1\n");
     std::printf("M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS"
               " first_zero=1 next_uid=%u next_ordinal=%llu\n",
               nextCreateUid,static_cast<unsigned long long>(nextCreateOrdinal));
@@ -390,6 +411,31 @@ int wmain(int argc,wchar_t** argv) {
     m105Check(frameRead==bridge_util::Result::Success && sawSecond,
        "Host second original MUP1 ordinal0 accepted without epoch change");
     m105Check(SetEvent(completed)!=FALSE,"Host second-frame original done");
+    // Read the actual original experimental offer command immediately
+    // after two successfully consumed blocks, no new queue or fake API.
+    m105Check(M105Device::waitForCommand(
+       Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+       "Host x64 original opt-in CreateDevice head");
+    const uint32_t offerUid=M105Device::get_data();
+    void* offerBytes=nullptr;
+    const uint32_t offerSize=M105Device::get_data(&offerBytes);
+    ldb_m105_create_device::OriginalOffer offer{};
+    m105Check(offerBytes && offerSize==sizeof(offer),
+       "same original PSCS control data has bounded 56B offer");
+    std::memcpy(&offer,offerBytes,sizeof(offer));
+    m105Check(ldb_m105_create_device::validOffer(offer,offerUid,42u) &&
+       !ldb_m105_create_device::validOffer(offer,offerUid,43u),
+       "original Host receives exact source handle/UID/fingerprint/challenge");
+    m105Check(M105Device::end_read_data()==0,
+       "Host completes owned old CreateDevice offer before reply");
+    {
+      M105Device::Command response(Commands::Bridge_Response,offerUid);
+      response.send_data(uint32_t(S_FALSE));
+    }
+    m105Check(M105Device::flushCommands(),
+       "Host publishes original UID-correlated S_FALSE for missing DXVK V2");
+    std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS"
+                " same_queue=1 checked_56B=1 uid=1 no_fake_v2=1\n");
     std::printf("M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_HOST64_PASS"
                 " ordinal=0 uid=%u session_same=1\n",replyUid+1);
     std::printf("M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS records=6 trailing_native=1 original_head_probe=1\n");
