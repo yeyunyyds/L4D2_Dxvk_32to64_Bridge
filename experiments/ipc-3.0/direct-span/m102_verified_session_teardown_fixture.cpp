@@ -182,6 +182,56 @@ static void testShutdownReentry(){
   o.driverRelease.unblock();worker.join();
   assert(o.refs.load()==1);
 }
+// Strict M original Host detach differs intentionally from a renderer Reset:
+// active registered resources are never silently retired by a proof call.
+static void testStrictRetiredOnlyConcurrent(){
+  {
+    VerifiedDeviceRegistry reg(key,refs);
+    Obj o{};o.owner=&reg;
+    Verify v{&reg};v.callback.arm();
+    std::atomic<Status> create{Status::Refusal};
+    std::thread worker([&]{
+      create.store(reg.registerVerified(key,token(1),&o,verify,&v));
+    });
+    v.callback.wait();
+    assert(reg.resetAfterRetirement(key,next)==Status::Busy);
+    v.callback.unblock();worker.join();
+    assert(create.load()==Status::Ok);
+    // There are no Pins, but a real Host live resource still exists.
+    assert(reg.registryCounters().outstandingPins==0);
+    assert(reg.registryCounters().liveSlots==1);
+    assert(reg.resetAfterRetirement(key,next)==Status::Busy);
+
+    o.driverRelease.arm();
+    std::atomic<Status> retireResult{Status::Refusal};
+    std::thread retiring([&]{
+      retireResult.store(reg.retire(key,token(1)));
+    });
+    o.driverRelease.wait();
+    // Live-slot count may now be zero, but native COM drop has NOT returned.
+    assert(reg.registryCounters().liveSlots==0);
+    assert(reg.resetAfterRetirement(key,next)==Status::Busy);
+    o.driverRelease.unblock();retiring.join();
+    assert(retireResult.load()==Status::Ok);
+    assert(reg.resetAfterRetirement(key,next)==Status::Ok);
+    assert(reg.resetAfterRetirement(key,{key.sessionNonce,key.streamId,4,key.hostDeviceId})
+           ==Status::Refusal);
+    assert(o.refs==1);
+  }
+  {
+    // Preserve the original renderer semantics: ordinary Reset may itself
+    // retire a still-live resource when no CPU Pin/native COM drop remains.
+    VerifiedDeviceRegistry reg(key,refs);
+    Obj o{};o.owner=&reg;
+    Verify v{&reg};
+    assert(reg.registerVerified(key,token(1),&o,verify,&v)==Status::Ok);
+    assert(reg.registryCounters().liveSlots==1);
+    assert(reg.reset(key,next)==Status::Ok);
+    assert(o.refs==1);
+  }
+  std::puts("M102_VERIFIED_STRICT_RETIRED_ONLY_RESET_PASS live_slot_refusal=1 pending_com_refusal=1 in_flight_create_refusal=1 normal_reset_unchanged=1");
+}
+
 static void testLateOriginalRepliesAfterRebuild(){
   // Actual original M Source Receipt class and exact 64-byte reply Wire.
   const M::DeviceKey hostOld{key.sessionNonce,key.streamId,2,key.hostDeviceId};
@@ -226,6 +276,7 @@ int main(){
   testPinReleaseReentry();std::puts("M102_VERIFIED_REENTRY_PIN_PASS");
   testResetConcurrentNewLoss();std::puts("M102_VERIFIED_REENTRY_RESET_LOST_REBUILD_PASS");
   testShutdownReentry();std::puts("M102_VERIFIED_REENTRY_SHUTDOWN_PASS");
+  testStrictRetiredOnlyConcurrent();
   testLateOriginalRepliesAfterRebuild();std::puts("M102_M105_REAL_SOURCE_LATE_REPLY_REBUILD_PASS original_wire_bytes=64 epochs=2_to_3");
   std::puts("M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS");
   return 0;
