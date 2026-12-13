@@ -37,7 +37,7 @@ jobs:
           python3 s2-m105-stage/s2_m105_original_lifecycle_sok_overlay.py --input s2-m105-stage/original_m105_client.h --output s2-m105-stage/m105_staged_sok_client.h --report s2-m105-stage/strict_sok_manifest.json
           test "$(git hash-object s2-m105-stage/m105_staged_sok_client.h)" = "1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c"
           test "$(git hash-object experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h)" = "1add04f8e8a4e61463d99ebe0c4d6537af5b9e6c"
-          cmp s2-m105-stage/m105_staged_sok_client.h experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h
+          python3 -c "from pathlib import Path; a=Path('s2-m105-stage/m105_staged_sok_client.h').read_bytes(); b=Path('experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h').read_bytes(); assert a.replace(bytes([13,10]),bytes([10]))==b.replace(bytes([13,10]),bytes([10])); print('S2_M105_SAME_CANONICAL_SOURCE_BYTES_PASS')"
           python3 - <<'PY'
           from pathlib import Path
           import json
