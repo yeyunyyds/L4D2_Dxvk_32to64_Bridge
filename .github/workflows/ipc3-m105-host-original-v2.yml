@@ -14,6 +14,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_resource_callsites.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_session_bundle.h'
+      - 'tests/test_m105_original_host_session_bundle_compile.cpp'
       - 'experiments/ipc-3.0/direct-span/m105_original_control_uid_witness.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_control_uid_witness_fixture.cpp'
       - 'scripts/prepare_m105_original_host_resource_callsites.py'
@@ -40,6 +41,10 @@ jobs:
           cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_host_ordered_v2_compile.cpp /Fe:m105_host_v2_noendpoint.exe
           if errorlevel 1 exit /b 1
           m105_host_v2_noendpoint.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_session_bundle_compile.cpp /Fe:m105_original_session_unbound.exe
+          if errorlevel 1 exit /b 1
+          m105_original_session_unbound.exe
           if errorlevel 1 exit /b 1
   prepared-actual-queue-compile:
     runs-on: windows-2022
