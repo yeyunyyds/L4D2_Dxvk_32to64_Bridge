@@ -20,7 +20,7 @@ def fake_checkout(root):
         # Preserve expected original ordering in the fixture.
         if key == "typed_client":
             parts = [needles["opt_in"]]
-            parts += [needles[x] for x in auditmod.ORDER]
+            parts += [needles[x] for x in auditmod.ORDER]\n            parts += [needles["original_seq"]]
             parts += ["if(originalBlock==UINT64_MAX)", "firstUidOut=first"]
         else:
             parts = list(needles.values())
