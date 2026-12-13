@@ -43,7 +43,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $base=(git rev-parse HEAD).Trim()
-          if ($base -ne '48b51230f8c6a91974b47cd7713956b945959123') { throw 'wrong M source base for S1 integration' }
+          if ($base -ne 'f36863b78f25c6fc2cf308e9a904e60b170a00cb') { throw 'wrong M source base for S1 integration' }
           $files=@(
             'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h',
             'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h',
