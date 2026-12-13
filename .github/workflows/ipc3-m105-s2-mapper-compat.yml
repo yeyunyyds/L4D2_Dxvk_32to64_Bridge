@@ -9,6 +9,7 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_source_resource_receipts*'
       - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts*'
       - 'experiments/ipc-3.0/direct-span/m105_original_lifecycle_reply_wire*'
+      - 'experiments/ipc-3.0/direct-span/m105_original_control_uid_witness*'
       - '.github/workflows/ipc3-m105-s2-mapper-compat.yml'
   workflow_dispatch:
 jobs:
@@ -26,6 +27,8 @@ jobs:
           ./m105_host_lifecycle
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_original_lifecycle_reply_wire_fixture.cpp -o m105_lifecycle_wire
           ./m105_lifecycle_wire
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m105_original_control_uid_witness_fixture.cpp -o m105_original_witness
+          ./m105_original_witness
   windows:
     runs-on: windows-latest
     strategy:
@@ -48,3 +51,5 @@ jobs:
           m105_host_lifecycle.exe
           cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_original_lifecycle_reply_wire_fixture.cpp /Fe:m105_lifecycle_wire.exe
           m105_lifecycle_wire.exe
+          cl /nologo /O2 /std:c++17 /EHsc /W4 /WX /Iexperiments\ipc-3.0\direct-span experiments\ipc-3.0\direct-span\m105_original_control_uid_witness_fixture.cpp /Fe:m105_original_witness.exe
+          m105_original_witness.exe
