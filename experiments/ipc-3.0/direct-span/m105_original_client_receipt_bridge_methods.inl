@@ -114,16 +114,6 @@
        s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire) ||
        m105OriginalResetWriterBarrier().isBlocked())
       return false;
-    // A real original StateMessage can leave an OPEN StatePacket that
-    // q->pending()/flush() alone does NOT close. Seal under the same
-    // original Writer mutex: close that packet FIRST, then drain the
-    // original FIFO BEFORE capturing exact next UID / frame ordinal.
-    // Otherwise the subsequent 0xfffc Command ctor could publish an
-    // old pre-seal StatePacket across the claimed Reset frontier.
-    closeStatePacketLocked();
-    if(!healthy()) {
-      reportFault("m105-reset-writer-state-close",0,0);return false;
-    }
     if(q->pending() && !q->flush()) {
       reportFault("m105-reset-writer-pending-flush",0,0);return false;
     }
