@@ -30,6 +30,7 @@ MARKER = (
     "displayed_pixels_proven=0 game_process=0"
 )
 REQUIRED = (
+    "S1_M105_P0_PRESENT_TARGET_IDENTITY_PASS ",
     "S1_M105_HOST261_ACTUAL_MODULE_OWNERSHIP_PASS ",
     "S1_M105_HOST261_STRICT_OWNER_LIVE_SLOT_RETIRED_PIN_DRAIN_PASS ",
     "S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS ",
@@ -86,6 +87,10 @@ def review(content: str) -> dict:
         "state": "NATIVE_FIXTURE_ONLY",
         "native_dxvk261_same_device": True,
         "native_implicit_swapchain": True,
+        "actual_host_present_target_audited": True,
+        "separate_offscreen_v2_rt_detected": True,
+        "present_destination_window_alive": True,
+        "live_game_window_identified": False,
         "native_presents_returned": 9,
         "original_legacy_draws_before": 2,
         "unique_original_uid_v2_blocks": 1,
