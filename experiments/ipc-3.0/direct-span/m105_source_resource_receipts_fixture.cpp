@@ -99,6 +99,13 @@ int main(){
   ck(pending.confirmedRetire(id,201,vb,true) &&
      pending.freezeForHostEpochRevocation(id,true,true),
      "only ordered confirmed retire allows freeze");
+  ck(!pending.quiescent(),
+     "empty but frozen source must not pass legacy disarm quiescence");
+  pending.reset();
+  ck(pending.resetFrozen() && !pending.quiescent(),
+     "legacy reset cannot reopen empty frozen source");
+  ck(!pending.start(id),
+     "cannot restart old epoch until authenticated backend reset");
   r.reset();
   ck(!r.lookup(id,101,Kind::VertexBuffer,&got),"reset invalidates all");
   const auto next=TrustedIdentity{id.sessionNonce+1,id.sourceDeviceIdentity,1,3,true};
