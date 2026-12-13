@@ -148,6 +148,25 @@ def main():
   section=once(section,"        GET_HND(pHandle);\n",
                "        GET_HND(pHandle);\n"+observed)
   s=s[:start]+section+s[end:]
+ # The experimental original Client ALWAYS waits for a reply on all
+ # authenticated Create requests, including a failed backend D3D9 Create.
+ # Existing vanilla/LDB replies may be configured OPTIONAL. Force the
+ # real original UID-correlated HRESULT on failure ONLY for armed M105,
+ # without adding a fake token or duplicating the existing response.
+ for suffix in ("Texture","VertexBuffer","IndexBuffer"):
+  anchor=f"      case IDirect3DDevice9Ex_Create{suffix}:\n"
+  start=s.index(anchor);end=s.index("      case ",start+len(anchor))
+  section=s[start:end]
+  legacy="        SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);"
+  forced=(GUARD+"\n"
+    "        if(ldb_m105_host_runtime::originalControlHintRequired() && FAILED(hresult)) {\n"
+    "          ServerMessage response(Commands::Bridge_Response,currentUID);\n"
+    "          response.send_data(hresult);\n"
+    "          break; // original source consumes HRESULT without a token\n"
+    "        }\n"
+    "#endif\n"+legacy)
+  section=once(section,legacy,forced)
+  s=s[:start]+section+s[end:]
  for op in ("Reset","ResetEx"):
   original=(f"      case IDirect3DDevice9Ex_{op}:\n"
             "      {\n"
@@ -165,6 +184,7 @@ def main():
  OUT.write_text(json.dumps({
     "schema":"ldb.ipc3.m105.original-game-resource-callsites.sourceonly.v1",
     "real_original_host_vb_ib_tex_create_hook_count":3,
+    "real_original_host_create_failure_forced_uid_replies":3,
     "authenticated_host_v2_session_bundle_staged":True,
     "authenticated_host_v2_session_installed_in_game":False,
     "real_original_host_vb_ib_tex_retire_hook_count":3,
