@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// Test-only exact M original Ledger + genuine S3 Registry COM reference model.
+// Source STOP and Host 0xfffc current-head proofs are NOT implemented here.
+// No game Reset, Client receipt/ACK, DXVK pixels or forged Destroy UIDs.
+#include "m105_host_source_lifecycle_receipts.h"
+#include "m102_registry.h"
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+using namespace ldb_m105_host_lifecycle;
+using ldb_m100::Kind;
+using ldb_m100::ResourceToken;
+using ldb_m105::DeviceKey;
+namespace {
+constexpr DeviceKey k{0x112233445566ULL,2,2,0x99abccULL};
+constexpr ldb_m105::Negotiated contract{
+  ldb_m100::Abi,0,
+  ldb_m105::FullV1Capabilities,
+  ldb_m105::FullV1Capabilities,
+  ldb_m105::FullV1Capabilities,
+  ldb_m105::CanonicalM100V1Fingerprint,true,true,true
+};
+struct FakeCom {std::atomic<int> refs{1};};
+void addRef(void* p) noexcept {static_cast<FakeCom*>(p)->refs.fetch_add(1);}
+void release(void* p) noexcept {static_cast<FakeCom*>(p)->refs.fetch_sub(1);}
+struct Callbacks {
+  ldb_m102::Registry registry{2,{&addRef,&release},8};
+  int retireCalls=0,failRetireAt=0,published=0;
+  static bool create(void* context,const DeviceKey&,const ResourceToken& t,
+                     void* object) {
+    return static_cast<Callbacks*>(context)->registry.registerExact(t,object)
+      ==ldb_m102::Status::Ok;
+  }
+  static bool retire(void* context,const DeviceKey&,const ResourceToken& t) {
+    auto& c=*static_cast<Callbacks*>(context);
+    ++c.retireCalls;
+    if(c.failRetireAt && c.retireCalls==c.failRetireAt)return false;
+    return c.registry.unregisterExact(t)==ldb_m102::Status::Ok;
+  }
+  static bool uid(void*,const DeviceKey&,uint64_t,uint32_t) {
+    return true; // synthetic original authenticated-UID oracle
+  }
+  static bool pin(void*,const DeviceKey&,const ResourceToken&,
+                  ldb_m105::PinnedResource*) {return false;}
+  static void releasePin(void*,const DeviceKey&,
+                         ldb_m105::PinnedResource*) {}
+  static bool reply(void* context,const Receipt&) {
+    ++static_cast<Callbacks*>(context)->published;
+    return true; // simulated nonblocking genuine old reply commit
+  }
+  ldb_m105::ResourceApi api() {
+    return {this,&create,&retire,&pin,&releasePin,&uid};
+  }
+  ReplyLane lane() {return {this,&reply};}
+};
+using L=Ledger<8>;
+void liveResourcesPinBusyThenSafeReset(){
+  Callbacks callback;
+  L ledger;
+  assert(ledger.install(k,callback.api(),callback.lane(),contract));
+  FakeCom vb,ib,tex;
+  assert(ledger.created(k,0xf0000001u,Kind::VertexBuffer,&vb,1,10));
+  assert(ledger.created(k,0xf0000002u,Kind::IndexBuffer,&ib,2,11));
+  assert(ledger.created(k,0xf0000003u,Kind::Texture2D,&tex,3,12));
+  assert(callback.published==3 && callback.registry.counters().liveSlots==3);
+  ResourceToken t{};
+  assert(ledger.current(k,0xf0000001u,&t));
+  ldb_m102::Pin pinned;
+  assert(callback.registry.acquire(t,pinned)==ldb_m102::Status::Ok);
+  assert(vb.refs==3); // initial + Registry + Pin
+  // Source-provided booleans cannot grant a Reset. This fixture only tests
+  // necessary negative gates; in game M must independently authenticate STOP.
+  assert(ledger.revokeLiveForAuthenticatedReset(k,false,true)
+         ==L::EpochRevocation::Denied);
+  assert(ledger.revokeLiveForAuthenticatedReset(k,true,false)
+         ==L::EpochRevocation::Denied);
+  auto foreign=k;foreign.deviceEpoch++;
+  assert(ledger.revokeLiveForAuthenticatedReset(foreign,true,true)
+         ==L::EpochRevocation::Denied);
+  assert(callback.registry.counters().liveSlots==3);
+  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+         ==L::EpochRevocation::AllRetired);
+  assert(callback.published==3); // NO invented source Retire UID or reply
+  assert(callback.retireCalls==3 && ledger.quiescent());
+  assert(callback.registry.counters().liveSlots==0);
+  assert(callback.registry.counters().outstandingPins==1);
+  assert(callback.registry.reset(3)==ldb_m102::Status::Busy);
+  pinned.release();
+  assert(callback.registry.counters().outstandingPins==0);
+  assert(vb.refs==1 && ib.refs==1 && tex.refs==1);
+  assert(callback.registry.reset(3)==ldb_m102::Status::Ok);
+  assert(ledger.clearAfterDrain());
+}
+void partialBulkRetireIsTerminal(){
+  Callbacks cb;cb.failRetireAt=2;
+  L ledger;assert(ledger.install(k,cb.api(),cb.lane(),contract));
+  FakeCom vb,tex;
+  assert(ledger.created(k,93,Kind::VertexBuffer,&vb,1,2));
+  assert(ledger.created(k,94,Kind::Texture2D,&tex,2,3));
+  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+         ==L::EpochRevocation::Indeterminate);
+  assert(cb.retireCalls==2 && ledger.faulted());
+  assert(!ledger.quiescent() && !ledger.clearAfterDrain());
+  assert(cb.registry.counters().liveSlots==1);
+  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+         ==L::EpochRevocation::Denied);
+  assert(cb.retireCalls==2 && cb.published==2);
+  assert(vb.refs==1 && tex.refs==2);
+  // Shut down solely for this isolated fixture's cleanup, NOT old-epoch Reset.
+  cb.registry.shutdown();
+}
+void noActiveIsNotSyntheticRetirement(){
+  Callbacks cb;L ledger;
+  assert(ledger.install(k,cb.api(),cb.lane(),contract));
+  assert(ledger.revokeLiveForAuthenticatedReset(k,true,true)
+         ==L::EpochRevocation::NoLiveResources);
+  assert(cb.retireCalls==0 && cb.published==0);
+  assert(ledger.quiescent() && ledger.clearAfterDrain());
+}
+}
+int main(){
+  liveResourcesPinBusyThenSafeReset();
+  partialBulkRetireIsTerminal();
+  noActiveIsNotSyntheticRetirement();
+  std::puts("S3_M105_REAL_LEDGER_LIVE_EPOCH_REVOKE_PASS"
+            " real_registry=1 active_vb_ib_texture=3"
+            " no_synthetic_destroy_uid=1 pin_blocks_strict_reset=1"
+            " partial_retire_poison=1 original_client_stop_authenticated=0"
+            " game_reset=0");
+}
