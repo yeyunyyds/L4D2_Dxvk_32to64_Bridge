@@ -148,6 +148,9 @@ jobs:
           if (($l.Split('original_source_uid_ordinal_witness=1').Count - 1) -ne 2) {
             throw 'M105 authenticated real original Create Command UID/ordinal witness absent'
           }
+          if (($l.Split('M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS').Count - 1) -ne 2) {
+            throw 'M105 real original x86 source UID/ordinal cursor cannot be inferred'
+          }
           Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
       - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
         shell: pwsh
