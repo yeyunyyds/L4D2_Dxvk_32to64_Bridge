@@ -63,6 +63,7 @@ class OriginalD3D9S3Device {
   ldb_m102::VerifiedDeviceRegistry verified_;
   ldb_m102::M105VerifiedBinding binding_{};
   OriginalOrderedWitness* originalWitness_=nullptr;
+  bool retiredEpoch_=false;
 public:
   OriginalD3D9S3Device(const DeviceKey& key,IDirect3DDevice9* actualHostDevice)
       :device_(actualHostDevice),key_(key),
@@ -78,7 +79,7 @@ public:
   OriginalD3D9S3Device& operator=(const OriginalD3D9S3Device&)=delete;
   // Original Host DeviceKey.hostDeviceId is not an original x86 handle.
   bool isFor(const DeviceKey& k,IDirect3DDevice9* dev)const noexcept {
-    return device_.value && dev && device_.value==dev &&
+    return !retiredEpoch_ && device_.value && dev && device_.value==dev &&
       key_.sessionNonce && key_.streamId && key_.deviceEpoch &&
       key_.hostDeviceId && same(key_,k);
   }
@@ -100,10 +101,24 @@ public:
     if(!device_.value || !originalWitness_)return {};
     return ldb_m102::m105VerifiedResourceApi(&binding_);
   }
+  // S3 Reset alone observes the private pendingDrops counter, which
+  // covers COM Release callbacks still executing outside the Registry
+  // mutex. Public outstandingPins/liveSlots counters are insufficient.
+  // This is a one-way old-epoch retirement, never an auto-Reset/auto-arm.
+  bool proveOldEpochDrained(uint32_t nextEpoch)noexcept {
+    if(!device_.value || retiredEpoch_ || !nextEpoch ||
+       nextEpoch<=key_.deviceEpoch || !binding_.quiescent())return false;
+    const HostDeviceIdentity next{key_.sessionNonce,key_.streamId,
+                                  nextEpoch,key_.hostDeviceId};
+    if(verified_.reset(identity_,next)!=ldb_m102::Status::Ok)
+      return false; // Busy on live Pin OR in-flight COM Release/drop
+    retiredEpoch_=true;
+    return true;
+  }
   bool quiescent()const noexcept {
+    if(!retiredEpoch_ || !binding_.quiescent())return false;
     const auto counts=verified_.registryCounters();
-    return binding_.quiescent() &&
-      counts.outstandingPins==0 && counts.liveSlots==0;
+    return counts.outstandingPins==0 && counts.liveSlots==0;
   }
   const HostDeviceIdentity& identity()const noexcept{return identity_;}
   const ldb_m102::VerifiedDeviceRegistry& registry()const noexcept {
@@ -135,5 +150,21 @@ bool installRealS3OriginalSession(
       nextOriginalUid,nextOriginalOrdinal,
       actualHostDevice,actualDxvkModule,s3.actualVerifiedApi(),
       agreement,originalClientReadyAndStoppedAtBarrier);
+}
+// M's checked teardown counterpart. Never trust a raw booleans-only
+// "pins released" assertion: require a successful S3 epoch transition,
+// which itself waits for all final COM Release callbacks/pendingDrops.
+template<class OriginalBridge>
+bool detachRealS3OriginalSession(
+    ldb_m105_host_session::OriginalHostSession<OriginalBridge>& session,
+    OriginalD3D9S3Device& s3,uint32_t nextEpoch,
+    bool originalClientStopped,bool allOriginalLoansReturned) {
+  if(!session.ready() || !originalClientStopped ||
+     !allOriginalLoansReturned || !session.ledger().quiescent() ||
+     !s3.proveOldEpochDrained(nextEpoch) || !s3.quiescent())
+    return false;
+  // No further old-epoch Host S3 callback is legal once the S3 registry
+  // has advanced its epoch. Host Endpoint is detached immediately.
+  return session.detachAfterOriginalQueueDrained(true,true,true);
 }
 } // namespace ldb_m105_s3
