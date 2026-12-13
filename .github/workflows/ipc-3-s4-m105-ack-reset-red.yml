@@ -39,8 +39,13 @@ jobs:
           ./s4_ack_window
       - name: Compile and execute real original writer window repro (MSVC)
         if: runner.os == 'Windows'
-        shell: cmd
+        shell: python
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /std:c++17 /EHsc /W4 /WX /I pinned-m\experiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\s4_m105_actual_ack_reset_window.cpp /Fe:s4_ack_window.exe
-          s4_ack_window.exe
+          import os,subprocess,pathlib
+          vswhere=pathlib.Path(os.environ["ProgramFiles(x86)"])/"Microsoft Visual Studio"/"Installer"/"vswhere.exe"
+          path=subprocess.check_output([str(vswhere),"-latest","-products","*","-requires",
+             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip()
+          assert path,"Windows C++ compiler not installed"
+          setup=pathlib.Path(path)/"VC"/"Auxiliary"/"Build"/"vcvars64.bat"
+          cmd=f'call "{setup}" && cl /nologo /std:c++17 /EHsc /W4 /WX /I pinned-m\\experiments\\ipc-3.0\\direct-span tests\\ipc-3.0\\direct-span\\s4_m105_actual_ack_reset_window.cpp /Fe:s4_ack_window.exe && s4_ack_window.exe'
+          subprocess.run(["cmd","/c",cmd],check=True)
