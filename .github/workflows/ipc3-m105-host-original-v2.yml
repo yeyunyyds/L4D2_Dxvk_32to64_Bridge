@@ -14,6 +14,9 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h'
       - 'experiments/ipc-3.0/direct-span/m105_original_host_resource_callsites.h'
       - 'scripts/prepare_m105_original_host_resource_callsites.py'
+      - 'scripts/prepare_m105_original_client_resource_callsites.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_receipt_bridge_methods.inl'
       - 'tests/test_m105_host_ordered_v2_compile.cpp'
       - '.github/workflows/ipc3-m105-host-original-v2.yml'
   workflow_dispatch:
@@ -103,6 +106,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked actual game Host resource callbacks failed' }
           python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-resource-callsites-overlay.json').read_text()); assert m['real_original_host_vb_ib_tex_create_hook_count']==3 and m['real_original_host_vb_ib_tex_retire_hook_count']==3 and m['real_reset_epoch_guards']==2 and m['authenticated_client_reply_required'] and not m['real_game_endpoint_installed'] and m['runtime_default_off'];print('M105_ACTUAL_HOST_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 game Host resource source manifest invalid' }
+      - name: Inject real original Client VB IB Texture Create Retire and Reset source callbacks
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_client_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual original Client source callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-client-create-destroy-overlay.json').read_text()); assert m['original_client_source_create_hooks']==3 and m['original_client_source_retire_hooks']==3 and m['original_client_reset_epoch_barriers']==2 and m['same_original_writer_lock_for_source_cache'] and not m['original_full_game_handshake_installed'] and not m['original_host_reply_delivery_installed'] and m['runtime_default_off'];print('M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual Client lifecycle source contract drift' }
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
@@ -150,6 +160,7 @@ jobs:
             work/m105-source-typed-bridge-overlay.json
             work/m105-host-original-head-v2-overlay.json
             work/m105-original-resource-callsites-overlay.json
+            work/m105-original-client-create-destroy-overlay.json
             work/m105-typed-original-process.log
             work/m105-pretransport-original-audit.json
             work/ipc-full-native/m105-original-production-fixture.json
