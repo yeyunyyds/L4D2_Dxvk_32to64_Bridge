@@ -28,7 +28,102 @@ def present(path,count,session=12,epoch=1,chain=22,window=33,auth=1):
         line("00.003",f"M105_GAME_HOST_PRESENT_RETURN {root} hr=0")
     )
 
+def with_route(log,**override):
+    """Extend S1's actual original sparse Owner row with safe target fields."""
+    fields={
+      "window_visible":1,"window_host_process":1,"window_monitor":1,
+      "window_focus_match":1,"window_override":0,"present_params":1,
+      "backbuffer_valid":1,"backbuffer_width":64,"backbuffer_height":64,
+      "client_width":64,"client_height":64,"surface_equal_size":1,
+      "swap_effect":1,"backbuffer_format":21,
+    }
+    fields.update(override)
+    extra=" ".join(f"{k}={v}" for k,v in fields.items())
+    return log.replace(" phase=BEFORE_PRESENT_ON_BACKEND",
+        " "+extra+" phase=BEFORE_PRESENT_ON_BACKEND")
+
 class TestOriginalOwnerLogJoin(unittest.TestCase):
+    def test_new_real_original_window_target_metadata_ready_not_pixels(self):
+        h=with_route(present("SWAPCHAIN",1))
+        row=s1.host_witness(h)["sampled_original_host_paths"][0]
+        self.assertTrue(row["original_device_owner_authenticated"])
+        self.assertEqual(row["window_target_route_stage"],
+              "S1_HOST_WINDOW_AND_BACKBUFFER_TARGET_METADATA_READY_NOT_PIXELS")
+        self.assertTrue(row["window_route_metadata_complete"])
+        self.assertTrue(row["target_window_owns_host_process"])
+        self.assertFalse(row["target_window_explicit_override"])
+        self.assertTrue(row["backbuffer_matches_window_client_dimensions"])
+        self.assertFalse(row["rt0_same_as_presentable_backbuffer"])
+        self.assertFalse(row["physical_target_window_onscreen_changed_proven"])
+        for raw in ("window_tag=33","session_tag=12","swapchain_tag=22"):
+            self.assertNotIn(raw,json.dumps(row))
+
+    def test_legacy_or_owner_unknown_never_becomes_bad_window(self):
+        legacy=s1.host_witness(present("DEVICE",1))["sampled_original_host_paths"][0]
+        self.assertEqual(legacy["window_target_route_stage"],
+              "S1_WINDOW_ROUTE_UNINSTRUMENTED_LEGACY_LOG")
+        self.assertIsNone(legacy["target_window_owns_host_process"])
+        noowner=present("DEVICE",1,session=0,epoch=0,chain=0,window=0,auth=0).replace(
+                "stream=3","stream=0")
+        u=s1.host_witness(with_route(noowner))["sampled_original_host_paths"][0]
+        self.assertEqual(u["window_target_route_stage"],
+              "S1_WINDOW_ROUTE_OWNER_UNATTRIBUTED")
+        self.assertFalse(u["window_route_metadata_complete"])
+
+    def test_invisible_dead_window_and_no_monitor_are_different_candidates(self):
+        cases=(
+         ({"window_visible":0},"S1_PRESENT_WINDOW_NOT_VISIBLE_CANDIDATE"),
+         ({"hwnd_alive":0},"S1_PRESENT_WINDOW_NOT_ALIVE_CANDIDATE"),
+         ({"window_monitor":0},"S1_PRESENT_WINDOW_WITHOUT_MONITOR_CANDIDATE"),
+         ({"window_client_area":0},"S1_PRESENT_WINDOW_CLIENT_AREA_MISSING_CANDIDATE"),
+         ({"client_width":0},"S1_PRESENT_WINDOW_CLIENT_AREA_MISSING_CANDIDATE"),
+         ({"backbuffer_valid":0},"S1_PRESENTABLE_BACKBUFFER_NOT_READY_CANDIDATE"),
+         ({"present_params":0},"S1_PRESENTABLE_BACKBUFFER_NOT_READY_CANDIDATE"),
+         ({"backbuffer_width":0},"S1_BACKBUFFER_VALIDITY_INCONSISTENT"),
+         ({"window_visible":2},"S1_WINDOW_ROUTE_BOOL_FIELD_INVALID"),
+        )
+        for changes,expected in cases:
+            log=with_route(present("SWAPCHAIN",1))
+            for k,v in changes.items():
+                if k in ("hwnd_alive","window_client_area"):
+                    log=log.replace(f"{k}=1",f"{k}={v}")
+                else:
+                    old={"window_visible":1,"window_monitor":1,
+                         "client_width":64,"backbuffer_width":64,
+                         "backbuffer_valid":1,"present_params":1}.get(k)
+                    self.assertIsNotNone(old)
+                    log=log.replace(f"{k}={old}",f"{k}={v}")
+            row=s1.host_witness(log)["sampled_original_host_paths"][0]
+            self.assertEqual(row["window_target_route_stage"],expected,str(changes))
+            self.assertFalse(row["physical_target_window_onscreen_changed_proven"])
+
+    def test_scales_offscreen_rt0_and_cross_process_hwnd_not_false_failure(self):
+        log=with_route(present("DEVICE",1),window_host_process=0,
+                       backbuffer_width=128,backbuffer_height=96,
+                       client_width=64,client_height=64,
+                       surface_equal_size=0,window_override=1,
+                       window_focus_match=0)
+        row=s1.host_witness(log)["sampled_original_host_paths"][0]
+        self.assertEqual(row["window_target_route_stage"],
+              "S1_HOST_WINDOW_AND_BACKBUFFER_TARGET_METADATA_READY_NOT_PIXELS")
+        self.assertFalse(row["target_window_owns_host_process"])
+        self.assertTrue(row["target_window_explicit_override"])
+        self.assertFalse(row["backbuffer_matches_window_client_dimensions"])
+        self.assertFalse(row["rt0_same_as_presentable_backbuffer"])
+        self.assertFalse(row["physical_display_changed_proven"])
+
+    def test_duplicate_route_and_flag_off_report_still_fail_closed(self):
+        valid=with_route(present("DEVICE",1))
+        duplic=valid+valid
+        row=s1.host_witness(duplic)["sampled_original_host_paths"][0]
+        self.assertEqual(row["stage"],"AMBIGUOUS_REUSED_HOST_PATH_COUNTER")
+        self.assertEqual(row["window_target_route_stage"],
+                         "S1_WINDOW_ROUTE_OWNER_UNATTRIBUTED")
+        old=with_route(present("DEVICE",1)).replace("window_monitor=1 ","")
+        row2=s1.host_witness(old)["sampled_original_host_paths"][0]
+        self.assertEqual(row2["window_target_route_stage"],
+                         "S1_WINDOW_ROUTE_UNINSTRUMENTED_LEGACY_LOG")
+
     def test_authenticated_owner_between_exact_host_enter_return_not_pixels(self):
         r=s1.analyze("",present("DEVICE",1))
         row=r["host"]["sampled_original_host_paths"][0]

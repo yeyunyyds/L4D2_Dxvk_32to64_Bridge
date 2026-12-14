@@ -86,6 +86,43 @@ def client_witness(log):
         "delay_root_cause_proven":False,
     }
 
+ROUTE_FLAGS=("hwnd_alive","window_client_area","window_visible",
+             "window_host_process","window_monitor","window_focus_match",
+             "window_override","present_params","backbuffer_valid",
+             "surface_equal_size")
+ROUTE_DIMS=("backbuffer_width","backbuffer_height","client_width",
+            "client_height")
+ROUTE_DETAILS=ROUTE_FLAGS+ROUTE_DIMS+("swap_effect","backbuffer_format")
+
+def window_route_stage(fields,authenticated):
+    """Read-only original Host target metadata, never physical pixels.
+
+    A sampled window can be invisible, cross-process, scaled, or RT0 can be
+    offscreen legitimately. Distinguish candidates from causes. Missing
+    fields from older/flag-OFF logs mean UNINSTRUMENTED, NOT incorrect HWND.
+    """
+    if not authenticated:
+        return "S1_WINDOW_ROUTE_OWNER_UNATTRIBUTED"
+    if any(key not in fields for key in ROUTE_DETAILS):
+        return "S1_WINDOW_ROUTE_UNINSTRUMENTED_LEGACY_LOG"
+    if any(fields[key] not in (0,1) for key in ROUTE_FLAGS):
+        return "S1_WINDOW_ROUTE_BOOL_FIELD_INVALID"
+    if fields["backbuffer_valid"] and not (
+            fields["backbuffer_width"]>0 and fields["backbuffer_height"]>0):
+        return "S1_BACKBUFFER_VALIDITY_INCONSISTENT"
+    if fields["hwnd_alive"]==0:
+        return "S1_PRESENT_WINDOW_NOT_ALIVE_CANDIDATE"
+    if fields["window_client_area"]==0 or (
+            fields["client_width"]==0 or fields["client_height"]==0):
+        return "S1_PRESENT_WINDOW_CLIENT_AREA_MISSING_CANDIDATE"
+    if fields["present_params"]==0 or fields["backbuffer_valid"]==0:
+        return "S1_PRESENTABLE_BACKBUFFER_NOT_READY_CANDIDATE"
+    if fields["window_visible"]==0:
+        return "S1_PRESENT_WINDOW_NOT_VISIBLE_CANDIDATE"
+    if fields["window_monitor"]==0:
+        return "S1_PRESENT_WINDOW_WITHOUT_MONITOR_CANDIDATE"
+    return "S1_HOST_WINDOW_AND_BACKBUFFER_TARGET_METADATA_READY_NOT_PIXELS"
+
 def host_witness(log):
     events=defaultdict(lambda:defaultdict(list))
     # The existing Host has TWO INDEPENDENT Present counters, including
@@ -134,7 +171,25 @@ def host_witness(log):
             stage="S1_WINDOW_RESOLVED_BUT_WINDOW_TAG_MISSING"
         else:stage="S1_ORIGINAL_HOST_DEVICE_TARGET_AUTHENTICATED_METADATA_ONLY"
         valid=stage=="S1_ORIGINAL_HOST_DEVICE_TARGET_AUTHENTICATED_METADATA_ONLY"
+        route=window_route_stage(fields,valid)
+        has_route_fields=all(k in fields for k in ROUTE_DETAILS)
         out.append({"path":path.lower(),"sample_count":count,"stage":stage,
+                    "window_target_route_stage":route,
+                    "window_route_metadata_complete":bool(valid and has_route_fields),
+                    "target_window_owns_host_process":
+                       (bool(fields["window_host_process"]) if valid and
+                        has_route_fields else None),
+                    "target_window_explicit_override":
+                       (bool(fields["window_override"]) if valid and
+                        has_route_fields else None),
+                    "backbuffer_matches_window_client_dimensions":
+                       (bool(fields["backbuffer_width"]==fields["client_width"] and
+                        fields["backbuffer_height"]==fields["client_height"])
+                        if valid and has_route_fields else None),
+                    "rt0_same_as_presentable_backbuffer":
+                       (bool(fields.get("rt0_is_backbuffer",0)) if valid and
+                        has_route_fields else None),
+                    "physical_target_window_onscreen_changed_proven":False,
                     "has_enter":bool(enter),"has_return":bool(returned),
                     "original_device_owner_authenticated":valid,
                     "backend_present_return_hr":
