@@ -217,15 +217,15 @@ void host(const std::string& name,const std::wstring& t) {
   const uint32_t originalUID=DeviceBridge::get_data();
   ok(originalUID==i,"original Host received noncontiguous real command UID");
   void* ptr=nullptr;
-  const auto count=DeviceBridge::get_data(&ptr);
-  ok(ptr&&count==payloadSize(i),"original Host blob size/count corrupted");
+  const auto blobBytes=DeviceBridge::get_data(&ptr);
+  ok(ptr&&blobBytes==payloadSize(i),"original Host blob size/count corrupted");
   const auto* bytes=static_cast<const uint8_t*>(ptr);
-  for(size_t j=0;j<count;++j) {
+  for(size_t j=0;j<blobBytes;++j) {
    if(bytes[j]!=byteAt(i,j))
       throw std::runtime_error("actual original x64 Host observed wrong upload byte");
   }
   if(DeviceBridge::get_data_pos()<before)++wraps;
-  sum=roll(sum,i,bytes,count);
+  sum=roll(sum,i,bytes,blobBytes);
   // This is the EXACT original NVIDIA Host post-command data-credit source.
   // It is solely responsible for unlocking the client's data ring.
 #define CHECK_DATA_OFFSET (DeviceBridge::get_data_pos()==rpcHeader.dataOffset)
