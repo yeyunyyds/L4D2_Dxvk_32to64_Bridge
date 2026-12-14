@@ -1,0 +1,80 @@
+name: IPC1 S4 bounded negative default96 unpaced late Host watchdog
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_default96_unpaced_late_watchdog_gate.py
+      - tests/test_s4_ipc1_s2_default96_unpaced_late_watchdog_gate.py
+      - .github/workflows/ipc1-s4-default96-unpaced-late-watchdog.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-bound-watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Eight original default Host partial credit and watchdog claim rejection tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_default96_unpaced_late_watchdog_gate.py -v
+      - name: Pin actual S2 failed default96 unpaced-late Host native run source
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 0e3b9f215f504f2bcc0c9133bec53d24e04f3055
+          path: pinned-s2
+          persist-credentials: false
+      - name: Lock true source to the native trial that hit the 105s external watchdog
+        shell: python
+        run: |
+          import subprocess
+          sha=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
+          assert sha=="0e3b9f215f504f2bcc0c9133bec53d24e04f3055",sha
+          for path,expected in (
+            ("scripts/ipc1_s2_default_unpaced.py","36548e5a3c856aab2537c111dcef38ea2fe3e14e"),
+            ("tests/ipc1_s2_real_d3d9_resource.cpp","8552d6190d4549c2e65ebaea6e0b3f87df031431")):
+            h=subprocess.check_output(["git","hash-object",path],cwd="pinned-s2",text=True).strip()
+            assert h==expected,(path,h,expected)
+          print("S4_UNPACED_LATE_105S_ACTUAL_S2_NEGATIVE_SOURCE_PIN_PASS")
+      - name: Original compiled S2 x86 DLL and pristine Host64 pair from actual failing run
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49270501108
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49270501108
+          path: tested-s2-pair
+      - name: Original x86 and Host64 raw source failure session logs and watchdog receipt
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49270501108
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49270501108
+          path: actual-s2-logs
+      - name: Independently verify actual default96 unpaced late Host bounded negative
+        run: python scripts/s4_ipc1_s2_default96_unpaced_late_watchdog_gate.py --pair-dir tested-s2-pair --logs-dir actual-s2-logs --out S4-IP1-UNPACED-LATE-105S.json
+      - name: Treat 105sec as bounded nonprogress, never an original retry exhaustion or permanent deadlock
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          p=pathlib.Path("S4-IP1-UNPACED-LATE-105S.json")
+          if not p.exists():raise RuntimeError("No original source-bound S2 late-reader negative evidence")
+          d=json.loads(p.read_text())
+          print("S4_UNPACED_LATE_REVIEW",d.get("status"),d.get("reason","none"))
+          assert d["status"]=="SOURCE_BOUND_REAL_DEFAULT96_UNPACED_LATE_105S_NONPROGRESS",d
+          assert d["actual_S2_native_external_watchdog_105s_receipt"] is True
+          assert d["original_source_300x1000ms_retries_exhausted"] is False
+          assert d["permanent_deadlock_proven"] is False
+          assert d["safe_default_game_resume_proven"] is False
+          assert d["old_data_corruption_in_this_default_run_proven"] is False
+          assert d["fps_eligible"] is False and d["player_ready"] is False
+          print("S4_REAL_S2_105S_NONPROGRESS_NOT_ORIGINAL_RETRY_EXHAUSTION_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IP1-UNPACED-LATE-105S-SOURCE-BOUND-REVIEW
+          path: S4-IP1-UNPACED-LATE-105S.json
+          if-no-files-found: warn
