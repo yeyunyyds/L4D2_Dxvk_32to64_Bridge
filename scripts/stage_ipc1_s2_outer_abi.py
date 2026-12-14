@@ -296,6 +296,36 @@ def adapt(source:Path)->dict:
   old=original_case(changed_host,opcode)
   changed_host=changed_host.replace(old,clean,1)
   restored[opcode]=hashlib.sha256(clean.encode("utf-8")).hexdigest()
+ # CRITICAL original IPC1 outer migration completeness: the later LDB
+ # transport replaced Host-owned reader credit with its own IPC2 mechanism,
+ # deleting the original main.cpp post-command block. Restoring only seven
+ # transport files leaves the writer waiting for a credit nobody returns.
+ # Restore the WHOLE exact upstream block, at its original location before
+ # end_read_data(), not a new/fixed semaphore policy.
+ credit_start="    *DeviceBridge::getReaderChannel().serverDataPos = DeviceBridge::get_data_pos();\n"
+ credit_end="    const auto count = DeviceBridge::end_read_data();"
+ credit_decl="bool gOverwriteConditionAlreadyActive = false;"
+ if original_host.count(credit_start)!=1 or original_host.count(credit_end)!=1:
+  raise RuntimeError("original Host reader credit anchor drift")
+ ca=original_host.index(credit_start)
+ ce=original_host.index(credit_end,ca)
+ credit=original_host[ca:ce]
+ for required in ("clientDataExpectedPos", "serverResetPosRequired",
+                  "dataSemaphore->release(1)", "gOverwriteConditionAlreadyActive"):
+  if required not in credit:
+   raise RuntimeError("incomplete upstream Host reader credit block: "+required)
+ if changed_host.count(credit_end)!=1 or credit_start in changed_host:
+  raise RuntimeError("expected absent Host credit block or destination drift")
+ if original_host.count(credit_decl)!=1 or changed_host.count(credit_decl)!=1:
+  raise RuntimeError("original Host credit state declaration missing or ambiguous")
+ changed_host=changed_host.replace(credit_end,credit+credit_end,1)
+ if changed_host.count(credit)!=1 or changed_host.count(credit_start)!=1:
+  raise RuntimeError("original Host credit block restoration verification failed")
+ host_credit_sha=hashlib.sha256(credit.encode("utf-8")).hexdigest()
+ restored["original_post_command_reader_credit"]=host_credit_sha
+ print("IPC1_S2_ORIGINAL_HOST_READER_CREDIT_RESTORED source_exact=1 "
+       "algorithm_changed=0 seven_transport_files_unchanged=1 sha256="+host_credit_sha,
+       flush=True)
  if "DeviceBridge::get_packet<" in changed_host:
   raise RuntimeError("C19 get_packet still present outside original restored cases")
  host.write_text(changed_host,encoding="utf-8",newline="\n")
