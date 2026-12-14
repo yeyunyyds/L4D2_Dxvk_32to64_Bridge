@@ -31,11 +31,13 @@ class OriginalFailedBackendContracts(unittest.TestCase):
         self.assertNotIn("testOnlyOwnerAbsent",self.staged)
 
     def test_real_backend_invalid_request_and_exact_uid_response(self):
-        self.assertEqual(self.staged.count("actualDevice->Reset(nullptr)"),1)
+        self.assertEqual(self.staged.count("actualDevice->Reset(&invalidResetParams)"),1)
+        self.assertIn("invalidResetParams.SwapEffect=D3DSWAPEFFECT(0)",self.staged)
+        self.assertNotIn("actualDevice->Reset(nullptr)",self.staged)
         self.assertNotIn("actualDevice->Reset(&actualParams)",self.staged)
         self.assertIn("reply.send_data(uint32_t(realBackend))",self.staged)
         self.assertIn("Commands::Bridge_Response,backendUid",self.staged)
-        self.assertIn("FAILED(realBackend)",self.staged)
+        self.assertIn("realBackend==D3DERR_INVALIDCALL",self.staged)
         self.assertEqual(self.staged.count(
             "M105_P0_REAL_BACKEND_RESET_FAILURE_HOST64_PASS"),1)
 
