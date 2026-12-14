@@ -40,10 +40,10 @@ def adapt(source:Path)->dict:
        ("data_diagnostics.h","exception_diagnostics.h"),
   }
   if rel in diagnostics:
-   headers="".join('#include "'+h+'"\\n' for h in diagnostics[rel]
+   headers="".join('#include "'+h+'"\n' for h in diagnostics[rel]
                    if '#include "'+h+'"' not in new)
    if headers:
-    match=re.search(r"^#include\\s",new,re.M)
+    match=re.search(r"^#include\s",new,re.M)
     if not match:raise RuntimeError("Missing include anchor in "+rel)
     new=new[:match.start()]+headers+new[match.start():]
   # C32's ApiEntryScope was a later optimization's internal diagnostic
