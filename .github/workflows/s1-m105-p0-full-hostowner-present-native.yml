@@ -151,6 +151,11 @@ jobs:
           run-id: 49190113773
           github-token: ${{ github.token }}
           path: official261-proven
+      - name: S1 source-only true original HostOwner target overlay negatives
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_s1_m105_actual_hostowner_native_present_target.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S1 presenter target staging/negative source contracts FAILED' }
       - name: Reuse S1 proven Vulkan261 loader and Lavapipe software ICD
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
@@ -161,11 +166,6 @@ jobs:
           install_lavapipe: true
           install_swiftshader: false
           cache: true
-      - name: S1 source-only true original HostOwner target overlay negatives
-        shell: pwsh
-        run: |
-          python -m unittest discover -s tests -p test_s1_m105_actual_hostowner_native_present_target.py -v
-          if ($LASTEXITCODE -ne 0) { throw 'S1 presenter target staging/negative source contracts FAILED' }
       - name: Pinned REAL S3 native COM overlay source contract
         shell: pwsh
         run: |
