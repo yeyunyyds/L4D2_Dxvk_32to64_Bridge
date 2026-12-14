@@ -1,0 +1,77 @@
+name: IPC1 S4 require actual S2 stalled Host original raw log artifact
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_stalled_linked_negative_audit.py
+      - tests/test_s4_ipc1_s2_stalled_linked_negative_audit.py
+      - .github/workflows/ipc1-s4-actual-s2-stalled-host-evidence.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  missing-evidence-must-not-be-passed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent negative evidence parser and missing-file adversarial controls
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_stalled_linked_negative_audit.py -v
+      - name: Confirm source of genuine S2 full DLL negative fixture
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: f58e2c3387e317b34567757802a2847afe8d157e
+          path: pinned-s2
+          persist-credentials: false
+      - name: Pin actually executed S2 source and 25ms x2 1MiB stall script
+        shell: python
+        run: |
+          import subprocess
+          x=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
+          assert x=="f58e2c3387e317b34567757802a2847afe8d157e",x
+          b=subprocess.check_output(["git","hash-object","scripts/ipc1_s2_stall_negative.py"],
+              cwd="pinned-s2",text=True).strip()
+          assert b=="7ac2b8999f4d8acc0361f91f85977dc8f113425e",b
+          print("S4_S2_ACTUAL_NVIDIA_STALLED_HOST_LAB_SOURCE_PIN_PASS")
+      - name: Real S2 artifact original compiled Client32 and pristine Host64 source receipts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49265753955
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49265753955
+          path: original-pair
+      - name: Real S2 native process logs from actual CI, not local staged fixture
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49265753955
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49265753955
+          path: actual-native-evidence
+      - name: Independently locate negative x86 and x64 logs by signed SHA256 receipts
+        run: python scripts/s4_ipc1_s2_stalled_linked_negative_audit.py --pair-dir original-pair --logs-dir actual-native-evidence --out S4-S2-REAL-STALLED-NEGATIVE.json
+      - name: Fail if missing physical negative original logs, never promote summary or FPS
+        shell: python
+        run: |
+          import json,pathlib
+          d=json.loads(pathlib.Path("S4-S2-REAL-STALLED-NEGATIVE.json").read_text())
+          print("S4_S2_STALLED_NEGATIVE_STAGE",d.get("status"),"client_absent",d.get("missing_client_log"),
+                "host_absent",d.get("missing_host_log"))
+          assert d["fps_eligible"] is False and d["player_ready"] is False
+          assert d["original_game_default_configuration_tested"] is False
+          if d["status"]=="BLOCKED_MISSING_REAL_STALL_SESSION_RAW_LOGS":
+            raise RuntimeError(
+              "EXPECTED EVIDENCE GAP: S2 actual run 49265753955 must upload "
+              "work/ipc1-native/real-host-stall-*/**/*.log to evidence artifact, "
+              "then S4 must point to the new pinned run; do not claim independent proof")
+          assert d["status"]=="ACTUAL_LINKED_S2_LAB_STALL_FAIL_OPEN_LOGS_INDEPENDENTLY_VERIFIED",d
+          assert d["old_blob_corruption_in_linked_S2_proven"] is False
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-REAL-LINKED-S2-STALLED-EVIDENCE-GATE
+          path: S4-S2-REAL-STALLED-NEGATIVE.json
+          if-no-files-found: warn
