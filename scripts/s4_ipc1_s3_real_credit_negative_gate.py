@@ -73,8 +73,14 @@ def main():
  a=p.parse_args()
  try:
   require(bool(a.artifact_dir)^bool(a.artifact_zip),"choose one artifact source")
-  files=read_zip(a.artifact_zip) if a.artifact_zip else {
-     f:p.read_bytes() for f in FILES if (p:=a.artifact_dir/f).is_file()}
+  if a.artifact_zip:files=read_zip(a.artifact_zip)
+  else:
+   files={}
+   for name in FILES:
+    candidates=(a.artifact_dir/name,a.artifact_dir/Path(name).name)
+    matches=[p for p in candidates if p.is_file()]
+    require(len(matches)==1,"missing/ambiguous file "+Path(name).name)
+    files[name]=matches[0].read_bytes()
   result=verify(files);rc=0
  except (OSError,ValueError,zipfile.BadZipFile,UnicodeDecodeError) as e:
   result={"schema":SCHEMA,"status":"FAIL_CLOSED","reason":str(e),
