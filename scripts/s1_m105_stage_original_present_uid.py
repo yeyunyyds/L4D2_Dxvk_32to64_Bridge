@@ -53,12 +53,12 @@ def patch_client(src):
     scope_at=src.rfind("  {\n",max(0,command_at-600),command_at)
     if scope_at<0:
         raise ValueError("cannot locate original Client Present command scope")
-    close_at=src.find("\n  }\n",payload_at+len(payload))
+    close_at=src.find("  }\n",payload_at+len(payload))
     sync_at=src.find("  extern HRESULT syncOnPresent();",payload_at)
     if (close_at<0 or sync_at<0 or close_at>sync_at or
         close_at-payload_at>1400 or sync_at-close_at>1400):
         raise ValueError("original Client Present scope/unchanged syncOnPresent drift")
-    after_scope=close_at+len("\n  }\n")
+    after_scope=close_at+len("  }\n")
     after_command=command_at+len(command)
     source_log=(CLIENT_GUARD+'''
   // Original ClientMessage scope is finished; not proof of Host delivery.
