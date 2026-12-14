@@ -37,6 +37,37 @@ The trace MUST show exactly one VB, one IB and one Surface payload in this order
 - S3 independent source-exact original no-reader failure already demonstrates an **expected** finite-timeout fail-open overwrite risk. This control is not silently repaired inside the NVIDIA original algorithm: blocking real stress evidence is required to bound any safe trial.
 - There is no game install authorization, actual pixel/FPS claim, M105 screen-freeze conclusion or release. Keep all such experiments outside stable v1.3.8 and M105.
 
+## Original NVIDIA default parameters versus deliberately adverse tests
+
+The pinned NVIDIA original `bridge/src/util/config/global_options.h` declares
+`clientChannelMemSize=96<<20` bytes (96 MiB **total channel**, not
+96 MiB usable data ring after command-queue overhead),
+`clientCmdQueueSize=3072`, `clientDataQueueSize=3072`,
+`commandTimeout=1000` ms, `commandRetries=300`,
+`infiniteRetries=False`, `disableTimeouts=True`, and
+`useSharedHeap=False`. These are **original source defaults**, not measured
+game runtime values. The original `GlobalOptions::getSemaphoreTimeout()`
+returns the raw `commandTimeout` value, and original
+`NamedSemaphore::wait()` uses that timeout even though
+`getCommandTimeout()` returns zero if `disableTimeouts` is enabled.
+Therefore the specific original `syncDataQueue` reader-credit wait loop
+remains retry-bounded in its normal finite-retry configuration; one must
+not infer safety from the default `disableTimeouts` flag.
+
+A separate **test-only** x64 Host deliberately stalls 1500 ms just before
+reading the first 256 KiB original VB Unlock payload while the original
+x86 Client issues 12 unpaced uploads. The adverse profile explicitly sets
+`clientChannelMemSize=1048576` (1 MiB), `useSharedHeap=False`,
+`disableTimeouts=False`, `commandTimeout=25` ms,
+`commandRetries=2`, and `infiniteRetries=False`. It has a bounded
+external watchdog. This is **not** the default game configuration.
+Expected-negative acceptance requires an authentic same-GUID Host stall
+AND original Client source logs showing overwrite warning, exhausted
+reader-credit retries and the original misleading post-exhaustion
+"resolved" continuation; a plain hang/crash is not sufficient evidence.
+The result must be reported separately from normal wrap success and
+does not authorize gameplay.
+
 ## Next acceptance gate after healthy real wrap success
 
 Healthy-reader wrap and its byte parity now have full native evidence. Next: force a bounded stalled/non-reading actual Host and test whether the **unchanged original writer** times out and fails open, recording exact logs and per-command UID/response behavior. S3 source-exact independent negative already demonstrates old unread blob overwrite under timeout; a reproduced full-DLL/EXE negative must be classified as unsafe original behavior, not green safety. Also check malformed resource rejection and reverse UID reply under failure; no user game or FPS claim.
