@@ -67,6 +67,14 @@ class PhysicalFullOwner(unittest.TestCase):
         self.assertNotIn("testOnlyOwnerAbsent",s)
         self.assertNotIn("makeAcceptAfterVerifiedHostDetach(",s)
         self.assertNotIn("Host publishes original UID-correlated S_FALSE",s)
+        self.assertNotIn("M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS",s)
+        self.assertNotIn("M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS",s)
+        self.assertNotIn("M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS",s)
+        self.assertNotIn("test_only_ack=1",s)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_HOST64_ACCEPT_PASS",s)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS",s)
+        self.assertIn("owner_ack_verified=1",s)
+        self.assertIn("M105_FULL_HOSTOWNER_INDEPENDENT_S3_AFTER_PHYSICAL_STOP_PASS",s)
         self.assertNotIn("m105ResetPositiveGateEnabled=true",s)
 
     def test_full_owner_com_and_dll_native_lifetime(self):
