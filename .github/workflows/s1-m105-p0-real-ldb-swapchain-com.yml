@@ -1,0 +1,38 @@
+name: S1 M105 real LDB owned COM implicit reset ref witness (native offline)
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-implicit-swapchain-reset-preflight]
+    paths:
+      - '.github/workflows/s1-m105-p0-real-ldb-swapchain-com.yml'
+      - 'scripts/s1_m105_extract_real_swapchain_ref_source.py'
+      - 'tests/ipc-3.0/test_s1_m105_real_ldb_swapchain_ref_com.cpp'
+      - 'patches/l4d2-bridge.patch'
+  workflow_dispatch:
+concurrency:
+  group: s1-p0-real-ldb-com-reference-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  win64-actual-ldb-owner0-com-test:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Extract EXACT source-locked LDB production SwapchainReferences COM header, not copied mock
+        run: |
+          python -m py_compile scripts/s1_m105_extract_real_swapchain_ref_source.py
+          python scripts/s1_m105_extract_real_swapchain_ref_source.py --out work/s1-real-ldb-implicit-reset/swapchain_references.h
+      - name: Native MSVC run real owner0 vs explicit-swapchain-child COM Release oracle
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /Iwork\s1-real-ldb-implicit-reset tests\ipc-3.0\test_s1_m105_real_ldb_swapchain_ref_com.cpp /Fe:s1_real_ldb_swapchain_com.exe
+          if errorlevel 1 exit /b 1
+          s1_real_ldb_swapchain_com.exe
+          if errorlevel 1 exit /b 1
