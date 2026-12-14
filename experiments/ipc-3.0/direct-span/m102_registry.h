@@ -68,6 +68,13 @@ public:
   // public Counters::outstandingPins/liveSlots cannot reveal. NO mutation.
   // This does not validate the original Client Writer STOP or authorize ACK.
   Status preflightHostEpochRevocation(uint32_t expectedOldEpoch) const noexcept;
+  // Stronger, read-only certificate for an ALREADY-LOST original Host epoch.
+  // Under the same real Registry lock: lost state + exact epoch + NO old
+  // slots, outstanding Pins, native COM Release callbacks or resets.
+  // This can justify reconciling stale Host Ledger registrations, never
+  // faking x86 Destroy UIDs or authorizing source STOP/Reset on its own.
+  Status preflightLostHostEpochOwnershipDrained(
+      uint32_t expectedOldEpoch) const noexcept;
   // Device loss and exit prohibit new resolves; pinned references survive.
   void deviceLost() noexcept;
   void shutdown() noexcept;
