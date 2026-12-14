@@ -72,7 +72,7 @@ class OriginalFullSwitchNative(unittest.TestCase):
     def test_original_full_case_must_be_single_session(self):
         s=stage.patch(self.native,SAMPLE)
         self.assertEqual(s.count("originalGameOwner<M105Device>()"),1)
-        self.assertIn("original_reset_uid=",s if "original_reset_uid=" in s else "original_reset_uid=")
+        self.assertIn("currentUID=originalResetUid",s)
         self.assertIn("actualDevice->Reset(&actualParams)",s)
 
     def test_real_game_stable_path_not_modified(self):
