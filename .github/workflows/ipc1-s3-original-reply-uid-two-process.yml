@@ -1,0 +1,97 @@
+name: IPC1 S3 exact NVIDIA reply UID wait original Host64 Command and Client32 two-PID
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'tests/ipc1_s3_original_reply_uid_two_process.cpp'
+      - 'tests/ipc1_s3_original_reply_timeout_shim.h'
+      - 'scripts/ipc1_s3_extract_original_reply_wait.py'
+      - 'scripts/ipc1_s3_extract_original_command_lifecycle.py'
+      - '.github/workflows/ipc1-s3-original-reply-uid-two-process.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-original-reply-command-and-wait:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - name: Source lock exact NVIDIA reply wait and Command lifecycle, compile actual x86 Client x64 Host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          New-Item -ItemType Directory work/reply -Force | Out-Null
+          $util=".deps/nvidia-original/bridge/src/util"
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne '9aa74f8dfad2188efbd0f717c64d9f8fa909787e') {throw 'NVIDIA original revision drift'}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {throw "Seven NVIDIA transport blobs drifted"}
+          python scripts/ipc1_s3_stage_original_ipcchannel.py --source $util --out work/reply --timeout-header ipc1_s3_original_reply_timeout_shim.h | Tee-Object work/reply/dependencies.txt
+          if ($LASTEXITCODE -ne 0) {throw 'Original NVIDIA dependency blob drift'}
+          python scripts/ipc1_s3_extract_original_syncdata.py --original "$util/util_bridgecommand.cpp" --out work/reply/ipc1_s3_original_syncdata.inl | Tee-Object work/reply/sync_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'Original syncDataQueue changed'}
+          python scripts/ipc1_s3_extract_original_command_lifecycle.py --cpp "$util/util_bridgecommand.cpp" --header "$util/util_bridgecommand.h" --out work/reply | Tee-Object work/reply/command_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'Original Command constructor destructor inline payload changed'}
+          python scripts/ipc1_s3_extract_original_reply_wait.py --cpp "$util/util_bridgecommand.cpp" --out work/reply/ipc1_s3_original_reply_wait.inl | Tee-Object work/reply/reply_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'Original waitForCommand source changed'}
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          $vswhere=Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vsroot=(& $vswhere -latest -products "*" -property installationPath).Trim()
+          if (-not $vsroot) {throw 'Visual Studio 2022 missing'}
+          $vcvars=Join-Path $vsroot 'VC/Auxiliary/Build/vcvarsall.bat'
+          $cpp="tests/ipc1_s3_original_reply_uid_two_process.cpp"
+          $flags='/nologo /EHsc /std:c++17 /O2 /W3 /I "'+$util+'" /I tests /I work/reply "'+$cpp+'" "'+$util+'/util_sharedmemory.cpp" work/reply/util_semaphore.cpp ole32.lib '
+          cmd /c ('"'+$vcvars+'" x86 >nul && cl '+$flags+' /Fe:work/reply/client32.exe')
+          if ($LASTEXITCODE -ne 0) {throw 'Original Win x86 Client source compile failed'}
+          cmd /c ('"'+$vcvars+'" x64 >nul && cl '+$flags+' /Fe:work/reply/host64.exe')
+          if ($LASTEXITCODE -ne 0) {throw 'Original Win x64 Host source compile failed'}
+          python -c "import pathlib,struct; a=pathlib.Path('work/reply/client32.exe').read_bytes();b=pathlib.Path('work/reply/host64.exe').read_bytes();machine=lambda x:struct.unpack_from('<H',x,struct.unpack_from('<I',x,0x3c)[0]+4)[0];assert machine(a)==0x14c and machine(b)==0x8664;print('IPC1_S3_ORIGINAL_REPLY_TRUE_PE32_X86_PE64_X64_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'Native PE role mismatch'}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {throw 'Original NVIDIA transport changed after native compiler'}
+      - name: Physical original response Host64 destructor publishes stale and matching UID, Client32 original waitForCommand
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $session="RESP"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $guid=[guid]::NewGuid().ToString("D")
+          $hostProc=Start-Process -FilePath (Resolve-Path work/reply/host64.exe) -ArgumentList @("--host",$session,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/reply/host64.out -RedirectStandardError work/reply/host64.err
+          Start-Sleep -Milliseconds 180
+          $clientProc=Start-Process -FilePath (Resolve-Path work/reply/client32.exe) -ArgumentList @("--client",$session,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/reply/client32.out -RedirectStandardError work/reply/client32.err
+          try {
+            if (-not $hostProc.WaitForExit(18000)) {throw 'Original Host64 response publisher never terminated'}
+            if (-not $clientProc.WaitForExit(18000)) {throw 'Original Client32 response wait never terminated'}
+            $hostProc.Refresh();$clientProc.Refresh()
+            Get-Content work/reply/host64.out
+            Get-Content work/reply/client32.out
+            if (Test-Path work/reply/host64.err) {Get-Content work/reply/host64.err}
+            if (Test-Path work/reply/client32.err) {Get-Content work/reply/client32.err}
+            if ($hostProc.ExitCode -ne 0 -or $clientProc.ExitCode -ne 0) {throw "Original reply native fail Host=$($hostProc.ExitCode) Client=$($clientProc.ExitCode)"}
+            if (-not (Select-String work/reply/host64.out -Pattern 'IPC1_S3_ORIGINAL_HOST64_RESPONSE_COMMAND_PUBLISH_PASS' -Quiet)) {throw 'Genuine original Host64 Command publish marker missing'}
+            if (-not (Select-String work/reply/client32.out -Pattern 'IPC1_S3_ORIGINAL_CLIENT32_REPLY_WAIT_SOURCE_EXACT_PASS' -Quiet)) {throw 'Original x86 waitForCommand correct/negative UID marker missing'}
+            Write-Host 'IPC1_S3_ORIGINAL_REVERSE_REPLY_UID_TWO_PID_PASS original_host_Command_ctor_dtor=1 original_x86_waitForCommand=1 wrong_uid_rejected=1 right_uid_accepted=1 Bridge_Any_negative=1 actual_original_reverse_shared_memory=1 original_Header12=1 native_exit0=2 game=0'
+          }
+          finally {
+            foreach($p in @($hostProc,$clientProc)) {if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}}
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-ORIGINAL-REVERSE-REPLY-UID-TWO-PID
+          if-no-files-found: error
+          path: |
+            work/reply/dependencies.txt
+            work/reply/sync_source.txt
+            work/reply/command_source.txt
+            work/reply/reply_source.txt
+            work/reply/*.out
+            work/reply/*.err
