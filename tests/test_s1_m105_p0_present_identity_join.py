@@ -72,7 +72,10 @@ class TestOriginalOwnerLogJoin(unittest.TestCase):
         self.assertFalse(r["original_com_d3d9_owner_proven_in_game"])
 
     def test_unknown_owner_and_fake_nonzero_session_fail_closed(self):
-        unknown=present("DEVICE",2,session=0,epoch=0,chain=0,window=0,auth=0)
+        # A true un-attributed S1 Snapshot has zero on ALL identity
+        # fields, including stream. Nonzero stream with auth=0 is suspect.
+        unknown=present("DEVICE",2,session=0,epoch=0,chain=0,window=0,auth=0).replace(
+            "stream=3","stream=0")
         self.assertEqual(s1.host_witness(unknown)["sampled_original_host_paths"][0]["stage"],
                          "S1_PRESENT_ORIGINAL_OWNER_UNKNOWN")
         invalid=present("DEVICE",2,auth=0)
