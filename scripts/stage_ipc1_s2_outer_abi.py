@@ -224,6 +224,20 @@ def adapt(source:Path)->dict:
  lock_path.write_text(lock_text,encoding="utf-8",newline="\n")
  restored_client["bridge/src/client/lockable_buffer.h::original_unlock_wire"] = hashlib.sha256(
    replacement.encode("utf-8")).hexdigest()
+ # Validate the actually prepared C32↔Host64 matched legacy payload
+ # layout; no later direct packet constructor may remain in the Client.
+ # This is source compatibility, NOT live x86→x64 IPC runtime proof.
+ client_root=source/"bridge/src/client"
+ c19_calls=[]
+ for candidate in client_root.rglob("*"):
+  if candidate.suffix not in (".cpp",".h"):continue
+  raw=candidate.read_text(encoding="utf-8",errors="replace")
+  if "bridge_data::fields(" in raw or "bridge_data::payload(" in raw:
+   c19_calls.append(str(candidate.relative_to(source)))
+ if c19_calls:raise RuntimeError("C19 serializer still in IPC1 Client: "+str(c19_calls))
+ for label in ("d3d9_device.cpp::", "d3d9_query.cpp::", "lockable_buffer.h::"):
+  if not any(label in k for k in restored_client):
+   raise RuntimeError("IPC1 expected original Client serialization absent: "+label)
  assert_bytes(source)
  # A type-only outer shim is never injected into the original seven.
  shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
@@ -239,6 +253,7 @@ def adapt(source:Path)->dict:
          "changed_outer_files":modified,
          "restored_original_host_switch_cases":restored,
          "restored_original_client_methods":restored_client,
+         "legacy_client_c19_constructor_count":len(c19_calls),
          "unresolved_on_purpose":["Command.finish","Bridge.healthy",
              "Bridge.faultChannel","extra waitForCommand parameters",
              "later native/PSCS source entrypoints"]}
