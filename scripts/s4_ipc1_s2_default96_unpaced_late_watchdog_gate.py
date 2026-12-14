@@ -34,6 +34,22 @@ def inspect_partial_source(host):
         "matched_source_bytes_before_watchdog":sum(v[1] for v in EXPECTED[:len(records)]),
         "Host_seen_original_UIDs":ids,"Host_seen_reader_cursor_words":positions,
         "Host_reader_wraps_before_watchdog":sum(a>b for a,b in zip(positions,positions[1:]))}
+def validate_pause_markers(host):
+    """Require one complete, ordered Host pause/resume witness, not just substrings.
+
+    Duplicate or embedded markers must fail closed: a misleading second pause
+    would otherwise be classified as recovered after observing the first END.
+    """
+    begin_lines=[line for line in host.splitlines() if BEGIN in line]
+    end_lines=[line for line in host.splitlines() if END in line]
+    require(len(begin_lines)==1 and len(end_lines)==1,
+            "Host late-reader pause/resume witness absent or duplicated")
+    require(begin_lines[0].strip()==BEGIN and end_lines[0].strip()==END,
+            "Host pause/resume marker was embedded in unrelated log text")
+    require(host.index(BEGIN)<host.index(END),
+            "Host late-reader pause resumed before it began")
+    return True
+
 def audit(pair,logs):
     source=json.loads(one(pair,"ipc1-s2-source-receipt.json"))
     outer=json.loads(one(pair,"ipc1-s2-outer-abi.json"))
@@ -82,9 +98,7 @@ def audit(pair,logs):
     partial=inspect_partial_source(host)
     require(receipt.get("host_log_consumer_events")==partial["verified_complete_Host_source_events_before_watchdog"],
             "S2 bounded-negative claimed Host progress != actual SHA-bound source logs")
-    require(BEGIN in host,"test-only Host late-reader pause never actually observed")
-    require(END in host and host.index(BEGIN)<host.index(END),
-            "claimed 1500ms reader pause did not have ordered completion marker")
+    validate_pause_markers(host)
     claimed_exhaustion=EXHAUSTED in client
     require(receipt.get("observed_original_retry_exhaustion")==claimed_exhaustion,
             "real original source exhaustion marker disagrees with S2 receipt")
