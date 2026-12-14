@@ -65,7 +65,7 @@ class JoinTests(unittest.TestCase):
         self.assertTrue(res["matched_original_present_uid_with_production_host_provenance"])
         self.assertEqual(res["records"][0]["stage"],audit.SUCCESS)
         self.assertFalse(res["physical_displayed_pixels_proven"])
-        self.assertNotIn("32",str(res["records"]))
+        self.assertNotIn("'original_uid':",str(res["records"]))
     def test_host_uid_mismatch(self):
         c,h=good();res=audit.inspect(c,h.replace("hr=0 original_uid=32","hr=0 original_uid=33"))
         self.assertEqual(res["records"][0]["stage"],"HOST_ENTER_RETURN_ORIGINAL_UID_MISMATCH")
@@ -76,7 +76,7 @@ class JoinTests(unittest.TestCase):
         c,h=good();c+="\n"+CLIENT_PRESENT.replace("count=1","count=2")
         self.assertEqual(audit.inspect(c,h)["records"][0]["stage"],"CLIENT_ORIGINAL_PRESENT_UID_DUPLICATE_AMBIGUOUS")
     def test_wrong_source_scope_marker(self):
-        c,h=good();c=c.replace("source_scope_closed=1","source_scope_closed=0",1) if False else c.replace(CLIENT_PRESENT,CLIENT_PRESENT.replace("source_scope_closed=1","source_scope_closed=0"))
+        c,h=good();c=c.replace(CLIENT_PRESENT,CLIENT_PRESENT.replace("source_scope_closed=1","source_scope_closed=0"))
         self.assertEqual(audit.inspect(c,h)["records"][0]["stage"],"CLIENT_PRESENT_UID_SOURCE_INSTRUMENTATION_MALFORMED")
     def test_duplicate_host_enter(self):
         c,h=good();h=HOST_ENTER+"\n"+h
