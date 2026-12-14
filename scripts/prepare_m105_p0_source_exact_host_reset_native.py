@@ -72,9 +72,9 @@ def extract_decision(host):
     return decision
 
 def inject(fixture,decision):
-    if fixture.count(HOST_START)!=1 or fixture.count(HOST_END)!=1 or
-       fixture.count("owner.receiveOriginalResetDrain(")!=1 or
-       MARK in fixture:
+    if (fixture.count(HOST_START)!=1 or fixture.count(HOST_END)!=1 or
+        fixture.count("owner.receiveOriginalResetDrain(")!=1 or
+        MARK in fixture):
         raise RuntimeError("full actual physical HostOwner base fixture drift")
     section=StringReplacement(decision)
     updated=base.swap_section(fixture,HOST_START,HOST_END,section)
