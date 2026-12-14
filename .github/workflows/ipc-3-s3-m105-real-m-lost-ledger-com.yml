@@ -1,0 +1,97 @@
+name: IPC3 S3 original M Host ledger lost S3 COM refs reconcile
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_registry.h'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_lost_ledger_reconciliation.inl'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_real_m_lost_ledger_reconciliation_fixture.cpp'
+      - 'scripts/s3_m105_stage_real_m_lost_ledger_reconciliation.py'
+      - '.github/workflows/ipc-3-s3-m105-real-m-lost-ledger-com.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-windows-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: cee6e70f6977c89639273028213ce75b389adb00
+          path: m
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Stage exact M original Host Ledger and S3 COM ownership proof
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C m rev-parse HEAD).Trim() -ne "cee6e70f6977c89639273028213ce75b389adb00") {throw "M original source changed"}
+          $p="experiments/ipc-3.0/direct-span"
+          New-Item -ItemType Directory "stage/$p" -Force | Out-Null
+          Copy-Item "m/$p/m100_*.h" "stage/$p/"
+          Copy-Item "m/$p/m105_integration_seam.h" "stage/$p/"
+          Copy-Item "s3/$p/m102_registry.*" "stage/$p/"
+          Copy-Item "s3/$p/m102_verified_device.h" "stage/$p/"
+          Copy-Item "s3/$p/m102_m105_real_m_lost_ledger_reconciliation_fixture.cpp" "stage/$p/"
+          python s3/scripts/s3_m105_stage_real_m_lost_ledger_reconciliation.py m s3 stage | Tee-Object -FilePath stage_lost_reconcile.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path stage_lost_reconcile.log -Pattern "S3_M105_ACTUAL_M_LEDGER_LOST_RECONCILIATION_STAGE_PASS" -Quiet)) {throw "missing source-lock"}
+      - name: Real COM owner native loss vs original M Host Ledger must reconcile without fake UID
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $p="stage/experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "$p/m102_m105_real_m_lost_ledger_reconciliation_fixture.cpp" /Fe:s3_real_m_lost_ledger_com.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_real_m_lost_ledger_com.exe | Tee-Object -FilePath s3_real_m_lost_ledger_com.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_real_m_lost_ledger_com.log -Pattern "S3_M105_ACTUAL_M_LOST_LEDGER_COM_RECONCILE_PASS" -Quiet)) {throw "missing real M S3 ownership proof"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-LOST-LIVE-COM-WIN64
+          if-no-files-found: error
+          path: |
+            stage_lost_reconcile.log
+            s3_real_m_lost_ledger_com.log
+            s3_real_m_lost_ledger_com.exe
+            stage/experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h
+  native-linux-gcc-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: cee6e70f6977c89639273028213ce75b389adb00
+          path: m
+      - name: Source-locked actual M Host Ledger + real S3 COM callbacks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C m rev-parse HEAD)" = "cee6e70f6977c89639273028213ce75b389adb00"
+          p=experiments/ipc-3.0/direct-span
+          mkdir -p "stage/$p"
+          cp m/$p/m100_*.h "m/$p/m105_integration_seam.h" "stage/$p/"
+          cp s3/$p/m102_registry.* "s3/$p/m102_verified_device.h" "s3/$p/m102_m105_real_m_lost_ledger_reconciliation_fixture.cpp" "stage/$p/"
+          python3 s3/scripts/s3_m105_stage_real_m_lost_ledger_reconciliation.py m s3 stage | tee stage_lost_reconcile.log
+          grep -q S3_M105_ACTUAL_M_LEDGER_LOST_RECONCILIATION_STAGE_PASS stage_lost_reconcile.log
+          p=stage/$p
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I "$p" "$p/m102_registry.cpp" "$p/m102_m105_real_m_lost_ledger_reconciliation_fixture.cpp" -o s3_real_m_lost_ledger_com
+          ./s3_real_m_lost_ledger_com | tee s3_real_m_lost_ledger_com.log
+          grep -q S3_M105_ACTUAL_M_LOST_LEDGER_COM_RECONCILE_PASS s3_real_m_lost_ledger_com.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-LOST-LIVE-COM-LINUX
+          if-no-files-found: error
+          path: |
+            stage_lost_reconcile.log
+            s3_real_m_lost_ledger_com.log
+            stage/experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h
