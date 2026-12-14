@@ -92,6 +92,7 @@ jobs:
           Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
           cl /nologo /EHsc /std:c++17 /O2 /W3 /I ".deps/nvidia-original/bridge/src/util" tests/ipc1_s3_original_upstream_ring_native.cpp /Fe:ipc1_s3_original_native.exe
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory work -Force | Out-Null
           ./ipc1_s3_original_native.exe | Tee-Object -FilePath work/ipc1_s3_original_native.log
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
           if (-not (Select-String work/ipc1_s3_original_native.log -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_NATIVE_RING_PASS" -Quiet)) {throw 'original IPC ring runtime proof absent'}
