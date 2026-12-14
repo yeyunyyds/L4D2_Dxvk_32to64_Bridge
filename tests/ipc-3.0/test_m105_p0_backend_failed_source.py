@@ -58,14 +58,15 @@ class OriginalFailedBackendContracts(unittest.TestCase):
              "M105_P0_BACKEND_FAILED_HOST64_FINAL_EXIT_PASS"),1)
 
     def test_native_source_anchor_tampering_is_terminal(self):
-        bad=self.original.replace("    M105Device::install(&dw,&dr);",
-                                  "    M105Device::install(&dw,&dr); // spoof")
+        # Touch only exact M full-Owner replacement anchors.
+        anchor=failure.base.CLIENT_OFFER_START
+        self.assertEqual(self.original.count(anchor),1)
         with self.assertRaises((RuntimeError,ValueError)):
-            failure.patch(bad.replace(
-                "M105Device::Command response(Commands::Bridge_Response,offerUid);",
-                "M105Device::Command response(Commands::Bridge_Response,offerUid); // changed"))
+            failure.patch(self.original.replace(anchor,"// removed real Client offer\\n",1))
+        other=failure.base.HOST_OFFER_START
+        self.assertEqual(self.original.count(other),1)
         with self.assertRaises((RuntimeError,ValueError)):
-            failure.patch(self.original.replace("m105Check(", "m105CheckChanged(",1))
+            failure.patch(self.original.replace(other,"// removed real Host offer\\n",1))
 
 if __name__=="__main__":
     unittest.main()
