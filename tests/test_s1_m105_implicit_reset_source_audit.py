@@ -93,6 +93,39 @@ class S1ImplicitResetSource(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"host COM reference hook"):
             audit.inspect_patch(source)
 
+    def test_new_implicit_chain_rebuild_follows_backend_success_and_writer_open(self):
+        r=audit.analyze()
+        self.assertTrue(r["post_backend_success_client_implicit_reset_rebuild_source_intact"])
+        self.assertTrue(r["original_writer_finalize_checked_before_new_implicit_object_publish"])
+        self.assertFalse(r["post_reset_new_implicit_host_com_identity_observed_in_game"])
+
+    def test_missing_client_implicit_backbuffer_rebuild_refused(self):
+        broken=self.patch.replace("initImplicitObjects(presParam);",
+                                  "/* skipped implicit ref rebuild */")
+        with self.assertRaisesRegex(ValueError,"implicit-object relinks"):
+            audit.inspect_rebuild_after_verified_backend_reply(
+                broken,self.client,(
+                    ROOT/"scripts/m105_p0_stage_original_client_swapchain_link_uid.py"
+                ).read_text("utf-8"))
+
+    def test_writer_finalizer_after_new_link_refused(self):
+        broken=self.client.replace("section=once(section,response,after)",
+                                   "section=once(section,after,response)")
+        with self.assertRaisesRegex(ValueError,"finalization"):
+            audit.inspect_rebuild_after_verified_backend_reply(
+                self.patch,broken,(
+                    ROOT/"scripts/m105_p0_stage_original_client_swapchain_link_uid.py"
+                ).read_text("utf-8"))
+
+    def test_original_implicit_constructor_link_command_missing_refused(self):
+        source=(ROOT/"scripts/m105_p0_stage_original_client_swapchain_link_uid.py"
+                ).read_text("utf-8")
+        broken=source.replace("IDirect3DDevice9Ex_LinkSwapchain",
+                              "UNTRUSTED_NOT_AN_ORIGINAL_LINK")
+        with self.assertRaisesRegex(ValueError,"constructor"):
+            audit.inspect_rebuild_after_verified_backend_reply(
+                self.patch,self.client,broken)
+
     def test_original_reset_never_becomes_gameplay_proof_from_source_only(self):
         r=audit.analyze()
         self.assertTrue(r["no_com_getters_release_or_gpu_readback_added"])
