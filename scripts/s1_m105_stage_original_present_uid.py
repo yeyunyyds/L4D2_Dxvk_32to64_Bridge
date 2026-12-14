@@ -97,7 +97,7 @@ def patch_host(src):
         raise ValueError("duplicate S1 Host Present UID stage")
     src=once(src,
         '#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"',
-        '#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"\\n'
+        '#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"\n'
         '#pragma message("S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED")')
     enter='Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum));'
     ret='Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));'
