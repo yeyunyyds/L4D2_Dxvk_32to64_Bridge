@@ -5,6 +5,7 @@ on:
       - research/ipc1-s2-pristine-nvidia-native
     paths:
       - 'scripts/prepare_ipc1_nvidia_original.py'
+      - 'scripts/stage_ipc1_s2_outer_abi.py'
       - '.github/workflows/ipc1-s2-nvidia-original.yml'
       - 'patches/l4d2-bridge.patch'
   workflow_dispatch:
@@ -27,6 +28,11 @@ jobs:
         run: |
           python scripts/prepare_ipc1_nvidia_original.py
           if ($LASTEXITCODE -ne 0) { throw "IPC1 source preparation failed" }
+      - name: Stage minimal outer ABI compatibility (transport SHA locked)
+        shell: pwsh
+        run: |
+          python scripts/stage_ipc1_s2_outer_abi.py --source .deps/ipc1-nvidia-original
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 outer ABI adapter failed" }
       - name: Prepare original required Detours submodule
         shell: pwsh
         run: |
@@ -68,6 +74,7 @@ jobs:
           name: ipc1-s2-original-native-evidence-${{ github.run_id }}
           path: |
             work/ipc1-s2-source-receipt.json
+            work/ipc1-s2-outer-abi.json
             work/ipc1-native/*.log
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
