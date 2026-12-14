@@ -28,6 +28,7 @@ HOST_CREATE_ANCHOR=r'''    const ResourceToken hostToken{111,9,Epoch,
 '''
 HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the actually received
     // original CreateVB UID/ordinal was just verified by real witness.
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_1_BEFORE_MODULE_LOAD\\n");
     wchar_t official261[32768]{};
     const DWORD officialLen=GetEnvironmentVariableW(
         L"LDB_M105_TEST_OFFICIAL261_DLL",official261,32768);
@@ -41,6 +42,7 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
         "LdbDxvkM105QueryDirectSpanReceiverV2")!=nullptr,
         "real official261 UID V2 export must be physically present");
     using OriginalFactory=IDirect3D9*(WINAPI*)(UINT);
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2_DLL_UID_V2_RESOLVED\\n");
     auto originalFactory=reinterpret_cast<OriginalFactory>(
         GetProcAddress(officialModule,"Direct3DCreate9"));
     m105Check(originalFactory!=nullptr,
@@ -60,12 +62,14 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
     actualParams.BackBufferFormat=D3DFMT_A8R8G8B8;
     actualParams.hDeviceWindow=s3Window;
     actualParams.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_3_BEFORE_DXVK_CREATE_DEVICE\\n");
     IDirect3DDevice9* actualDevice=nullptr;
     const HRESULT createdDevice=actualFactory->CreateDevice(
        D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,s3Window,
        D3DCREATE_SOFTWARE_VERTEXPROCESSING,&actualParams,&actualDevice);
     m105Check(SUCCEEDED(createdDevice) && actualDevice,
        "real official261 Host device from matched DXVK261 library");
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_4_DXVK_DEVICE_CREATED\\n");
     m105Check(ldb_m105_s3::actualDxvkModuleOwnsHostDevice(
           actualDevice,officialModule),
        "verified actual original Host D3D9 device vtable module identity");
@@ -75,6 +79,7 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
           originalHostVB,"real official261 Host VB COM for original Create UID");
     const ResourceToken hostToken{111,9,Epoch,
                                    uint16_t(Kind::VertexBuffer),0};
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_5_REAL_VB_CREATED\\n");
     ldb_m105_s3::OriginalD3D9S3Device realS3(hostKey,actualDevice);
     m105Check(realS3.bindOriginalWitness(
           &witness,hostKey,actualDevice),
@@ -97,6 +102,7 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
     actualS3.releasePin(actualS3.context,hostKey,&actualPin);
     m105Check(realS3.canBeginOriginalHostEpochRevocation(),
        "native Pin credit and any COM release returned before original STOP");
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_6_S3_LIVE_COM_VERIFIED\\n");
     std::puts("M105_C53_REAL_HOST_OFFICIAL261_S3_VB_REGISTER_BEFORE_STOP_PASS"
        " original_create_uid=1 dxvk_vtable_owner=1 S3_live_vb=1 pin_returned=1");
 '''
@@ -208,6 +214,11 @@ def patch(original):
     # A separate extracted compiler TU; no source LDB game or prod Header edits.
     result=exact(result,'#include "ipc_full/m105_original_reset_drain_protocol.h"\n',
                  '#include "ipc_full/m105_original_reset_drain_protocol.h"\n'+HOST_INCLUDE)
+    result=exact(result,'    M105Device::install(&dw,&dr);',
+        '    M105Device::install(&dw,&dr);\n'
+        '#ifndef REMIX_BRIDGE_CLIENT\n'
+        '    std::fprintf(stderr,"M105_REAL_HOST_STAGE_0_ORIGINAL_DEVICEBRIDGE_INSTALLED\\\\n");\n'
+        '#endif')
     result=exact(result,HOST_CREATE_ANCHOR,HOST_CREATE_REAL)
     result=exact(result,HOST_RESET_BEFORE,HOST_RESET_REAL)
     result=exact(result,HOST_BACKEND_BEFORE,HOST_BACKEND_REAL)
