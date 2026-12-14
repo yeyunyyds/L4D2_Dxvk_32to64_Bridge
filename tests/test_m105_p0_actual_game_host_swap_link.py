@@ -54,7 +54,12 @@ def original_host():
       {
         GET_HND(pHandle);
         const auto& pSwapChain = gpD3DSwapChains[pHandle];
-        safeDestroy(pSwapChain, pHandle);
+        // Actual LDB Host release includes backbuffer child COM ownership.
+        const auto backbufferReferences = gSwapchainReferences.releaseChildren(pHandle, [](uint32_t handle) {
+          gpD3DResources.erase(handle);
+        });
+        const bool ownedReference = gSwapchainReferences.release(pHandle);
+        if (!ownedReference) { safeDestroy(pSwapChain, pHandle); }
         gpD3DSwapChains.erase(pHandle);
         break;
       }
@@ -157,7 +162,8 @@ class ActualOriginalHostSwapLinkStage(unittest.TestCase):
           self.original.replace(
             "gpD3DSwapChains[pClientSwapchain] = pSwapChain;","gpD3DSwapChains[pClientSwapchain] = other;"),
           self.original.replace(
-            "safeDestroy(pSwapChain, pHandle);","safeDestroy(changed, pHandle);"),
+            "const auto& pSwapChain = gpD3DSwapChains[pHandle];",
+            "const auto& pSwapChain = gpD3DSwapChains[changed];"),
           self.original.replace(
             "case IDirect3DSwapChain9_Present:","case IDirect3DSwapChain9_PresentModified:"),
           self.original.replace(
