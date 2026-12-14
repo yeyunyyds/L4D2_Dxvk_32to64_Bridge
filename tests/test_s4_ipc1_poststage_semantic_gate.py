@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-import importlib.util,pathlib,unittest
+import importlib.util,pathlib,sys,unittest
 p=pathlib.Path(__file__).resolve().parents[1]/"scripts/s4_ipc1_poststage_semantic_gate.py"
+sys.path.insert(0,str(p.parent))
 spec=importlib.util.spec_from_file_location("s4post",p);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class S2Staged(unittest.TestCase):
  def test_original_host_case_exact(self):
