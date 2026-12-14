@@ -206,10 +206,10 @@ def analyze_zip(path):
                 continue
             if info.is_dir() or info.file_size>LIMIT:
                 raise ValueError("reject oversized/nonfile original log")
-            if len(paired)>8:
-                raise ValueError("too many original sessions in bundle")
             typ="client" if p.name=="bridge-client.log" else "host"
             folder=str(p.parent)
+            if folder not in paired and len(paired)>=8:
+                raise ValueError("too many original sessions in bundle")
             if typ in paired[folder]:raise ValueError("duplicate original log")
             with z.open(info) as stream:data=stream.read(LIMIT+1)
             if len(data)>LIMIT:raise ValueError("oversized original log body")
