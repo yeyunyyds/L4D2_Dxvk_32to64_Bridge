@@ -80,6 +80,27 @@ def adapt(source:Path)->dict:
    # In original NVIDIA the second argument is the actual timeout, not
    # a later separate maxTimeout. Keep the intended 300-second bound.
    new=new.replace(old_reset_wait,"300000, nullptr, true, uid)")
+  if rel=="bridge/src/client/readback_recovery.h":
+   # The original source publishes its Command on destructor, so never
+   # test publication in a still-live Command scope.
+   original_failure="""      if (command.finish() != Result::Success) {
+        failure(id, repeat, "request-submit", D3DERR_DEVICELOST, "IPC-channel-failed"); c.enabled = false; break;
+      }"""
+   if new.count(original_failure)!=1:
+    raise RuntimeError("IPC1 readback source finish pattern drift")
+   new=new.replace(original_failure,
+       "      // IPC1: original Command publishes when this scope ends.")
+   scope_end="""    }
+    const DWORD wait = recovered.wait(20000);"""
+   if new.count(scope_end)!=1:
+    raise RuntimeError("IPC1 readback post-publication boundary drift")
+   new=new.replace(scope_end,
+      """    }
+    if (!gbBridgeRunning) {
+      failure(id, repeat, "request-submit", D3DERR_DEVICELOST, "IPC-channel-failed");
+      c.enabled = false; break;
+    }
+    const DWORD wait = recovered.wait(20000);""")
   # Original NVIDIA Command publishes from its DESTRUCTOR, not
   # LDB's later finish(). Check the real original transport fault flag
   # AFTER the scope/destructor, preserving publication ordering.
