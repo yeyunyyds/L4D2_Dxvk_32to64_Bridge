@@ -85,27 +85,28 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
     const ResourceToken hostToken{111,9,Epoch,
                                    uint16_t(Kind::VertexBuffer),0};
     std::fprintf(stderr,"M105_REAL_HOST_STAGE_5_REAL_VB_CREATED\n");
-    ldb_m105_s3::OriginalD3D9S3Device realS3(hostKey,actualDevice);
-    m105Check(realS3.bindOriginalWitness(
+    std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> realS3(
+        new ldb_m105_s3::OriginalD3D9S3Device(hostKey,actualDevice));
+    m105Check(realS3->bindOriginalWitness(
           &witness,hostKey,actualDevice),
        "real Host S3 binds same original CreateVB source UID witness");
-    auto actualS3=realS3.actualVerifiedApi();
+    auto actualS3=realS3->actualVerifiedApi();
     m105Check(actualS3.context &&
        actualS3.verifyOriginalUid(actualS3.context,hostKey,
                                  observedOrdinal,replyUid),
        "real S3 COM UID verifier checked genuine original C53 Create head");
     m105Check(actualS3.onRegister(
            actualS3.context,hostKey,hostToken,originalHostVB) &&
-           realS3.registry().registryCounters().liveSlots==1,
+           realS3->registry().registryCounters().liveSlots==1,
        "REAL S3 verified registry owns extra COM AddRef for active original VB");
     ldb_m105::PinnedResource actualPin{};
     m105Check(actualS3.resolveAndPin(
            actualS3.context,hostKey,hostToken,&actualPin) &&
            actualPin.hostLocalObject==originalHostVB &&
-           !realS3.canBeginOriginalHostEpochRevocation(),
+           !realS3->canBeginOriginalHostEpochRevocation(),
        "native Host COM Pin prevents old-epoch S3 reset");
     actualS3.releasePin(actualS3.context,hostKey,&actualPin);
-    m105Check(realS3.canBeginOriginalHostEpochRevocation(),
+    m105Check(realS3->canBeginOriginalHostEpochRevocation(),
        "native Pin credit and any COM release returned before original STOP");
     std::fprintf(stderr,"M105_REAL_HOST_STAGE_6_S3_LIVE_COM_VERIFIED\n");
     std::puts("M105_C53_REAL_HOST_OFFICIAL261_S3_VB_REGISTER_BEFORE_STOP_PASS"
@@ -122,13 +123,13 @@ HOST_RESET_REAL=r'''    // This is the SAME x64 Host process that owns actual 0x
     // physically saw original source STOP and all original shared Pool loans.
     // The registered native COM VB remains live until AFTER those checks.
     m105Check(originalResetStopProved && originalResetPoolProved &&
-       realS3.registry().registryCounters().liveSlots==1 &&
-       realS3.canBeginOriginalHostEpochRevocation(),
+       realS3->registry().registryCounters().liveSlots==1 &&
+       realS3->canBeginOriginalHostEpochRevocation(),
        "physical FIFO STOP+Pool+real live S3 COM preflight in ONE Host process");
     m105Check(actualS3.onRetire(
             actualS3.context,hostKey,hostToken) &&
-       realS3.proveOldEpochDrained(Epoch+1) &&
-       realS3.quiescent(),
+       realS3->proveOldEpochDrained(Epoch+1) &&
+       realS3->quiescent(),
        "true native DXVK261 COM Release + VerifiedRegistry strict epoch revoke");
     D3DVERTEXBUFFER_DESC stillOwned{};
     m105Check(SUCCEEDED(originalHostVB->GetDesc(&stillOwned)) &&
@@ -144,7 +145,7 @@ HOST_RESET_REAL=r'''    // This is the SAME x64 Host process that owns actual 0x
        ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
           originalResetOffer,originalResetUid,42u,hostKey,
           originalResetStopProved,
-          realS3.quiescent() && testOnlyOwnerAbsent,testAck),
+          realS3->quiescent() && testOnlyOwnerAbsent,testAck),
        "real S3 COM old epoch retired + physical STOP/Pool; test-only HostOwner absent");
     std::puts("M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS"
        " official261_dxvk_com=1 verified_s3_live_before_stop=1"
@@ -175,16 +176,23 @@ HOST_END_MARK=r'''    std::printf("M105_ACTUAL_C53_TEST_SUPPLIED_S3_POSTACK_HOST
       " host_ack_uid72=1 backend_reset_uid=1 native_after_reset_uid=1"
       " actual_s3_com=0 actual_dxvk_reset=0 game_pixels=0\n");
 '''
-HOST_END_REAL=r'''    std::printf("M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS"
-      " original_head=1 real_pool_loan_scan=1 source_stop_physical=1"
-      " host_ack_uid72=1 backend_reset_uid=1 native_after_reset_uid=1"
-      " actual_s3_com=1 actual_dxvk_reset=1"
-      " hostowner_session=0 game_pixels=0\n");
+HOST_END_REAL=r'''    // Return the test verdict only AFTER all DXVK COM/S3 native owners
+    // have been destroyed and their module can be safely unloaded.
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_7_BEFORE_S3_DESTRUCTOR\n");
+    realS3.reset(); // Registry/Binding/OwnedHostDevice destruction while DLL live
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_8_AFTER_S3_DESTRUCTOR\n");
     originalHostVB->Release();
     actualDevice->Release();
     actualFactory->Release();
     DestroyWindow(s3Window);
-    FreeLibrary(officialModule);
+    FreeLibrary(officialModule); // no remaining DXVK COM owners or vtables
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_9_AFTER_MODULE_UNLOAD\n");
+    std::printf("M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS"
+      " original_head=1 real_pool_loan_scan=1 source_stop_physical=1"
+      " host_ack_uid72=1 backend_reset_uid=1 native_after_reset_uid=1"
+      " actual_s3_com=1 actual_dxvk_reset=1"
+      " hostowner_session=0 game_pixels=0\n");
+    std::fflush(stdout);
 '''
 CLIENT_MARKER_OLD=r'''    std::printf("M105_ACTUAL_C53_TEST_SUPPLIED_S3_POSTACK_CLIENT32_PASS"
       " real_original_fifo=1 physical_stop=1 live_source_tokens=3"
@@ -202,6 +210,7 @@ CLIENT_MARKER_REAL=r'''    std::printf("M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32
 HOST_INCLUDE=r'''#ifndef REMIX_BRIDGE_CLIENT
 #include <initguid.h>
 #include <d3d9.h>
+#include <memory>
 #include "ipc_full/m105_original_s3_device_binding.h"
 #include "ipc_full/m102_registry.cpp"
 #pragma comment(lib,"user32.lib")
