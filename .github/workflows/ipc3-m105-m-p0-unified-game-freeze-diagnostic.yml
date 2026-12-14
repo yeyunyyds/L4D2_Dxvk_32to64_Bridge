@@ -288,6 +288,19 @@ jobs:
             work/ipc-full-native/m105-original-real-queue-result.json
             .deps/dxvk-remix/bridge/_m105_*/meson-logs/
           if-no-files-found: warn
+      - name: Export exact same original Client32/Host64 source-locked Link manifests to package job
+        if: success()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'm105-p0-source-evidence' | Out-Null
+          Copy-Item work/m105-p0-actual-host-swap-link-audit.json m105-p0-source-evidence/host.json
+          Copy-Item work/m105-p0-original-client-swapchain-link-uid.json m105-p0-source-evidence/client.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: M105-P0-AUDITED-ORIGINAL-CLIENT-HOST-SOURCE-EVIDENCE
+          path: m105-p0-source-evidence/
+          if-no-files-found: error
       - name: Stage matched original-game x86/x64 Bridge binaries (no install)
         if: success()
         shell: pwsh
