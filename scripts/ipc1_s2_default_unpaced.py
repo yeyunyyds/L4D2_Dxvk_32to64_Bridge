@@ -10,6 +10,9 @@ NOT proof of original 300x1000ms retries exhausting or permanent deadlock.
 """
 from pathlib import Path
 import argparse
+import ctypes
+from ctypes import wintypes
+import time
 import hashlib
 import json
 import re
@@ -83,6 +86,99 @@ def selftest():
         raise AssertionError("unpaced delayed Host marker oracle accepted forgery")
     print("IPC1_S2_DEFAULT_UNPACED_ORACLE_NEGATIVE_TESTS_PASS",flush=True)
 
+CREDIT_TRACE = re.compile(
+    r"IPC1_S2_HOST_CREDIT phase=(PRE|POST) tick_ms=(\d+) uid=(\d+) command=(\d+) "
+    r"header_end=(\d+) reader_pos=(\d+) server_pos=(-?\d+) "
+    r"expected_pos=(-?\d+) reset_required=([01])"
+)
+PROCESS_START = re.compile(
+    r"event=process-start [^\r\n]*?role=(client|host-x64) pid=(\d+) bits=(32|64)"
+)
+
+def read_log(path):
+    try:
+        return path.read_text(encoding="utf-8",errors="replace")
+    except OSError:
+        return ""
+
+def last_credit(text):
+    matches=list(CREDIT_TRACE.finditer(text))
+    if not matches:
+        return None
+    return dict(zip(
+        ("phase","tick_ms","uid","command","header_end","reader_pos",
+         "server_pos","expected_pos","reset_required"),
+        (matches[-1].group(1),)+tuple(map(int,matches[-1].groups()[1:]))
+    ))
+
+class NativeHostProcess:
+    """Retain a read-only handle to the actual Host from this fresh session."""
+    def __init__(self):
+        self.kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+        self.kernel.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+        self.kernel.OpenProcess.restype=wintypes.HANDLE
+        self.kernel.GetExitCodeProcess.argtypes=[wintypes.HANDLE,ctypes.POINTER(wintypes.DWORD)]
+        self.kernel.GetExitCodeProcess.restype=wintypes.BOOL
+        self.kernel.WaitForSingleObject.argtypes=[wintypes.HANDLE,wintypes.DWORD]
+        self.kernel.WaitForSingleObject.restype=wintypes.DWORD
+        self.kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        self.kernel.CloseHandle.restype=wintypes.BOOL
+        self.handle=None
+        self.pid=None
+    def discover(self,lab,client_pid):
+        if self.handle:
+            return
+        for path in lab.rglob("session-info.txt"):
+            rows=PROCESS_START.findall(read_log(path))
+            if ("client",str(client_pid),"32") not in rows:
+                continue
+            candidates={int(pid) for role,pid,bits in rows if role=="host-x64" and bits=="64"}
+            if len(candidates)!=1:
+                continue
+            self.pid=next(iter(candidates))
+            self.handle=self.kernel.OpenProcess(0x100000|0x1000,False,self.pid)
+            if self.handle:
+                return
+    def status(self,wait_ms=0):
+        result={"pid":self.pid,"native_handle_acquired":bool(self.handle),
+                "alive":None,"exit_code":None}
+        if self.handle:
+            wait=self.kernel.WaitForSingleObject(self.handle,wait_ms)
+            if wait==0x102:
+                result["alive"]=True
+            elif wait==0:
+                result["alive"]=False
+                code=wintypes.DWORD()
+                if self.kernel.GetExitCodeProcess(self.handle,ctypes.byref(code)):
+                    result["exit_code"]=int(code.value)
+        return result
+    def close(self):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle=None
+
+def progress_sample(lab,proc,host,start,stdout_path):
+    host.discover(lab,proc.pid)
+    cl="\n".join(read_log(p) for p in lab.rglob("bridge-client.log"))
+    hl="\n".join(read_log(p) for p in lab.rglob("bridge-host-x64.log"))
+    out=read_log(stdout_path)
+    completed=[int(i) for i in re.findall(r"IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK index=(\d+)",out)]
+    began=[int(i) for i in re.findall(r"IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK_BEGIN index=(\d+)",out)]
+    return {
+        "elapsed_ms":round((time.monotonic()-start)*1000),
+        "client_pid":proc.pid,"client_exit_code":proc.poll(),
+        "host_process":host.status(),
+        "client_last_unlock_begin":began[-1] if began else None,
+        "client_last_unlock_completed":completed[-1] if completed else None,
+        "host_resource_records":hl.count("IPC1_S2_HOST_RESOURCE_BYTES"),
+        "host_last_credit":last_credit(hl),
+        "original_overwrite_warning_count":cl.count("Data Queue overwrite condition triggered"),
+        "original_retry_exhausted":FAIL_OPEN in cl,
+        "original_credit_resolved_count":cl.count("DataQueue overwrite condition resolved"),
+        "host_original_credit_resolved_count":hl.count("DataQueue overwrite condition resolved"),
+        "host_pause_ended":"IPC1_S2_LAB_HOST_STALL_END ms=1500" in hl
+    }
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--timeout",type=int,default=105)
@@ -95,8 +191,8 @@ def main():
         return 0
     if sys.platform!="win32":
         raise RuntimeError("Windows real native x86 DLL / x64 exe processes required")
-    if not 30<=args.timeout<=120:
-        raise ValueError("external process watchdog must be 30..120 seconds")
+    if not 30<=args.timeout<=(420 if args.delayed_host else 120):
+        raise ValueError("bounded watchdog must be 30..120s healthy or 30..420s delayed")
     test_host=STALLED_HOST if args.delayed_host else OBSERVER
     for path in (CLIENT,HOST,CONFIG,PROBE,test_host):
         if not path.is_file():
@@ -151,20 +247,46 @@ def main():
     }
     error=None
     proc=None
+    host_process=NativeHostProcess()
+    stdout_path=lab/"client-probe-stdout.log"
+    stderr_path=lab/"client-probe-stderr.log"
+    timeline_path=lab/"native-progress.log"
     try:
-        proc=subprocess.Popen([str(exe),str(dll),"--default-unpaced"],
-                              cwd=lab,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                              text=True,errors="replace")
-        try:
-            out,err=proc.communicate(timeout=args.timeout)
+        start=time.monotonic()
+        with stdout_path.open("wb") as out_file, stderr_path.open("wb") as err_file, timeline_path.open("w",encoding="utf-8") as timeline:
+            proc=subprocess.Popen([str(exe),str(dll),"--default-unpaced"],
+                                  cwd=lab,stdout=out_file,stderr=err_file)
+            next_sample=0.0
+            while proc.poll() is None:
+                elapsed=time.monotonic()-start
+                if elapsed>=next_sample or elapsed>=args.timeout:
+                    sample=progress_sample(lab,proc,host_process,start,stdout_path)
+                    timeline.write(json.dumps(sample,sort_keys=True)+"\n")
+                    timeline.flush()
+                    receipt["last_live_progress"]=sample
+                    next_sample=elapsed+5.0
+                if elapsed>=args.timeout:
+                    receipt["external_watchdog_killed"]=True
+                    receipt["watchdog_pre_kill_process_state"]=sample
+                    subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
+                                   capture_output=True,timeout=10,check=False)
+                    proc.wait(timeout=5)
+                    receipt["unpaced_failure_class"]="BOUNDED_LIVENESS_WATCHDOG"
+                    break
+                time.sleep(0.20)
+            host_process.discover(lab,proc.pid)
             receipt["client32_exit_code"]=proc.returncode
-        except subprocess.TimeoutExpired:
-            receipt["external_watchdog_killed"]=True
-            subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
-                           capture_output=True,timeout=10,check=False)
-            out,err=proc.communicate(timeout=5)
-            receipt["client32_exit_code"]=proc.returncode
-            receipt["unpaced_failure_class"]="BOUNDED_LIVENESS_WATCHDOG"
+            receipt["actual_host64_process_at_end"]=host_process.status(wait_ms=3000)
+            sample=progress_sample(lab,proc,host_process,start,stdout_path)
+            timeline.write(json.dumps(sample,sort_keys=True)+"\n")
+            timeline.flush()
+            receipt["final_native_progress"]=sample
+        out=read_log(stdout_path)
+        err=read_log(stderr_path)
+        receipt["raw_client_stdout_file_sha256"]=sha(stdout_path)
+        receipt["raw_client_stderr_file_sha256"]=sha(stderr_path)
+        receipt["raw_native_progress_file_sha256"]=sha(timeline_path)
+        print("IPC1_S2_DEFAULT_UNPACED_PHYSICAL_PROGRESS "+json.dumps(receipt["final_native_progress"],sort_keys=True),flush=True)
         receipt["client_completed_upload_indexes"]=[
           int(i) for i in re.findall(r"IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK index=(\d+)",out)]
         receipt["client_stdout_sha256"]=hashlib.sha256(out.encode()).hexdigest()
@@ -183,8 +305,11 @@ def main():
                 receipt["actual_host_1500ms_reader_delay_and_resume_proven"]=True
             if DEVICE_HOST_MARKER not in hl:
                 raise ValueError("original Host D3D9 Device never actually created")
+            receipt["last_original_host_credit"]=last_credit(hl)
             if receipt["external_watchdog_killed"]:
-                raise ValueError("bounded 96MiB original unpaced Client lacked progress before watchdog; no permanent deadlock claimed")
+                if receipt["observed_original_retry_exhaustion"]:
+                    receipt["unpaced_failure_class"]="ORIGINAL_READER_CREDIT_EXHAUSTED_THEN_WATCHDOG"
+                raise ValueError("bounded original unpaced Client lacked completion before watchdog; inspect native credit/UID progress, no permanent deadlock claimed")
             if proc.returncode!=0:
                 receipt["unpaced_failure_class"]="NATIVE_CLIENT_API_OR_PROCESS_FAILURE"
                 raise ValueError("real x86 Client failed in unpaced default scenario exit="+str(proc.returncode))
@@ -225,6 +350,7 @@ def main():
         if proc is not None and proc.poll() is None:
             subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
                            capture_output=True,timeout=10,check=False)
+        host_process.close()
         (DELAYED_RECEIPT if args.delayed_host else RECEIPT).write_text(
             json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     return int(error is not None)
