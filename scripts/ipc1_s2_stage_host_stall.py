@@ -3,7 +3,7 @@
 
 Stage into the already observed non-transport Host main.cpp only. This is
 a separate instrumented binary and never the game/native control binary.
-Only stalls the first original 256KiB VB Unlock before Host pulls blob.
+Only stalls the first 256KiB (lab negative) OR 8MiB (default-profile\nrecovery) VB Unlock before Host pulls blob; only once per fresh process.
 """
 from pathlib import Path
 import argparse
@@ -33,7 +33,7 @@ def stage(source: Path, millis:int)->str:
         raise ValueError("original VB Unlock protocol/consumption drift")
     insert=(AFTER+"\n"
      "        // IPC1 S2 TEST-ONLY: stall Host BEFORE consuming original incoming blob.\n"
-     "        if (SizeToLock == 262144u) {\n"
+     "        if (SizeToLock == 262144u || SizeToLock == 8388608u) {\n"
      "          static bool ipc1S2Once = false;\n"
      "          if (!ipc1S2Once) {\n"
      "            ipc1S2Once = true;\n"
