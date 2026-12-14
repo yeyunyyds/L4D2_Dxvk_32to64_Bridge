@@ -46,6 +46,21 @@ def audit(doc):
         for k in ("display_continuity_verified","native_command_correctness_verified",
                   "source_provenance_verified","game_stable"):
             if type(run[k]) is not bool:raise ValueError(k+" must be explicitly confirmed true/false")
+        # Observed path hits from this exact process run, not code-presence
+        # markers. IPC1 transport may still feed ordinary D3D9 calls.
+        paths=run.get("observed_execution_paths")
+        if type(paths)!=dict:raise ValueError("actual execution-path counts required")
+        for key in ("legacy_command","public_v2","internal_direct","native_shortcut"):
+            count=paths.get(key)
+            if type(count) is not int or count<0:
+                raise ValueError("missing/invalid observed path count: "+key)
+        if sum(paths[key] for key in ("legacy_command","public_v2",
+                                      "internal_direct","native_shortcut"))==0:
+            raise ValueError("zero traced execution paths cannot attest a game run")
+        if not run["native_fastpath_enabled"] and paths["native_shortcut"]!=0:
+            raise ValueError("native fastpath disabled but observed shortcut hits")
+        # These counters characterize backend renderer routing; they do not
+        # themselves authenticate transport, frame motion, or physical pixels.
         frames=run.get("display_frame_ms")
         if type(frames)!=list or not frames or any(not good_num(v) or v<=0 for v in frames):
             raise ValueError("actual display frames required")
@@ -59,6 +74,11 @@ def audit(doc):
         valid=all(run[k] is True for k in ("display_continuity_verified",
           "native_command_correctness_verified","source_provenance_verified","game_stable"))
         m.update({"run_id":id,"arm":arm,"scene":scene,"valid_displayed_run":valid,
+                  "execution_path_hits":{k:paths[k] for k in ("legacy_command","public_v2",
+                         "internal_direct","native_shortcut")},
+                  "internal_direct_path_observed":paths["internal_direct"]>0,
+                  "legacy_renderer_only":paths["legacy_command"]>0 and
+                        paths["public_v2"]==0 and paths["internal_direct"]==0,
                   "exclusion":None if valid else "FROZEN_OR_UNVERIFIED_OR_INCORRECT"})
         out.append(m);grouped.setdefault(scene,[]).append((run,m))
     scene_results={}
@@ -96,6 +116,8 @@ def audit(doc):
             res["reason"]="NATIVE_FASTPATH_CONFOUND";res["native_fastpath_confounded"]=True
             scene_results[scene]=res;continue
         res["native_fastpath_confounded"]=False
+        res["candidate_internal_direct_observed"]=any(m["internal_direct_path_observed"] for r,m in pair if r["arm"]=="B_ipc1")
+        res["candidate_legacy_renderer_only"]=all(m["legacy_renderer_only"] for r,m in pair if r["arm"]=="B_ipc1")
         if not all(metric["valid_displayed_run"] for _,metric in pair):
             res["reason"]="FROZEN_UNSTABLE_OR_COMMAND_MISMATCH";scene_results[scene]=res;continue
         # A vs B use mean of per-run measured display-derived values, not simulated FPS.
