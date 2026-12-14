@@ -194,8 +194,8 @@ void writer(const std::string& name,const std::wstring& t,bool paced){
       gWriterWaitWarnings.load(),gWriterWaitExhausted.load());
   sum=roll(sum,i,bytes.data(),bytes.size());
   writerBlocked=gWriterWaitWarnings.load();
-  if(paced && ((i+1)%8)==0)
-     await(drained.h,10000,"paced Host64 failed to consume eight original Commands");
+  if(paced)
+     await(drained.h,10000,"paced Host64 failed to consume preceding original Command");
   if(gWriterWaitExhausted.load()!=0 || !gbBridgeRunning) {
      std::fprintf(stderr,"IPC1_S3_ORIGINAL_STRESS_WRITER_DIAG"
        " index=%u next_uid=%u warnings=%u exhausted=%u"
@@ -289,7 +289,7 @@ void host(const std::string& name,const std::wstring& t,bool paced) {
       static_cast<long long>(*channel.clientDataExpectedPos),
       static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
       gHostCreditReleases.load());
-  if(paced && ((i+1)%8)==0)
+  if(paced)
      ok(SetEvent(drained.h)!=0,"Host64 paced consumption signal lost");
   if(!paced && i%32==0)Sleep(2); // Deliberate original writer overrun stress.
  }
