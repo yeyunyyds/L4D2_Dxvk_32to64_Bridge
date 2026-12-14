@@ -186,6 +186,11 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --stress --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 90
           if ($LASTEXITCODE -ne 0) { throw 'Genuine Client32 Host64 small-ring wrap / full byte parity not proven' }
+      - name: Source-original DEFAULT 96MiB Client32 Host64 27x8MiB two-wrap resource parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 120
+          if ($LASTEXITCODE -ne 0) { throw 'Genuine original default 96MiB Client channel >2 wraps and 226MiB byte parity NOT PROVEN' }
       - name: Test-only stalled original Host64 producer-consumer negative rebuild
         shell: powershell
         run: |
@@ -235,6 +240,7 @@ jobs:
             work/ipc1-native/real-resource-roundtrip-receipt.json
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/real-resource-ring-wrap-receipt.json
+            work/ipc1-native/real-resource-original-default-96MiB-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -252,6 +258,7 @@ jobs:
             work/ipc1-native/real-resource-roundtrip-receipt.json
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/real-resource-ring-wrap-receipt.json
+            work/ipc1-native/real-resource-original-default-96MiB-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
