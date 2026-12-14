@@ -30,6 +30,7 @@ from ipc1_s2_real_d3d9_resource import (
 OBSERVER=WORK/"ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe"
 STALLED_HOST=WORK/"ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe"
 DELAYED_RECEIPT=WORK/"real-original-default-96MiB-unpaced-delayed-receipt.json"
+DIAGNOSTIC_RECEIPT=WORK/"real-original-default-96MiB-unpaced-delayed-client-credit-receipt.json"
 RECEIPT=WORK/"real-original-default-96MiB-unpaced-receipt.json"
 START="IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_BEGIN"
 END="IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_END"
@@ -91,6 +92,10 @@ CREDIT_TRACE = re.compile(
     r"header_end=(\d+) reader_pos=(\d+) server_pos=(-?\d+) "
     r"expected_pos=(-?\d+) reset_required=([01])"
 )
+CLIENT_CREDIT_TRACE = re.compile(
+    r"IPC1_S2_CLIENT_CREDIT phase=([A-Z_]+) tick_ms=(\d+) uid=(\d+) command=(\d+) "
+    r"writer_pos=(\d+) server_pos=(-?\d+) expected_pos=(-?\d+) reset_required=([01]) bridge_running=([01])"
+)
 PROCESS_START = re.compile(
     r"event=process-start [^\r\n]*?role=(client|host-x64) pid=(\d+) bits=(32|64)"
 )
@@ -108,6 +113,16 @@ def last_credit(text):
     return dict(zip(
         ("phase","tick_ms","uid","command","header_end","reader_pos",
          "server_pos","expected_pos","reset_required"),
+        (matches[-1].group(1),)+tuple(map(int,matches[-1].groups()[1:]))
+    ))
+
+def last_client_credit(text):
+    matches=list(CLIENT_CREDIT_TRACE.finditer(text))
+    if not matches:
+        return None
+    return dict(zip(
+        ("phase","tick_ms","uid","command","writer_pos","server_pos",
+         "expected_pos","reset_required","bridge_running"),
         (matches[-1].group(1),)+tuple(map(int,matches[-1].groups()[1:]))
     ))
 
@@ -172,6 +187,7 @@ def progress_sample(lab,proc,host,start,stdout_path):
         "client_last_unlock_completed":completed[-1] if completed else None,
         "host_resource_records":hl.count("IPC1_S2_HOST_RESOURCE_BYTES"),
         "host_last_credit":last_credit(hl),
+        "client_last_credit":last_client_credit(cl),
         "original_overwrite_warning_count":cl.count("Data Queue overwrite condition triggered"),
         "original_retry_exhausted":FAIL_OPEN in cl,
         "original_credit_resolved_count":cl.count("DataQueue overwrite condition resolved"),
@@ -185,6 +201,8 @@ def main():
     ap.add_argument("--self-test",action="store_true")
     ap.add_argument("--delayed-host",action="store_true",
                     help="run exactly one real test-only 1500ms Host reader pause during unpaced 96MiB uploads")
+    ap.add_argument("--trace-client",type=Path,default=None,
+                    help="separate diagnostic x86 Client DLL only, never baseline or player pair")
     args=ap.parse_args()
     if args.self_test:
         selftest()
@@ -193,8 +211,11 @@ def main():
         raise RuntimeError("Windows real native x86 DLL / x64 exe processes required")
     if not 30<=args.timeout<=(420 if args.delayed_host else 120):
         raise ValueError("bounded watchdog must be 30..120s healthy or 30..420s delayed")
+    if args.trace_client and not args.delayed_host:
+        raise ValueError("client outer diagnostic is reserved for delayed-reader reproduction")
+    test_client=args.trace_client if args.trace_client else CLIENT
     test_host=STALLED_HOST if args.delayed_host else OBSERVER
-    for path in (CLIENT,HOST,CONFIG,PROBE,test_host):
+    for path in (CLIENT,HOST,CONFIG,PROBE,test_host,test_client):
         if not path.is_file():
             raise FileNotFoundError(str(path))
     source=json.loads((ROOT/"work/ipc1-s2-source-receipt.json").read_text(encoding="utf-8"))
@@ -207,8 +228,12 @@ def main():
         raise RuntimeError("original actual DLL and EXE differ from PE hash receipt")
     if sha(HOST)==sha(test_host):
         raise RuntimeError("not a separate test-only observed Host x64 binary")
+    if args.trace_client and sha(test_client)==sha(CLIENT):
+        raise RuntimeError("diagnostic Client must differ from pristine Client")
     assert_original_default_profile()
-    lab=WORK/(("real-resource-unpaced-delayed-" if args.delayed_host else "real-resource-unpaced-")+str(uuid.uuid4()))
+    prefix=("real-resource-unpaced-delayed-client-credit-" if args.trace_client else
+            "real-resource-unpaced-delayed-" if args.delayed_host else "real-resource-unpaced-")
+    lab=WORK/(prefix+str(uuid.uuid4()))
     lab.mkdir(parents=True,exist_ok=False)
     rt=lab/".l4d2bridge"
     rt.mkdir()
@@ -216,7 +241,7 @@ def main():
     dll=lab/"d3d9.dll"
     host=rt/"L4D2Bridge64.exe"
     shutil.copy2(PROBE,exe)
-    shutil.copy2(CLIENT,dll)
+    shutil.copy2(test_client,dll)
     shutil.copy2(test_host,host)
     shutil.copy2(CONFIG,rt/"bridge.conf")
     with (rt/"bridge.conf").open("a",encoding="utf-8") as file:
@@ -231,7 +256,9 @@ def main():
       "source_default_command_retries":300,
       "source_default_disable_timeouts":True,
       "source_default_use_shared_heap":False,
-      "actual_pristine_x86_Client_DLL_sha256":sha(dll),
+      "actual_pristine_x86_Client_DLL_sha256":sha(CLIENT),
+      "actual_lab_x86_Client_DLL_sha256":sha(dll),
+      "test_only_x86_Client_credit_observer":bool(args.trace_client),
       "actual_pristine_x64_Host_EXE_sha256":sha(HOST),
       "actual_lab_only_observed_Host_EXE_sha256":sha(host),
       "unpaced_x86_Client_Upload_rounds":27,
@@ -306,6 +333,7 @@ def main():
             if DEVICE_HOST_MARKER not in hl:
                 raise ValueError("original Host D3D9 Device never actually created")
             receipt["last_original_host_credit"]=last_credit(hl)
+            receipt["last_original_client_credit"]=last_client_credit(cl)
             if receipt["external_watchdog_killed"]:
                 if receipt["observed_original_retry_exhaustion"]:
                     receipt["unpaced_failure_class"]="ORIGINAL_READER_CREDIT_EXHAUSTED_THEN_WATCHDOG"
@@ -351,7 +379,7 @@ def main():
             subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
                            capture_output=True,timeout=10,check=False)
         host_process.close()
-        (DELAYED_RECEIPT if args.delayed_host else RECEIPT).write_text(
+        (DIAGNOSTIC_RECEIPT if args.trace_client else DELAYED_RECEIPT if args.delayed_host else RECEIPT).write_text(
             json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     return int(error is not None)
 
