@@ -71,6 +71,15 @@ def adapt(source:Path)->dict:
    if oldcall not in new:raise RuntimeError("original wait ABI drift")
    new=new.replace(oldcall,
        "Commands::Bridge_Response, createDeviceTimeout, nullptr, true, currentUID)")
+  if rel=="bridge/src/client/d3d9_device.cpp":
+   old_reset_wait=(
+    "GlobalOptions::getCommandTimeout(), nullptr, true, uid, 300000)"
+   )
+   if new.count(old_reset_wait)!=1:
+    raise RuntimeError("IPC1 original Reset response 6-arg wait ABI drift")
+   # In original NVIDIA the second argument is the actual timeout, not
+   # a later separate maxTimeout. Keep the intended 300-second bound.
+   new=new.replace(old_reset_wait,"300000, nullptr, true, uid)")
   # Original NVIDIA Command publishes from its DESTRUCTOR, not
   # LDB's later finish(). Check the real original transport fault flag
   # AFTER the scope/destructor, preserving publication ordering.
@@ -188,6 +197,7 @@ def adapt(source:Path)->dict:
    ("#define SetShaderConst(", "\n\nextern NamedSemaphore*"),
    ("template<bool EnableSync>\nHRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(", "\ntemplate<bool EnableSync>"),
    ("template<bool EnableSync>\nHRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(", "\ntemplate<bool EnableSync>"),
+   ("template<bool EnableSync>\nHRESULT Direct3DDevice9Ex_LSS<EnableSync>::EndStateBlock(", "\ntemplate<bool EnableSync>"),
   ),
   "bridge/src/client/d3d9_query.cpp":(
    ("HRESULT Direct3DQuery9_LSS::Issue(", "\nHRESULT Direct3DQuery9_LSS::GetData("),
