@@ -36,6 +36,13 @@ jobs:
           ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
           path: pristine-upstream
           persist-credentials: false
+      - name: Independent pristine NVIDIA reference for byte comparison
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pristine-reference
+          persist-credentials: false
       - name: Verify S2 source stage identity
         shell: python
         run: |
@@ -56,7 +63,7 @@ jobs:
           python pinned-s2/scripts/prepare_ipc1_nvidia_original.py --source pristine-upstream
           python pinned-s2/scripts/stage_ipc1_s2_outer_abi.py --source pristine-upstream
       - name: Independently hash final actual staged source segments
-        run: python scripts/s4_ipc1_poststage_semantic_gate.py --upstream-root pristine-upstream --final-root pristine-upstream --out S4-IPC1-POSTSTAGE.json
+        run: python scripts/s4_ipc1_poststage_semantic_gate.py --upstream-root pristine-reference --final-root pristine-upstream --out S4-IPC1-POSTSTAGE.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
