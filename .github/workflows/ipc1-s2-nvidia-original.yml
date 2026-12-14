@@ -225,6 +225,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'No-reader negative parser self-test failed' }
           python scripts/ipc1_s2_stall_negative.py --timeout 25
           if ($LASTEXITCODE -ne 0) { throw 'Physical original Client32 / stalled Host64 original retry exhaustion not proven' }
+      - name: Source-default 96MiB true two-PID Host pause then recover and 226MiB parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --delayed-recovery --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe --timeout 120
+          if ($LASTEXITCODE -ne 0) { throw 'Original default 96MiB Host 1500ms delayed-reader recovery or full byte+UID+wrap proof failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -241,6 +246,7 @@ jobs:
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/real-resource-ring-wrap-receipt.json
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
+            work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -260,6 +266,7 @@ jobs:
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/real-resource-ring-wrap-receipt.json
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
+            work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
