@@ -59,7 +59,7 @@ def scan(root):
   "original_reverse_response_uid_authenticated_in_live_s2_bridge":False,
   "s2_full_handshake_proven":False,
   "fps_or_player_ready":False,
-  "status":"STATIC_NO_ANY_BYPASS_FOUND" if not unsafe and not ambiguous
+  "status":"STATIC_NO_ANY_BYPASS_FOUND" if rows and not unsafe and not ambiguous
    else "STATIC_UID_AUTHENTICATION_REVIEW_REQUIRED"}
 def main():
  p=argparse.ArgumentParser(description=__doc__)
