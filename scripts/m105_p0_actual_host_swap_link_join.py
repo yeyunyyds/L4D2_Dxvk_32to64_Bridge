@@ -23,7 +23,7 @@ SAMPLES=(1,2,3,16,60,120,600)
 REQUIRED_LINK=("link_seen","preowner_link","link_uid","map_match",
                "chain_match","owner_match","authenticated")
 REQUIRED_OWNER=("authenticated","session_tag","stream","epoch",
-                "swapchain_tag","phase")
+                "swapchain_tag")
 PHASE="phase=BEFORE_PRESENT_ON_BACKEND"
 LINK_PHASE="phase=BEFORE_PRESENT_ON_ORIGINAL_READER"
 
