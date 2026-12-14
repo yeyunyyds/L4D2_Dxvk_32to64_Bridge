@@ -1,0 +1,38 @@
+name: M105 M P0 real Host Reset read-only S3/Pool preflight
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-reset-preflight-telemetry]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-reset-readonly-preflight.yml'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_host.h'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+      - 'tests/ipc-3.0/test_m105_p0_readonly_host_reset_preflight.py'
+      - 'tests/ipc-3.0/direct-span/m105_original_real_dxvk_host_one_shot_reset.inl'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-source-and-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: NEW preflight contract only (no repeat of old graphics suites)
+        run: |
+          python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_p0_readonly_host_reset_preflight.py -v
+          python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_host_reset_head_attestation.py -v
+          python3 -m py_compile scripts/prepare_m105_original_create_device_runtime.py
+  host64-native-syntax:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile new original Host Owner C++/genuine DXVK261 S3 fixture source only
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /wd4456 /Zs /I experiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\s1_m105_host261_module_pixel_reset.cpp
+          if errorlevel 1 exit /b 1
+          echo M105_M_P0_HOST_READONLY_PREFLIGHT_MSVC_SYNTAX_PASS real_host_source=1 execute_dxvk=0 positive_game_ack=0
