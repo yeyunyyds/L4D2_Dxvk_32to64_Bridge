@@ -107,7 +107,7 @@ def main():
     "        const bool m105ResetPositiveGateEnabled=false; // still fail closed\n"
     "        const bool m105ResetAccepted=m105ResetFrame &&\n"
     "          m105Owner.receiveOriginalResetDrain(m105ResetOffer,\n"
-    "              uint32_t(currentUID),m105ResetSource,true,\n"
+    "              uint32_t(currentUID),m105ResetSource,m105StopObserved,\n"
     "              m105ResetPositiveGateEnabled && m105StopObserved,\n"
     "              m105LoansReturned,m105ResetAck);\n"
     "        {\n"
