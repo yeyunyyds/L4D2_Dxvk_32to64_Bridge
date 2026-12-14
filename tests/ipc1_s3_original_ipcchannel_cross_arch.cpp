@@ -20,11 +20,7 @@
 #include "util_common.h"
 #include "util_commands.h"
 #include "util_guid.h"
-class GlobalOptions {
-public:
- static DWORD getCommandTimeout() noexcept {return 150;}
- static DWORD getSemaphoreTimeout() noexcept {return 6000;}
-};
+#include "ipc1_s3_original_timeout_shim.h"
 #include "util_ipcchannel.h"
 static_assert(sizeof(Header)==12,"NVIDIA original cross-arch Header must be 12B");
 static_assert(offsetof(Header,command)==0 && offsetof(Header,flags)==2 &&
