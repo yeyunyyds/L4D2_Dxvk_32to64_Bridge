@@ -34,11 +34,11 @@ def payload(uid,size,kind):
         b+=hashlib.sha256(seed+nonce.to_bytes(8,"little")).digest()
         nonce+=1
     return bytes(b[:size])
-def transfer(seq,kind,size,*,offset=0,pitch=0,pool="default",resource=0):
+def transfer(seq,kind,size,*,offset=0,pitch=0,pool="default",resource=0,epoch=1):
     uid=0x5000+seq
     return {
       "seq":seq,"uid":uid,"kind":kind,"size":size,"offset":offset,
-      "pitch":pitch,"pool":pool,"resource":resource or seq,
+      "pitch":pitch,"pool":pool,"resource":resource or seq,"epoch":epoch,
       "sha256":hashlib.sha256(payload(uid,size,kind)).hexdigest()
     }
 def build():
@@ -77,7 +77,7 @@ def build():
                  [1,8192,3,16384,7,64,4097,2,8191,63,1025,5][i],
                  resource=410+(i%3))
         for i in range(12)
-    ],cmd_slots=16,data_words=32768,expect_data_wrap=True)
+    ],cmd_slots=16,data_words=5000,expect_data_wrap=True)
     add("command_queue_wrap_only",[
         transfer(120+i,"vb_lock",4,resource=501) for i in range(52)
     ],cmd_slots=8,data_words=4096,expect_cmd_wrap=True)
@@ -103,7 +103,7 @@ def build():
     add("scene_change_release_then_recreate",[
         transfer(600+i,("vb_lock","ib_lock","texture_lockrect")[i%3],
                  [17,127,1024,33,255,2048][i%6],
-                 resource=1000+i//6) for i in range(24)
+                 resource=(1000+i//6 if i<12 else 2000+(i-12)//6),\n                 epoch=(1 if i<12 else 2)) for i in range(24)
     ],cmd_slots=8,data_words=8192,expect_cmd_wrap=True,
         pressure="release_all_then_new_epoch")
     add("nonconsumer_full_queue_watchdog_negative",[
@@ -191,7 +191,7 @@ def validate(case,observed):
         uid_previous=t["uid"]
         for phase in phases:
             _,e=entries[phase]
-            for field in ("uid","kind","size","offset","pitch","pool","resource","sha256"):
+            for field in ("uid","kind","size","offset","pitch","pool","resource","epoch","sha256"):
                 if e.get(field)!=t[field]:
                     _invalid(f"PAYLOAD_OR_METADATA_MISMATCH_{phase}_{field}_SEQ_{t['seq']}")
             role="client32" if phase in ("submitted","acknowledged") else "host64"
@@ -222,8 +222,12 @@ def validate(case,observed):
             _invalid("FULL_QUEUE_BACKPRESSURE_NOT_PROVEN")
     if case["pressure"]=="release_all_then_new_epoch":
         x=[e for e in observed if e.get("event")=="resource_release"]
-        if not x or x[0].get("all_old_references_returned") is not True:
+        if len(x)!=1 or x[0].get("all_old_references_returned") is not True:
             _invalid("SCENE_CHANGE_OLD_RESOURCES_NOT_RELEASED")
+        old=[t["seq"] for t in expected if t["epoch"]==1]
+        new=[t["seq"] for t in expected if t["epoch"]==2]
+        if not old or not new or max(bykey[q]["acknowledged"][0] for q in old)>=observed.index(x[0]) or min(bykey[q]["submitted"][0] for q in new)<=observed.index(x[0]):
+            _invalid("SCENE_CHANGE_OLD_NEW_EPOCH_ORDER_BROKEN")
     ends=[e for e in observed if e.get("event")=="complete"]
     if len(ends)!=2 or {e.get("role") for e in ends}!={"client32","host64"}:
         _invalid("MISSING_BOTH_PROCESS_COMPLETION")
