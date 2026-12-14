@@ -1,0 +1,22 @@
+name: M105 P0 read-only Host Reset denial log classifier
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-reset-evidence-classifier]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-reset-evidence-classifier.yml'
+      - 'scripts/analyze_m105_display_freeze.py'
+      - 'tests/ipc-3.0/test_m105_p0_host_reset_log_gates.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readonly-log-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only NEW bounded Host Reset preflight denial evidence and negative controls
+        run: |
+          python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_p0_host_reset_log_gates.py -v
+          python3 -m py_compile scripts/analyze_m105_display_freeze.py
+          echo "M105_READONLY_RESET_DENIAL_CLASSIFIER_PASS backend_reset=0 display_pixels=0"
