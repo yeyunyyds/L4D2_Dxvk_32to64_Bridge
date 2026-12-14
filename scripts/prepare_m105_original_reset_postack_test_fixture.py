@@ -96,7 +96,7 @@ CLIENT_TAIL_REPLACEMENT=r'''    std::printf("M105_ORIGINAL_RESET_POSTACK_NATIVE_
       " source_frozen_then_hostrevoked_then_clear=1 writer_reopened=1"
       " s3_revoke_test_supplied=1 game_reset=0\n");
 '''
-HOST_START='    m105Check(M105Device::end_read_data()==0,\n        "Host finished only the original Reset control, not a surrogate queue");\n'
+HOST_START='    m105Check(M105Device::end_read_data()==0,\n       "Host finished only the original Reset control, not a surrogate queue");\n'
 HOST_END='    std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS"'
 HOST_REPLACEMENT=r'''    ldb_m105_reset::OriginalDrainAccept testAck{};
     m105Check(ldb_m105_reset::makeAcceptAfterVerifiedHostDetach(
