@@ -60,12 +60,17 @@ def patch(original):
 #endif
     for (size_t childIdx = 0; childIdx < m_children.size(); ++childIdx) {''')
     source=once(source,old,new)
+    source=once(source,
+        '#include "util_monitor.h"',
+        '#include "util_monitor.h"\n'+GUARD+'\n'
+        '#pragma message("M105_P0_ORIGINAL_CLIENT_SWAPCHAIN_LINK_UID_AUDIT_COMPILED")\n'
+        '#endif')
     if (source.count("ClientMessage c(Commands::IDirect3DDevice9Ex_LinkSwapchain, pDevice->getId());")!=1 or
         source.count("c.send_data(getId());")<1 or
         source.count("M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=")!=1 or
         source.count("m105OriginalLinkUid=uint32_t(c.get_uid());")!=1 or
         source.count("std::to_string(m105OriginalLinkUid)")!=1 or
-        source.count(GUARD)!=3):
+        source.count(GUARD)!=4):
         raise ValueError("cannot claim exact Client original source UID")
     return source
 
