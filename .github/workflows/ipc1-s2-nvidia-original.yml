@@ -179,6 +179,11 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 65
           if ($LASTEXITCODE -ne 0) { throw 'Original real Client32 to observed Host64 byte parity / UID not proved' }
+      - name: Real original DLL+EXE 1MiB ring 12x256KiB Host cursor wrap and byte parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --stress --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 90
+          if ($LASTEXITCODE -ne 0) { throw 'Genuine Client32 Host64 small-ring wrap / full byte parity not proven' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -193,6 +198,7 @@ jobs:
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
+            work/ipc1-native/real-resource-ring-wrap-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -208,6 +214,7 @@ jobs:
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
+            work/ipc1-native/real-resource-ring-wrap-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
