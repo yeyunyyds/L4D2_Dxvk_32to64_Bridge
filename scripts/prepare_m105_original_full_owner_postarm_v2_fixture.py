@@ -23,7 +23,7 @@ CLIENT_POSTARM_V2=r'''    // This is the first typed post-ACTIVATION record. Unl
     // returned in REAL 0xfffd UID80 original HostOwner Accept.
     m105Check(ResetEvent(completed)!=FALSE,
        "reset original cross-process event BEFORE post-arm typed V2 record");
-    const auto& armed=ldb_m105_client_lifecycle::runtime();
+    auto& armed=ldb_m105_client_lifecycle::runtime();
     const ldb_m101_callsite::TrustedIdentity liveOwnerTrust=armed.identity;
     const ldb_m101_callsite::ResourceAuthority liveOwnerAuth{
        &armed.receipts,
