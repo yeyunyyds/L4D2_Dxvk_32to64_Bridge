@@ -52,8 +52,24 @@ def main():
     print("IPC1_S2_REAL_X64_HOST_BAD_GUID_REJECT_PASS actual_host_exe=1 "
           "actual_host_exit=1 genuine_client_syn=0 uid_ack=0 game_pixels=0",
           flush=True)
+    # Exercise the NEXT auth gate independently: a syntactically valid
+    # GUID but a deliberately incompatible Client/Host version must exit
+    # BEFORE Module/Device Bridge session establishment.
+    wrong_version=bounded(
+        [HOST,"00000000-0000-4000-8000-000000000000",
+         "IPC1_S2_INCOMPATIBLE_VERSION_NEVER_MATCH"],"host64_wrong_version",
+        timeout=15)
+    if wrong_version.returncode!=1:
+        raise RuntimeError(
+          "Actual Host accepted incompatible version or crashed: exit="+
+          str(wrong_version.returncode))
+    print("IPC1_S2_REAL_X64_HOST_BAD_VERSION_REJECT_PASS "
+          "syntactically_valid_guid=1 actual_host_exit=1 "
+          "version_mismatch=1 genuine_client_syn=0 uid_ack=0 game_pixels=0",
+          flush=True)
     receipt={"client32_load_export_unload":True,
              "host64_invalid_guid_rejected":True,
+             "host64_valid_guid_wrong_version_rejected":True,
              "host64_invalid_guid_exit_code":host.returncode,
              "actual_client32_host64_IPC_handshake":False,
              "game_render":False,
