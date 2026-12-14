@@ -1,7 +1,7 @@
 name: S1 P0 actual original Host LinkSwapchain map to SwapChain Present compile and provenance audit
 on:
   push:
-    branches: [research/ipc3-s1-m105-p0-original-host-link-swapchain-provenance]
+    branches: [research/ipc3-s1-m105-p0-real-link-map-present-clean]
     paths:
       - '.github/workflows/s1-m105-p0-real-host-link-swapchain.yml'
       - 'scripts/s1_m105_stage_original_host_swapchain_link_join.py'
