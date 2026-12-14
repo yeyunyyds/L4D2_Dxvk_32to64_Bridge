@@ -7,8 +7,8 @@ import argparse,hashlib,json,re
 from pathlib import Path
 from s4_ipc1_actual_native_pair_artifact_gate import EXPECTED,FILENAMES,UPSTREAM_SHA,pe,require
 SCHEMA="ldb.s4.ipc1.s2-full-dll-stall-negative.v1"
-ORIGINAL_RUN=49265753955
-ORIGINAL_S2_SHA="f58e2c3387e317b34567757802a2847afe8d157e"
+ORIGINAL_RUN=49268118860
+ORIGINAL_S2_SHA="709e876dd46bf9a32aa96a9c25dbd56006bde8bd"
 OVERWRITE="Data Queue overwrite condition triggered"
 EXHAUSTED="Max retries reached waiting on the server to process enough data to prevent a overwrite!"
 POST="DataQueue overwrite condition resolved"
