@@ -9,7 +9,7 @@ from s4_ipc1_actual_native_pair_artifact_gate import (
     EXPECTED as PE_ROLES,FILENAMES,UPSTREAM_SHA,pe,require)
 from s4_ipc1_s2_stalled_linked_negative_audit import one,raw_match
 from s4_ipc1_s2_default96_and_wronguid_bundle_gate import (
-    validate_default_host,verify_guid)
+    validate_default_host,verify_guid,EXPECTED)
 SCHEMA="ldb.s4.ipc1.s2-default96-linked-unpaced-evidence.v1"
 S2_RUN=49269347993
 S2_COMMIT="a28dde1bcc07721407ae403c61038ba69033d0ce"
