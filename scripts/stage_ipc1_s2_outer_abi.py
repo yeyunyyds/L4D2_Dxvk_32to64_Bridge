@@ -179,6 +179,50 @@ def adapt(source:Path)->dict:
  current_helper=current_helper.replace(selected_helper,baseline_helper,1)
  current_helper_path.write_text(current_helper,encoding="utf-8",newline="\n")
  return_helper_sha=hashlib.sha256(baseline_helper.encode("utf-8")).hexdigest()
+ # Restore the original D3D9 Surface UnlockRect sender as one unit.
+ # This removes C19's four-argument constructor and abort/finish while
+ # preserving the original field/blob wire consumed by upstream Host.
+ # The later HRESULT interface is retained by an explicit result return.
+ surface_path=source/"bridge/src/client/d3d9_surface.cpp"
+ surface_text=surface_path.read_text(encoding="utf-8")
+ surface_original=subprocess.check_output(
+   ["git","show","HEAD:bridge/src/client/d3d9_surface.cpp"],cwd=source,text=True)
+ surface_old_anchor="HRESULT Direct3DSurface9_LSS::sendDataToServer("
+ surface_git_anchor="void Direct3DSurface9_LSS::sendDataToServer("
+ surface_end="\nstd::tuple<size_t, size_t> Direct3DSurface9_LSS::getRectDimensions("
+ def extract_function(txt,begin):
+  if txt.count(begin)!=1:raise RuntimeError("IPC1 Surface sender ambiguous: "+begin)
+  start=txt.index(begin)
+  end=txt.find(surface_end,start)
+  if end<0:raise RuntimeError("IPC1 Surface sender end missing")
+  return txt[start:end]
+ replaced_surface=extract_function(surface_text,surface_old_anchor)
+ original_surface=extract_function(surface_original,surface_git_anchor)
+ if "ClientMessage c(" not in original_surface:
+  raise RuntimeError("Original Surface sender lacks real ClientMessage")
+ surface_function=original_surface.replace(
+   surface_git_anchor,surface_old_anchor,1)
+ end_brace=surface_function.rfind("\n}")
+ if end_brace<0:raise RuntimeError("Original Surface sender end brace missing")
+ surface_function=surface_function[:end_brace]+(
+   "\n  return gbBridgeRunning ? S_OK : D3DERR_DEVICELOST;"
+ )+surface_function[end_brace:]
+ surface_text=surface_text.replace(replaced_surface,surface_function,1)
+ surface_path.write_text(surface_text,encoding="utf-8",newline="\n")
+ surface_sender_sha=hashlib.sha256(original_surface.encode("utf-8")).hexdigest()
+ # Original Client Present is published on Command destructor. Keep the
+ # existing LDB fail-closed outcome but check only after the scope.
+ chain_path=source/"bridge/src/client/d3d9_swapchain.cpp"
+ chain=chain_path.read_text(encoding="utf-8")
+ present_finish="    if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }\n"
+ present_boundary="  }\n\n  extern HRESULT syncOnPresent();"
+ if chain.count(present_finish)!=1 or chain.count(present_boundary)!=1:
+  raise RuntimeError("Original Present publish scope drift")
+ chain=chain.replace(present_finish,"",1)
+ chain=chain.replace(present_boundary,
+    "  }\n  if (!gbBridgeRunning) { return D3DERR_DEVICELOST; }\n\n"
+    "  extern HRESULT syncOnPresent();",1)
+ chain_path.write_text(chain,encoding="utf-8",newline="\n")
  # Restore exactly eight transport-facing ORIGINAL Host switch handlers
  # from the pinned NVIDIA upstream Git tree. They are non-transport FILES,
  # but later LDB changes in these case bodies parse C19 packet layouts,
@@ -315,6 +359,7 @@ def adapt(source:Path)->dict:
          "changed_outer_files":modified,
          "restored_original_host_switch_cases":restored,
          "restored_original_readback_response_sha256":return_helper_sha,
+         "restored_original_surface_sender_sha256":surface_sender_sha,
          "restored_original_client_methods":restored_client,
          "legacy_client_c19_constructor_count":len(c19_calls),
          "unresolved_on_purpose":["Command.finish","Bridge.healthy",
