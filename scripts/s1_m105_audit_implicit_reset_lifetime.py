@@ -103,6 +103,32 @@ def inspect_client(preparer):
        "external_game_held_backbuffer_refs_release_observed":False,
     }
 
+def inspect_rebuild_after_verified_backend_reply(patch,preparer,linkstage):
+    # Client LDB Reset/ResetEx each call initImplicitObjects only INSIDE
+    # m_resetState.complete(result,...) rather than before the true backend
+    # result. M inserts m105CompleteOriginalBackendResetAfterReply directly
+    # BEFORE the original complete() call, so the source Writer must be
+    # opened (or poisoned) before the new swapchain constructor publishes.
+    must(patch.count("return m_resetState.complete(result, [&]() {")==2,
+         "both original Client Reset variants require success-gated complete")
+    must(patch.count("initImplicitObjects(presParam);")==2,
+         "both original Client implicit-object relinks must remain")
+    must("section=once(section,response,after)" in preparer
+         and "m105CompleteOriginalBackendResetAfterReply(" in preparer,
+         "original Reset source writer finalization must precede implicit relink")
+    must("return m_resetState.complete(result, [&]() {" in patch,
+         "original D3D9 Reset cannot issue new implicit objects before success")
+    must('ClientMessage c(Commands::IDirect3DDevice9Ex_LinkSwapchain, pDevice->getId());' in linkstage
+         and "m_children.resize(m_presParam.BackBufferCount);" in linkstage
+         and "for (size_t childIdx = 0;" in linkstage,
+         "original implicit constructor LinkSwapchain and children ordering drift")
+    return {
+        "post_backend_success_client_implicit_reset_rebuild_source_intact":True,
+        "real_original_linkswapchain_before_client_backbuffer_children":True,
+        "original_writer_finalize_checked_before_new_implicit_object_publish":True,
+        "post_reset_new_implicit_host_com_identity_observed_in_game":False,
+    }
+
 def analyze(patch_path=PATCH,preparer_path=PREPARER):
     data=patch_path.read_bytes()
     must(git_blob(data)==PATCH_BLOB,
@@ -119,6 +145,8 @@ def analyze(patch_path=PATCH,preparer_path=PREPARER):
     }
     result.update(inspect_patch(patch))
     result.update(inspect_client(p))
+    result.update(inspect_rebuild_after_verified_backend_reply(
+        patch,p,(ROOT/"scripts/m105_p0_stage_original_client_swapchain_link_uid.py").read_text("utf-8")))
     must(not result["proven_all_real_com_old_refs_cleared_before_backend_reset"],
          "do not elevate source inspection to real COM release proof")
     return result
