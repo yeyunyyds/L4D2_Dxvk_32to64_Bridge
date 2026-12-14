@@ -12,6 +12,8 @@ on:
       - 'scripts/ipc1_s2_real_d3d9_resource.py'
       - 'scripts/ipc1_s2_stage_host_resource_trace.py'
       - 'scripts/ipc1_s2_stage_host_stall.py'
+      - 'scripts/ipc1_s2_stage_wrong_uid_host.py'
+      - 'scripts/ipc1_s2_wrong_uid_negative.py'
       - 'scripts/ipc1_s2_stall_negative.py'
       - 'tests/ipc1_s2_native_client_loader.cpp'
       - 'tests/ipc1_s2_real_client_entry.cpp'
@@ -230,6 +232,40 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --delayed-recovery --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe --timeout 120
           if ($LASTEXITCODE -ne 0) { throw 'Original default 96MiB Host 1500ms delayed-reader recovery or full byte+UID+wrap proof failed' }
+      - name: Recompile TEST-ONLY wrong-UID original x64 Host (do not alter pinned transport)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $hostFile=Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $pristine=Join-Path $root 'work/ipc1-native/ipc1_s2_pristine_host64.exe'
+          $wrong=Join-Path $root 'work/ipc1-native/ipc1_s2_INSTRUMENTED_WRONG_UID_NOT_PLAYER_READY_host64.exe'
+          $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Host not restored before UID-adverse build' }
+          try {
+            python scripts/ipc1_s2_stage_wrong_uid_host.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Wrong UID Host source stage failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $root 'work/ipc1-native/x64-host-wrong-uid-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'TEST-only wrong UID Host64 compiler failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $wrong -Force
+            if ((Get-FileHash $wrong -Algorithm SHA256).Hash -eq $hash) { throw 'Wrong-UID test host is accidentally identical to pristine' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Host SHA not restored after wrong UID test build' }
+          Write-Host 'IPC1_S2_PRISTINE_HOST_RESTORED_AFTER_WRONG_UID_TEST_PASS'
+      - name: Real original Client32 rejects wrong-UID Host64 CreateVB reply EXPECTED negative
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_wrong_uid_negative.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong-UID strict negative oracle failed' }
+          python scripts/ipc1_s2_wrong_uid_negative.py --timeout 20
+          if ($LASTEXITCODE -ne 0) { throw 'Actual physical original Client32 strict UID response rejection NOT PROVEN' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -260,6 +296,7 @@ jobs:
             work/ipc1-native/real-entry-*/**/*.log
             work/ipc1-native/real-resource-*/**/*.log
             work/ipc1-native/real-host-stall-*/**/*.log
+            work/ipc1-native/real-wrong-uid-*/**/*.log
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
@@ -268,6 +305,7 @@ jobs:
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
             work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
+            work/ipc1-native/real-wrong-uid-response-expected-negative-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
