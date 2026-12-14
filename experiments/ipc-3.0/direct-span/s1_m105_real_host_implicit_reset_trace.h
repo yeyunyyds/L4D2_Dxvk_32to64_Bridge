@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// S1 P0 actual original Host reader: OBSERVATION ONLY.
+// This ledger has NO COM pointers, AddRef/Release, Reset, IPC, GPU work,
+// allocators, threads, writer state, or authority to enable 0xfffc.
+// It is invoked after real LDB ownership Release/map erase at exact
+// source-locked original Host switch sites.
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include "s1_m105_original_implicit_reset_lifetime.h"
+
+namespace s1_m105_actual_implicit {
+using s1_m105_implicit_reset::Kind;
+using s1_m105_implicit_reset::OriginalImplicitLifetime;
+using s1_m105_implicit_reset::Snapshot;
+using s1_m105_implicit_reset::State;
+
+class ActualHostReaderTrace {
+  struct Row {uint32_t device=0,handle=0;Kind kind=Kind::ImplicitChain;bool live=false;};
+  std::array<Row,256> rows_{};
+  OriginalImplicitLifetime<256> ledger_{};
+  bool badRelease_=false;
+  uint32_t links_=0,releases_=0;
+  bool addRow(uint32_t source,uint32_t h,Kind kind,bool accepted) noexcept {
+    if(!accepted) return false;
+    for(auto& row:rows_)if(!row.live) {
+      row={source,h,kind,true};
+      ++links_;return true;
+    }
+    badRelease_=true;return false;
+  }
+  void afterRelease(uint32_t handle,Kind kind,
+                    bool realOwnedRelease,bool originalMapErased) noexcept {
+    for(auto& row:rows_)if(row.live && row.handle==handle && row.kind==kind) {
+      if(!realOwnedRelease || !originalMapErased ||
+          !ledger_.observeActualOwnedReferenceReleased(row.device,handle,kind)){
+        badRelease_=true;return;
+      }
+      row.live=false;
+      ++releases_;
+      return;
+    }
+    // Unrelated surface/chain lifecycle calls belong to the original game.
+    // Unknown handles do not certify or mutate any old tracked references.
+  }
+public:
+  bool onOriginalChainLinked(uint32_t source,uint32_t handle) noexcept {
+    return addRow(source,handle,Kind::ImplicitChain,
+                  ledger_.linkOriginalImplicit(source,handle));
+  }
+  bool onOriginalBackbufferLinked(uint32_t source,uint32_t handle) noexcept {
+    return addRow(source,handle,Kind::Backbuffer,
+                  ledger_.linkOriginalBackbuffer(source,handle));
+  }
+  bool onOriginalDepthLinked(uint32_t source,uint32_t handle) noexcept {
+    return addRow(source,handle,Kind::AutoDepth,
+                  ledger_.linkOriginalAutoDepth(source,handle));
+  }
+  void onRealChainReleased(uint32_t handle,
+                           bool releaseReturnedOwned,bool mapErased) noexcept {
+    afterRelease(handle,Kind::ImplicitChain,releaseReturnedOwned,mapErased);
+  }
+  void onRealSurfaceReleased(uint32_t handle,
+                             bool releaseReturnedOwned,bool mapErased) noexcept {
+    afterRelease(handle,Kind::Backbuffer,releaseReturnedOwned,mapErased);
+    afterRelease(handle,Kind::AutoDepth,releaseReturnedOwned,mapErased);
+  }
+  Snapshot inspect(uint32_t source) const noexcept {
+    auto s=ledger_.inspect(source);
+    if(badRelease_)s.state=State::PoisonedOrOverflow;
+    return s;
+  }
+  uint32_t originalLinks() const noexcept{return links_;}
+  uint32_t actualOwnedReleases() const noexcept{return releases_;}
+  // Source-only observation is NEVER authority to grant backend Reset.
+  bool permitsOriginalGameReset() const noexcept{return false;}
+};
+inline ActualHostReaderTrace& originalReaderTrace() noexcept {
+  static ActualHostReaderTrace trace;
+  return trace;
+}
+}
