@@ -46,6 +46,22 @@ def adapt(source:Path)->dict:
     match=re.search(r"^#include\s",new,re.M)
     if not match:raise RuntimeError("Missing include anchor in "+rel)
     new=new[:match.start()]+headers+new[match.start():]
+  # Original NVIDIA Command publishes from its DESTRUCTOR, not
+  # LDB's later finish(). Check the real original transport fault flag
+  # AFTER the scope/destructor, preserving publication ordering.
+  if rel in ("bridge/src/client/retention_runtime.h",
+             "bridge/src/client/pageblock_runtime.h"):
+   original="if (command.finish() != Result::Success) { return D3DERR_DEVICELOST; } }"
+   if original not in new:
+    raise RuntimeError("IPC1 command destructor adapter source drift: "+rel)
+   new=new.replace(original,
+      "} if (!gbBridgeRunning) { return D3DERR_DEVICELOST; }")
+  # The genuine NVIDIA Bridge exposes only the original running flag;
+  # source callers must not assume LDB's later C32/PSCS health methods.
+  # This reuses ORIGINAL failure policy, not a fake always-healthy stub.
+  new=new.replace("DeviceBridge::healthy()", "gbBridgeRunning")
+  new=new.replace("ModuleBridge::healthy()", "gbBridgeRunning")
+  new=new.replace("DeviceBridge::faultChannel()", "(gbBridgeRunning = false)")
   # C32's ApiEntryScope was a later optimization's internal diagnostic
   # and cannot be resurrected from PR6 inside the IPC1 control arm.
   new=new.replace(API_SCOPE, "")
