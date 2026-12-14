@@ -32,9 +32,17 @@ CLIENT_PAIR=r'''    // Two real original C53 Native Present headers, AFTER authe
       m105Check(ResetEvent(completed)!=FALSE,
          "source two-frame Present completion event reset BEFORE publication");
       uint32_t nativePresentUid=UINT32_MAX;
-      m105Check(M105Device::submitNativeScalar(
-             Commands::IDirect3DDevice9Ex_Present,42u,
-             presentNullArgs,nativePresentUid)==bridge_util::Result::Success &&
+      const auto nativeSend=M105Device::submitNativeScalar(
+          Commands::IDirect3DDevice9Ex_Present,42u,
+          presentNullArgs,nativePresentUid);
+      std::fprintf(stderr,
+          "M105_P0_NATIVE_PRESENT_CLIENT_DIAG frame=%u"
+          " native_status=%d actual_uid=%u expected_uid=%u"
+          " writer_healthy=%u reset_sealed=%u\n",
+          frame,int(nativeSend),nativePresentUid,liveV2Uid+1u+frame,
+          unsigned(M105Device::healthy()),
+          unsigned(M105Device::m105OriginalResetWriterSealedForDevice(42u)));
+      m105Check(nativeSend==bridge_util::Result::Success &&
          nativePresentUid==liveV2Uid+1u+frame,
          "source published actual original Native Present UID after accepted V2");
       m105Check(M105Device::flushCommands(),
@@ -89,8 +97,19 @@ HOST_PAIR=r'''    // TEST-ONLY original Native Present handler. It deliberately 
           D3DCOLOR_XRGB(0x77,0x99,0xbb)}};
     uint32_t actualReadback[2]{};
     for(uint32_t frame=0;frame<2u;++frame) {
-      m105Check(M105Device::waitForCommand(
-            Commands::Bridge_Any,30000)==bridge_util::Result::Success &&
+      const auto presentWait=M105Device::waitForCommand(
+            Commands::Bridge_Any,30000);
+      std::fprintf(stderr,
+          "M105_P0_NATIVE_PRESENT_HOST_DIAG frame=%u"
+          " wait_status=%d owner_installed=%u exact_endpoint=%u"
+          " typed_head=%u head_opcode=0x%x\n",
+          frame,int(presentWait),unsigned(owner.installed()),
+          unsigned(ldb_m105_host_runtime::active().load(
+              std::memory_order_acquire)==installedV2),
+          unsigned(M105Device::m105OriginalHeadReady()),
+          unsigned(presentWait==bridge_util::Result::Success ?
+              M105Device::m105OriginalHeadOpcode():0u));
+      m105Check(presentWait==bridge_util::Result::Success &&
             owner.installed() &&
             ldb_m105_host_runtime::active().load(
               std::memory_order_acquire)==installedV2,
