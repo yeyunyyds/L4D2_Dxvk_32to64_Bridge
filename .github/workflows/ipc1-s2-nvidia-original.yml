@@ -17,6 +17,9 @@ on:
       - '.github/workflows/ipc1-s2-nvidia-original.yml'
       - 'patches/l4d2-bridge.patch'
   workflow_dispatch:
+concurrency:
+  group: ipc1-s2-original-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
