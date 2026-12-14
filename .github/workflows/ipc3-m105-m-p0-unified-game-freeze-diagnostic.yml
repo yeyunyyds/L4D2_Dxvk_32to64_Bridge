@@ -1,7 +1,7 @@
 name: M105 P0 ONE actual original Client32 Host64 official261 matched diagnostics bundle default OFF
 on:
   push:
-    branches: [disabled/m105-p0-not-triggered-until-ready]
+    branches: [research/ipc3-m105-m-p0-unified-game-diagnostic-archive]
     paths:
       - '.github/workflows/ipc3-m105-m-p0-unified-game-freeze-diagnostic.yml'
       - 'scripts/package_m105_original_game.py'
