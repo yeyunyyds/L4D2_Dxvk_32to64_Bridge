@@ -47,10 +47,14 @@ CLIENT_FAILURE=r'''    // Genuine original next-UID Bridge_Response carries a RE
 '''
 HOST_FAILURE=r'''    // Deliberately invalid REAL DXVK261 D3D9 Reset request. This is
     // not a synthetic HRESULT, and not a gameplay Reset parameter set.
-    // Reset(NULL) must be rejected by the genuine loaded backend module.
-    const HRESULT realBackend=actualDevice->Reset(nullptr);
-    m105Check(FAILED(realBackend) && realBackend!=D3D_OK,
-       "real official DXVK261 Reset(NULL) must fail, never forged S_OK");
+    // Pinned official DXVK261 ValidatePresentationParameters dereferences
+    // the pointer: NULL would be an access violation, NOT a safe negative.
+    // SwapEffect=0 is explicitly rejected with D3DERR_INVALIDCALL.
+    D3DPRESENT_PARAMETERS invalidResetParams=actualParams;
+    invalidResetParams.SwapEffect=D3DSWAPEFFECT(0);
+    const HRESULT realBackend=actualDevice->Reset(&invalidResetParams);
+    m105Check(realBackend==D3DERR_INVALIDCALL,
+       "real official DXVK261 invalid SwapEffect Reset must fail safely");
     {
       M105Device::Command reply(Commands::Bridge_Response,backendUid);
       reply.send_data(uint32_t(realBackend)); // actual backend HRESULT
@@ -79,7 +83,9 @@ def patch(original):
               " actual_s3_com=1 actual_dxvk_reset=0")
     if (body.count("M105_P0_REAL_BACKEND_RESET_FAILURE_CLIENT32_PASS")!=1 or
         body.count("M105_P0_REAL_BACKEND_RESET_FAILURE_HOST64_PASS")!=1 or
-        body.count("actualDevice->Reset(nullptr)")!=1 or
+        body.count("actualDevice->Reset(&invalidResetParams)")!=1 or
+        "invalidResetParams.SwapEffect=D3DSWAPEFFECT(0)" not in body or
+        "actualDevice->Reset(nullptr)" in body or
         "actualDevice->Reset(&actualParams)" in body or
         "M105_FULL_HOSTOWNER_POSTACK_CLIENT32_PASS" in body or
         "M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS" in body or
