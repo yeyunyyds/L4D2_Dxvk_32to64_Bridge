@@ -195,12 +195,22 @@ jobs:
             Tee-Object -FilePath work/m105-c53-full-hostowner-physical.log
           if ($LASTEXITCODE -ne 0) { throw 'TRUE FIFO STOP+real verified COM S3+DXVK261 Reset test FAILED' }
           $log = Get-Content work/m105-c53-full-hostowner-physical.log -Raw
+          # Positive proof is the NEW installed real HostOwner test.
+          # Do not demand the predecessor's test-only S3 ACK marker:
+          # that fixture never installed a production owner and is NOT
+          # an acceptable source of positive Reset evidence here.
           if (($log.Split('M105_C53_REAL_HOST_OFFICIAL261_S3_VB_REGISTER_BEFORE_STOP_PASS').Count - 1) -ne 2 -or
-              ($log.Split('M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS').Count - 1) -ne 2 -or
+              ($log.Split('M105_FULL_HOSTOWNER_INDEPENDENT_S3_AFTER_PHYSICAL_STOP_PASS').Count - 1) -ne 2 -or
               ($log.Split('M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS').Count - 1) -ne 2 -or
-              ($log.Split('M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS').Count - 1) -ne 2 -or
-              ($log.Split('M105_C53_REAL_PHYSICAL_STOP_AND_OFFICIAL261_S3_BACKEND_TWO_MODES_PASS').Count - 1) -ne 1) {
-             throw 'BOTH FIFO modes with REAL COM S3 registration/retire/DXVK Reset NOT proven'
+              ($log.Split('M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS').Count - 1) -ne 2) {
+            throw 'Source-pinned original FIFO plus real DXVK261 S3 COM/Reset proof incomplete'
+          }
+          foreach ($forbidden in @(
+              'M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS',
+              'M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS',
+              'M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS',
+              'test_only_ack=1')) {
+            if ($log.Contains($forbidden)) { throw "Inherited synthetic/declined success claim $forbidden" }
           }
           foreach ($marker in @(
              'M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS',
