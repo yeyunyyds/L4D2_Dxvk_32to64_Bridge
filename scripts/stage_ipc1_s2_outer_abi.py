@@ -5,7 +5,7 @@ This intentionally does not emulate newer Bridge Command::finish(), healthy(),
 faultChannel(), C19 Native, or PSCS. Build must fail on unresolved semantics.
 """
 from pathlib import Path
-import argparse, json, re
+import argparse, hashlib, json, re, subprocess
 from prepare_ipc1_nvidia_original import PINNED, assert_bytes
 
 UPSTREAM_SEVEN={"bridge/src/util/"+n for n in PINNED}
@@ -110,6 +110,43 @@ def adapt(source:Path)->dict:
        old.count("gbBridgeRunning.load(std::memory_order_acquire)")-
        new.count("gbBridgeRunning.load(std::memory_order_acquire)")
    }
+ # Restore exactly eight transport-facing ORIGINAL Host switch handlers
+ # from the pinned NVIDIA upstream Git tree. They are non-transport FILES,
+ # but later LDB changes in these case bodies parse C19 packet layouts,
+ # hold PSCS read pins and assume a non-original get_packet<> API.
+ # Keep all other v1.3.8 Host application adaptation untouched.
+ original_host=subprocess.check_output(
+   ["git","show","HEAD:bridge/src/server/main.cpp"],cwd=source,text=True)
+ host=source/"bridge/src/server/main.cpp"
+ changed_host=host.read_text(encoding="utf-8")
+ cases=(
+   "IDirect3DDevice9Ex_SetStreamSource",
+   "IDirect3DDevice9Ex_SetIndices",
+   "IDirect3DVertexBuffer9_Destroy",
+   "IDirect3DVertexBuffer9_Lock",
+   "IDirect3DVertexBuffer9_Unlock",
+   "IDirect3DIndexBuffer9_Destroy",
+   "IDirect3DIndexBuffer9_Lock",
+   "IDirect3DIndexBuffer9_Unlock",
+ )
+ restored={}
+ def original_case(text,name):
+  anchor="      case "+name+":"
+  if text.count(anchor)!=1:
+   raise RuntimeError("Original Host switch case missing/duplicate: "+name)
+  start=text.index(anchor)
+  next_case=re.search(r"^      (?:case |default:)",text[start+len(anchor):],re.M)
+  if not next_case:raise RuntimeError("Original Host case terminator missing: "+name)
+  end=start+len(anchor)+next_case.start()
+  return text[start:end]
+ for opcode in cases:
+  clean=original_case(original_host,opcode)
+  old=original_case(changed_host,opcode)
+  changed_host=changed_host.replace(old,clean,1)
+  restored[opcode]=hashlib.sha256(clean.encode("utf-8")).hexdigest()
+ if "DeviceBridge::get_packet<" in changed_host:
+  raise RuntimeError("C19 get_packet still present outside original restored cases")
+ host.write_text(changed_host,encoding="utf-8",newline="\\n")
  # A type-only outer shim is never injected into the original seven.
  shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
  shim.write_text("// SPDX-License-Identifier: MIT\n#pragma once\n"
@@ -122,6 +159,7 @@ def adapt(source:Path)->dict:
   raise RuntimeError("No later LDB atomic running declaration found")
  result={"compat_phase":"minimal-outer-ABI", "transport_seven_unchanged":True,
          "changed_outer_files":modified,
+         "restored_original_host_switch_cases":restored,
          "unresolved_on_purpose":["Command.finish","Bridge.healthy",
              "Bridge.faultChannel","extra waitForCommand parameters",
              "later native/PSCS source entrypoints"]}
