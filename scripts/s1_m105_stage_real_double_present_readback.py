@@ -67,7 +67,7 @@ NATIVE=r'''#if defined(_WIN64)
             &s1Locked,nullptr,D3DLOCK_READONLY)) && s1Locked.pBits,
             "S1 official DXVK261 systemmem readback LockRect failed");
        // Native 32bpp format is explicitly checked before reading.
-       std::memcpy(&s1Pixels[i],s1Locked.pBits,sizeof(uint32_t));
+       s1Pixels[i]=static_cast<const uint32_t*>(s1Locked.pBits)[0];
        m105Check(SUCCEEDED(s1Readback->UnlockRect()),
             "S1 native official DXVK261 readback UnlockRect failed");
        const HRESULT s1PresentHr=actualDevice->Present(
