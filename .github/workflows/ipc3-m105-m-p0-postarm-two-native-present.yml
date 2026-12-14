@@ -1,4 +1,4 @@
-name: M105 original Client32 Native Present -> official261 distinct SwapChain Backbuffer before Reset
+name: M105 original Client32 generic Present -> official261 distinct SwapChain Backbuffer before Reset
 on:
   push:
     branches: [research/ipc3-m105-m-p0-postarm-present-two-frame-native]
@@ -233,25 +233,25 @@ jobs:
             }
           }
           foreach ($marker in @(
-               'M105_P0_TWO_NATIVE_PRESENT_CLIENT32_PASS',
-               'M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS')) {
+               'M105_P0_TWO_GENERIC_PRESENT_CLIENT32_PASS',
+               'M105_P0_TWO_GENERIC_PRESENT_DXVK261_HOST64_PASS')) {
             if (($log.Split($marker).Count - 1) -ne 2) {
-               throw "Two original FIFO Present UIDs or real DXVK261 backend GPU RT delta missing $marker"
+               throw "Two original generic Present UIDs or actual DXVK261 presentable Backbuffer delta missing $marker"
             }
           }
-          if (($log.Split('M105_P0_TWO_NATIVE_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS').Count - 1) -ne 1 -or
+          if (($log.Split('M105_P0_TWO_GENERIC_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS').Count - 1) -ne 1 -or
               ($log.Split('real_backend_present_sok=2 real_gpu_backbuffer_readback_changed=1').Count - 1) -ne 2 -or
               ($log.Split('main_menu_pixels_observed=0 windows_compositor_observed=0').Count - 1) -ne 2) {
              throw 'Actual two-frame backend Present+readback proof or explicit no-game-visual boundary absent'
           }
-          Write-Host 'M105_P0_REAL_ORIGINAL_X86_NATIVE_PRESENT_DXVK261_TWO_FRAMES_PASS'
+          Write-Host 'M105_P0_REAL_ORIGINAL_X86_GENERIC_PRESENT_DXVK261_TWO_FRAMES_PASS'
           Write-Host 'real_backend_present=2 changed_present_backbuffer=1 game_pixels=0 compositor_pixels=0 game_reset=0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: M105-REAL-ORIGINAL-X86-TWO-NATIVE-PRESENT-DXVK261-RT0-NO-GAME-PIXELS
+          name: M105-REAL-ORIGINAL-X86-TWO-GENERIC-PRESENT-DXVK261-BACKBUFFER-NO-GAME-PIXELS
           path: |
             work/m105-p0-two-native-present-gpu-rt.log
-            work/ipc-full-native/m105-p0-postarm-two-native-present-result.json
+            work/ipc-full-native/m105-p0-postarm-two-generic-present-result.json
             work/ipc-full-native/m105-original-production-fixture.json
           if-no-files-found: warn
