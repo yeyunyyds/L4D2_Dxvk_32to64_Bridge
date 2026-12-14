@@ -131,5 +131,39 @@ class S1OptionalOwnerStageTests(unittest.TestCase):
         self.assertNotIn('GetRenderTargetData',text)
 
 
+
+    def test_real_original_present_both_paths_report_window_and_backbuffer_route(self):
+        out=stage.patch(original())
+        expected=(
+            "window_visible=", "window_host_process=", "window_monitor=",
+            "window_focus_match=", "window_override=", "present_params=",
+            "backbuffer_valid=", "backbuffer_width=", "backbuffer_height=",
+            "client_width=", "client_height=", "surface_equal_size=",
+            "swap_effect=", "backbuffer_format=",
+        )
+        for name in expected:
+            self.assertEqual(out.count(name),2,"one matching field per real Host Present path")
+        snapshot=(ROOT/'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h').read_text()
+        members=(
+            "presentWindowVisible","presentWindowOwnProcess",
+            "presentWindowHasMonitor","presentWindowEqualsFocus",
+            "explicitDestWindowOverride","presentParametersRead",
+            "backbufferValidDimensions","backbufferWidth","backbufferHeight",
+            "clientWidth","clientHeight","surfaceDimensionsEqual",
+            "swapEffect","backbufferFormat",
+        )
+        for member in members:
+            self.assertIn(member,snapshot)
+            self.assertEqual(out.count("m105P0OwnerPresent."+member),2)
+        self.assertEqual(out.count("S1_M105_GAME_HOST_PRESENT_OWNER path="),2)
+        self.assertEqual(out.count('const auto hresult = l4d2_api_wait::backend([&]() {'),2)
+        self.assertNotIn("GetRenderTargetData(",out)
+        self.assertNotIn("GetDC(",out)
+        self.assertNotIn("SetWindowPos(",out)
+        self.assertNotIn('std::to_string(uintptr_t(',out)
+        self.assertNotIn('GetCurrentProcessId()',out)
+        self.assertIn(stage.FLAG,out)
+
+
 if __name__=='__main__':
     unittest.main()
