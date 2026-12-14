@@ -1,0 +1,65 @@
+name: IPC1 S3 original S2 96MiB unpaced WATCHDOG interpretation source guard
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'scripts/ipc1_s3_s2_default_unpaced_timeout_guard.py'
+      - '.github/workflows/ipc1-s3-s2-default-unpaced-watchdog-source-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  default-retry-window-not-permanent-deadlock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util/config/global_options.h
+            bridge/src/util/util_semaphore.cpp
+            bridge/src/util/util_bridgecommand.cpp
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: be685765e8181b00bb528f24f165ca21948c7bbd
+          path: .deps/s2-native-snapshot
+          filter: blob:none
+          sparse-checkout: |
+            scripts/ipc1_s2_default_unpaced.py
+            .github/workflows/ipc1-s2-nvidia-original.yml
+          sparse-checkout-cone-mode: false
+      - name: Verify exact upstream and S2 pinned Git revisions and nominal deadline budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .deps/nvidia-original rev-parse HEAD)" = 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          test "$(git -C .deps/s2-native-snapshot rev-parse HEAD)" = be685765e8181b00bb528f24f165ca21948c7bbd
+          python3 scripts/ipc1_s3_s2_default_unpaced_timeout_guard.py \
+            --nvidia .deps/nvidia-original \
+            --s2 .deps/s2-native-snapshot \
+            --out work/s3-default-unpaced-watchdog-guard.json
+          python3 - <<'PY'
+          import json
+          with open('work/s3-default-unpaced-watchdog-guard.json',encoding='utf-8') as f: x=json.load(f)
+          assert x['NVIDIA_nominal_retry_budget_ms']==300000
+          assert x['S2_actual_CI_external_watchdog_ms']==105000
+          assert x['external_watchdog_shorter_than_nominal_source_budget']
+          assert not x['actual_96MiB_unpaced_result_known_from_this_static_audit']
+          assert not x['release_approved']
+          assert not x['game_pixels'] and not x['fps']
+          print('IPC1_S3_DEFAULT_NATIVE_UNPACED_WATCHDOG_NOT_ORIGINAL_EXHAUSTION_PROVEN source_PINNED=1 original_default_retry_nominal_300sec=1 native_S2_watchdog_105sec=1 actual_S2_CI_result_not_substituted=1 safety_claim_0')
+          PY
+          git -C .deps/nvidia-original diff --quiet
+          git -C .deps/s2-native-snapshot diff --quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-S2-NATIVE-96MIB-UNPACED-WATCHDOG-BOUNDARY-SOURCE-ONLY
+          if-no-files-found: error
+          path: work/s3-default-unpaced-watchdog-guard.json

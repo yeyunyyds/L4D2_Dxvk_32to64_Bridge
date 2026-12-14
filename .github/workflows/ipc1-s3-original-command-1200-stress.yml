@@ -1,0 +1,130 @@
+name: IPC1 S3 original NVIDIA source-exact 1200 Command stress x86 Host64
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'tests/ipc1_s3_original_command_1200_stress_two_process.cpp'
+      - 'tests/ipc1_s3_original_stress_timeout_shim.h'
+      - 'scripts/ipc1_s3_verify_original_1200_stress.py'
+      - 'scripts/ipc1_s3_verify_original_backpressure_negative.py'
+      - 'scripts/ipc1_s3_stage_original_ipcchannel.py'
+      - '.github/workflows/ipc1-s3-original-command-1200-stress.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-original-command-1200-x86-x64:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+            bridge/src/server/main.cpp
+          sparse-checkout-cone-mode: false
+      - name: Independent Python expected-bytes oracle and ten adversarial evidence negatives
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s3_verify_original_1200_stress.py --self-test
+          if ($LASTEXITCODE -ne 0) {throw "S3 independent 1200 vector oracle failed"}
+          python scripts/ipc1_s3_verify_original_backpressure_negative.py --self-test
+          if ($LASTEXITCODE -ne 0) {throw "S3 original backpressure deadlock negative evidence oracle failed"}
+      - name: Source-exact NVIDIA methods/Host release locks, separate x86/x64 MSVC native binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          New-Item -ItemType Directory work/stress -Force | Out-Null
+          $util=".deps/nvidia-original/bridge/src/util"
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne "9aa74f8dfad2188efbd0f717c64d9f8fa909787e") {throw 'NVIDIA original revision drift'}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {throw "original NVIDIA seven source blobs changed"}
+          python scripts/ipc1_s3_stage_original_ipcchannel.py --source $util --out work/stress --timeout-header ipc1_s3_original_stress_timeout_shim.h | Tee-Object work/stress/transport_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'original 13 dependency blobs drifted'}
+          python scripts/ipc1_s3_extract_original_syncdata.py --original "$util/util_bridgecommand.cpp" --out work/stress/ipc1_s3_original_syncdata.inl | Tee-Object work/stress/sync_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'original NVIDIA sync body changed'}
+          python scripts/ipc1_s3_extract_original_command_lifecycle.py --cpp "$util/util_bridgecommand.cpp" --header "$util/util_bridgecommand.h" --out work/stress | Tee-Object work/stress/command_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'original NVIDIA Command ctor/dtor/inline upload drift'}
+          python scripts/ipc1_s3_extract_original_host_credit.py --header "$util/util_bridgecommand.h" --server ".deps/nvidia-original/bridge/src/server/main.cpp" --out work/stress | Tee-Object work/stress/host_credit_source.txt
+          if ($LASTEXITCODE -ne 0) {throw 'original NVIDIA Host main data read/credit changed'}
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          $vswhere=Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vsroot=(& $vswhere -latest -products "*" -property installationPath).Trim()
+          if (-not $vsroot) {throw 'MSVC Visual Studio 2022 not installed'}
+          $vcvars=Join-Path $vsroot 'VC/Auxiliary/Build/vcvarsall.bat'
+          $cpp="tests/ipc1_s3_original_command_1200_stress_two_process.cpp"
+          $flags='/nologo /EHsc /std:c++17 /O2 /W3 /I "'+$util+'" /I tests /I work/stress "'+$cpp+'" "'+$util+'/util_sharedmemory.cpp" work/stress/util_semaphore.cpp ole32.lib '
+          cmd /c ('"'+$vcvars+'" x86 >nul && cl '+$flags+' /Fe:work/stress/writer32.exe')
+          if ($LASTEXITCODE -ne 0) {throw 'actual Win32 original Command stress compilation failed'}
+          cmd /c ('"'+$vcvars+'" x64 >nul && cl '+$flags+' /Fe:work/stress/host64.exe')
+          if ($LASTEXITCODE -ne 0) {throw 'actual Win64 original Host credit compilation failed'}
+          python -c "import pathlib,struct; a=pathlib.Path('work/stress/writer32.exe').read_bytes();b=pathlib.Path('work/stress/host64.exe').read_bytes();machine=lambda x:struct.unpack_from('<H',x,struct.unpack_from('<I',x,0x3c)[0]+4)[0];assert machine(a)==0x14c and machine(b)==0x8664;print('IPC1_S3_ORIGINAL_STRESS_DISTINCT_PE32_PE64_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'real distinct OS architecture mismatch'}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {throw 'NVIDIA upstream original 7 blobs modified during compile'}
+      - name: PACED CONTROL — 1200 actual original NVIDIA PE32 Command sends and PE64 Host exact reads with per-Command data receipts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $id="S3PC"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $guid=[guid]::NewGuid().ToString("D")
+          $writer=Start-Process -FilePath (Resolve-Path work/stress/writer32.exe) -ArgumentList @("--writer",$id,$guid,"--paced") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/paced.writer.out -RedirectStandardError work/stress/paced.writer.err
+          Start-Sleep -Milliseconds 160
+          $hostProc=Start-Process -FilePath (Resolve-Path work/stress/host64.exe) -ArgumentList @("--host",$id,$guid,"--paced") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/paced.host.out -RedirectStandardError work/stress/paced.host.err
+          try {
+            if (-not $writer.WaitForExit(60000)) {throw 'original 1200 paced Win32 writer timed out'}
+            if (-not $hostProc.WaitForExit(60000)) {throw 'original 1200 paced Win64 host timed out'}
+            $writer.Refresh();$hostProc.Refresh()
+            Get-Content work/stress/paced.writer.out
+            Get-Content work/stress/paced.host.out
+            if (Test-Path work/stress/paced.writer.err) {Get-Content work/stress/paced.writer.err}
+            if (Test-Path work/stress/paced.host.err) {Get-Content work/stress/paced.host.err}
+            if ($writer.ExitCode -ne 0 -or $hostProc.ExitCode -ne 0) {
+              throw "Original 1200 paced CONTROL failed Writer32=$($writer.ExitCode) Host64=$($hostProc.ExitCode)"
+            }
+            python scripts/ipc1_s3_verify_original_1200_stress.py --paced --writer work/stress/paced.writer.out --host work/stress/paced.host.out | Tee-Object work/stress/paced_oracle.txt
+            if ($LASTEXITCODE -ne 0) {throw 'S3 original paced 1200 independent byte correctness failed'}
+            Write-Host 'IPC1_S3_ORIGINAL_NVIDIA_1200_PACED_TWO_PID_CONTROL_PASS source_exact_Command=1 exact_Host=1 multiwrap_byte_parity=1 independent_oracle=1 bounded_per_Command_host_receipt=1 writer32_exit0=1 host64_exit0=1 performance_record_eligible=0 game=0'
+          }
+          finally {
+            foreach($p in @($writer,$hostProc)) {if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}}
+          }
+      - name: ORIGINAL PRESSURE NEGATIVE — require physical PE32 sender stall and PE64 Host waiting on not-yet-published command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $id="S3RD"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $guid=[guid]::NewGuid().ToString("D")
+          $writer=Start-Process -FilePath (Resolve-Path work/stress/writer32.exe) -ArgumentList @("--writer",$id,$guid,"--stress") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/stress.writer.out -RedirectStandardError work/stress/stress.writer.err
+          Start-Sleep -Milliseconds 160
+          $hostProc=Start-Process -FilePath (Resolve-Path work/stress/host64.exe) -ArgumentList @("--host",$id,$guid,"--stress") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/stress.host.out -RedirectStandardError work/stress/stress.host.err
+          try {
+            if (-not $writer.WaitForExit(38000)) {throw 'original pressure writer did not terminate with bounded negative'}
+            if (-not $hostProc.WaitForExit(38000)) {throw 'original pressure Host did not terminate with bounded negative'}
+            $writer.Refresh();$hostProc.Refresh()
+            if (Test-Path work/stress/stress.writer.err) {Get-Content work/stress/stress.writer.err}
+            if (Test-Path work/stress/stress.host.err) {Get-Content work/stress/stress.host.err}
+            if (Test-Path work/stress/stress.writer.out) {Get-Content work/stress/stress.writer.out}
+            if (Test-Path work/stress/stress.host.out) {Get-Content work/stress/stress.host.out}
+            python scripts/ipc1_s3_verify_original_backpressure_negative.py --writer-stderr work/stress/stress.writer.err --host-stderr work/stress/stress.host.err --writer-exit $writer.ExitCode --host-exit $hostProc.ExitCode | Tee-Object work/stress/stress_negative_oracle.txt
+            if ($LASTEXITCODE -ne 0) {throw "Actual NVIDIA pressure failed differently from source-locked circular-wait negative; do not promote green"}
+            Write-Host 'IPC1_S3_ORIGINAL_NVIDIA_PRESSURE_CIRCULAR_WAIT_EXPECTED_NEGATIVE_CAPTURED physical_x86_writer=1 physical_x64_host=1 original_source=1 transport_correctness_pass=0 performance_record_eligible=0 game_pixels=0'
+          }
+          finally {
+            foreach($p in @($writer,$hostProc)) {if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: IPC1-S3-ORIGINAL-NVIDIA-1200-COMMAND-FULL-STRESS-RECEIPTS
+          if-no-files-found: warn
+          path: |
+            work/stress/*.txt
+            work/stress/*.out
+            work/stress/*.err

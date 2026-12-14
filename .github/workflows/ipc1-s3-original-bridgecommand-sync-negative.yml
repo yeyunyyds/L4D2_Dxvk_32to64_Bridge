@@ -1,0 +1,81 @@
+name: IPC1 S3 byte-exact NVIDIA BridgeCommand syncDataQueue wait and no-reader negative
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'scripts/ipc1_s3_extract_original_syncdata.py'
+      - 'scripts/ipc1_s3_stage_original_ipcchannel.py'
+      - 'tests/ipc1_s3_original_syncdata_native.cpp'
+      - 'tests/ipc1_s3_original_sync_timeout_shim.h'
+      - '.github/workflows/ipc1-s3-original-bridgecommand-sync-negative.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-original-sync-windows-msvc:
+    strategy:
+      fail-fast: false
+      matrix: {arch: [x86, x64]}
+    runs-on: windows-2022
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: '${{ matrix.arch }}'}
+      - name: Source-lock and extract exact NVIDIA original syncDataQueue function
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          New-Item -ItemType Directory work/sync -Force | Out-Null
+          $util=".deps/nvidia-original/bridge/src/util"
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne "9aa74f8dfad2188efbd0f717c64d9f8fa909787e") {throw 'wrong upstream source'}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python scripts/ipc1_s3_extract_original_syncdata.py --original "$util/util_bridgecommand.cpp" --out work/sync/ipc1_s3_original_syncdata.inl | Tee-Object work/sync/original_method_receipt.txt
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python scripts/ipc1_s3_stage_original_ipcchannel.py --source $util --out work/sync --timeout-header ipc1_s3_original_sync_timeout_shim.h | Tee-Object work/sync/source_lock.txt
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          cl /nologo /EHsc /std:c++17 /O2 /W3 /I "$util" /I tests /I work/sync tests/ipc1_s3_original_syncdata_native.cpp "$util/util_sharedmemory.cpp" work/sync/util_semaphore.cpp ole32.lib /Fe:work/sync/original_sync_native.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python scripts/ipc1_s3_vectors.py source-lock --root $util
+          if ($LASTEXITCODE -ne 0) {throw "NVIDIA source changed during compile"}
+      - name: Original upstream syncDataQueue blocked wake with real NamedSemaphore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $guid=[guid]::NewGuid().ToString("D")
+          $name="S3POS"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          & ./work/sync/original_sync_native.exe --positive $name $guid 2>&1 | Tee-Object work/sync/positive.txt
+          if ($LASTEXITCODE -ne 0) {throw "Original positive reader-signal case failed"}
+          if (-not (Select-String work/sync/positive.txt -Pattern "IPC1_S3_ORIGINAL_BRIDGECOMMAND_SYNC_WAIT_NATIVE_PASS" -Quiet)) {throw "Original body real semaphore wake missing"}
+      - name: Original upstream no-reader retry exhaustion counterexample (EXPECTED NEGATIVE)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $guid=[guid]::NewGuid().ToString("D")
+          $name="S3NEG"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          & ./work/sync/original_sync_native.exe --negative $name $guid 2>&1 | Tee-Object work/sync/negative.txt
+          if ($LASTEXITCODE -ne 0) {throw "Original no-reader negative diagnostic not reproduced"}
+          if (-not (Select-String work/sync/negative.txt -Pattern "IPC1_S3_ORIGINAL_BRIDGECOMMAND_NO_READER_NEGATIVE_CONFIRMED" -Quiet)) {throw "Unexpected original fault handling; no negative receipt"}
+          if (Select-String work/sync/negative.txt -Pattern "positive_correctness=1" -Quiet) {throw "negative misclassified as positive"}
+          Write-Host "IPC1_S3_ORIGINAL_SYNC_SOURCE_AND_NEGATIVE_GATE_PASS original_method=verbatim positive_wait_wake=1 no_reader_fail_open_observed=1 upstream_modified=0 D3D9_game=0"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-TRUE-NVIDIA-SYNCDATA-NEGATIVE-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            work/sync/original_method_receipt.txt
+            work/sync/source_lock.txt
+            work/sync/positive.txt
+            work/sync/negative.txt

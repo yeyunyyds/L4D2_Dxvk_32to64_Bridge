@@ -1,0 +1,131 @@
+name: IPC1 S3 upstream queue and Lock Unlock adversarial vector oracle (not native IPC)
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'scripts/ipc1_s3_vectors.py'
+      - 'scripts/ipc1_s3_watchdog.py'
+      - 'tests/test_ipc1_s3_vectors.py'
+      - 'tests/test_ipc1_s3_watchdog.py'
+      - 'docs/IPC1-S3-UPSTREAM-TRANSPORT-STRESS.md'
+      - 'tests/ipc1_s3_original_upstream_ring_native.cpp'
+      - '.github/workflows/ipc1-s3-upstream-transport-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle-windows:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Generate S3 IPC1 original-only stress vector and run deliberate corruption negatives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          python scripts/ipc1_s3_vectors.py generate --out work/ipc1-s3-stress-cases.jsonl
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m unittest discover -s tests -p "test_ipc1_s3_*.py" -v
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -c "import json,pathlib; v=[json.loads(x) for x in pathlib.Path('work/ipc1-s3-stress-cases.jsonl').read_text().splitlines()]; assert len(v)==11 and sum(len(c['transfers']) for c in v)>200; assert all(c['upstream_rev']=='9aa74f8dfad2188efbd0f717c64d9f8fa909787e' for c in v); print('IPC1_S3_ORACLE_ONLY_WINDOWS_PASS cases=11 native_client_host=0 original_ipc1_compiled=0')"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-STRICT-STRESS-VECTORS-WIN
+          if-no-files-found: error
+          path: work/ipc1-s3-stress-cases.jsonl
+  original-upstream-seven-blob-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - name: Assert seven actual NVIDIA upstream IPC source Git blobs unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .deps/nvidia-original rev-parse HEAD)" = "9aa74f8dfad2188efbd0f717c64d9f8fa909787e"
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util
+          echo 'IPC1_S3_SEVEN_ACTUAL_NVIDIA_GIT_BLOBS_GREEN source_only=1 native_game_test=0'
+  original-native-upstream-rings:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Native compile UNMODIFIED NVIDIA original atomic and data queues
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne "9aa74f8dfad2188efbd0f717c64d9f8fa909787e") {throw 'wrong NVIDIA upstream'}
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          # Sparse source tag has no historical lowercase tracy/tracy.hpp.
+          # An EMPTY TEST-ONLY dependency shim is outside the seven IPC
+          # sources. DO NOT modify any NVIDIA queue header.
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          cl /nologo /EHsc /std:c++17 /O2 /W3 /I ".deps/nvidia-original/bridge/src/util" tests/ipc1_s3_original_upstream_ring_native.cpp /Fe:ipc1_s3_original_native.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory work -Force | Out-Null
+          ./ipc1_s3_original_native.exe | Tee-Object -FilePath work/ipc1_s3_original_native.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String work/ipc1_s3_original_native.log -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_NATIVE_RING_PASS" -Quiet)) {throw 'original IPC ring runtime proof absent'}
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-ACTUAL-ORIGINAL-NVIDIA-RINGS-${{ matrix.arch }}
+          if-no-files-found: error
+          path: work/ipc1_s3_original_native.log
+  oracle-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Generated vector, negative trace oracle and bounded Unix process-tree watchdog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/ipc1_s3_vectors.py generate --out work/ipc1-s3-stress-cases.jsonl
+          python -m unittest discover -s tests -p 'test_ipc1_s3_*.py' -v
+          python - <<'PY'
+          import json,pathlib
+          cases=[json.loads(x) for x in pathlib.Path('work/ipc1-s3-stress-cases.jsonl').read_text().splitlines()]
+          assert len(cases)==11
+          assert sum(len(c['transfers']) for c in cases)>200
+          assert all(c['upstream_rev']=='9aa74f8dfad2188efbd0f717c64d9f8fa909787e' for c in cases)
+          print('IPC1_S3_ORACLE_ONLY_LINUX_PASS cases=11 native_client_host=0 original_ipc1_compiled=0')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-STRICT-STRESS-VECTORS-LINUX
+          if-no-files-found: error
+          path: work/ipc1-s3-stress-cases.jsonl

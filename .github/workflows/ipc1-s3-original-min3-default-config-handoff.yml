@@ -1,0 +1,63 @@
+name: IPC1 S3 original MIN3 default configuration handoff source-locked
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'scripts/ipc1_s3_minimal_default_config_mapping.py'
+      - '.github/workflows/ipc1-s3-original-min3-default-config-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-configuration-map-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+            bridge/bridge.conf
+          sparse-checkout-cone-mode: false
+      - name: PIN exact NVIDIA revision and source behavior for configuration map
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .deps/nvidia-original rev-parse HEAD)" = 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          python3 scripts/ipc1_s3_minimal_default_config_mapping.py --self-test
+          mkdir -p work/min3-handoff
+          python3 scripts/ipc1_s3_minimal_default_config_mapping.py --upstream-root .deps/nvidia-original --memory 1024 --slots 8 --out work/min3-handoff/s3-small-1024-8.json
+          python3 scripts/ipc1_s3_minimal_default_config_mapping.py --upstream-root .deps/nvidia-original --memory 1048576 --slots 3072 --out work/min3-handoff/s2-lab-1mib-3072.json
+          python3 scripts/ipc1_s3_minimal_default_config_mapping.py --upstream-root .deps/nvidia-original --out work/min3-handoff/nvidia-default-96mib-3072.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('work/min3-handoff')
+          s=json.loads((p/'s3-small-1024-8.json').read_text())
+          l=json.loads((p/'s2-lab-1mib-3072.json').read_text())
+          d=json.loads((p/'nvidia-default-96mib-3072.json').read_text())
+          layout=lambda obj:obj['layout']
+          assert layout(s)['three_Command_theoretical_payload_bytes']==[4,604,124]
+          assert layout(s)['source_expected_data_cursors_words']==[3,156,31]
+          assert layout(l)['original_data_queue_size_words']==252864
+          assert layout(d)['original_data_queue_size_words']==25156544
+          assert layout(d)['three_Command_theoretical_payload_bytes']==[4,100626108,124]
+          assert all(o['upstream_source_git_blobs'] and len(o['upstream_source_git_blobs'])==8 for o in (s,l,d))
+          assert all(not o['player_ready'] and not o['game_pixels'] and not o['fps_performance_eligible'] for o in (s,l,d))
+          print('IPC1_S3_NVIDIA_EXACT_SOURCE_MIN3_DEFAULT_AND_S2_LAB_HANDOFF_PASS'
+                ' source_lock=8 original_native_min3_ci=49266679225'
+                ' original_96mib_data_words=25156544 lab_1mib_data_words=252864'
+                ' native_3command_small_red_green_proven=1'
+                ' scaled_real_game_D3D9_not_proven=1 game_pixels=0 player_ready=0')
+          PY
+          git -C .deps/nvidia-original diff --quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-MIN3-ORIGINAL-DEFAULT-AND-LAB-CONFIG-MAPPING-ONLY
+          if-no-files-found: error
+          path: work/min3-handoff/*.json
