@@ -67,6 +67,14 @@ class PhysicalFullOwner(unittest.TestCase):
         self.assertNotIn("testOnlyOwnerAbsent",s)
         self.assertNotIn("makeAcceptAfterVerifiedHostDetach(",s)
         self.assertNotIn("Host publishes original UID-correlated S_FALSE",s)
+        self.assertNotIn("M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS",s)
+        self.assertNotIn("M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS",s)
+        self.assertNotIn("M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS",s)
+        self.assertNotIn("test_only_ack=1",s)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_HOST64_ACCEPT_PASS",s)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS",s)
+        self.assertIn("owner_ack_verified=1",s)
+        self.assertIn("M105_FULL_HOSTOWNER_INDEPENDENT_S3_AFTER_PHYSICAL_STOP_PASS",s)
         self.assertNotIn("m105ResetPositiveGateEnabled=true",s)
 
     def test_full_owner_com_and_dll_native_lifetime(self):
@@ -79,6 +87,19 @@ class PhysicalFullOwner(unittest.TestCase):
         self.assertIn("backend_dxvk261_reset_real=1",s)
         self.assertIn("hostowner_session=1 game_reset=0",s)
         self.assertIn("hostowner_session=1 game_pixels=0",s)
+
+    def test_independent_native_runner_not_predecessor_marker(self):
+        runner=(ROOT/"scripts"/"run_m105_original_physical_full_hostowner_test.py").read_text("utf-8")
+        self.assertIn("def physical_full_owner_pair(paths,first):",runner)
+        self.assertNotIn("physical_pair_with_exit_diagnostics",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_PHYSICAL_STOP_S3_DETACH_HOST64_PASS",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATE_AND_S3_RECEIPT_CLIENT32_PASS",runner)
+        self.assertIn("owner_ack_verified=1",runner)
+        self.assertIn("host64_and_client32_exit0",runner)
+        self.assertIn("original_first_uid",runner)
+        self.assertIn("test_only_ack=1",runner) # forbidden-list entry, NEVER positive proof
+        self.assertNotIn('"M105_C53_REAL_PHYSICAL_STOP_AND_OFFICIAL261_S3_BACKEND_TWO_MODES_PASS" in',runner)
 
     def test_no_untrusted_original_fixture_drift(self):
         raw=stage.SOURCE.read_bytes().replace(b"\r\n",b"\n")
