@@ -12,7 +12,7 @@ class VerifyOriginalWait(unittest.TestCase):
  def test_specific_matching_uid_allowed_as_source_only(self):
   t,r=scenario("auto x=DeviceBridge::waitForCommand(Commands::Bridge_Response, 300, nullptr, true, currentUID);")
   with t:
-   x=m.scan(r);self.assertEqual(x["status"],"STATIC_NO_ANY_BYPASS_FOUND")
+   x=m.scan(r);self.assertEqual(x["status"],"STATIC_RESPONSE_UID_CALLSITES_VERIFIED_BOOTSTRAP_UNVERIFIED")
    self.assertFalse(x["s2_full_handshake_proven"])
  def test_any_with_verify_uid_true_forbidden(self):
   t,r=scenario("auto x=DeviceBridge::waitForCommand(Commands::Bridge_Any, 300, nullptr, true, currentUID);")
@@ -40,4 +40,26 @@ class VerifyOriginalWait(unittest.TestCase):
    (r/"bridge/src/util").mkdir()
    (r/"bridge/src/util/util_bridgecommand.cpp").write_text("DECL_BRIDGE_FUNC(void, waitForCommand, Commands::Bridge_Any)")
    self.assertEqual(len(m.scan(r)["callsites"]),0)
+class NonAuthBridgeAny(unittest.TestCase):
+ def test_plain_module_any_receive_is_non_auth_only(self):
+  t,r=scenario("auto x=ModuleBridge::waitForCommand(Commands::Bridge_Response, 50, nullptr, true, uid);\n"
+   "auto y=ModuleBridge::waitForCommand(Commands::Bridge_Any, 100, nullptr);")
+  with t:
+   d=m.scan(r)
+   self.assertEqual(d["status"],"STATIC_RESPONSE_UID_CALLSITES_VERIFIED_BOOTSTRAP_UNVERIFIED")
+   self.assertEqual(len(d["non_authenticated_bootstrap_or_general_waits"]),1)
+   self.assertFalse(d["s2_full_handshake_proven"])
+ def test_bootstrap_ack_not_uid_authenticated(self):
+  t,r=scenario("auto x=ModuleBridge::waitForCommand(Commands::Bridge_Ack, 100);")
+  with t:
+   d=m.scan(r)
+   self.assertEqual(len(d["authenticated_response_wait_callsites"]),0)
+   self.assertEqual(d["status"],"STATIC_UID_AUTHENTICATION_REVIEW_REQUIRED")
+ def test_dynamic_any_with_uid_still_rejected(self):
+  t,r=scenario("auto x=ModuleBridge::waitForCommand(Commands::Bridge_Response, 20, nullptr, true, uid);"
+   "auto z=DeviceBridge::waitForCommand(Commands::Bridge_Any, 20, nullptr, check, uid);")
+  with t:
+   d=m.scan(r)
+   self.assertEqual(len(d["unsafe_bridge_any"]),1)
+   self.assertEqual(d["status"],"STATIC_UID_AUTHENTICATION_REVIEW_REQUIRED")
 if __name__=="__main__":unittest.main()
