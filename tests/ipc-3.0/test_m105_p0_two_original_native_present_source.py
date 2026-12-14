@@ -88,10 +88,14 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
         self.assertIn("physical_full_owner_pair([host,client],first)",runner)
 
     def test_exact_source_anchor_drift_does_not_silently_execute(self):
-        with self.assertRaises(RuntimeError):
-            p.patch(self.source.replace(p.parent.CLIENT_AFTER_CREATE,""))
-        with self.assertRaises(RuntimeError):
-            p.patch(self.source.replace(p.parent.HOST_AFTER_CREATE,""))
+        # These are original C53 source anchors, not strings generated
+        # later by the parent HostOwner stage. The old test silently
+        # replaced no text and therefore never exercised fail-closed.
+        for source_anchor in (p.parent.parent.CLIENT_OFFER_START,
+                              p.parent.parent.HOST_OFFER_START):
+            self.assertIn(source_anchor,self.source)
+            with self.assertRaises(RuntimeError):
+                p.patch(self.source.replace(source_anchor,"",1))
         self.assertEqual(self.staged.count("M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS"),1)
 
 if __name__=="__main__":
