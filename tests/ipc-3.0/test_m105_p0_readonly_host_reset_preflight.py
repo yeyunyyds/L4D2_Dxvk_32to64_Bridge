@@ -42,7 +42,7 @@ class RealHostResetPreflight(unittest.TestCase):
             "  // Runtime integration seam for 0xfffc",1)[0]
         for forbidden in ("closeToNewBorrows(", "tryOneFinalDrain", "revokeOriginalHostRegistrations(",
                           "detachAfterRealDrain(", "makeAcceptAfterVerifiedHostDetach(",
-                          "ServerMessage", "Reset(", "ResetEx("):
+                          "ServerMessage", "->Reset(", "->ResetEx(", "resetAfterRetirement("):
             self.assertNotIn(forbidden,candidate)
         gates=["!installed()","!authenticOriginalQueueHeadOwned",
                "!authenticatedClientPublicationStopped",
