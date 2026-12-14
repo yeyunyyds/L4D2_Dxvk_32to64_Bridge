@@ -48,9 +48,9 @@ def original_case(host):
     # next CreateDeviceEx case and MUST NOT be included unpaired in the
     # native switch adapter. Preserve all preprocessor directives INSIDE
     # 0xfffc, including the original M one-way canary conditionals.
-    if not case.endswith("      }\\n#endif\\n"):
+    if not case.endswith("      }\n#endif\n"):
         raise RuntimeError("original 0xfffc closing shared Host guard changed")
-    case=case[:-len("#endif\\n")]
+    case=case[:-len("#endif\n")]
     source=host[host.index(CASE_START):host.index(CASE_END)]
     req=(
       "DeviceBridge::get_data(&m105ResetBytes)",
