@@ -71,6 +71,15 @@ public:
     if(badRelease_)s.state=State::PoisonedOrOverflow;
     return s;
   }
+  bool advanceAfterIndependentlyVerifiedBackendReset(
+      uint32_t source,bool actualBackendSuccess,
+      bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
+    if(badRelease_ ||
+       !ledger_.advanceAfterVerifiedBackendReset(source,actualBackendSuccess,
+            actualHostOwnedComCleared,originalX86Ack))return false;
+    for(auto& row:rows_)row.live=false;
+    return true;
+  }
   uint32_t originalLinks() const noexcept{return links_;}
   uint32_t actualOwnedReleases() const noexcept{return releases_;}
   // Source-only observation is NEVER authority to grant backend Reset.
