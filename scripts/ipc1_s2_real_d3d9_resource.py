@@ -34,6 +34,7 @@ def sha(path):
 TRACE_RECEIPT = WORK / "real-resource-host-byte-trace-receipt.json"
 STRESS_RECEIPT = WORK / "real-resource-ring-wrap-receipt.json"
 DEFAULT_RECEIPT = WORK / "real-resource-original-default-96MiB-receipt.json"
+DELAYED_RECEIPT = WORK / "real-resource-original-default-reader-recovery-receipt.json"
 TRACE_PATTERN = re.compile(r"IPC1_S2_HOST_RESOURCE_BYTES kind=(VB|IB|SURFACE) "
                            r"uid=(\d+) bytes=(\d+) fnv64=([0-9a-f]{16})")
 
@@ -262,6 +263,8 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--self-test",action="store_true")
     parser.add_argument("--timeout",type=int,default=65)
+    parser.add_argument("--delayed-recovery",action="store_true",
+                        help="require real 1500ms first 8MiB Host pause+resume under default config")
     parser.add_argument("--default-ring",action="store_true",
                         help="genuine upstream 96MiB channel, 27x8MiB ACK-fenced upload")
     parser.add_argument("--stress",action="store_true",
@@ -274,6 +277,8 @@ def main():
         return 0
     if (args.stress or args.default_ring) and not args.trace_host:
         raise ValueError("ring stress requires real observed Host64 binary")
+    if args.delayed_recovery and not args.default_ring:
+        raise ValueError("actual delayed recovery requires default 96MiB channel test")
     if args.stress and args.default_ring:
         raise ValueError("laboratory small ring and original default ring are separate tests")
     if sys.platform != "win32":
@@ -294,7 +299,7 @@ def main():
     if handshake.digest(CLIENT) != pair["native_binaries"]["client32"]["sha256"] or handshake.digest(HOST) != pair["native_binaries"]["host64"]["sha256"]:
         raise RuntimeError("actual binary hash drift from paired proof")
     trace_mode=args.trace_host is not None
-    lab=WORK/(("real-resource-default-" if args.default_ring else "real-resource-stress-" if args.stress else "real-resource-trace-" if trace_mode else "real-resource-")+str(uuid.uuid4()))
+    lab=WORK/(("real-resource-default-recovery-" if args.delayed_recovery else "real-resource-default-" if args.default_ring else "real-resource-stress-" if args.stress else "real-resource-trace-" if trace_mode else "real-resource-")+str(uuid.uuid4()))
     lab.mkdir(parents=True,exist_ok=False)
     runtime=lab/".l4d2bridge"
     runtime.mkdir()
@@ -321,6 +326,7 @@ def main():
       "test_only_host_resource_observer":trace_mode,
       "real_original_data_ring_wrap_stress":args.stress,
       "source_default_96MiB_mode":args.default_ring,
+      "real_default_1500ms_reader_recovery_test":args.delayed_recovery,
       "actual_original_x86_d3d9_device":False,
       "actual_original_native_resource_calls":False,
       "same_guid_syn_ack_continue":False,
@@ -351,6 +357,13 @@ def main():
         host_text=h.read_text(encoding="utf-8",errors="replace")
         if (args.stress or args.default_ring) and "Max retries reached waiting on the server" in c.read_text(encoding="utf-8",errors="replace"):
             raise ValueError("real original Client reported reader-credit timeout exhaustion")
+        if args.delayed_recovery:
+            begin="IPC1_S2_LAB_HOST_STALL_BEGIN ms=1500"
+            end="IPC1_S2_LAB_HOST_STALL_END ms=1500"
+            if host_text.count(begin)!=1 or host_text.count(end)!=1 or host_text.find(begin)>=host_text.find(end):
+                raise ValueError("real original Host64 1500ms reader delay+resume logs not proven")
+            receipt["instrumented_host_real_delay_begin_end_proven"]=True
+            receipt["host_delay_ms_from_instrumentation"]=1500
         if DEVICE_HOST_MARKER not in host_text:
             raise ValueError("host original CreateDevice implementation not observed")
         if trace_mode:
@@ -364,6 +377,14 @@ def main():
                       "VB_bytes=48 IB_bytes=6 Surface_bytes=64 bytes_exact=118 "
                       "original_host_uid_monotonic=1 observed_after_original_memcpy=1 "
                       "instrumented_host=1 pristine_host=0 game=0 player_ready=0",flush=True)
+        if args.delayed_recovery:
+            print("IPC1_S2_REAL_ORIGINAL_DEFAULT_96MIB_DELAYED_HOST_RECOVERY_PASS "
+                  "original_default_channel=1 native_host_stalled_1500ms=1 "
+                  "source_exact_original_transport=1 real_host_resumed=1 "
+                  "client32_exit0=1 all_27_host_replies=1 host_wraps=%d "
+                  "exact_bytes=%d UID_order_verified=1 game=0 player_ready=0" %
+                  (receipt["real_default_host_reader_wraps"],
+                   receipt["default_complete_resource_bytes_checked"]),flush=True)
         if args.default_ring:
             print("IPC1_S2_REAL_ORIGINAL_DEFAULT_96MIB_NATIVE_RING_PASS "
                   "original_default_channel=1 original_default_wait_parameters=1 "
@@ -400,7 +421,7 @@ def main():
         if proc is not None and proc.poll() is None:
             subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
                            capture_output=True,timeout=10,check=False)
-        (DEFAULT_RECEIPT if args.default_ring else STRESS_RECEIPT if args.stress else TRACE_RECEIPT if trace_mode else RECEIPT).write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n",
+        (DELAYED_RECEIPT if args.delayed_recovery else DEFAULT_RECEIPT if args.default_ring else STRESS_RECEIPT if args.stress else TRACE_RECEIPT if trace_mode else RECEIPT).write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n",
                            encoding="utf-8")
     return int(error is not None)
 
