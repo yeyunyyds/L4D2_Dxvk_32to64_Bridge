@@ -139,7 +139,7 @@ class ActualOriginalHostSwapLinkStage(unittest.TestCase):
         self.assertIn("std::array<LinkRecord,128>",header)
         self.assertIn("overflow_=true",header)
         self.assertIn("if(!row.valid)",header)
-        self.assertIn("if(overflow_)return result",header.replace(" ||\n       overflow_"," || overflow_") if False else header)
+        self.assertIn("overflow_)return result;",header)
 
     def test_default_off_and_no_runtime_or_game_claim(self):
         src=self.observed
@@ -148,7 +148,7 @@ class ActualOriginalHostSwapLinkStage(unittest.TestCase):
         self.assertNotIn("m105ResetPositiveGateEnabled=true",src)
         self.assertEqual(src.count("S1_M105_GAME_HOST_PRESENT_OWNER path="),2)
         self.assertEqual(src.count("M105_GAME_HOST_SWAP_LINK path="),1)
-        self.assertEqual(src.count("pSwapChain->Present("),2) # S1 original and its lone call
+        self.assertEqual(src.count("pSwapChain->Present("),1) # same one original real backend Present
         self.assertNotIn("WindowFromPoint(",src)
         self.assertNotIn("GetRenderTargetData(",src)
 
