@@ -1,0 +1,90 @@
+name: IPC1 S3 unmodified NVIDIA queue genuine x86 writer to x64 host shared mapping
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'tests/ipc1_s3_original_cross_arch_shared_queue.cpp'
+      - '.github/workflows/ipc1-s3-original-nvidia-x86-to-x64-shared.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-os-two-process-original-queue:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - name: Pin original seven Git blobs, compile true PE32 writer and PE32+ reader
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          New-Item -ItemType Directory work -Force | Out-Null
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne "9aa74f8dfad2188efbd0f717c64d9f8fa909787e") {throw "wrong NVIDIA source"}
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util | Tee-Object work/upstream_source_lock.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          # Original NVIDIA history lacks lowercase bridge/src/tracy/tracy.hpp.
+          # Only stub this optional Tracy include OUTSIDE the original IPC
+          # sources, in the isolated CI test checkout.
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          $vswhere=Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vsroot=(& $vswhere -latest -products "*" -property installationPath).Trim()
+          if (-not $vsroot) {throw "No VS2022"}
+          $vcvars=Join-Path $vsroot 'VC/Auxiliary/Build/vcvarsall.bat'
+          $headers=".deps/nvidia-original/bridge/src/util"
+          $src="tests/ipc1_s3_original_cross_arch_shared_queue.cpp"
+          $cmd32='"'+$vcvars+'" x86 >nul && cl /nologo /EHsc /std:c++17 /O2 /W3 /I "'+$headers+'" "'+$src+'" /Fe:work/ipc1_s3_writer32.exe'
+          cmd /c $cmd32
+          if ($LASTEXITCODE -ne 0) {throw "original x86 writer compile failed"}
+          $cmd64='"'+$vcvars+'" x64 >nul && cl /nologo /EHsc /std:c++17 /O2 /W3 /I "'+$headers+'" "'+$src+'" /Fe:work/ipc1_s3_reader64.exe'
+          cmd /c $cmd64
+          if ($LASTEXITCODE -ne 0) {throw "original x64 reader compile failed"}
+          python -c "import pathlib,struct; a=pathlib.Path('work/ipc1_s3_writer32.exe').read_bytes();b=pathlib.Path('work/ipc1_s3_reader64.exe').read_bytes();pe=lambda s:struct.unpack_from('<H',s,struct.unpack_from('<I',s,0x3c)[0]+4)[0];assert pe(a)==0x14c and pe(b)==0x8664,(pe(a),pe(b));print('IPC1_S3_TRUE_CROSS_ARCH_PE_TYPES_PASS x86=0x14c x64=0x8664')"
+          if ($LASTEXITCODE -ne 0) {throw "PE bitness mismatch"}
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util
+          if ($LASTEXITCODE -ne 0) {throw "NVIDIA IPC source modified by compile"}
+      - name: Execute physical Windows two-process shared command and data queue
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $id="RUN_"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $writer=Start-Process -FilePath (Resolve-Path work/ipc1_s3_writer32.exe) -ArgumentList @("--writer",$id) -NoNewWindow -PassThru -RedirectStandardOutput work/client32.out -RedirectStandardError work/client32.err
+          Start-Sleep -Milliseconds 250
+          $host=Start-Process -FilePath (Resolve-Path work/ipc1_s3_reader64.exe) -ArgumentList @("--reader",$id) -NoNewWindow -PassThru -RedirectStandardOutput work/host64.out -RedirectStandardError work/host64.err
+          try {
+            if (-not $writer.WaitForExit(25000)) {throw "IPC1_S3_CLIENT32_TIMEOUT"}
+            if (-not $host.WaitForExit(25000)) {throw "IPC1_S3_HOST64_TIMEOUT"}
+            $writer.Refresh();$host.Refresh()
+            Get-Content work/client32.out
+            Get-Content work/host64.out
+            if (Test-Path work/client32.err) {Get-Content work/client32.err}
+            if (Test-Path work/host64.err) {Get-Content work/host64.err}
+            if ($writer.ExitCode -ne 0 -or $host.ExitCode -ne 0) {throw "Native process exited nonzero Client=$($writer.ExitCode) Host=$($host.ExitCode)"}
+            if (-not (Select-String -Path work/client32.out -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_REAL_X86_WRITER_PASS" -Quiet)) {throw "Writer success absent"}
+            if (-not (Select-String -Path work/host64.out -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_REAL_X64_HOST_PASS" -Quiet)) {throw "Host success absent"}
+            Write-Host 'IPC1_S3_REAL_ORIGINAL_NVIDIA_OS_TWO_PROCESS_X86_X64_PASS original_command_and_data=1 true_named_filemapping=1 matched_uid_digest=1300 native_exit0=2 original_bridge_process=0 game_reset=0'
+          }
+          finally {
+            foreach($p in @($writer,$host)) {
+              if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-GENUINE-OS-X86-WRITER-X64-HOST
+          if-no-files-found: error
+          path: |
+            work/upstream_source_lock.log
+            work/client32.out
+            work/client32.err
+            work/host64.out
+            work/host64.err
