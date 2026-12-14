@@ -5,7 +5,7 @@ Only actual source logs + matching PE SHA count. Never claims game pixels or FPS
 """
 import argparse,hashlib,json,re
 from pathlib import Path
-from s4_ipc1_actual_native_pair_artifact_gate import EXPECTED,FILENAMES,UPSTREAM_SHA,pe,require
+from s4_ipc1_actual_native_pair_artifact_gate import EXPECTED as PE_FILES,FILENAMES,UPSTREAM_SHA,pe,require
 from s4_ipc1_s2_stalled_linked_negative_audit import one,raw_match
 RUN_ID=49268118860
 S2_COMMIT="709e876dd46bf9a32aa96a9c25dbd56006bde8bd"
@@ -72,7 +72,7 @@ def audit(pair,logs):
     require(outer.get("transport_seven_unchanged") is True and
             outer.get("legacy_client_c19_constructor_count")==0,"not genuine original outer path")
     original={}
-    for role,(p,mach,magic) in EXPECTED.items():
+    for role,(p,mach,magic) in PE_FILES.items():
         binary=pe(one(pair,Path(p).name),mach,magic)
         require(binary["sha256"]==manifest["native_binaries"][role]["sha256"],
                 "actual PE hash not in paired manifest")
