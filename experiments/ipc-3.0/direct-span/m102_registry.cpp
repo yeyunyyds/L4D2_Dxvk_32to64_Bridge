@@ -201,6 +201,22 @@ Status Registry::preflightHostEpochRevocation(
     return Status::Busy;
   return Status::Ok; // resources may still be live and will be retired later
 }
+Status Registry::preflightLostHostEpochOwnershipDrained(
+    uint32_t expectedOldEpoch) const noexcept {
+  auto s=state_;
+  std::lock_guard<std::mutex> lock(s->mutex);
+  if(s->closed)return Status::Closed;
+  if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;
+  // Never infer loss from an empty table: normal zero-live Reset must
+  // use ordered Host retire. A prior loss of THIS authoritative Registry
+  // must have returned before stale Host Ledger entries can be reconciled.
+  if(!s->lost || !s->lossEvents)return Status::Refusal;
+  if(s->resetting || s->counts.outstandingPins || s->pendingDrops)
+    return Status::Busy;
+  if(!s->slots.empty() || s->counts.liveSlots)
+    return Status::Busy;
+  return Status::Ok;
+}
 Status Registry::reset(uint32_t nextEpoch) noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  uint64_t lossBefore=0;
