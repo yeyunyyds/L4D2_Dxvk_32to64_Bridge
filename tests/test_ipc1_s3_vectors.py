@@ -33,7 +33,12 @@ def mock_trace(c):
     # Strict FIFO by construction; native S2 adapter must publish real cursors.
     cmd=0
     data=0
+    prior_epoch=1
     for t in c["transfers"]:
+        if c["pressure"]=="release_all_then_new_epoch" and t["epoch"]!=prior_epoch:
+            events.append(run("resource_release","host64",
+                              all_old_references_returned=True))
+        prior_epoch=t["epoch"]
         phase=("submitted","received","replied","acknowledged")
         for i,p in enumerate(phase):
             events.append(run(p,"client32" if i in (0,3) else "host64",
@@ -43,9 +48,6 @@ def mock_trace(c):
         events.append(run("cursor","client32",queue="data",data_pos=data))
         cmd=(cmd+1)%c["cmd_slots"]
         data=(data+max(1,(t["size"]+3)//4)+1)%c["data_words"]
-    if c["pressure"]=="release_all_then_new_epoch":
-        events.append(run("resource_release","host64",
-                          all_old_references_returned=True))
     events.extend([run("complete","client32",status="success",exit_code=0),
                    run("complete","host64",status="success",exit_code=0)])
     return events
