@@ -70,11 +70,11 @@ def adapt(source:Path)->dict:
    if helper_anchor not in new or "DeviceBridge::reportFault(" not in new:
     raise RuntimeError("IPC1 original Host fault hook source drift")
    helper=(
-    "\\nstatic inline void ipc1S2HostFault(const char* reason, "
-    "uint32_t cmd, uint32_t uid) {\\n"
-    "  bridge_exception::recordFault(reason, cmd, uid);\\n"
-    "  gbBridgeRunning = false; // never manufacture a successful ACK\\n"
-    "}\\n"
+    "\nstatic inline void ipc1S2HostFault(const char* reason, "
+    "uint32_t cmd, uint32_t uid) {\n"
+    "  bridge_exception::recordFault(reason, cmd, uid);\n"
+    "  gbBridgeRunning = false; // never manufacture a successful ACK\n"
+    "}\n"
    )
    new=new.replace(helper_anchor,helper_anchor+helper,1)
    new=new.replace("DeviceBridge::reportFault(","ipc1S2HostFault(")
