@@ -73,7 +73,7 @@ def main():
  p.add_argument("--prepared-source",required=True,type=Path)
  p.add_argument("--out",required=True,type=Path)
  x=p.parse_args()
- try:report=scan(x.prepared_source);rc=0 if report["status"]=="STATIC_NO_ANY_BYPASS_FOUND" else 2
+ try:report=scan(x.prepared_source);rc=0 if report["status"]=="STATIC_RESPONSE_UID_CALLSITES_VERIFIED_BOOTSTRAP_UNVERIFIED" else 2
  except (OSError,ValueError) as e:
   report={"schema":SCHEMA,"status":"FAIL_CLOSED","reason":str(e),
           "s2_full_handshake_proven":False,"fps_or_player_ready":False};rc=2
