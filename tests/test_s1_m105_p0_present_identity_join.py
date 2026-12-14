@@ -190,6 +190,16 @@ class TestOriginalOwnerLogJoin(unittest.TestCase):
             self.assertEqual(len(row),2)
             self.assertTrue(all(x["status"]=="MISSING_PAIRED_ORIGINAL_LOG" for x in row))
 
+    def test_ninth_session_rejected_without_cross_pairing(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/"many.zip"
+            with zipfile.ZipFile(p,"w") as z:
+                for n in range(9):
+                    z.writestr(f"session_{n}/bridge-client.log",
+                               "M105_GAME_CLIENT_SWAP_PRESENT_RETURN count=1")
+            with self.assertRaisesRegex(ValueError,"too many original sessions"):
+                s1.analyze_zip(p)
+
     def test_zip_traversal_duplicate_and_oversize_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td)/"logs.zip"
