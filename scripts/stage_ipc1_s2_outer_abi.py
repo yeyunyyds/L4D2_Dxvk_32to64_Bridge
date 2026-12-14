@@ -231,6 +231,33 @@ def adapt(source:Path)->dict:
     "  }\n  if (!gbBridgeRunning) { return D3DERR_DEVICELOST; }\n\n"
     "  extern HRESULT syncOnPresent();",1)
  chain_path.write_text(chain,encoding="utf-8",newline="\n")
+ # C53 original Command has no abort() or finish(); validate Volume
+ # upload row traversal BEFORE entering the original publishing scope.
+ # If the same deterministic row walk ever unexpectedly fails after
+ # Command started, terminate without unwinding/publishing a partial UID.
+ volume_path=source/"bridge/src/client/d3d9_volume.cpp"
+ volume=volume_path.read_text(encoding="utf-8")
+ volume_begin="""    m_dataTrace.upload(layout.bytes);
+    ClientMessage c(Commands::IDirect3DVolume9_UnlockBox, getId());"""
+ volume_pref="""    m_dataTrace.upload(layout.bytes);
+    if (!l4d2_volume::visitRows(lockedVolume.pBits, lockedVolume.RowPitch,
+        lockedVolume.SlicePitch, layout,
+        [](const uint8_t*, uint32_t) {})) {
+      return D3DERR_INVALIDCALL; // Before original Command constructor
+    }
+    ClientMessage c(Commands::IDirect3DVolume9_UnlockBox, getId());"""
+ if volume.count(volume_begin)!=1:
+  raise RuntimeError("IPC1 Volume preflight source drift")
+ volume=volume.replace(volume_begin,volume_pref,1)
+ volume_bad="if (!layoutValid) { c.abort(); return D3DERR_INVALIDCALL; }"
+ volume_finish="if (c.finish() != Result::Success) { return D3DERR_DEVICELOST; }"
+ if volume.count(volume_bad)!=1 or volume.count(volume_finish)!=1:
+  raise RuntimeError("IPC1 Volume later command finish/abort source drift")
+ volume=volume.replace(volume_bad,
+   "if (!layoutValid) { std::abort(); /* no incomplete original UID publication */ }",1)
+ volume=volume.replace(volume_finish,
+   "// NVIDIA original Command publishes on destruction.",1)
+ volume_path.write_text(volume,encoding="utf-8",newline="\n")
  # Restore exactly eight transport-facing ORIGINAL Host switch handlers
  # from the pinned NVIDIA upstream Git tree. They are non-transport FILES,
  # but later LDB changes in these case bodies parse C19 packet layouts,
