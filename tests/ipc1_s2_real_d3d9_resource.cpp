@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 
 static LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, m, w, l);
@@ -24,7 +25,8 @@ static void fillBytes(void* dst, unsigned size, uint8_t seed) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-  if (argc != 2 || !argv[1] || !argv[1][0]) return 2;
+  const bool stress = argc==3 && std::wcscmp(argv[2], L"--stress")==0;
+  if ((!stress && argc != 2) || (stress && argc != 3) || !argv[1] || !argv[1][0]) return 2;
   HMODULE dll = LoadLibraryExW(argv[1], nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
   if (!dll) return fail("LoadLibrary", HRESULT_FROM_WIN32(GetLastError()), 3);
@@ -114,6 +116,34 @@ int wmain(int argc, wchar_t** argv) {
             "stream_indices_texture=1 original_fifo_create_fence=1 "
             "host_payload_byte_equivalence=0 game_pixels=0 player_ready=0");
   std::fflush(stdout);
+
+  if (stress) {
+    // 12 x 256 KiB writes into a 1 MiB laboratory data ring. Each genuine
+    // CreateVertexBuffer RPC waits for its original Host HRESULT, so no
+    // unchecked back-to-back overwrite is reinterpreted as correct.
+    constexpr UINT size = 256u * 1024u;
+    constexpr unsigned repeats = 12;
+    IDirect3DVertexBuffer9* upload = nullptr;
+    hr = dev->CreateVertexBuffer(size,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&upload,nullptr);
+    if (FAILED(hr) || !upload) return fail("Stress.CreateVertexBuffer",hr,22);
+    for (unsigned run=0;run<repeats;++run) {
+      void* bytes = nullptr;
+      hr = upload->Lock(0,size,&bytes,0);
+      if (FAILED(hr) || !bytes) return fail("Stress.VertexBuffer.Lock",hr,23);
+      fillBytes(bytes,size,static_cast<uint8_t>(0x60+run));
+      hr = upload->Unlock();
+      if (FAILED(hr)) return fail("Stress.VertexBuffer.Unlock",hr,24);
+      IDirect3DVertexBuffer9* ordered = nullptr;
+      hr = dev->CreateVertexBuffer(16,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&ordered,nullptr);
+      if (FAILED(hr) || !ordered) return fail("Stress.HostCreateAckFence",hr,25);
+      ordered->Release();
+    }
+    upload->Release();
+    std::puts("IPC1_S2_REAL_D3D9_STRESS_WRITES_PASS "
+              "rounds=12 buffer_bytes=262144 true_host_create_fences=12 "
+              "host_cursor_wrap_not_yet_proven_by_client=1 game=0");
+    std::fflush(stdout);
+  }
 
   // Release in reverse order; avoid asserting Host COM credit on client-only
   // HRESULTs. The matching Host queue trace remains separately required.
