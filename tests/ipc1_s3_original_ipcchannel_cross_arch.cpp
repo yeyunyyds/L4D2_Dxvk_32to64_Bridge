@@ -24,6 +24,12 @@
 #include "util_commands.h"
 #include "util_guid.h"
 #include "ipc1_s3_original_timeout_shim.h"
+// Genuine upstream util_ipcchannel.h depends on util_circularqueue.h
+// having already declared Accessor, and on a visible bridge_util::align.
+// These are ambient include-order assumptions from the full Bridge TU.
+// Supply them here without touching any upstream NVIDIA file.
+#include "util_circularbuffer.h"
+using namespace bridge_util;
 #include "util_ipcchannel.h"
 static_assert(sizeof(Header)==12,"NVIDIA original cross-arch Header must be 12B");
 static_assert(offsetof(Header,command)==0 && offsetof(Header,flags)==2 &&
