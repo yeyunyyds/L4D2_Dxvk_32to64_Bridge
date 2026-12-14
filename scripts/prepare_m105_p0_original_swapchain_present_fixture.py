@@ -34,6 +34,9 @@ CLIENT=r'''    // The game Device9::Present calls Client SwapChain9::Present, wh
     m105Check(M105Device::flushCommands(),
        "original C53 x86 LinkSwapchain must precede both Present heads");
     for(uint32_t frame=0;frame<2u;++frame) {
+      // Match NVIDIA's actual Direct3DSwapChain9_LSS::Present:
+      // reset the frame-local ordinal, NEVER the monotonically increasing UID.
+      M105Device::Command::reset_counter();
       m105Check(ResetEvent(completed)!=FALSE,
          "source SwapChain Present event reset before issuing generic command");
       uint32_t presentUid=UINT32_MAX;
@@ -45,8 +48,8 @@ CLIENT=r'''    // The game Device9::Present calls Client SwapChain9::Present, wh
         presentOrdinal=uint64_t(command.get_counter());
         m105Check(command.status()==bridge_util::Result::Success &&
            presentUid==originalLinkUid+1u+frame &&
-           presentOrdinal!=UINT64_MAX,
-           "x86 original SwapChain::Present UID must follow SAME original Link");
+           presentOrdinal==0u,
+           "x86 original SwapChain::Present UID continues while frame ordinal resets to 0");
         // Byte-for-byte API shape of NVIDIA's original Client swapchain
         // present call (two optional RECT blobs, HWND, dirty RGNDATA, flags).
         command.send_data(uint32_t(sizeof(RECT)),nullptr);
