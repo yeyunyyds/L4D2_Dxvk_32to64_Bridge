@@ -5,7 +5,7 @@ spec=importlib.util.spec_from_file_location("s4ab",p);m=importlib.util.module_fr
 def sample(arm,scene="horde_lights_on"):
  h=lambda x:hashlib.sha256(x.encode()).hexdigest()
  return {"run_id":arm+str(len(arm)),"arm":arm,"scene":scene,
- "dxvk_git_commit":"9aa74f8dfad2188efbd0f717c64d9f8fa909787e",
+ "dxvk_version":"2.6.1","dxvk_git_commit":"9aa74f8dfad2188efbd0f717c64d9f8fa909787e",
  "dxvk_binary_sha256":h("dxvk261"),"game_quality_profile":"identical-high",
  "mods_fingerprint":h("mods"),"game_map":"c1m1","game_version":"v138",
  "client_build_sha256":h("client-"+arm),"host_build_sha256":h("host-"+arm),
@@ -13,7 +13,7 @@ def sample(arm,scene="horde_lights_on"):
  "native_fastpath_enabled":False,
  "display_continuity_verified":True,"native_command_correctness_verified":True,
  "source_provenance_verified":True,"game_stable":True,"frame_capture_clock":"presentmon-visible",
- "display_frame_ms":[20.,21.,22.,55.,19.,18.,20.,21.,20.,21.],
+ "display_frame_ms":[20.,21.,22.,55.,19.,18.,20.,21.,20.,21.]*300,
  "client_cpu_percent":42.0,"host_cpu_percent":37.0,"ipc_wait_mean_ms":1.5}
 def fixture():
  runs=[sample(x) for x in ("A_v138","B_ipc1","B_ipc1","A_v138")]
@@ -71,4 +71,24 @@ class Gate(unittest.TestCase):
  def test_actual_display_source_must_be_present(self):
   x=fixture();del x["runs"][0]["frame_capture_clock"]
   with self.assertRaises(ValueError):m.audit(x)
+class StrictAB(unittest.TestCase):
+ def test_short_microtest_no_performance_comparison(self):
+  d=fixture()
+  for r in d["runs"]:r["display_frame_ms"]=[20.,20.,55.]
+  self.assertEqual(m.audit(d)["scenes"]["horde_lights_on"]["reason"],
+                   "INSUFFICIENT_DISPLAY_CAPTURE_DURATION")
+ def test_a_repeat_binary_hash_drift_rejected(self):
+  d=fixture();d["runs"][3]["client_build_sha256"]="e"*64
+  self.assertEqual(m.audit(d)["scenes"]["horde_lights_on"]["reason"],
+                   "SAME_ARM_BUILD_HASH_DRIFT")
+ def test_b_repeat_host_binary_hash_drift_rejected(self):
+  d=fixture();d["runs"][2]["host_build_sha256"]="d"*64
+  self.assertEqual(m.audit(d)["scenes"]["horde_lights_on"]["reason"],
+                   "SAME_ARM_BUILD_HASH_DRIFT")
+ def test_wrong_dxvk_minor_fails(self):
+  d=fixture();d["runs"][0]["dxvk_version"]="2.6.0"
+  with self.assertRaises(ValueError):m.audit(d)
+ def test_valid_one_minute_abba(self):
+  d=fixture()
+  self.assertTrue(m.audit(d)["scenes"]["horde_lights_on"]["comparison_eligible"])
 if __name__=="__main__":unittest.main()
