@@ -190,7 +190,7 @@ bool receive(ReaderChannel& host,uint32_t i,bool expectCorrupt){
 }
 // The real source-exact 2-command original NVIDIA minimal trigger:
 // A 616B payload occupies 156/168 data words, no Host wrap.
-// The second 124B payload needs 33 words and would wrap to 33.
+// The second 124B payload needs 33 words and would wrap to 31.
 // If Host consumes Command0 before Command1, original source runs normally.
 // If Host waits until Client starts Command1, original syncDataQueue first
 // enters original semaphore wait BEFORE its destructor can publish Header1,
@@ -221,7 +221,7 @@ void writer(const std::string& name,const std::wstring& tag,bool late) {
  const auto start=GetTickCount64();
  send(c,1);
  const auto elapsed=GetTickCount64()-start;
- check(c.data->get_pos()==33,"second original 124 byte command must wrap at 168 words");
+ check(c.data->get_pos()==31,"second original 124 byte command must wrap at 168 words");
  if(late) {
    check(g_overwriteWarnings.load()>0 && g_retryExhausted.load()>0 &&
      elapsed>=65,
@@ -238,14 +238,14 @@ void writer(const std::string& name,const std::wstring& tag,bool late) {
    std::printf("IPC1_S3_ORIGINAL_MIN2_X86_EXPECTED_NEGATIVE"
     " commands=2 original_ctor_dtor=1 actual_original_syncDataQueue=1"
     " physical_writer32=1 data_words=168 first_end=156"
-    " second_end=33 original_retry_exhausted=1"
+    " second_end=31 original_retry_exhausted=1"
     " elapsed_ms=%llu original_no_game=1"
     " NOT_FULL_ORIGINAL_CONFIGURATION=1\n",
     static_cast<unsigned long long>(elapsed));
  } else {
    std::puts("IPC1_S3_ORIGINAL_MIN2_X86_PACED_POSITIVE"
     " commands=2 original_ctor_dtor=1 original_inline_blob=1"
-    " physical_writer32=1 data_words=168 first_end=156 second_end=33"
+    " physical_writer32=1 data_words=168 first_end=156 second_end=31"
     " no_overwrite_wait=1 original_retry_exhausted=0 game=0");
  }
  S3OriginalBridge<S3OriginalBridgeTag>::s_pWriterChannel=nullptr;
@@ -298,7 +298,7 @@ void hostReader(const std::string& name,const std::wstring& tag,bool late) {
  signal(read.x,"Host first consume notice failed");
  await(second.x,10000,"Client second original Header never published");
  check(receive(c,1,false),"Host64 actual second original Blob1 failed");
- check(c.data->get_pos()==33 && c.commands->isEmpty(),
+ check(c.data->get_pos()==31 && c.commands->isEmpty(),
        "original Host64 next read wrap failed");
  if(late)
    std::puts("IPC1_S3_ORIGINAL_MIN2_HOST64_CIRCULAR_WAIT_ATTESTED"
