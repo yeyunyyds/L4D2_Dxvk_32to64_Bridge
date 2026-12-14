@@ -33,6 +33,8 @@ def one(text,old,new):
 
 def patch(host):
     """No false ACK, raw UID, COM, side queue, or changes to Reset/ResetEx."""
+    if "M105_P0_ORIGINAL_HOST64_ONEWAY_RESET_CANARY_COMPILED" in host:
+        raise ValueError("original Reset canary already staged")
     refusal=ORIGINAL
     canary=(
       "#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && "
@@ -103,7 +105,7 @@ def patch(host):
             body.index("ServerMessage reply(Commands::Bridge_Response,currentUID)")):
         raise ValueError("original Reset proof/finalizer/reply ordering changed")
     if (host.count(CANARY_LOG)!=2 or
-        host.count(MACRO)!=3 or
+        host.count(MACRO)!=6 or
         host.count(ORIGINAL)!=1 or
         host.count('const bool m105ResetPositiveGateEnabled=')!=2 or
         "GetDevice(" in body or
