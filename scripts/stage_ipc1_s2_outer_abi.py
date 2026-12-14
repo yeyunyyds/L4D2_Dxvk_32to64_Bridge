@@ -147,6 +147,48 @@ def adapt(source:Path)->dict:
  if "DeviceBridge::get_packet<" in changed_host:
   raise RuntimeError("C19 get_packet still present outside original restored cases")
  host.write_text(changed_host,encoding="utf-8",newline="\n")
+ # Restore ORIGINAL NVIDIA Client serialization, matching the upstream
+ # Host switch handler set. Audit every exact transplanted region by SHA.
+ # This intentionally removes later C19 Packet/PSCS and dedup optimizations
+ # from these methods; these are PERFORMANCE confounds, not pure ABI shims.
+ client_methods={
+  "bridge/src/client/d3d9_device.cpp":(
+   ("#define SetShaderConst(", "\n\nextern NamedSemaphore*"),
+   ("template<bool EnableSync>\nHRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetStreamSource(", "\ntemplate<bool EnableSync>"),
+   ("template<bool EnableSync>\nHRESULT Direct3DDevice9Ex_LSS<EnableSync>::SetIndices(", "\ntemplate<bool EnableSync>"),
+  ),
+  "bridge/src/client/d3d9_query.cpp":(
+   ("HRESULT Direct3DQuery9_LSS::Issue(", "\nHRESULT Direct3DQuery9_LSS::GetData("),
+   ("HRESULT Direct3DQuery9_LSS::GetData(", None),
+  ),
+  "bridge/src/client/lockable_buffer.h":(
+   ("  void unlock() {", "\n};"),
+  )
+ }
+ restored_client={}
+ for rel,regions in client_methods.items():
+  original=subprocess.check_output(
+    ["git","show","HEAD:"+rel],cwd=source,text=True)
+  target=source/rel
+  current=target.read_text(encoding="utf-8")
+  for begin,ending in regions:
+   def span(text):
+    if text.count(begin)!=1:
+     raise RuntimeError("Original Client method anchor missing/duplicate: "+rel+" "+begin)
+    start=text.index(begin)
+    if ending is None: end=len(text)
+    else:
+     end=text.find(ending,start+len(begin))
+     if end<0:raise RuntimeError("Missing Client region ending: "+rel+" "+ending)
+    return start,end
+   os,oe=span(original)
+   cs,ce=span(current)
+   piece=original[os:oe]
+   current=current[:cs]+piece+current[ce:]
+   restored_client[rel+"::"+begin.split("(")[0]]=hashlib.sha256(
+     piece.encode("utf-8")).hexdigest()
+  target.write_text(current,encoding="utf-8",newline="\n")
+ assert_bytes(source)
  # A type-only outer shim is never injected into the original seven.
  shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
  shim.write_text("// SPDX-License-Identifier: MIT\n#pragma once\n"
@@ -160,6 +202,7 @@ def adapt(source:Path)->dict:
  result={"compat_phase":"minimal-outer-ABI", "transport_seven_unchanged":True,
          "changed_outer_files":modified,
          "restored_original_host_switch_cases":restored,
+         "restored_original_client_methods":restored_client,
          "unresolved_on_purpose":["Command.finish","Bridge.healthy",
              "Bridge.faultChannel","extra waitForCommand parameters",
              "later native/PSCS source entrypoints"]}
