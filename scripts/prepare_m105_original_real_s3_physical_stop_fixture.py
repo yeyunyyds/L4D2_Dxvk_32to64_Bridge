@@ -47,12 +47,17 @@ HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the act
         GetProcAddress(officialModule,"Direct3DCreate9"));
     m105Check(originalFactory!=nullptr,
        "real official261 Direct3DCreate9 exported from same Host module");
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2A_D3D9_FACTORY_POINTER_RESOLVED\n");
     HWND s3Window=CreateWindowW(L"STATIC",L"M105 physical FIFO S3 Host",
         WS_OVERLAPPEDWINDOW,0,0,64,64,nullptr,nullptr,
         GetModuleHandleW(nullptr),nullptr);
     m105Check(s3Window!=nullptr,"real Host D3D9 reset has valid window");
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2B_WINDOW_CREATED\n");
     ShowWindow(s3Window,SW_SHOW);
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2C_WINDOW_SHOWN\n");
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2D_BEFORE_D3D9_FACTORY_CALL\n");
     IDirect3D9* actualFactory=originalFactory(D3D_SDK_VERSION);
+    std::fprintf(stderr,"M105_REAL_HOST_STAGE_2E_AFTER_D3D9_FACTORY_CALL\n");
     m105Check(actualFactory!=nullptr,"real official261 Host D3D9 factory");
     D3DPRESENT_PARAMETERS actualParams{};
     actualParams.Windowed=TRUE;
