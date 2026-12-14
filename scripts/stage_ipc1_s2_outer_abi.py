@@ -54,6 +54,13 @@ def adapt(source:Path)->dict:
              "bridge/src/server/main.cpp"):
    new=new.replace("bridge_data::buildIdentity = BRIDGE_VERSION;",
                    "/* original IPC1: no C19 buildIdentity */")
+  # The original Bridge header did not provide the later fork's
+  # transitive data-diagnostics declarations. Explicitly include this
+  # independent diagnostic header only for outer callers that use it.
+  if "l4d2_data::" in new and '#include "data_diagnostics.h"' not in new:
+   include_at=re.search(r"^#include\s",new,re.M)
+   if not include_at:raise RuntimeError("No diagnostics include site: "+rel)
+   new=new[:include_at.start()]+'#include "data_diagnostics.h"\n'+new[include_at.start():]
   # Retain the later outer callsite's specific catch syntax without
   # importing its newer transport exception implementation. NVIDIA
   # itself does not throw this type; Host can still throw it explicitly
