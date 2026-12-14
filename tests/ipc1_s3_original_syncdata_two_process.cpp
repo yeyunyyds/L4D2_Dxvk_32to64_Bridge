@@ -183,6 +183,12 @@ void writer(const std::string& name,const std::wstring& tag,
  auto start=GetTickCount64();
  send(c,3);
  const auto elapsed=GetTickCount64()-start;
+ if(!(g_overwriteWarnings.load()>0 && elapsed>=65 && elapsed<10000))
+   std::fprintf(stderr,"IPC1_S3_ORIGINAL_SYNC_POSITIVE_DIAGNOSTIC elapsed_ms=%llu overwrite_warnings=%u retry_exhausted=%u server_pos=%lld need_reset=%u\n",
+         static_cast<unsigned long long>(elapsed),
+         g_overwriteWarnings.load(),g_retryExhausted.load(),
+         static_cast<long long>(*c.serverDataPos),
+         *c.serverResetPosRequired?1u:0u);
  check(g_overwriteWarnings.load()>0 && elapsed>=65 && elapsed<10000,
        "genuine original overwrite wait not reached/finite");
  check(*c.clientDataExpectedPos==-1 && *c.serverResetPosRequired,
@@ -257,8 +263,12 @@ void hostReader(const std::string& name,const std::wstring& tag,
   check(receive(c,2,false),"actual original Host corrupted third packet");
   check(c.data->get_pos()==152 && *c.serverDataPos==152,
         "real Host original credit cursor mismatched after old packet reads");
-  // After BOTH genuine old host original payload reads completed, release
-  // the actual upstream NVIDIA NamedSemaphore, NOT a synthetic event.
+  // After BOTH genuine old Host original payload reads, deliberately
+  // withhold the SIGNAL for 95 ms to attest the original writer truly
+  // blocks; > 1st 70ms wait, < original finite 3-wait deadline.
+  // Data credit was already published BEFORE this controlled delay.
+  Sleep(95);
+  // Release the actual upstream NVIDIA NamedSemaphore, not a test event.
   c.dataSemaphore->release();
  }
  await(fourth.x,10000,"x86 writer failed to complete original fourth send");
