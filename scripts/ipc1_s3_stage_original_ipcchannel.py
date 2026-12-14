@@ -30,7 +30,7 @@ def stage(src,dst, timeout_header="ipc1_s3_original_timeout_shim.h"):
             raise ValueError(f"ORIGINAL_NVIDIA_DEPENDENCY_DRIFT {name}")
     sem=(src/"util_semaphore.cpp").read_text(encoding="utf-8").replace("\r\n","\n")
     if sem.count(OLD)!=1:raise ValueError("ORIGINAL_SEMAPHORE_OPTIONS_ANCHOR_DRIFT")
-    if timeout_header not in ("ipc1_s3_original_timeout_shim.h", "ipc1_s3_original_sync_timeout_shim.h", "ipc1_s3_original_reply_timeout_shim.h"):
+    if timeout_header not in ("ipc1_s3_original_timeout_shim.h", "ipc1_s3_original_sync_timeout_shim.h", "ipc1_s3_original_reply_timeout_shim.h", "ipc1_s3_original_stress_timeout_shim.h"):
         raise ValueError("UNAUTHORIZED_TEST_TIMEOUT_HEADER")
     patched=sem.replace(OLD,'#include "'+timeout_header+'"')
     if patched.replace('#include "'+timeout_header+'"',OLD)!=sem:
