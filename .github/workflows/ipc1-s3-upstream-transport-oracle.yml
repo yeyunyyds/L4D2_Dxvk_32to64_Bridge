@@ -35,6 +35,27 @@ jobs:
           name: IPC1-S3-STRICT-STRESS-VECTORS-WIN
           if-no-files-found: error
           path: work/ipc1-s3-stress-cases.jsonl
+  original-upstream-seven-blob-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - name: Assert seven actual NVIDIA upstream IPC source Git blobs unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .deps/nvidia-original rev-parse HEAD)" = "9aa74f8dfad2188efbd0f717c64d9f8fa909787e"
+          python scripts/ipc1_s3_vectors.py source-lock --root .deps/nvidia-original/bridge/src/util
+          echo 'IPC1_S3_SEVEN_ACTUAL_NVIDIA_GIT_BLOBS_GREEN source_only=1 native_game_test=0'
   oracle-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
