@@ -22,7 +22,7 @@ SCHEMA="ldb.m105.p0.native-original-backend-invalid-reset-no-reopen.v1"
 CLIENT_START="    m105Check(backendStatus==S_OK &&"
 CLIENT_END='    std::printf("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS"'
 HOST_START="    const HRESULT realBackend=actualDevice->Reset(&actualParams);"
-HOST_END='    std::fprintf(stderr,"M105_REAL_HOST_STAGE_7_BEFORE_S3_DESTRUCTOR\\n");'
+HOST_END='    std::fprintf(stderr,"M105_REAL_HOST_STAGE_7_BEFORE_S3_DESTRUCTOR\n");'
 
 CLIENT_FAILURE=r'''    // Genuine original next-UID Bridge_Response carries a REAL failed
     // official261 backend Reset. Old Host epoch was already detached.
@@ -43,7 +43,7 @@ CLIENT_FAILURE=r'''    // Genuine original next-UID Bridge_Response carries a RE
     std::printf("M105_P0_REAL_BACKEND_RESET_FAILURE_CLIENT32_PASS"
        " original_fffd=1 original_fffc=1 exact_uid_ack=1"
        " real_backend_failure=1 writer_reopened=0"
-       " receipt_disarm_called=0 postreset_command_published=0\\n");
+       " receipt_disarm_called=0 postreset_command_published=0\n");
 '''
 HOST_FAILURE=r'''    // Deliberately invalid REAL DXVK261 D3D9 Reset request. This is
     // not a synthetic HRESULT, and not a gameplay Reset parameter set.
@@ -59,7 +59,7 @@ HOST_FAILURE=r'''    // Deliberately invalid REAL DXVK261 D3D9 Reset request. Th
        "original Host64 replies at exact original backend Reset UID");
     std::printf("M105_P0_REAL_BACKEND_RESET_FAILURE_HOST64_PASS"
        " original_owner_detached=1 original_reset_uid_next=1"
-       " actual_dxvk261_failed_reset=1 no_resumed_native_expected=1\\n");
+       " actual_dxvk261_failed_reset=1 no_resumed_native_expected=1\n");
 '''
 
 def once(source,old,new):
@@ -89,8 +89,8 @@ def patch(original):
     return body
 
 def main():
-    raw=SOURCE.read_bytes().replace(b"\\r\\n",b"\\n")
-    blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\\0"+raw).hexdigest()
+    raw=SOURCE.read_bytes().replace(b"\r\n",b"\n")
+    blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
     if blob!=base.prior.parent.EXPECTED_BLOB:
         raise RuntimeError("original C53 native fixture Git blob changed")
     base.main()
@@ -98,7 +98,7 @@ def main():
     if OUTPUT.read_text(encoding="utf-8")!=expected:
         raise RuntimeError("new native failure overlay not based on exact M full HostOwner")
     changed=patch(raw.decode("utf-8"))
-    OUTPUT.write_text(changed,encoding="utf-8",newline="\\n")
+    OUTPUT.write_text(changed,encoding="utf-8",newline="\n")
     manifest=OUT/"m105-original-production-fixture.json"
     meta=json.loads(manifest.read_text("utf-8"))
     meta.update({
@@ -113,7 +113,7 @@ def main():
         "displayed_pixels":False,
         "player_package":False,
     })
-    manifest.write_text(json.dumps(meta,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    manifest.write_text(json.dumps(meta,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("M105_P0_REAL_BACKEND_FAILURE_NATIVE_SOURCE_STAGED"
           " exact_original_fifo=1 real_owner=1 real_s3=1"
           " real_failed_reset_required=1 writer_reopen_forbidden=1 game=0")
