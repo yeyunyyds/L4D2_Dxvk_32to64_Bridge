@@ -240,7 +240,7 @@ def selftest():
     ]
     positions=[100,24000000,200,23000000,400,22000000]
     def synthetic_default(pos):
-        return "\\n".join(
+        return "\n".join(
           "IPC1_S2_HOST_RESOURCE_BYTES kind=%s uid=%d bytes=%d fnv64=%s data_pos=%d data_total=25150000" %
           (kind,100+2*i,size,digest,pos[i]) for i,(kind,size,digest) in enumerate(sample)
         )
@@ -359,10 +359,11 @@ def main():
             receipt["host_payload_byte_equivalence_proven"]=True
             receipt["host_original_command_uid_trace_proven"]=False
             receipt["observed_resource_upload_UID_order_proven"]=True
-            print("IPC1_S2_REAL_HOST64_RESOURCE_BYTE_PARITY_PASS "
-                  "VB_bytes=48 IB_bytes=6 Surface_bytes=64 bytes_exact=118 "
-                  "original_host_uid_monotonic=1 observed_after_original_memcpy=1 "
-                  "instrumented_host=1 pristine_host=0 game=0 player_ready=0",flush=True)
+            if not args.default_ring and not args.stress:
+                print("IPC1_S2_REAL_HOST64_RESOURCE_BYTE_PARITY_PASS "
+                      "VB_bytes=48 IB_bytes=6 Surface_bytes=64 bytes_exact=118 "
+                      "original_host_uid_monotonic=1 observed_after_original_memcpy=1 "
+                      "instrumented_host=1 pristine_host=0 game=0 player_ready=0",flush=True)
         if args.default_ring:
             print("IPC1_S2_REAL_ORIGINAL_DEFAULT_96MIB_NATIVE_RING_PASS "
                   "original_default_channel=1 original_default_wait_parameters=1 "
