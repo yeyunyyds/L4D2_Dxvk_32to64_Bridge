@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Fail-closed original C53 native two Present requests + real GPU RT readbacks."""
+"""Fail-closed original C53 generic Present controls + real DXVK Backbuffer readbacks."""
 import contextlib
 import hashlib
 import io
@@ -42,7 +42,7 @@ def main():
             raise RuntimeError("cannot claim game/compositor proof "+field)
     if (m.get("test_only_original_generic_present_commands")!=2 or
         m.get("test_only_host_dxvk261_backend_present_calls")!=2):
-        raise RuntimeError("two distinct native Present commands not pinned")
+        raise RuntimeError("two original generic Present commands not pinned")
     src=OUT/"m105_original_reply_reset_fenced_x86_x64_queue.h"
     if hashlib.sha256(src.read_bytes()).hexdigest()!=m["native_fixture_sha256"]:
         raise RuntimeError("pinned native original C53 source changed")
@@ -71,15 +71,15 @@ def main():
         )
         for token in required:
             if data.count(token)!=1:
-                raise RuntimeError("Native original FIFO actual Present proof missing "+token)
+                raise RuntimeError("Original generic FIFO actual Present proof missing "+token)
         if ("real_backend_present_sok=2 real_gpu_backbuffer_readback_changed=1" not in data or
             "main_menu_pixels_observed=0 windows_compositor_observed=0" not in data or
             "hostowner_session=1 game_reset=0" not in data or
             "hostowner_session=1 game_pixels=0" not in data):
-            raise RuntimeError("incorrect GPU RT vs window compositor provenance")
+            raise RuntimeError("incorrect implicit Backbuffer vs window compositor provenance")
         samples.append(result)
     result={
-      "schema":"ldb.m105.p0.two-original-native-present-rt-readback.v1",
+      "schema":"ldb.m105.p0.two-original-generic-present-backbuffer-readback.v1",
       "real_32bit_client":True,"real_64bit_host":True,
       "same_original_c53_fifo":True,
       "original_generic_present_uid_sequence_after_real_owner_v2":True,
@@ -97,7 +97,7 @@ def main():
       "host64_sha256":hashlib.sha256(host.read_bytes()).hexdigest(),
       "client32_sha256":hashlib.sha256(client.read_bytes()).hexdigest()
     }
-    (OUT/"m105-p0-postarm-two-native-present-result.json").write_text(
+    (OUT/"m105-p0-postarm-two-generic-present-result.json").write_text(
         json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("M105_P0_TWO_GENERIC_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS"
       " real_x86_generic_present_uid=2 original_fifo=1"
