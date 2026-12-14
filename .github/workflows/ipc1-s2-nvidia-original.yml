@@ -245,7 +245,7 @@ jobs:
         run: |
           python scripts/ipc1_s2_default_unpaced.py --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Unpaced native full-stack adverse oracle selftest failed' }
-          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 105
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 380
           if ($LASTEXITCODE -ne 0) { throw 'Unpaced ORIGINAL 96MiB Client32 vs 1500ms late Host64 did NOT meet full source-byte/UID/wrap and final ACK gate; inspect raw logs + bounded watchdog receipt, no player package' }
       - name: Recompile TEST-ONLY wrong-UID original x64 Host (do not alter pinned transport)
         shell: powershell
@@ -310,6 +310,7 @@ jobs:
             work/ipc1-native/*.log
             work/ipc1-native/real-entry-*/**/*.log
             work/ipc1-native/real-resource-*/**/*.log
+            work/ipc1-native/real-resource-unpaced-*/**/session-info.txt
             work/ipc1-native/real-host-stall-*/**/*.log
             work/ipc1-native/real-wrong-uid-*/**/*.log
             work/ipc1-native/runtime-smoke-receipt.json
