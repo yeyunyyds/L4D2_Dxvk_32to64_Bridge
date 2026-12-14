@@ -149,6 +149,16 @@ jobs:
           run-id: 49190113773
           github-token: ${{ github.token }}
           path: official261-proven
+      - name: Reuse S1 proven Vulkan261 loader and Lavapipe software ICD
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
       - name: Pinned REAL S3 native COM overlay source contract
         shell: pwsh
         run: |
@@ -161,6 +171,15 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $env:CL='/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1'
+          # Reproduce exact S1 green official261 Vulkan runtime environment.
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'Matched S1 Lavapipe ICD absent' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'Matched S1 Vulkan loader absent' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          Write-Host 'M105_REAL_OFFICIAL261_VULKAN_S1_ENV_MATCHED'
           $realDll = Resolve-Path 'official261-proven/bin/.l4d2bridge/d3d9vk_x64.dll'
           if (!$realDll) { throw 'Pinned official261 actual module artifact unavailable' }
           $env:LDB_M105_TEST_OFFICIAL261_DLL = $realDll.Path
