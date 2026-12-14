@@ -118,6 +118,30 @@ def adapt(source:Path)->dict:
        old.count("gbBridgeRunning.load(std::memory_order_acquire)")-
        new.count("gbBridgeRunning.load(std::memory_order_acquire)")
    }
+ # This Host helper performs a D3D9 readback, then constructs ONE
+ # original Bridge_Response by destructor. LDB's later Command::abort
+ # cannot be faithfully adapted: throwing while a live original Command
+ # unwinds its destructor and can publish partial/corrupt payload.
+ # Restore the exact original whole helper instead; recorded as a
+ # functional regression/confound (ATI rows diagnostics no longer present).
+ original_helper=subprocess.check_output(
+   ["git","show","HEAD:bridge/src/server/main.cpp"],cwd=source,text=True)
+ return_marker="HRESULT ReturnSurfaceDataToClient("
+ finish_marker="\ntemplate<typename T>\nstatic bool dumpLeakedObjects("
+ current_helper_path=source/"bridge/src/server/main.cpp"
+ current_helper=current_helper_path.read_text(encoding="utf-8")
+ def extract_helper(txt):
+  start=txt.find(return_marker)
+  if start<0 or txt.count(return_marker)!=1:
+   raise RuntimeError("Original response helper start ambiguous")
+  end=txt.find(finish_marker,start)
+  if end<0:raise RuntimeError("Original response helper end missing")
+  return txt[start:end]
+ baseline_helper=extract_helper(original_helper)
+ selected_helper=extract_helper(current_helper)
+ current_helper=current_helper.replace(selected_helper,baseline_helper,1)
+ current_helper_path.write_text(current_helper,encoding="utf-8",newline="\n")
+ return_helper_sha=hashlib.sha256(baseline_helper.encode("utf-8")).hexdigest()
  # Restore exactly eight transport-facing ORIGINAL Host switch handlers
  # from the pinned NVIDIA upstream Git tree. They are non-transport FILES,
  # but later LDB changes in these case bodies parse C19 packet layouts,
@@ -252,6 +276,7 @@ def adapt(source:Path)->dict:
  result={"compat_phase":"minimal-outer-ABI", "transport_seven_unchanged":True,
          "changed_outer_files":modified,
          "restored_original_host_switch_cases":restored,
+         "restored_original_readback_response_sha256":return_helper_sha,
          "restored_original_client_methods":restored_client,
          "legacy_client_c19_constructor_count":len(c19_calls),
          "unresolved_on_purpose":["Command.finish","Bridge.healthy",
