@@ -195,6 +195,7 @@ HOST_INCLUDE=r'''#ifndef REMIX_BRIDGE_CLIENT
 #include "ipc_full/m102_registry.cpp"
 #pragma comment(lib,"user32.lib")
 #pragma comment(lib,"d3d9.lib")
+#pragma comment(lib,"dxguid.lib")
 #endif
 '''
 def exact(text,old,new):
