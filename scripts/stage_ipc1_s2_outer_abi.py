@@ -35,6 +35,7 @@ def adapt(source:Path)->dict:
   # at their OWNER sites, not by patching original transport.
   diagnostics={
    "bridge/src/client/d3d9_lss.h":("data_diagnostics.h",),
+   "bridge/src/client/lockable_buffer.h":("data_diagnostics.h",),
    "bridge/src/server/main.cpp":("data_diagnostics.h","exception_diagnostics.h"),
    "bridge/src/server/module_processing.cpp":
        ("data_diagnostics.h","exception_diagnostics.h"),
@@ -46,6 +47,13 @@ def adapt(source:Path)->dict:
     match=re.search(r"^#include\s",new,re.M)
     if not match:raise RuntimeError("Missing include anchor in "+rel)
     new=new[:match.start()]+headers+new[match.start():]
+  # Newer LDB uses the C19 buildIdentity diagnostic variable, which is
+  # not part of the original NVIDIA data or command wire schema. Keep
+  # original version logging, never create a fake C19 namespace.
+  if rel in ("bridge/src/client/d3d9_lss.cpp",
+             "bridge/src/server/main.cpp"):
+   new=new.replace("bridge_data::buildIdentity = BRIDGE_VERSION;",
+                   "/* original IPC1: no C19 buildIdentity */")
   # Retain the later outer callsite's specific catch syntax without
   # importing its newer transport exception implementation. NVIDIA
   # itself does not throw this type; Host can still throw it explicitly
