@@ -18,6 +18,14 @@ SWAP=re.compile(r"M105_GAME_CLIENT_SWAP_PRESENT_(ENTER|ENQUEUED|RETURN|SYNC_TIME
 HOST_PATH=re.compile(r"M105_GAME_HOST_PRESENT_(ENTER|RETURN)\s+path=(SWAPCHAIN|DEVICE)\s+count=(\d+)")
 RESET_BLOCK=re.compile(r"M105_GAME_CLIENT_RESET_BLOCKED method=(Reset|ResetEx) draw_mode=(\d+)")
 DRAW_ROUTE=re.compile(r"M105_GAME_CLIENT_DRAW_ROUTE=(\d+)\s+mode=(\d+)\s+replies=(\d+)")
+HOST_RESET_DENIED=re.compile(r"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN[^\r\n]{0,512}")
+HOST_RESET_FIELD=re.compile(r"\b(loans_returned|stop_observed|preflight)=(\d{1,3})\b")
+PREFLIGHT={
+    0:"MISSING_SESSION",1:"UNATTRIBUTED_HEAD",
+    2:"SOURCE_STOP_MISSING",3:"POOL_OR_READER_BUSY",
+    4:"LOAN_FENCE_BUSY",5:"HOST_ENDPOINT_MISMATCH",
+    6:"VERIFIED_S3_BUSY",7:"READ_ONLY_READY_NO_ACK",
+}
 
 def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
@@ -60,6 +68,25 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     draw_routes=[{"route":int(route),"mode":int(draw_mode),
                   "all_replies":bool(int(replies))}
                  for route,draw_mode,replies in DRAW_ROUTE.findall(client)]
+    # Host P0 Reset preflight is a *read-only* reason code, not an ACK.
+    # The M105 game positive gate is disabled even when code 7 appears.
+    # Bound samples per session; do not copy raw logs or paths into output.
+    host_reset_denied_count=0
+    host_reset_preflight=[]
+    for match in HOST_RESET_DENIED.finditer(host):
+        host_reset_denied_count+=1
+        if len(host_reset_preflight)>=32:continue
+        fields={k:int(v) for k,v in HOST_RESET_FIELD.findall(match.group())}
+        code=fields.get("preflight")
+        host_reset_preflight.append({
+            "preflight_code":code,
+            "preflight_reason":PREFLIGHT.get(code,"UNKNOWN_OR_UNINSTRUMENTED"),
+            "stop_observed_logged":fields.get("stop_observed"),
+            "loans_returned_logged":fields.get("loans_returned"),
+            "physical_stop_independently_proven":False,
+            "host_reset_ack_proven":False,
+            "backend_reset_proven":False,
+        })
     mode=int(draw_modes[-1]) if draw_modes else None
     config=enabled[-1] if enabled else None
     if config!="True":
@@ -103,6 +130,8 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         "effective_m105_config":config,"configured_draw_mode_logged":mode,
         "mode0_requires_no_direct_v2":(mode==0),
         "client_reset_block_events":reset_blocks,
+        "sampled_host_reset_denials":host_reset_preflight,
+        "host_reset_denied_event_count":host_reset_denied_count,
         "client_draw_indexed_route_first_seen":draw_routes,
         "markers":phase,"sampled_present":present,
         "sampled_actual_swapchain_present":swap,
