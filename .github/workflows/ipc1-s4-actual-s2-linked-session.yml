@@ -1,0 +1,65 @@
+name: IPC1 S4 independent actual S2 linked session + resource evidence
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_true_linked_session_evidence_gate.py
+      - tests/test_s4_ipc1_s2_true_linked_session_evidence_gate.py
+      - .github/workflows/ipc1-s4-actual-s2-linked-session.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  linked-original-s2:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent handshake and D3D9 no-pixel-promotion adversarial tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_true_linked_session_evidence_gate.py -v
+      - name: Actual S2 CI x86 DLL Host64 EXE and proof receipts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49242343350
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49242343350
+          path: real-s2-pair
+      - name: Actual S2 OS process original handshake and D3D9 log evidence
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49242343350
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49242343350
+          path: real-s2-logs
+      - name: Verify uploaded binary pair and actual distinct source session logs
+        run: python scripts/s4_ipc1_s2_true_linked_session_evidence_gate.py --pair-dir real-s2-pair --evidence-dir real-s2-logs --out S4-S2-REAL-LINKED-REVIEW.json
+      - name: Never promote native API into Host GPU bytes or game FPS
+        shell: python
+        if: always()
+        run: |
+          import json,pathlib
+          p=pathlib.Path("S4-S2-REAL-LINKED-REVIEW.json")
+          if not p.exists():raise RuntimeError("Missing independent S4 review JSON")
+          d=json.loads(p.read_text())
+          print("S4_LINKED_STAGE",d.get("status"),"reason",d.get("reason","none"))
+          assert d["status"]=="REAL_LINKED_IPC1_S2_HANDSHAKE_AND_D3D9_API_SOURCE_VERIFIED",d
+          assert d["real_x86_client_dll_host64_handshake"] is True
+          assert d["real_x86_d3d9_host_created_device_and_client_resource_api"] is True
+          assert d["host_gpu_vb_ib_texture_byte_equivalence"] is False
+          assert d["original_sync_queue_wrap_s2_linked"] is False
+          assert d["fps_performance_eligible"] is False
+          assert d["player_ready"] is False
+          print("S4_REAL_S2_LINKED_ORIGINAL_AUTH_AND_RESOURCE_ONLY_NO_GAME_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-S2-LINKED-REVIEW-${{ matrix.os }}
+          path: S4-S2-REAL-LINKED-REVIEW.json
+          if-no-files-found: warn
