@@ -38,6 +38,8 @@ class OriginalGameShapeSwapChain(unittest.TestCase):
           "originalLinkUid==liveV2Uid+1u",
           "Commands::IDirect3DSwapChain9_Present,originalX86SwapHandle",
           "presentUid==originalLinkUid+1u+frame",
+          "M105Device::Command::reset_counter();",
+          "presentOrdinal==0u",
           "command.send_data(uint32_t(sizeof(RECT)),nullptr);",
           "command.send_data(uint32_t(sizeof(RGNDATA)),nullptr);",
           "M105Device::flushCommands()",
