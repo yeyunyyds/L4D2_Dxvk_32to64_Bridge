@@ -1,0 +1,36 @@
+name: IPC3 S1 P0 original Present identity and independent Client gap join
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-present-identity-join]
+    paths:
+      - 'scripts/s1_m105_p0_present_identity_join.py'
+      - 'tests/test_s1_m105_p0_present_identity_join.py'
+      - '.github/workflows/s1-m105-p0-present-identity-join.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: s1-m105-present-identity-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  original-log-evidence-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify original Host device/swapchain owner provenance and client same-clock gap
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -p 'test_s1_m105_p0_present_identity_join.py' -v
+      - name: Verify source contract and non-invasive caller CLI
+        shell: bash
+        run: |
+          python -m py_compile scripts/s1_m105_p0_present_identity_join.py
+          python scripts/s1_m105_p0_present_identity_join.py --help
