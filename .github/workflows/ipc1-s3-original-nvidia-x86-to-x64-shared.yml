@@ -59,22 +59,22 @@ jobs:
           $id="RUN_"+(Get-Random -Minimum 1000000 -Maximum 9999999)
           $writer=Start-Process -FilePath (Resolve-Path work/ipc1_s3_writer32.exe) -ArgumentList @("--writer",$id) -NoNewWindow -PassThru -RedirectStandardOutput work/client32.out -RedirectStandardError work/client32.err
           Start-Sleep -Milliseconds 250
-          $host=Start-Process -FilePath (Resolve-Path work/ipc1_s3_reader64.exe) -ArgumentList @("--reader",$id) -NoNewWindow -PassThru -RedirectStandardOutput work/host64.out -RedirectStandardError work/host64.err
+          $readerProc=Start-Process -FilePath (Resolve-Path work/ipc1_s3_reader64.exe) -ArgumentList @("--reader",$id) -NoNewWindow -PassThru -RedirectStandardOutput work/host64.out -RedirectStandardError work/host64.err
           try {
             if (-not $writer.WaitForExit(25000)) {throw "IPC1_S3_CLIENT32_TIMEOUT"}
-            if (-not $host.WaitForExit(25000)) {throw "IPC1_S3_HOST64_TIMEOUT"}
-            $writer.Refresh();$host.Refresh()
+            if (-not $readerProc.WaitForExit(25000)) {throw "IPC1_S3_HOST64_TIMEOUT"}
+            $writer.Refresh();$readerProc.Refresh()
             Get-Content work/client32.out
             Get-Content work/host64.out
             if (Test-Path work/client32.err) {Get-Content work/client32.err}
             if (Test-Path work/host64.err) {Get-Content work/host64.err}
-            if ($writer.ExitCode -ne 0 -or $host.ExitCode -ne 0) {throw "Native process exited nonzero Client=$($writer.ExitCode) Host=$($host.ExitCode)"}
+            if ($writer.ExitCode -ne 0 -or $readerProc.ExitCode -ne 0) {throw "Native process exited nonzero Client=$($writer.ExitCode) Host=$($readerProc.ExitCode)"}
             if (-not (Select-String -Path work/client32.out -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_REAL_X86_WRITER_PASS" -Quiet)) {throw "Writer success absent"}
             if (-not (Select-String -Path work/host64.out -Pattern "IPC1_S3_UNMODIFIED_NVIDIA_REAL_X64_HOST_PASS" -Quiet)) {throw "Host success absent"}
             Write-Host 'IPC1_S3_REAL_ORIGINAL_NVIDIA_OS_TWO_PROCESS_X86_X64_PASS original_command_and_data=1 true_named_filemapping=1 matched_uid_digest=1300 native_exit0=2 original_bridge_process=0 game_reset=0'
           }
           finally {
-            foreach($p in @($writer,$host)) {
+            foreach($p in @($writer,$readerProc)) {
               if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}
             }
           }
