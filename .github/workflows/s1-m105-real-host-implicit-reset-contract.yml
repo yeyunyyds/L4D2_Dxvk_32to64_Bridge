@@ -1,0 +1,44 @@
+name: S1 P0 REAL original Host implicit Link / owned Release / 0xfffc read-only source contracts
+on:
+  push:
+    branches: [research/ipc3-s1-m105-real-host-implicit-reset-events]
+    paths:
+      - '.github/workflows/s1-m105-real-host-implicit-reset-contract.yml'
+      - 'scripts/s1_m105_stage_real_host_implicit_reset_trace.py'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_real_host_implicit_reset_trace.h'
+      - 'tests/test_s1_m105_real_host_implicit_reset_trace.py'
+      - 'tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp'
+  workflow_dispatch:
+concurrency:
+  group: s1-m105-original-host-implicit-lifetime-contract-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux-original-host-source-negatives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact genuine original Host64 source anchor and failclosed negatives
+        run: |
+          python3 -m py_compile scripts/s1_m105_stage_real_host_implicit_reset_trace.py
+          python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
+      - name: Actual original-reader reference event accounting native C++17
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp -o /tmp/s1-real-implicit-events
+          /tmp/s1-real-implicit-events
+  windows-original-host-trace-compiled-source-neutral:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Native MSVC original-reader event model, no gameplay or COM calls
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_real_host_implicit_ref_events.cpp /Fe:s1_real_implicit_events.exe
+          if errorlevel 1 exit /b 1
+          s1_real_implicit_events.exe
+          if errorlevel 1 exit /b 1
