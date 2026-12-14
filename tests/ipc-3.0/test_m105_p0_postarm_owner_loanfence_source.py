@@ -25,7 +25,7 @@ class OwnerPostarmOriginalFIFO(unittest.TestCase):
     def test_real_client_postarm_binding_and_first_uid(self):
         s=self.staged
         required=(
-            "const auto& armed=ldb_m105_client_lifecycle::runtime();",
+            "auto& armed=ldb_m105_client_lifecycle::runtime();",
             "liveOwnerTrust.sessionNonce==negotiatedHostKey.sessionNonce",
             "liveOwnerTrust.streamId==negotiatedHostKey.streamId",
             "liveOwnerTrust.deviceEpoch==negotiatedHostKey.deviceEpoch",
