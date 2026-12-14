@@ -25,7 +25,7 @@ def main():
        "real_original_backend_dxvk261_Reset",
        "real_postarm_owner_m100_vs_float",
        "real_hostowner_loan_fence_ticket_and_actual_pool_credit",
-       "test_only_gpu_rt0_two_distinct_readbacks_required",
+       "test_only_gpu_backbuffer_two_distinct_readbacks_required",
     )
     falsehoods=(
        "production_game_present_dispatch_exercised",
@@ -72,7 +72,7 @@ def main():
         for token in required:
             if data.count(token)!=1:
                 raise RuntimeError("Native original FIFO actual Present proof missing "+token)
-        if ("real_backend_present_sok=2 real_gpu_rt_readback_changed=1" not in data or
+        if ("real_backend_present_sok=2 real_gpu_backbuffer_readback_changed=1" not in data or
             "main_menu_pixels_observed=0 windows_compositor_observed=0" not in data or
             "hostowner_session=1 game_reset=0" not in data or
             "hostowner_session=1 game_pixels=0" not in data):
@@ -85,7 +85,7 @@ def main():
       "original_present_uid_sequence_after_real_owner_v2":True,
       "real_hostowner_still_installed_during_both_backend_presents":True,
       "two_actual_dxvk261_backend_device_presents_sok":True,
-      "two_distinct_official261_gpu_rt0_readbacks":True,
+      "two_distinct_official261_implicit_swapchain_backbuffer_readbacks":True,
       "physical_stop_and_owner_reset_after_presents":True,
       "production_game_present_dispatch_exercised":False,
       "in_game_main_menu_motion_proven":False,
@@ -99,10 +99,10 @@ def main():
     }
     (OUT/"m105-p0-postarm-two-native-present-result.json").write_text(
         json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
-    print("M105_P0_TWO_NATIVE_PRESENT_GPU_RT_TWO_MODES_PASS"
+    print("M105_P0_TWO_NATIVE_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS"
       " real_x86_native_present_uid=2 original_fifo=1"
       " real_dxvk261_backend_present_sok=2"
-      " actual_gpu_render_target_changed=1 physical_screen_proof=0"
+      " actual_gpu_present_backbuffer_changed=1 physical_screen_proof=0"
       " original_hostowner_v2=1 reset_gate_game=0",flush=True)
 
 if __name__=="__main__":
