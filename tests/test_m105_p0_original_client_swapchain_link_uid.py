@@ -7,7 +7,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
 import m105_p0_stage_original_client_swapchain_link_uid as c
 
-SOURCE='''    m_children.resize(m_presParam.BackBufferCount);
+SOURCE='''#include "util_monitor.h"
+    m_children.resize(m_presParam.BackBufferCount);
     {
       ClientMessage c(Commands::IDirect3DDevice9Ex_LinkSwapchain, pDevice->getId());
       c.send_data(getId());
@@ -37,7 +38,8 @@ class SourceLockedOriginalClientLink(unittest.TestCase):
 
     def test_default_off_same_original_client32_compile_only(self):
         s=self.patched
-        self.assertEqual(s.count(c.GUARD),3)
+        self.assertEqual(s.count(c.GUARD),4)
+        self.assertIn("M105_P0_ORIGINAL_CLIENT_SWAPCHAIN_LINK_UID_AUDIT_COMPILED",s)
         self.assertIn("defined(REMIX_BRIDGE_CLIENT)",c.GUARD)
         self.assertIn("defined(LDB_M105_P0_OWNER_PRESENT_AUDIT)",c.GUARD)
         self.assertIn("defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK)",c.GUARD)
