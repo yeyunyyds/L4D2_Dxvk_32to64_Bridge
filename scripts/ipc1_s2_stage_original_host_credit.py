@@ -41,34 +41,23 @@ def closure_text(host, original, restore):
     block=original_block(original)
     if host.count(END)!=1 or host.count(HEADER)!=1 or host.count(PULL)!=1:
         raise ValueError("staged Host dispatch anchors missing/duplicate")
-    if BEGIN in host or "dataSemaphore->release(1)" in host:
-        raise ValueError("expected historical omission; refuse ambiguous or duplicate credit path")
-    if restore:
-        if host.count(DECL)!=1:
-            raise ValueError("original Host overwrite-state declaration missing/duplicate")
-        host=host.replace(END,block+END,1)
-        if host.count(block)!=1:
-            raise ValueError("restored source not byte-identical")
-    # Keep trace after the original credit block, before original end_read_data.
-    # Record decoded UID, actual dequeued Header offset, reader and shared credit
-    # positions. Values are observations only, never synthetic acknowledgements.
-    host=host.replace(HEADER,HEADER+"\n    uint32_t ipc1S2ObservedUid=0;",1)
-    host=host.replace(PULL,PULL+"\n      ipc1S2ObservedUid=currentUID;",1)
-    trace=r"""    if (rpcHeader.command == Commands::IDirect3DVertexBuffer9_Unlock) {
-      const auto& ch = DeviceBridge::getReaderChannel();
-      std::stringstream ipc1S2Credit;
-      ipc1S2Credit << "IPC1_S2_CREDIT_SNAPSHOT uid=" << ipc1S2ObservedUid
-        << " header_end=" << rpcHeader.dataOffset
-        << " reader_pos=" << DeviceBridge::get_data_pos()
-        << " published_read=" << *ch.serverDataPos
-        << " expected=" << *ch.clientDataExpectedPos
-        << " reset=" << (*ch.serverResetPosRequired ? 1 : 0);
-      bridge_util::Logger::info(ipc1S2Credit.str());
-    }
-"""
-    if "IPC1_S2_CREDIT_SNAPSHOT" in host:
-        raise ValueError("trace already staged")
-    host=host.replace(END,trace+END,1)
+    if host.count(DECL)!=1:
+        raise ValueError("original Host overwrite-state declaration missing/duplicate")
+    # Concurrent S2 restored the production staging adapter. Reuse its
+    # already staged PRE/POST observation sites and remove ONLY the exact
+    # upstream credit block in the historical-A comparison binary.
+    pre='ipc1S2LogCredit("PRE", ipc1S2ObservedUid, rpcHeader);'
+    post='ipc1S2LogCredit("POST", ipc1S2ObservedUid, rpcHeader);'
+    if host.count(pre)!=1 or host.count(post)!=1:
+        raise ValueError("shared S2 PRE/POST observer missing/duplicate")
+    if host.count(block)!=1 or host.count(BEGIN)!=1:
+        raise ValueError("restored upstream block missing or not byte-identical")
+    if not host.index(pre)<host.index(block)<host.index(post)<host.index(END):
+        raise ValueError("upstream credit block not bracketed by same observer")
+    if not restore:
+        host=host.replace(block,"",1)
+        if BEGIN in host or "dataSemaphore->release(1)" in host:
+            raise ValueError("historical A still has original credit release")
     return host,block
 
 def stage(source, restore):
@@ -87,6 +76,7 @@ def stage(source, restore):
         "upstream_host_git_blob":blob,
         "original_host_credit_block_sha256":hashlib.sha256(block.encode()).hexdigest(),
         "historical_overlay_omitted_credit":True,
+        "shared_s2_pre_post_observer_reused":True,
         "verbatim_original_host_credit_restored":restore,
         "source_original_seven_unchanged":True,
         "read_only_trace":True,
@@ -100,12 +90,12 @@ def stage(source, restore):
 
 def selftest():
     original=DECL+"\n"+BEGIN+"\n    // clientDataExpectedPos != -1\n    // serverResetPosRequired\n    // dataSemaphore->release(1)\n    // clientDataExpectedPos = -1\n"+END
-    historical=DECL+"\n"+HEADER+"\n"+PULL+"\n"+END
-    a,block=closure_text(historical,original,False)
-    b,_=closure_text(historical,original,True)
-    assert block not in a and b.count(block)==1
-    assert a.count("IPC1_S2_CREDIT_SNAPSHOT")==1 and b.count("IPC1_S2_CREDIT_SNAPSHOT")==1
-    for h,o in ((historical+END,original),(historical+BEGIN,original),(historical,original.replace("dataSemaphore->release(1)","missing")),(historical.replace(PULL,""),original)):
+    block=original_block(original)
+    restored=DECL+"\n"+HEADER+"\n"+PULL+'\n    ipc1S2LogCredit("PRE", ipc1S2ObservedUid, rpcHeader);\n'+block+'    ipc1S2LogCredit("POST", ipc1S2ObservedUid, rpcHeader);\n'+END
+    a,exact=closure_text(restored,original,False)
+    b,_=closure_text(restored,original,True)
+    assert exact not in a and b==restored and b.replace(exact,"",1)==a
+    for h,o in ((restored+END,original),(restored+BEGIN,original),(restored,original.replace("dataSemaphore->release(1)","missing")),(restored.replace(PULL,""),original),(restored.replace(block,""),original)):
         try: closure_text(h,o,True)
         except ValueError: continue
         raise AssertionError("source closure accepted malformed source")
