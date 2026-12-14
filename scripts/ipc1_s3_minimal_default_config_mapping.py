@@ -20,7 +20,7 @@ PIN={
  "bridge/src/util/util_ipcchannel.h":"462334e4ff77762bab0aaf8c5841a3191bae3821",
  "bridge/src/util/util_atomiccircularqueue.h":"4be48dacb9e519919f7fe823e411584b656c52b5",
  "bridge/src/util/util_circularbuffer.h":"79310b6cf624e11fb6974999622a545280fe2dd4",
- "bridge/src/util/util_bridgecommand.cpp":"a3bed63a88cbff78b5b02e4c93b05b63ca6c50bc8ec",
+ "bridge/src/util/util_bridgecommand.cpp":"a3bed63a88cbff78b5db8b7213b4373ea50bc8ec",
  "bridge/src/util/util_bridgecommand.h":"a555f8cbb84d5b02e4c93b05b63ca6c50cd92f38",
  "bridge/src/util/config/global_options.h":"9433265557a6ccad87d9ea31a7ead27756cda9c2",
  "bridge/src/util/util_semaphore.cpp":"bf0ea563d90d4e6f1d016905a339fd2817f54364",
