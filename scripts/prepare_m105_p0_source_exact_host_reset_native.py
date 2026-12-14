@@ -56,8 +56,9 @@ def extract_decision(host):
       "m105ResetPositiveGateEnabled && m105StopObserved,",
       "m105LoansReturned,m105ResetAck);",
     ):
-        if decision.count(marker)!=1:
-            raise RuntimeError("production true 0xfffc predicate lost "+marker)
+        expected=2 if marker=="m105ResetPositiveGateEnabled &&" else 1
+        if decision.count(marker)!=expected:
+            raise RuntimeError("production true 0xfffc predicate changed multiplicity "+marker)
     if (section.count("m105HostSeesOriginalResetStop(")!=1 or
         section.count("m105OriginalResetStopAndLoansStable(")!=1 or
         section.count("m105Owner.inspectOriginalResetDrain(")!=1 or
