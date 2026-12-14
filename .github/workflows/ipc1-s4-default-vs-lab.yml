@@ -1,0 +1,80 @@
+name: IPC1 S4 actual NVIDIA runtime default versus real S2 lab override source audit
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_original_default_vs_lab_audit.py
+      - tests/test_s4_ipc1_original_default_vs_lab_audit.py
+      - .github/workflows/ipc1-s4-default-vs-lab.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-default-source:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Prevent Windows autocrlf rewriting source Git blobs
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Seven independent source configuration mutation tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_original_default_vs_lab_audit.py -v
+      - name: Exact original NVIDIA compiled default options source
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pristine-nvidia
+          persist-credentials: false
+          sparse-checkout: |
+            bridge/src/util/config/global_options.h
+          sparse-checkout-cone-mode: false
+      - name: Exact actual S2 successful 3MiB linked laboratory producer
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 3e0c488b5a68413f030b8259c79f61a6e8e1005f
+          path: pinned-s2
+          persist-credentials: false
+      - name: Verify original compiled defaults and actual laboratory script Git objects
+        shell: python
+        run: |
+          import subprocess
+          refs=[("pristine-nvidia","9aa74f8dfad2188efbd0f717c64d9f8fa909787e"),
+                ("pinned-s2","3e0c488b5a68413f030b8259c79f61a6e8e1005f")]
+          for folder,expected in refs:
+            actual=subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()
+            assert actual==expected,(folder,actual)
+          paths=[
+            ("pristine-nvidia","bridge/src/util/config/global_options.h","9433265557a6ccad87d9ea31a7ead27756cda9c2"),
+            ("pinned-s2","scripts/ipc1_s2_real_d3d9_resource.py","9710932dcc6ba800f61499d2a7ba9b6b53663884")]
+          for folder,path,expected in paths:
+            got=subprocess.check_output(["git","hash-object",path],cwd=folder,text=True).strip()
+            assert got==expected,(path,got)
+          print("IPC1_S4_ACTUAL_ORIGINAL_DEFAULT_AND_S2_LAB_SOURCE_PIN_PASS")
+      - name: Classify actual NVIDIA compiled defaults vs S2 test-only ring override
+        run: python scripts/s4_ipc1_original_default_vs_lab_audit.py --original-header pristine-nvidia/bridge/src/util/config/global_options.h --s2-lab-script pinned-s2/scripts/ipc1_s2_real_d3d9_resource.py --out S4-IPC1-DEFAULT-VS-LAB.json
+      - name: Prevent source options from being mistaken for a default-config physical game test
+        shell: python
+        run: |
+          import json,pathlib
+          d=json.loads(pathlib.Path("S4-IPC1-DEFAULT-VS-LAB.json").read_text())
+          assert d["status"]=="SOURCE_VERIFIED_NVIDIA_DEFAULT_DIFFERS_FROM_S2_LAB",d
+          assert d["original_compiled_NVIDIA_options"]["original_client_channel_bytes"]==96*1048576
+          assert d["original_compiled_NVIDIA_options"]["original_command_timeout_ms"]==1000
+          assert d["original_compiled_NVIDIA_options"]["original_command_retries"]==300
+          assert d["S2_lab_overrides"]["client_channel_bytes"]==1048576
+          assert d["actual_game_default_runtime_config_measured"] is False
+          assert d["game_default_no_reader_backpressure_passed"] is False
+          assert d["player_ready"] is False and d["fps_eligible"] is False
+          print("IPC1_S4_GAME_DEFAULT_CONFIG_BACKPRESSURE_NOT_PROVEN")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-IPC1-DEFAULT-VS-LAB-${{ matrix.os }}
+          path: S4-IPC1-DEFAULT-VS-LAB.json
