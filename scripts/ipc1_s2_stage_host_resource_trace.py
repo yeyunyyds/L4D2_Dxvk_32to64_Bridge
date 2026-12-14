@@ -48,6 +48,23 @@ static void ipc1S2LogSurfaceRows(uint32_t uid, const void* raw,
   }
   ipc1S2LogObservedBytes("SURFACE", uid, checksum, rowBytes * numRows);
 }
+// Post-command snapshots are observations, not credit actions. The exact
+// NVIDIA credit block between PRE and POST remains byte-for-byte untouched.
+static void ipc1S2LogCredit(const char* phase, uint32_t uid,
+                            const Header& hdr) {
+  const auto& reader = DeviceBridge::getReaderChannel();
+  std::stringstream ss;
+  ss << "IPC1_S2_HOST_CREDIT phase=" << phase
+     << " tick_ms=" << GetTickCount64()
+     << " uid=" << uid
+     << " command=" << static_cast<uint32_t>(hdr.command)
+     << " header_end=" << hdr.dataOffset
+     << " reader_pos=" << reader.get_data_pos()
+     << " server_pos=" << *reader.serverDataPos
+     << " expected_pos=" << *reader.clientDataExpectedPos
+     << " reset_required=" << static_cast<unsigned>(*reader.serverResetPosRequired);
+  bridge_util::Logger::info(ss.str());
+}
 // END IPC1_S2_TEST_ONLY_HOST_BYTES_OBSERVER
 """
 
@@ -115,6 +132,20 @@ def insert_trace(source: Path)->dict:
     out=out[:start]+block.replace(final,observe+final,1)+out[end:]
     if out.count("ipc1S2LogObservedBytes(\"VB\"")!=1 or out.count("ipc1S2LogObservedBytes(\"IB\"")!=1 or out.count("ipc1S2LogSurfaceRows(currentUID")!=1:
         raise ValueError("three original Host observation sites missing")
+    # Read-only samples surrounding exact original Host credit code. Keep
+    # the raw per-command UID from its original PULL_U, including commands
+    # with no VB payload; do not synthesize it from the client fixture.
+    header_anchor="    const Header rpcHeader = DeviceBridge::pop_front();"
+    uid_anchor="      PULL_U(currentUID);"
+    credit_start="    *DeviceBridge::getReaderChannel().serverDataPos = DeviceBridge::get_data_pos();"
+    credit_end="    const auto count = DeviceBridge::end_read_data();"
+    for anchor in (header_anchor,uid_anchor,credit_start,credit_end):
+        if out.count(anchor)!=1:
+            raise ValueError("exact restored Host credit observer anchor absent: "+anchor)
+    out=out.replace(header_anchor,header_anchor+"\n    uint32_t ipc1S2ObservedUid = 0;",1)
+    out=out.replace(uid_anchor,uid_anchor+"\n      ipc1S2ObservedUid = currentUID;",1)
+    out=out.replace(credit_start,'    ipc1S2LogCredit("PRE", ipc1S2ObservedUid, rpcHeader);\n'+credit_start,1)
+    out=out.replace(credit_end,'    ipc1S2LogCredit("POST", ipc1S2ObservedUid, rpcHeader);\n'+credit_end,1)
     path.write_text(out,encoding="utf-8",newline="\n")
     after={p:hashlib.sha256((source/p).read_bytes()).hexdigest() for p in SEVEN}
     assert_bytes(source)
