@@ -1,0 +1,58 @@
+name: IPC1 S4 genuine NVIDIA source and displayed A-B audit
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_upstream_source_gate.py
+      - scripts/s4_ipc1_display_ab_gate.py
+      - tests/test_s4_ipc1_upstream_source_gate.py
+      - tests/test_s4_ipc1_display_ab_gate.py
+      - .github/workflows/ipc1-s4-upstream-ab-gate.yml
+  workflow_dispatch:
+jobs:
+  provenance-and-ab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent source and A-B rejection fixtures
+        run: python -m unittest discover -s tests -p test_s4_ipc1_*.py -v
+      - name: Exact unpatched NVIDIA IPC1 upstream snapshot
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pristine-nvidia
+          persist-credentials: false
+          sparse-checkout: |
+            bridge/src/util
+      - name: Assert pinned upstream commit not PR6 or downstream IPC
+        shell: python
+        run: |
+          import subprocess
+          actual=subprocess.check_output(["git","-C","pristine-nvidia","rev-parse","HEAD"],text=True).strip()
+          assert actual=="9aa74f8dfad2188efbd0f717c64d9f8fa909787e",actual
+          print("IPC1_S4_TRUE_NVIDIA_SOURCE_COMMIT_PIN")
+      - name: Audit all seven real upstream sources
+        run: python scripts/s4_ipc1_upstream_source_gate.py --upstream-root pristine-nvidia --out IPC1-S4-UPSTREAM.json
+      - name: Refuse to promote reference audit to built or played
+        shell: python
+        run: |
+          import json,pathlib
+          x=json.loads(pathlib.Path("IPC1-S4-UPSTREAM.json").read_text())
+          assert x["source_status"]=="UPSTREAM_REFERENCE_VERIFIED_ONLY",x
+          assert x["all_upstream_blobs_exact"] is True
+          assert x["all_compiled_blobs_exact"] is False
+          assert x["perf_fps_p99_eligible"] is False
+          assert x["game_correctness_proven"] is False
+          print("IPC1_S4_SEVEN_PRISTINE_GIT_BLOBS_VERIFIED_BUILD_UNPROVEN")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S4-UPSTREAM-${{ matrix.os }}
+          path: IPC1-S4-UPSTREAM.json
