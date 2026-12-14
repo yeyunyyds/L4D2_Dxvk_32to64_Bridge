@@ -48,11 +48,11 @@ class TestS1TrueOwnerNativePresentProbe(unittest.TestCase):
             stage.patch(sample().replace('#include "ipc_full/m105_original_create_device_host.h"',
                 '#include "ipc_full/m105_original_create_device_host.h"\n'
                 '#include "ipc_full/m105_original_create_device_host.h"'))
-        with self.assertRaisesRegex(ValueError,'marker'):
+        with self.assertRaisesRegex(ValueError,'include'):
             stage.patch(sample()+sample())
 
     def test_no_duplicate_stage(self):
-        with self.assertRaisesRegex(ValueError):
+        with self.assertRaisesRegex(ValueError,'include'):
             stage.patch(stage.patch(sample()))
 
     def test_pinned_s1_probe_blobs_and_privacy(self):
