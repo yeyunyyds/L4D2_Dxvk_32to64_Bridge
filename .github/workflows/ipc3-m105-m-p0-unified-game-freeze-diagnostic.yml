@@ -606,7 +606,7 @@ jobs:
 
 
   package:
-    name: One matched source-locked original-game trial ZIP (default off)
+    name: One matched audited original Client32 Host64 official261 diagnostic ZIP, runtime default OFF
     needs: [prepared-actual-queue-compile, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -620,19 +620,28 @@ jobs:
         with:
           name: M105-OFFICIAL261-MATCHED-DXVK-BINARY
           path: staged-dxvk
-      - name: Require exact x86/x64 PE and official261 exported receiver; zip only after both full gates
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-P0-AUDITED-ORIGINAL-CLIENT-HOST-SOURCE-EVIDENCE
+          path: staged-source
+      - name: Fail closed on actual PE roles, embedded BOTH debug observers, source SHA pair, official261 and uninstalled opt-in
         run: |
-          python -m py_compile scripts/package_m105_original_game.py
-          python scripts/package_m105_original_game.py \
+          python3 -m py_compile scripts/package_m105_original_game.py scripts/package_m105_p0_unified_diagnostic.py
+          python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_p0_unified_game_packager.py -v
+          python3 scripts/package_m105_p0_unified_diagnostic.py \
             --client staged-bridge/bin/dxvk_d3d9.dll \
             --host staged-bridge/bin/.l4d2bridge/L4D2Bridge64.exe \
             --host32 staged-bridge/bin/.l4d2bridge/L4D2Bridge32.exe \
             --dxvk staged-dxvk/bin/.l4d2bridge/d3d9vk_x64.dll \
+            --host-proof staged-source/host.json \
+            --client-proof staged-source/client.json \
+            --analysis-root scripts \
             --config config/bridge.conf \
-            --out M105-ORIGINAL-GAME-EXPERIMENT.zip \
+            --out M105-P0-UNIFIED-REAL-GAME-FREEZE-DIAGNOSTIC-DEFAULT-OFF.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
-          name: M105-ORIGINAL-GAME-EXPERIMENT-MATCHED-DEFAULT-OFF
-          path: M105-ORIGINAL-GAME-EXPERIMENT.zip
+          name: M105-P0-ONE-MATCHED-REAL-CLIENT32-HOST64-DXVK261-FREEZE-DIAGNOSTIC-DEFAULT-OFF
+          path: M105-P0-UNIFIED-REAL-GAME-FREEZE-DIAGNOSTIC-DEFAULT-OFF.zip
           if-no-files-found: error
