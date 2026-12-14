@@ -153,6 +153,32 @@ class S1OneRunOldToNew(unittest.TestCase):
     def test_client_reset_blocked_in_same_launch(self):
         self.reject("failed_or_mixed_client_reset",
             c=CLIENT+"M105_GAME_CLIENT_RESET_BLOCKED method=Reset reason=unverified-drain\n")
+    def test_extra_malformed_client_link_marker_rejected(self):
+        self.reject("client_link_malformed_or_duplicate",
+                    c=CLIENT+"M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=unparseable\n")
+    def test_extra_malformed_host_reset_snapshot_rejected(self):
+        self.reject("host_implicit_malformed_or_duplicate",
+                    h=HOST+"S1_M105_GAME_HOST_IMPLICIT_RESET_OWNED_RELEASES tampered=1\n")
+    def test_extra_malformed_backend_event_rejected(self):
+        self.reject("host_backend_malformed_or_duplicate",
+                    h=HOST+"event=reset_backend_result api=unknown\n")
+    def test_extra_malformed_host_link_map_rejected(self):
+        self.reject("host_map_malformed_or_duplicate",
+                    h=HOST+"M105_GAME_HOST_SWAP_LINK path=SWAPCHAIN count=999\n")
+    def test_duplicate_host_present_count_different_uid_rejected(self):
+        self.reject("host_present_enter_duplicate_count_or_zero",
+                    h=HOST+"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=3 original_uid=99\n")
+    def test_duplicate_host_map_count_even_with_bad_link_refused(self):
+        self.reject("host_map_duplicate_count_or_zero",
+                    h=HOST+HOST.splitlines()[7].replace("link_uid=20","link_uid=21")+"\n")
+    def test_duplicate_client_present_count_after_reset_rejected(self):
+        self.reject("client_present_duplicate_count_or_zero",
+                    c=CLIENT+"S1_M105_GAME_CLIENT_SWAP_PRESENT_SOURCE count=3 original_uid=29 source_scope_closed=1 host_delivered=0\n")
+    def test_no_report_claims_rearming_s1_trace_or_multi_reset_support(self):
+        result=a.audit(CLIENT,HOST,capture())
+        self.assertFalse(result["host_implicit_trace_new_epoch_rearmed_in_production_proven"])
+        self.assertFalse(result["multiple_reset_cycles_supported_by_this_audit"])
+
     def test_real_original_m_source_markers_are_not_invented(self):
         refs={
           "scripts/s1_m105_stage_real_host_implicit_reset_trace.py":
