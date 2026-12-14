@@ -3,6 +3,7 @@ on:
   push:
     branches: [research/ipc3-m105-m-p0-reset-finalizer-implicit-compose]
     paths:
+      - '.github/workflows/ipc3-m105-p0-host64-reset-com-trace-joint.yml'
       - '.github/workflows/s1-m105-real-host-implicit-native.yml'
       - 'scripts/s1_m105_stage_real_host_implicit_reset_trace.py'
       - 'experiments/ipc-3.0/direct-span/s1_m105_real_host_implicit_reset_trace.h'
