@@ -18,8 +18,8 @@ SWAP=re.compile(r"M105_GAME_CLIENT_SWAP_PRESENT_(ENTER|ENQUEUED|RETURN|SYNC_TIME
 HOST_PATH=re.compile(r"M105_GAME_HOST_PRESENT_(ENTER|RETURN)\s+path=(SWAPCHAIN|DEVICE)\s+count=(\d+)")
 RESET_BLOCK=re.compile(r"M105_GAME_CLIENT_RESET_BLOCKED method=(Reset|ResetEx) draw_mode=(\d+)")
 DRAW_ROUTE=re.compile(r"M105_GAME_CLIENT_DRAW_ROUTE=(\d+)\s+mode=(\d+)\s+replies=(\d+)")
-HOST_RESET_DENIED=re.compile(r"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN[^\\r\\n]{0,512}")
-HOST_RESET_FIELD=re.compile(r"\\b(loans_returned|stop_observed|preflight)=(\\d{1,3})\\b")
+HOST_RESET_DENIED=re.compile(r"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN[^\r\n]{0,512}")
+HOST_RESET_FIELD=re.compile(r"\b(loans_returned|stop_observed|preflight)=(\d{1,3})\b")
 PREFLIGHT={
     0:"MISSING_SESSION",1:"UNATTRIBUTED_HEAD",
     2:"SOURCE_STOP_MISSING",3:"POOL_OR_READER_BUSY",
