@@ -91,12 +91,17 @@ def patch(source):
         raise ValueError("S1 original Host SwapChain owner log anchor drift")
     source=source.replace(old,new,1)
     a=source.index('Logger::info("S1_M105_GAME_HOST_PRESENT_OWNER path=SWAPCHAIN')
-    z=source.find('Logger::info("S1_M105_GAME_HOST_PRESENT_OWNER path=DEVICE',a+1)
-    if z<0:raise ValueError("Host Device metadata marker unexpectedly missing")
-    segment=source[a:z]
     anchor='+" phase=BEFORE_PRESENT_ON_BACKEND"'
-    if segment.count(anchor)!=1:
+    z=source.find(anchor,a)
+    if z<0:
         raise ValueError("original Host S1 SWAPCHAIN backend phase marker drift")
+    z+=len(anchor)
+    segment=source[a:z]
+    if segment.count(anchor)!=1:
+        raise ValueError("original Host S1 SWAPCHAIN backend phase marker duplicated")
+    # The production original Host DEVICE branch comes BEFORE SWAPCHAIN.
+    # Only modify this exact SWAPCHAIN Logger call through its own
+    # phase terminator, never assume another independently ordered case.
     segment=segment.replace(anchor,SWAP_EXTRA+anchor,1)
     source=source[:a]+segment+source[z:]
     if source.count("S1_M105_GAME_HOST_SWAPCHAIN_LINK")!=1 or \
