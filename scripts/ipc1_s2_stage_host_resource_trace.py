@@ -102,12 +102,12 @@ def insert_trace(source: Path)->dict:
                      "rowSize", "pSurface->UnlockRect()"):
         if required not in block:
             raise ValueError("Surface actual memcpy / UnlockRect path missing: "+required)
-    finish=re.search(r"(?m)^([ \\t]*)break;([ \\t]*\\n[ \\t]*})",block)
-    if not finish or len(re.findall(r"(?m)^[ \\t]*break;[ \\t]*\\n[ \\t]*}",block))!=1:
+    finish=re.search(r"(?m)^([ \t]*)break;([ \t]*\n[ \t]*})",block)
+    if not finish or len(re.findall(r"(?m)^[ \t]*break;[ \t]*\n[ \t]*}",block))!=1:
         raise ValueError("Surface final break / end not unique")
-    observation="ipc1S2LogSurfaceRows(currentUID, pData, IncomingPitch, rowSize, " + \\
-                "bridge_util::calcStride(height, format));"
-    block=block[:finish.start()] + finish.group(1) + observation + "\\n" + block[finish.start():]
+    observation=("ipc1S2LogSurfaceRows(currentUID, pData, IncomingPitch, rowSize, "
+                 "bridge_util::calcStride(height, format));")
+    block=block[:finish.start()] + finish.group(1) + observation + "\n" + block[finish.start():]
     out=out[:start]+block+out[end:]
     if out.count("ipc1S2LogObservedBytes(\"VB\"")!=1 or out.count("ipc1S2LogObservedBytes(\"IB\"")!=1 or out.count("ipc1S2LogSurfaceRows(currentUID")!=1:
         raise ValueError("three original Host observation sites missing")
