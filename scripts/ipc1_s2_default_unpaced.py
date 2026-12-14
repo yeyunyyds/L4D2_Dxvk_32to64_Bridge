@@ -51,7 +51,7 @@ def selftest():
          "IPC1_S2_REAL_D3D9_CLIENT_RELEASE_PASS no_game=1\n")
     assert len(verify_client_stdout(out))==27
     for bad in (
-        out.replace(PREFIX+"index=", "BAD index=",1),
+        out.replace(PREFIX+"0", "BAD index=0",1),
         out.replace(PREFIX+"0",PREFIX+"1",1),
         out.replace(PREFIX+"26","DONE_NOT_OBSERVED",1),
         out.replace(END,"NO_FINAL_HOST_RESPONSE"),
