@@ -26,7 +26,7 @@ PINNED = {
 }
 # git apply excludes exactly seven transport files, preserving LDB's
 # other build/game fixes. Nothing from PR6 or another fork is introduced.
-FILES = tuple("bridge/src/util/" + x for x in PINN)
+FILES = tuple("bridge/src/util/" + x for x in PINNED)
 PATCH = ROOT / "patches/l4d2-bridge.patch"
 
 def checked(*args: str, cwd: Path, capture: bool=False) -> str:
