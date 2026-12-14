@@ -161,9 +161,6 @@ def adapt(source:Path)->dict:
    ("HRESULT Direct3DQuery9_LSS::Issue(", "\nHRESULT Direct3DQuery9_LSS::GetData("),
    ("HRESULT Direct3DQuery9_LSS::GetData(", None),
   ),
-  "bridge/src/client/lockable_buffer.h":(
-   ("  void unlock() {", "\n};"),
-  )
  }
  restored_client={}
  for rel,regions in client_methods.items():
@@ -188,6 +185,37 @@ def adapt(source:Path)->dict:
    restored_client[rel+"::"+begin.split("(")[0]]=hashlib.sha256(
      piece.encode("utf-8")).hexdigest()
   target.write_text(current,encoding="utf-8",newline="\n")
+ # Restore the original Unlock serializer in place but retain LDB's
+ # HRESULT public method signature and mapped-shadow lifetime cleanup.
+ # Preserve the original 4-word / blob order for VB/IB Host readers.
+ lock_path=source/"bridge/src/client/lockable_buffer.h"
+ lock_text=lock_path.read_text(encoding="utf-8")
+ marker_start="        if (m_bUseSharedHeap || m_optimizedLock) {"
+ marker_end="\n      }\n      if (lockInfo.discardedBufferId"
+ if lock_text.count(marker_start)!=1:raise RuntimeError("Unlock C19 source drift")
+ a=lock_text.index(marker_start)
+ e=lock_text.index(marker_end,a)
+ replacement="""        ClientMessage c(UnlockCmd, getId(), cmdFlags);
+        c.send_many(offset, size, lockInfo.flags);
+        if (m_bUseSharedHeap) {
+          c.send_data(lockInfo.bufferId);
+        } else if (m_optimizedLock) {
+          const uint32_t dataOffset = static_cast<uint32_t*>(ptr) -
+            DeviceBridge::getWriterChannel().get_data_ptr();
+          c.send_data(dataOffset);
+        } else {
+          c.send_data(size, ptr);
+        }"""
+ lock_text=lock_text[:a]+replacement+lock_text[e:]
+ # The original Command destructor, not finish, publishes the Lock header.
+ # Keep the diagnostic mapped view alive until the original send completes.
+ old_lock_finish="if (c.finish() != Result::Success) { *ppbData = nullptr; return D3DERR_DEVICELOST; }"
+ if lock_text.count(old_lock_finish)!=1:
+  raise RuntimeError("Optimized Lock finish adapter source drift")
+ lock_text=lock_text.replace(old_lock_finish,"// Original NVIDIA Command destructor publishes after this scope.")
+ lock_path.write_text(lock_text,encoding="utf-8",newline="\n")
+ restored_client["bridge/src/client/lockable_buffer.h::original_unlock_wire"] = hashlib.sha256(
+   replacement.encode("utf-8")).hexdigest()
  assert_bytes(source)
  # A type-only outer shim is never injected into the original seven.
  shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
