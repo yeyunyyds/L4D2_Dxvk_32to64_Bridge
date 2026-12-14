@@ -146,7 +146,7 @@ def adapt(source:Path)->dict:
   restored[opcode]=hashlib.sha256(clean.encode("utf-8")).hexdigest()
  if "DeviceBridge::get_packet<" in changed_host:
   raise RuntimeError("C19 get_packet still present outside original restored cases")
- host.write_text(changed_host,encoding="utf-8",newline="\\n")
+ host.write_text(changed_host,encoding="utf-8",newline="\n")
  # A type-only outer shim is never injected into the original seven.
  shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
  shim.write_text("// SPDX-License-Identifier: MIT\n#pragma once\n"
