@@ -67,12 +67,20 @@ def prepare(source: Path, *, fetch: bool=True) -> dict:
           str(PATCH), cwd=source)
  assert_bytes(source)
  # First phase deliberately does not create a player build or modify any
- # original transport algorithm; record the actual overlay inputs.
+ # original transport algorithm; record ALL changed LDB overlay inputs.
+ modified = checked("git", "diff", "--name-only", "--", cwd=source, capture=True).splitlines()
+ added = checked("git", "ls-files", "--others", "--exclude-standard", cwd=source, capture=True).splitlines()
+ if any(x in FILES for x in modified+added):
+  raise RuntimeError("IPC1 transport source was touched by LDB adaptation")
  receipt = {
   "experiment":"IPC1-pristine-NVIDIA", "source_commit":UPSTREAM,
   "ldb_base":BASE,
   "patch_sha256":hashlib.sha256(PATCH.read_bytes()).hexdigest(),
   "ipc_blobs":PINNED,
+  "ldb_modified_files":sorted(modified),
+  "ldb_new_files":sorted(added),
+  "ldb_modified_count":len(modified),
+  "ldb_new_count":len(added),
   "applied_patch":"LDB non-transport hunks only, exact seven transport paths excluded",
   "runtime_correctness_verified":False,
   "game_approved":False,
