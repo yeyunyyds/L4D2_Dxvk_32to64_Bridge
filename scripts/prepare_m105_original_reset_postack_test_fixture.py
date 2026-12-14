@@ -51,7 +51,7 @@ CLIENT_REPLACEMENT=r'''    const HRESULT resetStatus=HRESULT(M105Device::get_dat
        "test-supplied S3 ACK validates exact original UID and keeps live "
        "source in HostRevoked + BackendResetOnly (NOT real S3 approval)");
 '''
-CLIENT_NATIVE_NEG_START="    // An ordinary C53 PSCS native Draw/State command bypasses Command\\n"
+CLIENT_NATIVE_NEG_START="    // An ordinary C53 PSCS native Draw/State command bypasses Command\n"
 CLIENT_NATIVE_NEG_END='    std::printf("M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS"'
 CLIENT_NATIVE_NONMUTATING=r'''    // The old negative fixture deliberately calls illegal Native here,
     // which faults the actual original Bridge and MUST stop a later Reset.
