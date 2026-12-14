@@ -58,8 +58,9 @@ static_assert(alignof(Mapping)==128,"shared mapping alignment drift");
 static_assert(offsetof(Mapping,commands)%128==0,"wrong original command queue alignment");
 static_assert(offsetof(Mapping,data)%64==0,"wrong original DataQueue alignment");
 static_assert(sizeof(std::atomic<uint32_t>)==4,"cross-arch atomic size drift");
-static_assert(W::getExtraMemoryRequirements()+kSlots*sizeof(Header)<=kCommandBytes,
-              "upstream original ring memory too small");
+// Original getExtraMemoryRequirements() is not constexpr; check at runtime.
+static_assert(kCommandBytes>=256+kSlots*sizeof(Header),
+              "original command ring static memory upper bound");
 void demand(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 struct Handle {
  HANDLE h=nullptr;
@@ -102,6 +103,8 @@ void waitSignal(HANDLE e,DWORD ms,const char* msg){
  demand(WaitForSingleObject(e,ms)==WAIT_OBJECT_0,msg);
 }
 void producer(Mapping* m,HANDLE ready,HANDLE ack){
+ demand(W::getExtraMemoryRequirements()+kSlots*sizeof(Header)<=kCommandBytes,
+        "original source-defined command queue insufficient shared area");
  W cmd("S3-Original-NVIDIA-MappedCommand",m->commands,kCommandBytes,kSlots);
  bridge_util::DataQueue data("S3-Original-NVIDIA-MappedData",
     bridge_util::Accessor::Writer,m->data,kDataBytes,0);
