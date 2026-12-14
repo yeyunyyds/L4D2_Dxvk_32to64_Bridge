@@ -7,6 +7,8 @@ on:
       - 'scripts/prepare_ipc1_nvidia_original.py'
       - 'scripts/stage_ipc1_s2_outer_abi.py'
       - 'scripts/ipc1_s2_pair_proof.py'
+      - 'scripts/ipc1_s2_runtime_smoke.py'
+      - 'tests/ipc1_s2_native_client_loader.cpp'
       - '.github/workflows/ipc1-s2-nvidia-original.yml'
       - 'patches/l4d2-bridge.patch'
   workflow_dispatch:
@@ -69,6 +71,24 @@ jobs:
             if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
             Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
           }
+      - name: Compile real x86 client DLL loader probe (independent process)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_native_client_loader.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_native_client_loader.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw "Real x86 LoadLibrary probe MSVC compilation failed" }
+          } finally { Pop-Location }
+      - name: Runtime probe real x86 Client DLL and x64 Host rejection (not handshake)
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_runtime_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 physical process smoke failed" }
       - name: Verify real PE32 / PE32+ identity and upstream source receipts
         shell: pwsh
         run: |
@@ -83,6 +103,7 @@ jobs:
             work/ipc1-s2-source-receipt.json
             work/ipc1-s2-outer-abi.json
             work/ipc1-native/paired-binary-receipt.json
+            work/ipc1-native/runtime-smoke-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -92,6 +113,7 @@ jobs:
             work/ipc1-s2-source-receipt.json
             work/ipc1-s2-outer-abi.json
             work/ipc1-native/*.log
+            work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
