@@ -1,0 +1,63 @@
+name: IPC1 S3 upstream queue and Lock Unlock adversarial vector oracle (not native IPC)
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'scripts/ipc1_s3_vectors.py'
+      - 'scripts/ipc1_s3_watchdog.py'
+      - 'tests/test_ipc1_s3_vectors.py'
+      - 'tests/test_ipc1_s3_watchdog.py'
+      - 'docs/IPC1-S3-UPSTREAM-TRANSPORT-STRESS.md'
+      - '.github/workflows/ipc1-s3-upstream-transport-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle-windows:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Generate S3 IPC1 original-only stress vector and run deliberate corruption negatives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          python scripts/ipc1_s3_vectors.py generate --out work/ipc1-s3-stress-cases.jsonl
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m unittest discover -s tests -p "test_ipc1_s3_*.py" -v
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -c "import json,pathlib; v=[json.loads(x) for x in pathlib.Path('work/ipc1-s3-stress-cases.jsonl').read_text().splitlines()]; assert len(v)==11 and sum(len(c['transfers']) for c in v)>200; assert all(c['upstream_rev']=='9aa74f8dfad2188efbd0f717c64d9f8fa909787e' for c in v); print('IPC1_S3_ORACLE_ONLY_WINDOWS_PASS cases=11 native_client_host=0 original_ipc1_compiled=0')"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-STRICT-STRESS-VECTORS-WIN
+          if-no-files-found: error
+          path: work/ipc1-s3-stress-cases.jsonl
+  oracle-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Generated vector, negative trace oracle and bounded Unix process-tree watchdog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/ipc1_s3_vectors.py generate --out work/ipc1-s3-stress-cases.jsonl
+          python -m unittest discover -s tests -p 'test_ipc1_s3_*.py' -v
+          python - <<'PY'
+          import json,pathlib
+          cases=[json.loads(x) for x in pathlib.Path('work/ipc1-s3-stress-cases.jsonl').read_text().splitlines()]
+          assert len(cases)==11
+          assert sum(len(c['transfers']) for c in cases)>200
+          assert all(c['upstream_rev']=='9aa74f8dfad2188efbd0f717c64d9f8fa909787e' for c in cases)
+          print('IPC1_S3_ORACLE_ONLY_LINUX_PASS cases=11 native_client_host=0 original_ipc1_compiled=0')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-STRICT-STRESS-VECTORS-LINUX
+          if-no-files-found: error
+          path: work/ipc1-s3-stress-cases.jsonl
