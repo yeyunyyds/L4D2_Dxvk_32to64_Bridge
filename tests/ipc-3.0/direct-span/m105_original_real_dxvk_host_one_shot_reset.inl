@@ -56,6 +56,18 @@ void verifyM105HostS3OneShotWithTestSuppliedStop(IDirect3DDevice9* dev) {
   require(ldb_m105_reset::makeOffer(key,Source,ResetUid,2,
           0x5374616765533202ULL,true,true,drain),
       "original 72B Reset offer binds exact real session and prior epoch");
+  using ResetGate=decltype(host)::ResetDrainPreflight;
+  require(host.inspectOriginalResetDrain(drain,ResetUid,Source,
+           false,true,true)==ResetGate::UnattributedHead &&
+          host.inspectOriginalResetDrain(drain,ResetUid,Source,
+           true,false,true)==ResetGate::SourceStopMissing &&
+          host.inspectOriginalResetDrain(drain,ResetUid,Source,
+           true,true,false)==ResetGate::PoolOrReaderBusy &&
+          host.inspectOriginalResetDrain(drain,ResetUid+1,Source,
+           true,true,true)==ResetGate::UnattributedHead &&
+          host.inspectOriginalResetDrain(drain,ResetUid,Source,
+           true,true,true)==ResetGate::ReadyForOneWayFinalizer,
+      "read-only REAL S3 preflight must separate head/stop/pool from COM readiness");
   require(!host.receiveOriginalResetDrain(
            drain,ResetUid,Source,true,false,true,ack) &&
           host.installed() && !ack.oldSessionNonce,
@@ -76,6 +88,9 @@ void verifyM105HostS3OneShotWithTestSuppliedStop(IDirect3DDevice9* dev) {
           ldb_m105_host_runtime::active().load(
                std::memory_order_acquire)==nullptr,
       "REAL S3 host one-shot: live VB COM revoke, strict next epoch and detach");
+  require(host.inspectOriginalResetDrain(drain,ResetUid,Source,
+           true,true,true)==ResetGate::MissingSession,
+      "one-way Host detach cannot appear eligible for a second Reset ACK");
   uint32_t next=0;
   require(ldb_m105_reset::verifyAccept(
           drain,ack,ResetUid,true,key,&next) && next==3 &&
