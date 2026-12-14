@@ -174,6 +174,26 @@ jobs:
         run: |
           python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'm105-reset-native-publisher-sealed' in p and 'm105OriginalResetWriterBarrier()' in p and 'admitTypedPublicationUnderWriterLock()' in p"
           Write-Host 'M105_C53_REAL_NATIVE_SHORTCUT_RESET_GATE_SOURCE_PASS' 
+      - name: Stage REAL production Host64 S1 Owner→gpD3DSwapChains and Client32 actual implicit Link UID
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_s1_m105_p0_original_host_present_stage.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S1 original Owner source drift' }
+          python scripts/s1_m105_stage_original_host_present_owner.py
+          if ($LASTEXITCODE -ne 0) { throw 'S1 original Host audit source stage failed' }
+          python -m unittest discover -s tests -p test_m105_p0_actual_game_host_swap_link.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'LDB original Host map source drift' }
+          python scripts/m105_p0_stage_actual_game_host_swap_link.py
+          if ($LASTEXITCODE -ne 0) { throw 'Actual production Host64 link/Present stage failed' }
+          python -m unittest discover -s tests -p test_m105_p0_original_client_swapchain_link_uid.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Original Client32 Link source drift' }
+          python scripts/m105_p0_stage_original_client_swapchain_link_uid.py
+          if ($LASTEXITCODE -ne 0) { throw 'Actual original Client32 implicit Link UID source stage failed' }
+          python -c "import json,pathlib; w=pathlib.Path('work'); h=json.loads((w/'m105-p0-actual-host-swap-link-audit.json').read_text()); c=json.loads((w/'m105-p0-original-client-swapchain-link-uid.json').read_text()); a=json.loads((w/'m105-original-create-device-activation-overlay.json').read_text()); assert c['real_host_gpD3DSwapChains_provenance_source_sha']==h['host_source_sha_after'] and h['actual_production_gpD3DSwapChains_assignment'] and h['actual_production_host_swapchain_present_reader'] and h['mapped_actual_host_swapchain_and_verified_owner_compared'] and c['actual_original_client_swapchain_constructor'] and c['original_link_command_body_unchanged'] and h['runtime_default_off'] and c['runtime_default_off'] and not h['main_menu_pixels_changed_proven'] and not c['physical_game_pixels_proven'] and not a['host_stop_witness_positive_gate_enabled']; print('M105_P0_ONE_MATCHED_ORIGINAL_CLIENT_HOST_LINK_MAP_AND_CLOSED_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'Original Client/Host source staging mismatch or Reset gate accidentally opened' }
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); c=Path('.deps/dxvk-remix/bridge/src/client/d3d9_swapchain.h').read_text(); assert h.count('M105_GAME_HOST_SWAP_LINK path=SWAPCHAIN count=')==1 and h.count('S1_M105_GAME_HOST_PRESENT_OWNER path=SWAPCHAIN count=')==1 and h.count('const bool m105ResetPositiveGateEnabled=false;')==1 and c.count('M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=')==1; print('M105_P0_REAL_GAME_DUAL_PRODUCTION_LINK_PRESENT_HOOKS_ONE_EACH_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'Duplicate game Client/Host source hook or modified original Reset gate' }
       - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
         shell: pwsh
         run: |
