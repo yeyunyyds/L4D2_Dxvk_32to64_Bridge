@@ -239,8 +239,17 @@ def main():
     else:
         copied=S3CPP
     shutil.copy2(copied,outCpp)
-    if hashlib.sha256(outCpp.read_bytes()).hexdigest()!=hashlib.sha256(S3CPP.read_bytes()).hexdigest():
-        raise RuntimeError("extracted native VerifiedRegistry.cpp not exact M S3 source")
+    # Pinned M staging normalizes S3 tracked CRLF bytes to LF before import.
+    # Validate BOTH the canonical normalized Git blob and staged manifest,
+    # not raw checkout platform EOLs that differ on Windows runners.
+    canonical=S3CPP.read_bytes().replace(b"\r\n",b"\n")
+    blob=hashlib.sha1(b"blob "+str(len(canonical)).encode()+b"\0"+canonical).hexdigest()
+    s3manifest=json.loads(
+        (ROOT/"work/m105-original-s3-verified-host-overlay.json").read_text("utf-8"))
+    if (blob!="b28e6c0443dbd2af2f6ebf3da824535336d51cff" or
+        s3manifest["pins"].get("m102_registry.cpp")!=blob or
+        outCpp.read_bytes()!=canonical):
+        raise RuntimeError("extracted native VerifiedRegistry.cpp not pinned canonical M S3 source")
     manifest=OUT/"m105-original-production-fixture.json"
     data=json.loads(manifest.read_text(encoding="utf-8"))
     data.update({
