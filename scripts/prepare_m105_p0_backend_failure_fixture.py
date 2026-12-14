@@ -81,6 +81,10 @@ def patch(original):
               "M105_P0_BACKEND_FAILED_HOST64_FINAL_EXIT_PASS")
     body=once(body," actual_s3_com=1 actual_dxvk_reset=1",
               " actual_s3_com=1 actual_dxvk_reset=0")
+    # Inherited positive fixture labels were otherwise semantically false
+    # after the genuine backend returned D3DERR_INVALIDCALL.
+    body=once(body,"backend_reset_real=1","backend_reset_real=0")
+    body=once(body,"native_after_reset_uid=1","native_after_reset_uid=0")
     if (body.count("M105_P0_REAL_BACKEND_RESET_FAILURE_CLIENT32_PASS")!=1 or
         body.count("M105_P0_REAL_BACKEND_RESET_FAILURE_HOST64_PASS")!=1 or
         body.count("actualDevice->Reset(&invalidResetParams)")!=1 or
@@ -90,6 +94,8 @@ def patch(original):
         "M105_FULL_HOSTOWNER_POSTACK_CLIENT32_PASS" in body or
         "M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS" in body or
         "writer_reopened=1" in body or
+        "backend_reset_real=1" in body or
+        "native_after_reset_uid=1" in body or
         "M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS" in body):
         raise RuntimeError("native failure fixture accidentally retains positive evidence")
     return body

@@ -71,3 +71,13 @@ stable v1.3.8, Mode0/1/2 or performance test. No gameplay/DWM pixel proof.
 4. Only after native gates pass, package one default-OFF opt-in reset canary
    with source receipts, hashes and rollback, then request approval for
    one controlled menu-only Mode0 game run.
+
+### Negative-proof truth labels
+
+The earlier successful native test inherited two misleading printed flags from
+its positive parent fixture (`backend_reset_real=1` and
+`native_after_reset_uid=1`) despite genuine `D3DERR_INVALIDCALL` and no
+postfailure command. The new negative fixture explicitly replaces both with
+`0` and fails CI if either stale positive label survives. The actual
+backend **call** still executes; `backend_reset_real=0` here means backend
+Reset success was not achieved, not that the function was skipped.

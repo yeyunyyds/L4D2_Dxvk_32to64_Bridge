@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Two REAL x86 Client32/x64 Host64 original C53 processes.
-Host uses real official DXVK261 Reset(NULL) failure, never a forged HRESULT.
+Host uses real official DXVK261 Reset with invalid SwapEffect=0 (non-null parameters), never a forged HRESULT.
 This is a native research-negative, not an actual game reset or display test.
 """
 import hashlib
@@ -22,6 +22,9 @@ FORBIDDEN=(
  "M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS",
  "M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS",
  "writer_reopened=1",
+ "backend_reset_real=1",
+ "native_after_reset_uid=1",
+ "actual_dxvk_reset=1",
  "test_only_ack=1",
  "M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS",
 )
@@ -57,7 +60,9 @@ def one_pair(hostexe,clientexe,first):
         for bad in FORBIDDEN:
             if bad in (host+client):
                 raise RuntimeError("forbidden old success evidence "+bad)
-        if ("actual_dxvk261_failed_reset=1" not in host or
+        if ("backend_reset_real=0" not in host or
+            "native_after_reset_uid=0" not in host or
+            "actual_dxvk261_failed_reset=1" not in host or
             "no_resumed_native_expected=1" not in host or
             "real_backend_failure=1 writer_reopened=0" not in client or
             "receipt_disarm_called=0 postreset_command_published=0" not in client or

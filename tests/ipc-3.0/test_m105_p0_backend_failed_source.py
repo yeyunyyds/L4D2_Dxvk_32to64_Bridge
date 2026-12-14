@@ -54,10 +54,14 @@ class OriginalFailedBackendContracts(unittest.TestCase):
         for forbidden in ("M105_FULL_HOSTOWNER_POSTRESET_HOST64_PASS",
              "M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS",
              "M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS",
-             "test_only_ack=1"):
+             "test_only_ack=1",
+             "backend_reset_real=1",
+             "native_after_reset_uid=1"):
             self.assertNotIn(forbidden,self.staged)
         self.assertEqual(self.staged.count(
              "M105_P0_BACKEND_FAILED_HOST64_FINAL_EXIT_PASS"),1)
+        self.assertIn("backend_reset_real=0",self.staged)
+        self.assertIn("native_after_reset_uid=0",self.staged)
 
     def test_native_source_anchor_tampering_is_terminal(self):
         # Touch only exact M full-Owner replacement anchors.
