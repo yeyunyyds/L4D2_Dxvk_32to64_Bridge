@@ -24,7 +24,7 @@ OUTPUT=parent.OUTPUT
 S3CPP=ROOT/"experiments/ipc-3.0/direct-span/m102_registry.cpp"
 
 HOST_CREATE_ANCHOR=r'''    const ResourceToken hostToken{111,9,Epoch,
-                                   uint16_t(Kind::VertexBuffer),0};
+                                  uint16_t(Kind::VertexBuffer),0};
 '''
 HOST_CREATE_REAL=r'''    // New independent physical-C53 Host COM stage: the actually received
     // original CreateVB UID/ordinal was just verified by real witness.
