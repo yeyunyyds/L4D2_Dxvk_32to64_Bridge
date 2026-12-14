@@ -70,10 +70,10 @@ def verify(client,host):
           " original_Command_ctor_dtor=1 exact_Host_credit_source=1"
           " actual_original_IPC=1 commands=1200"
           " real_data_wraps_writer="+c["data_wraps"]
-          " real_data_wraps_host="+h["data_wraps"]
-          " actual_source_credit_releases="+h["original_host_credit_releases"]
-          " actual_bytes_sha_equivalent_fvn64="+want
-          " original_no_retry_exhaust=1 production_changes=0 player_ready=0 game_pixels=0 fps=0")
+          + " real_data_wraps_host="+h["data_wraps"]
+          + " actual_source_credit_releases="+h["original_host_credit_releases"]
+          + " actual_bytes_sha_equivalent_fvn64="+want
+          + " original_no_retry_exhaust=1 production_changes=0 player_ready=0 game_pixels=0 fps=0")
 def negative_tests():
     import tempfile
     with tempfile.TemporaryDirectory() as td:
