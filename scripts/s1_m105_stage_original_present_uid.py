@@ -36,34 +36,32 @@ def patch_client(src):
     src=once(src,'#include "swapchain_map.h"',
                  '#include "swapchain_map.h"\n'+CLIENT_GUARD+
                  '\n#pragma message("S1_M105_P0_REAL_CLIENT32_PRESENT_UID_AUDIT_COMPILED")\n#endif')
-    original='''  // Send present first
-  {
-    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());
-    c.send_data(sizeof(RECT), (void*) pSourceRect);
-    c.send_data(sizeof(RECT), (void*) pDestRect);
-    c.send_data((uint32_t) hDestWindowOverride);
-    c.send_data(sizeof(RGNDATA), (void*) pDirtyRegion);
-    c.send_data(dwFlags);
-  }
-
-  extern HRESULT syncOnPresent();'''
-    replacement=('''  // Preserve the genuine original Present serializer and scope.
-'''+CLIENT_GUARD+'''
-  uint32_t s1OriginalPresentUid=0;
-#endif
-  {
-    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());
-'''+CLIENT_GUARD+'''
-    s1OriginalPresentUid=uint32_t(c.get_uid());
-#endif
-    c.send_data(sizeof(RECT), (void*) pSourceRect);
-    c.send_data(sizeof(RECT), (void*) pDestRect);
-    c.send_data((uint32_t) hDestWindowOverride);
-    c.send_data(sizeof(RGNDATA), (void*) pDirtyRegion);
-    c.send_data(dwFlags);
-  }
-'''+CLIENT_GUARD+'''
-  // Scope closed: source command queued; never claim Host consumed it.
+    command="    ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());\n"
+    payload=('    c.send_data(sizeof(RECT), (void*) pSourceRect);\n'
+             '    c.send_data(sizeof(RECT), (void*) pDestRect);\n'
+             '    c.send_data((uint32_t) hDestWindowOverride);\n'
+             '    c.send_data(sizeof(RGNDATA), (void*) pDirtyRegion);\n'
+             '    c.send_data(dwFlags);\n')
+    if src.count(command)!=1 or src.count(payload)!=1:
+        raise ValueError("original Client genuine SwapChain Present UID/5-field serializer drift")
+    command_at=src.index(command)
+    payload_at=src.index(payload)
+    if not command_at<payload_at<command_at+1600:
+        raise ValueError("original Client command no longer owns its five payloads")
+    # Existing M may inject its own milestone logging around this
+    # original command scope. Never replace a whole block or overwrite it.
+    scope_at=src.rfind("  {\n",max(0,command_at-600),command_at)
+    if scope_at<0:
+        raise ValueError("cannot locate original Client Present command scope")
+    close_at=src.find("\n  }\n",payload_at+len(payload))
+    sync_at=src.find("  extern HRESULT syncOnPresent();",payload_at)
+    if (close_at<0 or sync_at<0 or close_at>sync_at or
+        close_at-payload_at>1400 or sync_at-close_at>1400):
+        raise ValueError("original Client Present scope/unchanged syncOnPresent drift")
+    after_scope=close_at+len("\n  }\n")
+    after_command=command_at+len(command)
+    source_log=(CLIENT_GUARD+'''
+  // Original ClientMessage scope is finished; not proof of Host delivery.
   static uint64_t s1PresentSourceCount=0;
   ++s1PresentSourceCount;
   if'''+SAMPLE+''' {
@@ -73,13 +71,25 @@ def patch_client(src):
       " source_scope_closed=1 host_delivered=0");
   }
 #endif
-
-  extern HRESULT syncOnPresent();''')
-    src=once(src,original,replacement)
-    if src.count("ClientMessage c(Commands::IDirect3DSwapChain9_Present, getId());")!=1 or src.count("c.send_data(dwFlags);")!=1:
-        raise ValueError("modified original Client Present command count")
+''')
+    uid_read=(CLIENT_GUARD+'''
+    s1OriginalPresentUid=uint32_t(c.get_uid());
+#endif
+''')
+    uid_decl=(CLIENT_GUARD+'''
+  uint32_t s1OriginalPresentUid=0;
+#endif
+''')
+    # Apply inserts backwards so original offsets and source proof stay valid.
+    src=src[:after_scope]+source_log+src[after_scope:]
+    src=src[:after_command]+uid_read+src[after_command:]
+    src=src[:scope_at]+uid_decl+src[scope_at:]
+    if (src.count(command)!=1 or src.count(payload)!=1 or
+        src.count("S1_M105_GAME_CLIENT_SWAP_PRESENT_SOURCE")!=1 or
+        src.count("s1OriginalPresentUid=uint32_t(c.get_uid());")!=1):
+        raise ValueError("Client UID stage changed original serializer or duplicated instrumentation")
     if src.index("S1_M105_GAME_CLIENT_SWAP_PRESENT_SOURCE")>=src.index("extern HRESULT syncOnPresent();"):
-        raise ValueError("Client source UID log must precede original synchronous Present")
+        raise ValueError("Client UID source event must precede unchanged syncOnPresent")
     return src
 
 def patch_host(src):
