@@ -52,8 +52,11 @@ class TestS1TrueOwnerNativePresentProbe(unittest.TestCase):
             stage.patch(sample()+sample())
 
     def test_no_duplicate_stage(self):
-        with self.assertRaisesRegex(ValueError,'include'):
+        with self.assertRaisesRegex(ValueError,'duplicate'):
             stage.patch(stage.patch(sample()))
+        with self.assertRaisesRegex(ValueError,'duplicate'):
+            stage.patch(sample()+
+                '// previously injected S1_M105_REAL_HOSTOWNER_DXVK261_PRESENTER_TARGET_NATIVE_PASS\n')
 
     def test_pinned_s1_probe_blobs_and_privacy(self):
         for name in stage.FILES:
