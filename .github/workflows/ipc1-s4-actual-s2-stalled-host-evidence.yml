@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  missing-evidence-must-not-be-passed:
+  actual-stall-evidence:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
-          ref: f58e2c3387e317b34567757802a2847afe8d157e
+          ref: 709e876dd46bf9a32aa96a9c25dbd56006bde8bd
           path: pinned-s2
           persist-credentials: false
       - name: Pin actually executed S2 source and 25ms x2 1MiB stall script
@@ -32,7 +32,7 @@ jobs:
         run: |
           import subprocess
           x=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
-          assert x=="f58e2c3387e317b34567757802a2847afe8d157e",x
+          assert x=="709e876dd46bf9a32aa96a9c25dbd56006bde8bd",x
           b=subprocess.check_output(["git","hash-object","scripts/ipc1_s2_stall_negative.py"],
               cwd="pinned-s2",text=True).strip()
           assert b=="7ac2b8999f4d8acc0361f91f85977dc8f113425e",b
@@ -40,16 +40,16 @@ jobs:
       - name: Real S2 artifact original compiled Client32 and pristine Host64 source receipts
         uses: actions/download-artifact@v4
         with:
-          run-id: 49265753955
+          run-id: 49268118860
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49265753955
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49268118860
           path: original-pair
       - name: Real S2 native process logs from actual CI, not local staged fixture
         uses: actions/download-artifact@v4
         with:
-          run-id: 49265753955
+          run-id: 49268118860
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          name: ipc1-s2-original-native-evidence-49265753955
+          name: ipc1-s2-original-native-evidence-49268118860
           path: actual-native-evidence
       - name: Independently locate negative x86 and x64 logs by signed SHA256 receipts
         run: python scripts/s4_ipc1_s2_stalled_linked_negative_audit.py --pair-dir original-pair --logs-dir actual-native-evidence --out S4-S2-REAL-STALLED-NEGATIVE.json
@@ -64,7 +64,7 @@ jobs:
           assert d["original_game_default_configuration_tested"] is False
           if d["status"]=="BLOCKED_MISSING_REAL_STALL_SESSION_RAW_LOGS":
             raise RuntimeError(
-              "EXPECTED EVIDENCE GAP: S2 actual run 49265753955 must upload "
+              "EVIDENCE GAP: original S2 run 49268118860 should have uploaded "
               "work/ipc1-native/real-host-stall-*/**/*.log to evidence artifact, "
               "then S4 must point to the new pinned run; do not claim independent proof")
           assert d["status"]=="ACTUAL_LINKED_S2_LAB_STALL_FAIL_OPEN_LOGS_INDEPENDENTLY_VERIFIED",d
