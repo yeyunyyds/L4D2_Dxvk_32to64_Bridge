@@ -1,0 +1,66 @@
+name: IPC1 S2 Original NVIDIA Client32 Host64
+on:
+  push:
+    branches:
+      - research/ipc1-s2-pristine-nvidia-native
+    paths:
+      - 'scripts/prepare_ipc1_nvidia_original.py'
+      - '.github/workflows/ipc1-s2-nvidia-original.yml'
+      - 'patches/l4d2-bridge.patch'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-ipc-source-and-native-compile:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Meson and Ninja
+        shell: pwsh
+        run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Prepare exact NVIDIA IPC and LDB non-IPC adaptation
+        shell: pwsh
+        run: |
+          python scripts/prepare_ipc1_nvidia_original.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 source preparation failed" }
+      - name: Prepare original required Detours submodule
+        shell: pwsh
+        run: |
+          git -C .deps/ipc1-nvidia-original submodule update --init --depth=1 submodules/Detours
+          if ($LASTEXITCODE -ne 0) { throw "Detours fetch failed" }
+      - name: Compile original IPC Client32 and Host64
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path (Get-Location) '.deps/ipc1-nvidia-original/bridge'
+          Push-Location $source
+          try {
+            foreach ($role in @('x86','x64')) {
+              $arch = $role
+              $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipc1_$role --buildtype release --backend ninja; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipc1_$role; & meson compile -C _ipc1_$role; exit \$LASTEXITCODE"
+              & powershell.exe -NoProfile -Command $cmd
+              if ($LASTEXITCODE -ne 0) { throw "IPC1 original $role compile failed with $LASTEXITCODE" }
+            }
+          } finally { Pop-Location }
+      - name: Verify original matched binaries
+        shell: pwsh
+        run: |
+          $src = '.deps/ipc1-nvidia-original/bridge'
+          $files = @("$src/_ipc1_x86/src/client/d3d9.dll","$src/_ipc1_x64/src/server/L4D2Bridge64.exe")
+          foreach ($f in $files) {
+            if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
+            Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc1-s2-original-native-evidence-${{ github.run_id }}
+          path: |
+            work/ipc1-s2-source-receipt.json
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
+          if-no-files-found: warn
