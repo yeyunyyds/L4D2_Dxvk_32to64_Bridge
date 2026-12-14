@@ -33,7 +33,7 @@ static void ipc1S2LogObservedBytes(const char* kind, uint32_t uid,
   ss << "IPC1_S2_HOST_RESOURCE_BYTES kind=" << kind
      << " uid=" << uid << " bytes=" << bytes
      << " fnv64=" << std::hex << std::setfill('0') << std::setw(16)
-     << checksum
+     << checksum << std::dec
      << " data_pos=" << DeviceBridge::getReaderChannel().get_data_pos()
      << " data_total=" << DeviceBridge::getReaderChannel().data->get_total_size();
   bridge_util::Logger::info(ss.str());
