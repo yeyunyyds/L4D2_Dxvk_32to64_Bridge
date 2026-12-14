@@ -20,7 +20,8 @@ CLIENT_SOURCE='''#include "swapchain_map.h"
   }
 
   extern HRESULT syncOnPresent();'''
-HOST_SOURCE='''Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum));
+HOST_SOURCE='''#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"
+Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum));
 Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));'''
 CLIENT_LINK="M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=30 source_scope_closed=1 host_delivered=0"
 CLIENT_PRESENT="S1_M105_GAME_CLIENT_SWAP_PRESENT_SOURCE count=1 original_uid=32 source_scope_closed=1 host_delivered=0"
@@ -51,6 +52,7 @@ class SourceTests(unittest.TestCase):
         result=stage.patch_host(HOST_SOURCE)
         self.assertEqual(result.count("original_uid="),2)
         self.assertEqual(result.count("uint32_t(currentUID)"),2)
+        self.assertIn("S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED",result)
         self.assertNotIn("pSwapChain->Present",result)
     def test_source_mutation_fails_closed(self):
         with self.assertRaises(ValueError):stage.patch_client(CLIENT_SOURCE.replace("c.send_data(dwFlags);","c.send_data(0);"))
