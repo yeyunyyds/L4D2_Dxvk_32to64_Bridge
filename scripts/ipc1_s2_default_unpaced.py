@@ -25,6 +25,8 @@ from ipc1_s2_real_d3d9_resource import (
 )
 
 OBSERVER=WORK/"ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe"
+STALLED_HOST=WORK/"ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe"
+DELAYED_RECEIPT=WORK/"real-original-default-96MiB-unpaced-delayed-receipt.json"
 RECEIPT=WORK/"real-original-default-96MiB-unpaced-receipt.json"
 START="IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_BEGIN"
 END="IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_END"
@@ -44,6 +46,13 @@ def verify_client_stdout(out):
         raise ValueError("real original x86 Client teardown never completed")
     return order
 
+def verify_observed_1500ms_Host_pause(host_log):
+    begin="IPC1_S2_LAB_HOST_STALL_BEGIN ms=1500"
+    end="IPC1_S2_LAB_HOST_STALL_END ms=1500"
+    if host_log.count(begin)!=1 or host_log.count(end)!=1 or host_log.index(begin)>=host_log.index(end):
+        raise ValueError("real native x64 Host delayed-reader begin/end markers not both valid")
+    return True
+
 def selftest():
     out=(START+" rounds=27 bytes_each=8388608 no_internal_host_ack_fence=1\n"+
          "".join(PREFIX+str(i)+"\n" for i in range(27))+
@@ -61,12 +70,25 @@ def selftest():
         try: verify_client_stdout(bad)
         except ValueError: continue
         raise AssertionError("original unpaced gate accepted false x86 completion")
+    assert verify_observed_1500ms_Host_pause(
+        "IPC1_S2_LAB_HOST_STALL_BEGIN ms=1500\\n"
+        "IPC1_S2_LAB_HOST_STALL_END ms=1500")
+    for corrupted in (
+      "IPC1_S2_LAB_HOST_STALL_BEGIN ms=1500",
+      "IPC1_S2_LAB_HOST_STALL_END ms=1500",
+      "IPC1_S2_LAB_HOST_STALL_END ms=1500\\nIPC1_S2_LAB_HOST_STALL_BEGIN ms=1500",
+    ):
+        try: verify_observed_1500ms_Host_pause(corrupted)
+        except ValueError: continue
+        raise AssertionError("unpaced delayed Host marker oracle accepted forgery")
     print("IPC1_S2_DEFAULT_UNPACED_ORACLE_NEGATIVE_TESTS_PASS",flush=True)
 
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--timeout",type=int,default=105)
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--delayed-host",action="store_true",
+                    help="run exactly one real test-only 1500ms Host reader pause during unpaced 96MiB uploads")
     args=ap.parse_args()
     if args.self_test:
         selftest()
@@ -75,7 +97,8 @@ def main():
         raise RuntimeError("Windows real native x86 DLL / x64 exe processes required")
     if not 30<=args.timeout<=120:
         raise ValueError("external process watchdog must be 30..120 seconds")
-    for path in (CLIENT,HOST,CONFIG,PROBE,OBSERVER):
+    test_host=STALLED_HOST if args.delayed_host else OBSERVER
+    for path in (CLIENT,HOST,CONFIG,PROBE,test_host):
         if not path.is_file():
             raise FileNotFoundError(str(path))
     source=json.loads((ROOT/"work/ipc1-s2-source-receipt.json").read_text(encoding="utf-8"))
@@ -86,10 +109,10 @@ def main():
         raise RuntimeError("original 7 source blobs not validated")
     if sha(CLIENT)!=pair["native_binaries"]["client32"]["sha256"] or sha(HOST)!=pair["native_binaries"]["host64"]["sha256"]:
         raise RuntimeError("original actual DLL and EXE differ from PE hash receipt")
-    if sha(HOST)==sha(OBSERVER):
+    if sha(HOST)==sha(test_host):
         raise RuntimeError("not a separate test-only observed Host x64 binary")
     assert_original_default_profile()
-    lab=WORK/("real-resource-unpaced-"+str(uuid.uuid4()))
+    lab=WORK/(("real-resource-unpaced-delayed-" if args.delayed_host else "real-resource-unpaced-")+str(uuid.uuid4()))
     lab.mkdir(parents=True,exist_ok=False)
     rt=lab/".l4d2bridge"
     rt.mkdir()
@@ -98,7 +121,7 @@ def main():
     host=rt/"L4D2Bridge64.exe"
     shutil.copy2(PROBE,exe)
     shutil.copy2(CLIENT,dll)
-    shutil.copy2(OBSERVER,host)
+    shutil.copy2(test_host,host)
     shutil.copy2(CONFIG,rt/"bridge.conf")
     with (rt/"bridge.conf").open("a",encoding="utf-8") as file:
         file.write("\n# Native source-default UNPACED pressure lab ONLY.\n")
@@ -107,6 +130,7 @@ def main():
       "experiment":"original-ipc1-default-96MiB-unpaced-full-native",
       "original_transport_blobs_sha_locked":7,
       "source_default_channel_bytes":96*1024*1024,
+      "deliberate_1500ms_original_Host_reader_pause":args.delayed_host,
       "source_default_command_timeout_ms":1000,
       "source_default_command_retries":300,
       "source_default_disable_timeouts":True,
@@ -154,6 +178,9 @@ def main():
             receipt["actual_x64_Host_log_sha256"]=sha(h)
             receipt["observed_original_retry_exhaustion"]=FAIL_OPEN in cl
             receipt["host_log_consumer_events"]=hl.count("IPC1_S2_HOST_RESOURCE_BYTES")
+            if args.delayed_host:
+                verify_observed_1500ms_Host_pause(hl)
+                receipt["actual_host_1500ms_reader_delay_and_resume_proven"]=True
             if DEVICE_HOST_MARKER not in hl:
                 raise ValueError("original Host D3D9 Device never actually created")
             if receipt["external_watchdog_killed"]:
@@ -169,6 +196,15 @@ def main():
             receipt.update(independent)
             receipt["unpaced_full_NVIDIA_96MiB_pass"]=True
             receipt["unpaced_failure_class"]="NONE"
+            if args.delayed_host:
+                print("IPC1_S2_REAL_ORIGINAL_DEFAULT_96MIB_UNPACED_LATE_HOST_PASS "
+                      "original_default_channel=1 unpaced_client_uploads=27 "
+                      "real_Host_stall_1500ms_and_resume=1 "
+                      "real_client32_exit0=1 final_original_Host_ACK=1 "
+                      "host_reader_wraps=%d bytes_exact=%d "
+                      "original_Host_UID_monotonic=1 game=0 player_ready=0" %
+                      (independent["real_default_host_reader_wraps"],
+                       independent["default_complete_resource_bytes_checked"]),flush=True)
             print("IPC1_S2_REAL_ORIGINAL_DEFAULT_96MIB_UNPACED_NATIVE_PASS "
                   "real_client32=1 real_host64=1 same_guid=1 "
                   "unpaced_uploads=27 only_final_original_Host_ACK=1 "
@@ -189,7 +225,8 @@ def main():
         if proc is not None and proc.poll() is None:
             subprocess.run(["taskkill","/F","/T","/PID",str(proc.pid)],
                            capture_output=True,timeout=10,check=False)
-        RECEIPT.write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+        (DELAYED_RECEIPT if args.delayed_host else RECEIPT).write_text(
+            json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     return int(error is not None)
 
 if __name__=="__main__":
