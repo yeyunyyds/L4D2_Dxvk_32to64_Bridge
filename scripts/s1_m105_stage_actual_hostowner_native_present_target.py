@@ -32,6 +32,13 @@ def gitblob(data):
     return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
 
 def patch(c):
+    # A second staged invocation must FAIL CLOSED. The original M include
+    # and installed-Owner marker legitimately survive the first injection.
+    # Without this explicit guard a second pass would add another COM
+    # probe and a second positive log marker into one physical FIFO run.
+    if ("S1_M105_REAL_HOSTOWNER_DXVK261_PRESENTER_TARGET_NATIVE_PASS" in c or
+        'm105_p0_owner_present_attestation.h' in c):
+        raise ValueError("duplicate S1 actual HostOwner Presenter overlay")
     # Only add a native Windows x64 test at the REAL 0xfffd HostOwner's
     # positive post-install point, before CreateVB and original 0xfffc STOP.
     inc='#include "ipc_full/m105_original_create_device_host.h"'
