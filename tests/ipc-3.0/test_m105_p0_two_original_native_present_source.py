@@ -54,6 +54,7 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
 
     def test_readback_requires_actual_gpu_and_changed_colors(self):
         c=self.staged
+        self.assertNotIn("GetRenderTargetData(rt,stagingSurface)",c)
         for anchor in (
            "actualDevice->GetRenderTarget(0,&displayRenderTarget)",
            "actualDevice->GetBackBuffer(",
@@ -63,6 +64,8 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
            "D3DCOLOR_XRGB(0x11,0x22,0x33)",
            "D3DCOLOR_XRGB(0x77,0x99,0xbb)",
            "D3DPOOL_SYSTEMMEM",
+           "displayBackbuffer,stagingSurface",
+           "displayBackbuffer->Release();",
            "stagingSurface->LockRect(",
            "actualReadback[frame]=*pixel;",
            "(actualReadback[frame]&0x00ffffffu)==(color&0x00ffffffu)",
