@@ -50,13 +50,16 @@ class TestNativeRealDoublePresent(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'snapshot|drift'):
             s1.patch(source().replace('s1DeviceSnapshot.presentBelongsToAuthenticatedSession','unknownSnapshot'))
         reordered=(source().replace(
-            '    std::puts("S1_M105_REAL_HOSTOWNER_DXVK261_PRESENTER_TARGET_NATIVE_PASS"',
-            '    std::puts("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS"')
-          .replace(
-            '    std::puts("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS"\n'
-            '          " real_0xfffd=1");',
             '    std::puts("S1_M105_REAL_HOSTOWNER_DXVK261_PRESENTER_TARGET_NATIVE_PASS"\n'
-            '          " real_0xfffd=1");'))
+            '          " original_fffd=1");\n'
+            '#endif\n'
+            '    std::puts("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS"\n'
+            '          " real_0xfffd=1");\n',
+            '    std::puts("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS"\n'
+            '          " real_0xfffd=1");\n'
+            '#endif\n'
+            '    std::puts("S1_M105_REAL_HOSTOWNER_DXVK261_PRESENTER_TARGET_NATIVE_PASS"\n'
+            '          " original_fffd=1");\n'))
         with self.assertRaises(ValueError):
             s1.patch(reordered)
 
