@@ -62,6 +62,22 @@ def adapt(source:Path)->dict:
   new=new.replace("DeviceBridge::healthy()", "gbBridgeRunning")
   new=new.replace("ModuleBridge::healthy()", "gbBridgeRunning")
   new=new.replace("DeviceBridge::faultChannel()", "(gbBridgeRunning = false)")
+  # Original NVIDIA has no later DeviceBridge::reportFault(). Host
+  # resource errors must remain terminal: record original LDB exception
+  # diagnostics and disable the genuine upstream running flag.
+  if rel=="bridge/src/server/main.cpp":
+   helper_anchor="bool gbBridgeRunning { true };"
+   if helper_anchor not in new or "DeviceBridge::reportFault(" not in new:
+    raise RuntimeError("IPC1 original Host fault hook source drift")
+   helper=(
+    "\\nstatic inline void ipc1S2HostFault(const char* reason, "
+    "uint32_t cmd, uint32_t uid) {\\n"
+    "  bridge_exception::recordFault(reason, cmd, uid);\\n"
+    "  gbBridgeRunning = false; // never manufacture a successful ACK\\n"
+    "}\\n"
+   )
+   new=new.replace(helper_anchor,helper_anchor+helper,1)
+   new=new.replace("DeviceBridge::reportFault(","ipc1S2HostFault(")
   # C32's ApiEntryScope was a later optimization's internal diagnostic
   # and cannot be resurrected from PR6 inside the IPC1 control arm.
   new=new.replace(API_SCOPE, "")
