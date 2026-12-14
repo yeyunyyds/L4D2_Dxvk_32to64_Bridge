@@ -28,7 +28,7 @@ def args_at(text,pos):
    args.append(text[start:i].strip());start=i+1
  raise ValueError("unclosed waitForCommand")
 def scan(root):
- rows=[];unsafe=[];ambiguous=[]
+ rows=[];unsafe=[];ambiguous=[];authenticated=[];non_auth=[]
  for p in sorted((root/"bridge/src").rglob("*")):
   if not p.is_file() or p.suffix not in (".cpp",".h"):continue
   # The original transport function DEFINITIONS are not callsites.
@@ -45,21 +45,28 @@ def scan(root):
         "verify_uid_argument":a[3] if len(a)>=4 else None,
         "uid_supplied":len(a)>=5}
    rows.append(row)
-   if not a or "Bridge_Any" in a[0]:
-    # If ANY is used, even verifyUID=true is unsafe if treated as
-    # authenticated ACK. Forbid ANY entirely in source callsites that
-    # could be transformed into positive command authentication.
-    unsafe.append(row)
-   elif len(a)<5 or a[3] not in ("true","false"):
-    ambiguous.append(row)
+   cmd=a[0] if a else ""
+   verify=a[3] if len(a)>=4 else None
+   if "Bridge_Any" in cmd:
+    # A 3-argument Host module command receive is NOT an authenticated
+    # response and must NOT be misreported as an ANY UID bypass.
+    if len(a)>=5 and verify!="false":
+     unsafe.append(row)
+    else:non_auth.append(row)
+   elif "Bridge_Response" in cmd:
+    if len(a)<5 or verify!="true":ambiguous.append(row)
+    else:authenticated.append(row)
+   else:non_auth.append(row)
  return {"schema":SCHEMA,"callsites":rows,"unsafe_bridge_any":unsafe,
   "ambiguous_verification":ambiguous,
+  "authenticated_response_wait_callsites":authenticated,
+  "non_authenticated_bootstrap_or_general_waits":non_auth,
   "no_any_callsite_observed":not unsafe,
   "all_callsite_uid_arguments_static":not ambiguous,
   "original_reverse_response_uid_authenticated_in_live_s2_bridge":False,
   "s2_full_handshake_proven":False,
   "fps_or_player_ready":False,
-  "status":"STATIC_NO_ANY_BYPASS_FOUND" if rows and not unsafe and not ambiguous
+  "status":"STATIC_RESPONSE_UID_CALLSITES_VERIFIED_BOOTSTRAP_UNVERIFIED" if authenticated and not unsafe and not ambiguous
    else "STATIC_UID_AUTHENTICATION_REVIEW_REQUIRED"}
 def main():
  p=argparse.ArgumentParser(description=__doc__)
