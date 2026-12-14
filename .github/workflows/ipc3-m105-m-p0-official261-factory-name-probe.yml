@@ -1,0 +1,61 @@
+name: M105 P0 official261 DXVK factory filename-only process comparison
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-real-s3-physical-stop-host]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-official261-factory-name-probe.yml'
+      - 'tests/ipc-3.0/direct-span/m105_official261_factory_name_probe.cpp'
+      - 'scripts/m105_official261_factory_name_probe.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  official261-factory-filename:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-OFFICIAL261-MATCHED-DXVK-BINARY
+          run-id: 49190113773
+          github-token: ${{ github.token }}
+          path: official261-proven
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Reuse S1 proven Vulkan261 loader and Lavapipe software ICD
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+      - name: Native same-DLL Direct3DCreate9 standalone process comparison
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          # Reproduce exact S1 green official261 Vulkan runtime environment.
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'Matched S1 Lavapipe ICD absent' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'Matched S1 Vulkan loader absent' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          Write-Host 'M105_REAL_OFFICIAL261_VULKAN_S1_ENV_MATCHED'
+          cl /nologo /EHsc /std:c++17 /O2 tests/ipc-3.0/direct-span/m105_official261_factory_name_probe.cpp /Fe:m105_factory_probe.exe /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone original factory probe x64 compile failed' }
+          python scripts/m105_official261_factory_name_probe.py m105_factory_probe.exe official261-proven/bin/.l4d2bridge/d3d9vk_x64.dll work/m105-official261-factory-name.json
+          if ($LASTEXITCODE -ne 0) { throw 'Official261 factory basename comparison exposed native process fault' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-FACTORY-NAME-PROBE-RESULTS-NO-PLAYER-DLL
+          path: |
+            work/m105-official261-factory-name.json
+          if-no-files-found: warn
