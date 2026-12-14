@@ -7,8 +7,92 @@ import io
 import json
 import os
 from pathlib import Path
-from run_m105_original_real_s3_physical_stop_test import (
-   OUT,physical_pair_with_exit_diagnostics)
+import subprocess
+import uuid
+from run_m105_original_real_s3_physical_stop_test import OUT
+
+def physical_full_owner_pair(paths,first):
+    """Use genuine original C53 x86/x64 processes; NO predecessor marker checks."""
+    guid=str(uuid.uuid4())
+    args=[guid]+(["first"] if first else [])
+    children=[]
+    outputs=[]
+    try:
+        for executable in paths:
+            children.append(subprocess.Popen(
+                [str(executable),*args],
+                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True))
+        for child in children:
+            outputs.append(child.communicate(timeout=70)[0])
+        for role,child,output in zip(("Host64","Client32"),children,outputs):
+            print("M105_REAL_PHYSICAL_PROCESS_STATUS"
+                  " role="+role+" exit_decimal="+str(child.returncode)
+                  +" exit_hex="+hex(child.returncode&0xffffffff),flush=True)
+            print(output,flush=True)
+        if len(children)!=2 or any(p.returncode!=0 for p in children):
+            raise RuntimeError("full installed HostOwner real x86/x64 process failure")
+        host,client=outputs
+        index=0 if first else 1
+        expected=f"first_queue={1 if first else 0}"
+        if (f"original_uid_begin={index}" not in client or
+            expected not in host or expected not in client or
+            "M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS" not in client or
+            "M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS" not in host):
+            raise RuntimeError("genuine original FIFO first-UID and queue ordering absent")
+        host_required=(
+            "M105_C53_REAL_HOST_OFFICIAL261_S3_VB_REGISTER_BEFORE_STOP_PASS",
+            "M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS",
+            "M105_FULL_HOSTOWNER_REGISTER_LIVE_VB_HOST64_PASS",
+            "M105_FULL_HOSTOWNER_PHYSICAL_STOP_S3_DETACH_HOST64_PASS",
+            "M105_FULL_HOSTOWNER_INDEPENDENT_S3_AFTER_PHYSICAL_STOP_PASS",
+            "M105_FULL_HOSTOWNER_POSTRESET_HOST64_PASS",
+            "M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_HOST64_ACCEPT_PASS",
+            "M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS",
+            "M105_REAL_HOST_STAGE_9_AFTER_MODULE_UNLOAD",
+        )
+        client_required=(
+            "M105_FULL_HOSTOWNER_CREATE_AND_S3_RECEIPT_CLIENT32_PASS",
+            "M105_FULL_HOSTOWNER_POSTACK_CLIENT32_PASS",
+            "M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS",
+            "M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS",
+            "M105_ORIGINAL_RESET_POSTACK_SOURCE_SEALED_CLIENT32_PASS",
+        )
+        for role,stream,markers in (("Host64",host,host_required),
+                                    ("Client32",client,client_required)):
+            for marker in markers:
+                if stream.count(marker)!=1:
+                    raise RuntimeError("full original "+role+" proof not exactly once: "+marker)
+        forbidden=(
+            "M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS",
+            "M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS",
+            "M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS",
+            "test_only_ack=1",
+        )
+        if any(marker in (host+client) for marker in forbidden):
+            raise RuntimeError("predecessor's synthetic or refused owner wrongly claimed")
+        if ("owner_ack_verified=1" not in host or
+            "hostowner_session=1 game_pixels=0" not in host or
+            "hostowner_session=1 game_reset=0" not in client or
+            "writer_reopened=1" not in client or
+            "real_0xfffd=1" not in host or
+            "real_72byte_uid_ack=1" not in host or
+            "backend_reset_real=1" not in host):
+            raise RuntimeError("physical HostOwner native stage evidence inconsistent")
+        return {"mode":"first_seq0" if first else "native_barrier_then_m100",
+                "original_first_uid":index,
+                "original_first_block_sequence":index,
+                "original_fifo":True,
+                "actual_full_hostowner_session_0xfffd":True,
+                "actual_hostowner_s3_vb_live":True,
+                "actual_hostowner_revocation_0xfffc":True,
+                "actual_dxvk261_backend_reset":True,
+                "host64_and_client32_exit0":True,
+                "real_game":False}
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=10)
 
 def main():
     manifest=json.loads((OUT/"m105-original-production-fixture.json").read_text("utf-8"))
@@ -45,7 +129,7 @@ def main():
         sink=io.StringIO()
         try:
             with contextlib.redirect_stdout(sink):
-                one=physical_pair_with_exit_diagnostics([host,client],first)
+                one=physical_full_owner_pair([host,client],first)
         finally:
             print(sink.getvalue(),flush=True)
         results.append(one)
