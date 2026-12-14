@@ -157,6 +157,44 @@ public:
       return false;
     }
   }
+  // Read-only original FIFO Reset gate, sampled only at the Host's owned
+  // 0xfffc head. Status is diagnostic, NOT a Reset authorization: the
+  // irreversible finalizer repeats all gates after loan admission closes.
+  // No COM GetDevice/Reset, no registry mutation and no second IPC lane.
+  enum class ResetDrainPreflight : uint8_t {
+    MissingSession=0, UnattributedHead=1, SourceStopMissing=2,
+    PoolOrReaderBusy=3, LoanFenceBusy=4, HostEndpointMismatch=5,
+    VerifiedS3Busy=6, ReadyForOneWayFinalizer=7
+  };
+  ResetDrainPreflight inspectOriginalResetDrain(
+      const ldb_m105_reset::OriginalDrainOffer& request,
+      uint32_t ownedOriginalUid,uint32_t ownedX86DeviceHandle,
+      bool authenticOriginalQueueHeadOwned,
+      bool authenticatedClientPublicationStopped,
+      bool originalPoolLoansAllReturned) const noexcept {
+    using Gate=ResetDrainPreflight;
+    if(!installed())return Gate::MissingSession;
+    if(!authenticOriginalQueueHeadOwned ||
+       ownedX86DeviceHandle!=installedOriginalX86DeviceHandle_ ||
+       !ldb_m105_reset::validOffer(request,ownedOriginalUid,
+            ownedX86DeviceHandle,installedKey_))
+      return Gate::UnattributedHead;
+    if(!authenticatedClientPublicationStopped)
+      return Gate::SourceStopMissing;
+    if(!originalPoolLoansAllReturned)
+      return Gate::PoolOrReaderBusy;
+    // Closed/poisoned tickets must NEVER appear healthy to a later Reset.
+    // The real classified finalizer still uses one atomic CAS close frontier.
+    const auto loan=loanFence_->snapshot();
+    if(loan.closed || loan.poisoned || loan.committed ||
+       loan.outstanding!=0)
+      return Gate::LoanFenceBusy;
+    if(!session_->canRevokeHostRegistrationsAtOriginalReset(true,true))
+      return Gate::HostEndpointMismatch;
+    if(!s3_->canBeginOriginalHostEpochRevocation())
+      return Gate::VerifiedS3Busy;
+    return Gate::ReadyForOneWayFinalizer;
+  }
   // Runtime integration seam for 0xfffc on the SAME original Host FIFO.
   // The external caller must ALREADY own this exact original command head,
   // and must independently prove x86 publication stopped and the original
