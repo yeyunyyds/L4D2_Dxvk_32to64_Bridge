@@ -33,6 +33,16 @@ class LateHost(unittest.TestCase):
  def test_missing_unparsed_marker_refused(self):
   raw=trace(5).replace("uid=102","uid=XYZ",1)
   with self.assertRaises(ValueError):m.inspect_partial_source(raw)
+ def test_one_ordered_pause_resume_with_source_log_prefix(self):
+  self.assertTrue(m.validate_pause_markers("[Host] "+m.BEGIN+"\\n[Host] "+m.END))
+ def test_second_pause_not_misclassified_as_recovered(self):
+  with self.assertRaises(ValueError):
+   m.validate_pause_markers(m.BEGIN+"\\n"+m.END+"\\n"+m.BEGIN)
+ def test_resume_before_pause_rejected(self):
+  with self.assertRaises(ValueError):m.validate_pause_markers(m.END+"\\n"+m.BEGIN)
+ def test_embedded_marker_or_missing_resume_rejected(self):
+  with self.assertRaises(ValueError):m.validate_pause_markers(m.BEGIN+" injected trailing text\\n"+m.END)
+  with self.assertRaises(ValueError):m.validate_pause_markers(m.BEGIN)
  def test_no_105s_source_exhaustion_assumption(self):
   self.assertLess(105,300)
   self.assertEqual(300*1000,300000)
