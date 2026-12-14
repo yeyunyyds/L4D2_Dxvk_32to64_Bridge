@@ -9,7 +9,55 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from run_m105_original_pscs_process_fixture import pair, OUT
+import subprocess
+import uuid
+from run_m105_original_pscs_process_fixture import OUT
+
+def physical_pair_with_exit_diagnostics(paths,first):
+    # Identical actual source-pinned Client32/Host64 binaries and original
+    # GUID-named physical queues as the established C53 native fixture.
+    guid=str(uuid.uuid4())
+    args=[guid]+(["first"] if first else [])
+    tasks=[]
+    streams=[]
+    try:
+        for exe in paths:
+            tasks.append(subprocess.Popen([str(exe),*args],
+                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                text=True))
+        for task in tasks:
+            streams.append(task.communicate(timeout=70)[0])
+        for role,proc,out in zip(("Host64","Client32"),tasks,streams):
+            print("M105_REAL_PHYSICAL_PROCESS_STATUS"
+                  " role="+role+" exit_decimal="+str(proc.returncode)
+                  +" exit_hex="+hex(proc.returncode & 0xffffffff),
+                  flush=True)
+            print(out,flush=True)
+        if any(task.returncode!=0 for task in tasks):
+            raise RuntimeError("real original Host64/Client32 process failure "
+                               "before successful physical STOP+S3 positive result")
+        index=0 if first else 1
+        expected=f"first_queue={1 if first else 0}"
+        if (f"original_uid_begin={index}" not in streams[1] or
+            "M105_ACTUAL_CLIENT32_SOURCE_UID_M101_ORIGINAL_POOL_FIFO_PASS" not in streams[1] or
+            "M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS" not in streams[0] or
+            expected not in streams[0] or expected not in streams[1]):
+            raise RuntimeError("original FIFO UID/order baseline no longer true")
+        for marker in ("M105_C53_REAL_HOST_OFFICIAL261_S3_VB_REGISTER_BEFORE_STOP_PASS",
+                       "M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS",
+                       "M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS"):
+            if streams[0].count(marker)!=1:
+                raise RuntimeError("Host original actual S3/DXVK result absent "+marker)
+        if streams[1].count("M105_ACTUAL_C53_REAL_S3_POSTACK_CLIENT32_PASS")!=1:
+            raise RuntimeError("Client original Writer post ACK evidence absent")
+        return {"mode":"first_seq0" if first else "native_barrier_then_m100",
+                "original_first_uid":index,"original_first_block_sequence":index,
+                "original_fifo":True,"actual_dxvk261_native_s3_com":True,
+                "actual_backend_reset":True,"original_hostowner_installed":False}
+    finally:
+        for task in tasks:
+            if task.poll() is None:task.kill()
+            task.wait(timeout=10)
 
 def main():
     manifest=json.loads((OUT/"m105-original-production-fixture.json").read_text())
@@ -35,7 +83,7 @@ def main():
     client=OUT/"transport-client32.exe"
     if not host.is_file() or not client.is_file():
         raise RuntimeError("actual x86/x64 C53 process roles absent")
-    rows=[pair([host,client],first,False) for first in (False,True)]
+    rows=[physical_pair_with_exit_diagnostics([host,client],first) for first in (False,True)]
     result={
         "schema":"ldb.ipc3.m105.same-process-real-s3-physical-stop-dxvk261.v1",
         "client_role":"x86","host_role":"x64","real_original_fifo":True,
