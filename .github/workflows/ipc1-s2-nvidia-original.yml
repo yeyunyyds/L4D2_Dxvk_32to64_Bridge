@@ -10,6 +10,7 @@ on:
       - 'scripts/ipc1_s2_runtime_smoke.py'
       - 'scripts/ipc1_s2_real_handshake.py'
       - 'scripts/ipc1_s2_real_d3d9_resource.py'
+      - 'scripts/ipc1_s2_default_unpaced.py'
       - 'scripts/ipc1_s2_stage_host_resource_trace.py'
       - 'scripts/ipc1_s2_stage_host_stall.py'
       - 'scripts/ipc1_s2_stage_wrong_uid_host.py'
@@ -193,6 +194,13 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 120
           if ($LASTEXITCODE -ne 0) { throw 'Genuine original default 96MiB Client channel >2 wraps and 226MiB byte parity NOT PROVEN' }
+      - name: TRUE original DEFAULT 96MiB unpaced 27x8MiB full native backpressure (NO per-upload Host ACK)
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Original 96MiB unpaced output-oracle negative checks failed' }
+          python scripts/ipc1_s2_default_unpaced.py --timeout 105
+          if ($LASTEXITCODE -ne 0) { throw 'Original 96MiB true unpaced native backpressure NOT PROVEN; study receipt and raw Host+Client logs; NEVER package player binaries' }
       - name: Test-only stalled original Host64 producer-consumer negative rebuild
         shell: powershell
         run: |
@@ -303,6 +311,7 @@ jobs:
             work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/real-resource-ring-wrap-receipt.json
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-receipt.json
             work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
             work/ipc1-native/real-wrong-uid-response-expected-negative-receipt.json
