@@ -148,8 +148,8 @@ void testOriginalWait(bool positive,const std::string& name) {
    require(g_originalErrorLogs.load()==0,
            "real Host semaphore release reported exhausted retries");
    require(*channel.clientDataExpectedPos==-1 &&
-           !*channel.serverResetPosRequired,
-           "original sync wait did not clean reserved/flag state");
+           *channel.serverResetPosRequired,
+           "original second-wrap handshake should re-arm required-read-wrap flag");
    std::printf("IPC1_S3_ORIGINAL_BRIDGECOMMAND_SYNC_WAIT_NATIVE_PASS"
                " exact_source_body=1 real_original_ipcchannel=1"
                " first_wrap_source_generated=1 second_wrap_wait=1"
@@ -166,8 +166,8 @@ void testOriginalWait(bool positive,const std::string& name) {
    require(g_originalErrorLogs.load()>=1,
            "original exhausted retry diagnostic unexpectedly absent");
    require(*channel.clientDataExpectedPos==-1 &&
-           !*channel.serverResetPosRequired,
-           "original negative retry did not clear reserve/flag state");
+           *channel.serverResetPosRequired,
+           "original retry negative should preserve the new pending second-wrap flag");
    const auto* old=channel.data->data();
    std::vector<uint32_t> snapshot(old,old+31);
    const auto b=fill(124,0x55aa);
