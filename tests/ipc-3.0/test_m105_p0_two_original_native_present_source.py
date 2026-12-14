@@ -42,7 +42,7 @@ class OriginalGenericPresentTwoFrame(unittest.TestCase):
         offer=c.index("owner.receiveOriginalOffer(")
         postarm_v2=c.index("owner.consumeOriginalHeadWithLoanFence()",offer)
         original_generic=c.index("uint16_t(Commands::IDirect3DDevice9Ex_Present)",postarm_v2)
-        gpu_clear=c.index("actualDevice->Clear(",original_native)
+        gpu_clear=c.index("actualDevice->Clear(",original_generic)
         gpu_capture=c.index("actualDevice->GetRenderTargetData(",gpu_clear)
         actual_present=c.index("actualDevice->Present(",gpu_capture)
         physical_stop=c.index("m105OriginalResetStopAndLoansStable(",actual_present)
