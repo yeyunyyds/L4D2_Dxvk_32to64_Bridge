@@ -88,6 +88,19 @@ class PhysicalFullOwner(unittest.TestCase):
         self.assertIn("hostowner_session=1 game_reset=0",s)
         self.assertIn("hostowner_session=1 game_pixels=0",s)
 
+    def test_independent_native_runner_not_predecessor_marker(self):
+        runner=(ROOT/"scripts"/"run_m105_original_physical_full_hostowner_test.py").read_text("utf-8")
+        self.assertIn("def physical_full_owner_pair(paths,first):",runner)
+        self.assertNotIn("physical_pair_with_exit_diagnostics",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_ORIGINAL_CREATEDEVICE_HOST64_PASS",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_PHYSICAL_STOP_S3_DETACH_HOST64_PASS",runner)
+        self.assertIn("M105_FULL_HOSTOWNER_CREATE_AND_S3_RECEIPT_CLIENT32_PASS",runner)
+        self.assertIn("owner_ack_verified=1",runner)
+        self.assertIn("host64_and_client32_exit0",runner)
+        self.assertIn("original_first_uid",runner)
+        self.assertIn("test_only_ack=1",runner) # forbidden-list entry, NEVER positive proof
+        self.assertNotIn('"M105_C53_REAL_PHYSICAL_STOP_AND_OFFICIAL261_S3_BACKEND_TWO_MODES_PASS" in',runner)
+
     def test_no_untrusted_original_fixture_drift(self):
         raw=stage.SOURCE.read_bytes().replace(b"\r\n",b"\n")
         sha=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
