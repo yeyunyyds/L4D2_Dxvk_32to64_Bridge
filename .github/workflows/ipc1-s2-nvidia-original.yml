@@ -41,7 +41,7 @@ jobs:
           try {
             foreach ($role in @('x86','x64')) {
               $arch = $role
-              $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _ipc1_$role --buildtype release --backend ninja; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }; Copy-Item Directory.Build.Props _ipc1_$role; & meson compile -C _ipc1_$role; exit \$LASTEXITCODE"
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _ipc1_{0} --buildtype release --backend ninja; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _ipc1_{0}; & meson compile -C _ipc1_{0}; exit $LASTEXITCODE' -f $arch
               & powershell.exe -NoProfile -Command $cmd
               if ($LASTEXITCODE -ne 0) { throw "IPC1 original $role compile failed with $LASTEXITCODE" }
             }
