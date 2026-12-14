@@ -87,8 +87,8 @@ def patch_host(src):
         raise ValueError("duplicate S1 Host Present UID stage")
     enter='Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum));'
     ret='Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));'
-    src=once(src,enter,enter.replace('));',' )+" original_uid="+std::to_string(uint32_t(currentUID)));').replace('std::to_string(m105PresentNum) )','std::to_string(m105PresentNum)'))
-    src=once(src,ret,ret.replace('));',' )+" original_uid="+std::to_string(uint32_t(currentUID)));').replace('std::to_string(uint32_t(hresult)) )','std::to_string(uint32_t(hresult))'))
+    src=once(src,enter,'Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" original_uid="+std::to_string(uint32_t(currentUID)));')
+    src=once(src,ret,'Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult))+" original_uid="+std::to_string(uint32_t(currentUID)));')
     # Both original Host log lines retain path+count and exact original UID.
     if src.count('M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=')!=1 or src.count('M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=')!=1 or src.count("original_uid=")!=2:
         raise ValueError("Host original SwapChain Present UID audit absent/duplicated")
