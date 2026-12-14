@@ -33,7 +33,17 @@ jobs:
           path: real-s3-evidence
       - name: Independently verify actual S3 output bytes
         run: python scripts/s4_ipc1_s3_real_credit_negative_gate.py --artifact-dir real-s3-evidence --out S4-IPC1-REAL-CREDIT-NEGATIVE.json
-      - name: Expose fail-closed diagnostic without exposing raw paths\n        if: always()\n        shell: python\n        run: |\n          import json,pathlib\n          p=pathlib.Path('S4-IPC1-REAL-CREDIT-NEGATIVE.json')\n          if p.exists():\n            d=json.loads(p.read_text())\n            print('S4_EVIDENCE_STAGE',d.get('status'),'reason',d.get('reason','none'))\n          else: print('S4_EVIDENCE_JSON_MISSING')\n      - name: Require risk stays a negative not a performance boost
+      - name: Expose fail-closed diagnostic without exposing raw paths
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          p=pathlib.Path('S4-IPC1-REAL-CREDIT-NEGATIVE.json')
+          if p.exists():
+            d=json.loads(p.read_text())
+            print('S4_EVIDENCE_STAGE',d.get('status'),'reason',d.get('reason','none'))
+          else: print('S4_EVIDENCE_JSON_MISSING')
+      - name: Require risk stays a negative not a performance boost
         shell: python
         run: |
           import json,pathlib
