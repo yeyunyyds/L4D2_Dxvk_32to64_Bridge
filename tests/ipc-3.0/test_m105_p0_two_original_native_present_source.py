@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""M105 P0 original x86->x64 two-Frame Native Present GPU RT test contract.
+"""M105 P0 two-frame original generic C53 Present Backbuffer contract.
 
 Source-only gates do not claim real runtime or visible compositor pixels.
 Windows native CI MUST separately compile and execute actual PE32/PE32+.
@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import prepare_m105_p0_postarm_two_present_native_fixture as p
 
-class OriginalNativePresentTwoFrame(unittest.TestCase):
+class OriginalGenericPresentTwoFrame(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source=p.SOURCE.read_text(encoding="utf-8")
@@ -25,30 +25,35 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
 
     def test_one_actual_original_x86_present_publisher_in_loop(self):
         c=self.staged
-        self.assertEqual(c.count("M105_P0_TWO_NATIVE_PRESENT_CLIENT32_PASS"),1)
+        self.assertEqual(c.count("M105_P0_TWO_GENERIC_PRESENT_CLIENT32_PASS"),1)
         self.assertIn("for(uint32_t frame=0;frame<2u;++frame)",c)
-        self.assertIn("M105Device::submitNativeScalar(",c)
-        self.assertIn("Commands::IDirect3DDevice9Ex_Present,42u,",c)
-        self.assertIn("nativePresentUid==liveV2Uid+1u+frame",c)
+        self.assertIn("M105Device::Command command(",c)
+        self.assertIn("Commands::IDirect3DDevice9Ex_Present,42u",c)
+        self.assertIn("presentUid==liveV2Uid+1u+frame",c)
+        self.assertIn("command.send_many(0u,0u,0u,0u)",c)
+        self.assertNotIn("nativePresentUid",c)
+        self.assertNotIn("submitNativeScalar(\n          Commands::IDirect3DDevice9Ex_Present",c)
         self.assertIn("M105Device::flushCommands()",c)
         self.assertIn("WaitForSingleObject(completed,30000)==WAIT_OBJECT_0",c)
-        self.assertIn("const std::array<uint32_t,4> presentNullArgs{{0u,0u,0u,0u}};",c)
+        self.assertIn("presentOrdinal!=UINT64_MAX",c)
 
-    def test_owner_v2_then_native_present_then_physical_reset(self):
+    def test_owner_v2_then_original_generic_present_then_physical_reset(self):
         c=self.staged
         offer=c.index("owner.receiveOriginalOffer(")
         postarm_v2=c.index("owner.consumeOriginalHeadWithLoanFence()",offer)
-        original_native=c.index("h.opcode!=Commands::IDirect3DDevice9Ex_Present",postarm_v2)
+        original_generic=c.index("uint16_t(Commands::IDirect3DDevice9Ex_Present)",postarm_v2)
         gpu_clear=c.index("actualDevice->Clear(",original_native)
         gpu_capture=c.index("actualDevice->GetRenderTargetData(",gpu_clear)
         actual_present=c.index("actualDevice->Present(",gpu_capture)
         physical_stop=c.index("m105OriginalResetStopAndLoansStable(",actual_present)
         owner_reset=c.index("owner.receiveOriginalResetDrain(",physical_stop)
         backend_reset=c.index("actualDevice->Reset(&actualParams)",owner_reset)
-        self.assertEqual([offer,postarm_v2,original_native,gpu_clear,gpu_capture,
+        self.assertEqual([offer,postarm_v2,original_generic,gpu_clear,gpu_capture,
                           actual_present,physical_stop,owner_reset,backend_reset],
-                         sorted([offer,postarm_v2,original_native,gpu_clear,gpu_capture,
+                         sorted([offer,postarm_v2,original_generic,gpu_clear,gpu_capture,
                                  actual_present,physical_stop,owner_reset,backend_reset]))
+        self.assertIn("genericPresentUid==newUid+2u+frame",c)
+        self.assertIn("M105Device::end_read_data()==0",c)
         self.assertEqual(c.count("actualDevice->Present("),1)
         self.assertEqual(c.count("owner.receiveOriginalResetDrain("),1)
 
@@ -71,7 +76,7 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
            "(actualReadback[frame]&0x00ffffffu)==(color&0x00ffffffu)",
            "actualReadback[0]!=actualReadback[1]",
            "backendPresent==D3D_OK",
-           "M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS",
+           "M105_P0_TWO_GENERIC_PRESENT_DXVK261_HOST64_PASS",
         ):
             self.assertIn(anchor,c)
 
@@ -99,7 +104,7 @@ class OriginalNativePresentTwoFrame(unittest.TestCase):
             self.assertIn(source_anchor,self.source)
             with self.assertRaises(RuntimeError):
                 p.patch(self.source.replace(source_anchor,"",1))
-        self.assertEqual(self.staged.count("M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS"),1)
+        self.assertEqual(self.staged.count("M105_P0_TWO_GENERIC_PRESENT_DXVK261_HOST64_PASS"),1)
 
 if __name__=="__main__":
     unittest.main()
