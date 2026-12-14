@@ -44,3 +44,25 @@ The first workflow #49198417243 failed the Python stage's string-occurrence chec
 - `scripts/s3_m105_stage_real_m_lost_ledger_reconciliation.py`: `f9490b487a836cd37afdd497f991656cdbbf136b`
 
 The M base's first three files currently contain the earlier negative-only `pendingDrops` preflight; preserve it. No source changes in LDB stable v1.3.8, original M100 ABI, M90/M99 or existing game config. The pre-Reset ~9.7s Client Present gap / frozen visible pixels remain independent S1/S4 P0, and no Mode0/1/2 retest or FPS/P99/M106 is approved.
+
+## 2026-12-14 S3 supplemental: atomic read-only preflight
+
+The former VerifiedDeviceRegistry read-only preflight released its wrapper
+mutex after checking activeOperations_, then independently locked its inner
+Registry. A new Host COM verifier could begin inside that gap. The corrected
+implementation holds the wrapper lock through the Registry's internal
+loss/pin/native-Release preflight for both normal and already-lost cases.
+No external callback is called while these two locks are held.
+
+An added native two-thread test pauses a genuine registerVerified static
+COM-verification callback before any Registry slot exists, calls real
+deviceLost(), and verifies both read-only preflights return Busy despite
+zero public live slots and zero CPU Pins. The old epoch can be proven
+drained only after the callback completes and its failed registration has
+returned. Verified source Git blob: `d076fdf105f0f2b10f2084b03d3eb25674a7f74d`.
+
+**Not durable authorization:** Once either read-only call returns, M must
+still prevent any new Host operations using the authentic original
+Writer STOP/Host reader frontier and independently recheck the one-way
+finalizer. The test's original STOP/Pool inputs remain synthetic; no game
+Reset/ACK, player ZIP, official renderer or release status is implied.

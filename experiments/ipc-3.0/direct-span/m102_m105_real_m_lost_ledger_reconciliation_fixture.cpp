@@ -59,6 +59,20 @@ bool verifiedIdentity(void*,const ResourceToken&,void* actual,
                       const ldb_m102::HostDeviceIdentity&) noexcept {
   return actual!=nullptr; // tested resource is a synthetic COM stand-in
 }
+struct BlockedStaticVerifier {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool inside=false,allow=false;
+};
+bool pendingStaticIdentity(void* context,const ResourceToken&,void* actual,
+                           const ldb_m102::HostDeviceIdentity&) noexcept {
+  auto& wait=*static_cast<BlockedStaticVerifier*>(context);
+  std::unique_lock<std::mutex> lock(wait.mu);
+  wait.inside=true;wait.cv.notify_all();
+  if(!wait.cv.wait_for(lock,std::chrono::seconds(12),
+                       [&]{return wait.allow;}))return false;
+  return actual!=nullptr;
+}
 struct RealS3 {
   ldb_m102::VerifiedDeviceRegistry verified{kHost,{&addRef,&releaseRef},16};
   unsigned originalReplies=0,actualRetires=0;
@@ -217,6 +231,41 @@ void ordinaryRetireOnAlreadyLostIsNotSafe(){
   assert(ledger.reconcileAlreadyLostHostRegistrationsForReset(
       kOld,true,true,true)==L::EpochRevocation::Denied);
 }
+void runningStaticComVerifierMustBlockLostPreflight(){
+  // The old Host COM pointer is being checked but has no Registry slot yet.
+  // liveSlots==0 and pendingDrops==0 do NOT imply no wrapper operations.
+  RealS3 s;
+  FakeCom old;
+  BlockedStaticVerifier wait;
+  const ResourceToken t{4,1,kOld.deviceEpoch,
+                        uint16_t(Kind::VertexBuffer),0};
+  std::atomic<Status> outcome{Status::Ok};
+  std::thread worker([&]{
+    outcome.store(s.verified.registerVerified(kHost,t,&old,
+                  &pendingStaticIdentity,&wait));
+  });
+  {
+    std::unique_lock<std::mutex> lock(wait.mu);
+    assert(wait.cv.wait_for(lock,std::chrono::seconds(12),
+                            [&]{return wait.inside;}));
+  }
+  s.verified.deviceLost();
+  assert(s.verified.registryCounters().liveSlots==0);
+  assert(s.verified.registryCounters().outstandingPins==0);
+  assert(s.lostProof(kOld)==Status::Busy);
+  assert(s.verified.preflightOriginalHostRevocation(kHost)==Status::Busy);
+  {
+    std::lock_guard<std::mutex> lock(wait.mu);
+    wait.allow=true;
+  }
+  wait.cv.notify_all();
+  worker.join();
+  assert(outcome.load()==Status::DeviceLost && old.refs==1);
+  assert(s.lostProof(kOld)==Status::Ok);
+  auto next=kHost;next.deviceEpoch++;
+  assert(s.verified.resetAfterRetirement(kHost,next)==Status::Ok);
+  std::puts("S3_M105_ATOMIC_LOST_PREFLIGHT_ACTIVE_CALLBACK_BLOCKED");
+}
 void nonLostEmptyRegistryNeverGrantsReconcile(){
   RealS3 s;L ledger;
   assert(ledger.install(kOld,s.api(),s.lane(),kAgreement));
@@ -233,6 +282,7 @@ int main(){
   cpuPinStillHoldingLostComRefMustBlock();
   ordinaryRetireOnAlreadyLostIsNotSafe();
   nonLostEmptyRegistryNeverGrantsReconcile();
+  runningStaticComVerifierMustBlockLostPreflight();
   std::puts("S3_M105_ACTUAL_M_LOST_LEDGER_COM_RECONCILE_PASS"
             " real_verified_registry=1 original_m_ledger=1"
             " live_vb_ib_texture=3 actual_loss_released_addrefs=3"
