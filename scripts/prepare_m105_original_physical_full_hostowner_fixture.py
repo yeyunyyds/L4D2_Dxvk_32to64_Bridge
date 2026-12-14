@@ -232,6 +232,30 @@ def patch(original):
        '    std::printf("M105_FULL_HOSTOWNER_POSTRESET_HOST64_PASS"\n'
        '       " true_source_stop=1 owner_detached=1 backend_reset_real=1\\n");\n'
        '    std::printf("M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS"')
+    # Old C53 source uses a LEGACY-DECLINED test path. Once this overlay
+    # replaces its real 0xfffd head with a genuine active HostOwner, its
+    # former "DECLINE"/"test-only ACK" result labels are no longer true.
+    s=prior.exact(s,
+        'M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS',
+        'M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_HOST64_ACCEPT_PASS')
+    s=prior.exact(s,
+        'M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS',
+        'M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS')
+    s=prior.exact(s,' no_fake_v2=1',' verified_v2=1')
+    s=prior.exact(s,' legacy=1 no_autoarm=1',
+                     ' negotiated=1 source_armed=1')
+    # This secondary registry is physically verified as an extra stress
+    # witness; the actual positive ACK is from owner.receiveOriginalResetDrain.
+    s=prior.exact(s,'M105_C53_REAL_S3_AFTER_PHYSICAL_STOP_PASS',
+                     'M105_FULL_HOSTOWNER_INDEPENDENT_S3_AFTER_PHYSICAL_STOP_PASS')
+    s=prior.exact(s,' test_only_ack=1',' owner_ack_verified=1')
+    s=prior.exact(s,
+        '"real Host COM S3-retired test-only ACK validates original UID and keeps live "',
+        '"real installed HostOwner S3-retired ACK validates exact UID and keeps live "')
+    if ('M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS' in s or
+        'M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS' in s or
+        'test_only_ack=1' in s):
+        raise RuntimeError("forbidden synthetic success label in full HostOwner proof")
     if 'testOnlyOwnerAbsent' in s or 'makeAcceptAfterVerifiedHostDetach(' in s:
         raise RuntimeError("fake HostOwner ACK still possible in true physical test")
     if s.count('owner.receiveOriginalResetDrain(')!=1 or \
