@@ -6,6 +6,7 @@ on:
       - 'tests/ipc1_s3_original_command_1200_stress_two_process.cpp'
       - 'tests/ipc1_s3_original_stress_timeout_shim.h'
       - 'scripts/ipc1_s3_verify_original_1200_stress.py'
+      - 'scripts/ipc1_s3_verify_original_backpressure_negative.py'
       - 'scripts/ipc1_s3_stage_original_ipcchannel.py'
       - '.github/workflows/ipc1-s3-original-command-1200-stress.yml'
   workflow_dispatch:
@@ -32,6 +33,8 @@ jobs:
         run: |
           python scripts/ipc1_s3_verify_original_1200_stress.py --self-test
           if ($LASTEXITCODE -ne 0) {throw "S3 independent 1200 vector oracle failed"}
+          python scripts/ipc1_s3_verify_original_backpressure_negative.py --self-test
+          if ($LASTEXITCODE -ne 0) {throw "S3 original backpressure deadlock negative evidence oracle failed"}
       - name: Source-exact NVIDIA methods/Host release locks, separate x86/x64 MSVC native binaries
         shell: pwsh
         run: |
@@ -65,29 +68,53 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'real distinct OS architecture mismatch'}
           python scripts/ipc1_s3_vectors.py source-lock --root $util
           if ($LASTEXITCODE -ne 0) {throw 'NVIDIA upstream original 7 blobs modified during compile'}
-      - name: True x86 original Command 1200 packets to x64 Host original reader and credit, strict independent bytes
+      - name: PACED CONTROL — 1200 actual original NVIDIA PE32 Command sends and PE64 Host exact reads with per-Command data receipts
         shell: pwsh
         run: |
           $ErrorActionPreference="Stop"
-          $id="S3ST"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $id="S3PC"+(Get-Random -Minimum 1000000 -Maximum 9999999)
           $guid=[guid]::NewGuid().ToString("D")
-          $writer=Start-Process -FilePath (Resolve-Path work/stress/writer32.exe) -ArgumentList @("--writer",$id,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/stress/writer.out -RedirectStandardError work/stress/writer.err
+          $writer=Start-Process -FilePath (Resolve-Path work/stress/writer32.exe) -ArgumentList @("--writer",$id,$guid,"--paced") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/paced.writer.out -RedirectStandardError work/stress/paced.writer.err
           Start-Sleep -Milliseconds 160
-          $hostProc=Start-Process -FilePath (Resolve-Path work/stress/host64.exe) -ArgumentList @("--host",$id,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/stress/host.out -RedirectStandardError work/stress/host.err
+          $hostProc=Start-Process -FilePath (Resolve-Path work/stress/host64.exe) -ArgumentList @("--host",$id,$guid,"--paced") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/paced.host.out -RedirectStandardError work/stress/paced.host.err
           try {
-            if (-not $writer.WaitForExit(38000)) {throw 'original NVIDIA Writer32 1200 stress timeout'}
-            if (-not $hostProc.WaitForExit(38000)) {throw 'original NVIDIA Host64 1200 stress timeout'}
+            if (-not $writer.WaitForExit(60000)) {throw 'original 1200 paced Win32 writer timed out'}
+            if (-not $hostProc.WaitForExit(60000)) {throw 'original 1200 paced Win64 host timed out'}
             $writer.Refresh();$hostProc.Refresh()
-            Get-Content work/stress/writer.out
-            Get-Content work/stress/host.out
-            if (Test-Path work/stress/writer.err) {Get-Content work/stress/writer.err}
-            if (Test-Path work/stress/host.err) {Get-Content work/stress/host.err}
+            Get-Content work/stress/paced.writer.out
+            Get-Content work/stress/paced.host.out
+            if (Test-Path work/stress/paced.writer.err) {Get-Content work/stress/paced.writer.err}
+            if (Test-Path work/stress/paced.host.err) {Get-Content work/stress/paced.host.err}
             if ($writer.ExitCode -ne 0 -or $hostProc.ExitCode -ne 0) {
-              throw "original NVIDIA actual stress roles fail Writer32=$($writer.ExitCode) Host64=$($hostProc.ExitCode)"
+              throw "Original 1200 paced CONTROL failed Writer32=$($writer.ExitCode) Host64=$($hostProc.ExitCode)"
             }
-            python scripts/ipc1_s3_verify_original_1200_stress.py --writer work/stress/writer.out --host work/stress/host.out | Tee-Object work/stress/oracle.txt
-            if ($LASTEXITCODE -ne 0) {throw 'independent actual 1200 byte receipt oracle failed'}
-            Write-Host 'IPC1_S3_ORIGINAL_NVIDIA_SOURCE_EXACT_1200_FULL_TWO_PID_STRESS_PASS original_Command=1 original_Host_credit=1 original_ring_repeated_wraps=1 independent_byte_oracle=1 writer32_exit0=1 host64_exit0=1 game_pixels=0 fps=0'
+            python scripts/ipc1_s3_verify_original_1200_stress.py --paced --writer work/stress/paced.writer.out --host work/stress/paced.host.out | Tee-Object work/stress/paced_oracle.txt
+            if ($LASTEXITCODE -ne 0) {throw 'S3 original paced 1200 independent byte correctness failed'}
+            Write-Host 'IPC1_S3_ORIGINAL_NVIDIA_1200_PACED_TWO_PID_CONTROL_PASS source_exact_Command=1 exact_Host=1 multiwrap_byte_parity=1 independent_oracle=1 bounded_per_Command_host_receipt=1 writer32_exit0=1 host64_exit0=1 performance_record_eligible=0 game=0'
+          }
+          finally {
+            foreach($p in @($writer,$hostProc)) {if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}}
+          }
+      - name: ORIGINAL PRESSURE NEGATIVE — require physical PE32 sender stall and PE64 Host waiting on not-yet-published command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $id="S3RD"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $guid=[guid]::NewGuid().ToString("D")
+          $writer=Start-Process -FilePath (Resolve-Path work/stress/writer32.exe) -ArgumentList @("--writer",$id,$guid,"--stress") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/stress.writer.out -RedirectStandardError work/stress/stress.writer.err
+          Start-Sleep -Milliseconds 160
+          $hostProc=Start-Process -FilePath (Resolve-Path work/stress/host64.exe) -ArgumentList @("--host",$id,$guid,"--stress") -NoNewWindow -PassThru -RedirectStandardOutput work/stress/stress.host.out -RedirectStandardError work/stress/stress.host.err
+          try {
+            if (-not $writer.WaitForExit(38000)) {throw 'original pressure writer did not terminate with bounded negative'}
+            if (-not $hostProc.WaitForExit(38000)) {throw 'original pressure Host did not terminate with bounded negative'}
+            $writer.Refresh();$hostProc.Refresh()
+            if (Test-Path work/stress/stress.writer.err) {Get-Content work/stress/stress.writer.err}
+            if (Test-Path work/stress/stress.host.err) {Get-Content work/stress/stress.host.err}
+            if (Test-Path work/stress/stress.writer.out) {Get-Content work/stress/stress.writer.out}
+            if (Test-Path work/stress/stress.host.out) {Get-Content work/stress/stress.host.out}
+            python scripts/ipc1_s3_verify_original_backpressure_negative.py --writer-stderr work/stress/stress.writer.err --host-stderr work/stress/stress.host.err --writer-exit $writer.ExitCode --host-exit $hostProc.ExitCode | Tee-Object work/stress/stress_negative_oracle.txt
+            if ($LASTEXITCODE -ne 0) {throw "Actual NVIDIA pressure failed differently from source-locked circular-wait negative; do not promote green"}
+            Write-Host 'IPC1_S3_ORIGINAL_NVIDIA_PRESSURE_CIRCULAR_WAIT_EXPECTED_NEGATIVE_CAPTURED physical_x86_writer=1 physical_x64_host=1 original_source=1 transport_correctness_pass=0 performance_record_eligible=0 game_pixels=0'
           }
           finally {
             foreach($p in @($writer,$hostProc)) {if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}}
