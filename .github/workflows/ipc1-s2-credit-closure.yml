@@ -1,11 +1,10 @@
-name: IPC1 S2 Exact Upstream Host Credit Closure
+name: IPC1 S2 Historical Host Credit Omission A Control
 on:
   push:
     branches:
       - research/ipc1-s2-pristine-nvidia-native
     paths:
       - 'scripts/ipc1_s2_stage_original_host_credit.py'
-      - 'scripts/ipc1_s2_real_credit_comparison.py'
       - '.github/workflows/ipc1-s2-credit-closure.yml'
   workflow_dispatch:
 concurrency:
@@ -70,113 +69,80 @@ jobs:
             if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
             Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
           }
-      - name: Original PE proof and focused source/classification checks
+      - name: Original PE proof and exact source closure selftest
         shell: pwsh
         run: |
           python scripts/ipc1_s2_pair_proof.py
-          if ($LASTEXITCODE -ne 0) { throw 'Original PE provenance failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'PE provenance failed' }
           python scripts/ipc1_s2_stage_original_host_credit.py --self-test
-          if ($LASTEXITCODE -ne 0) { throw 'Host credit closure oracle failed' }
-          python scripts/ipc1_s2_real_credit_comparison.py --self-test
-          if ($LASTEXITCODE -ne 0) { throw 'Outcome classification oracle failed' }
-      - name: Compile same x86 fixture with before-Unlock progress marker
+          if ($LASTEXITCODE -ne 0) { throw 'Source closure oracle failed' }
+      - name: Compile identical current S2 x86 progress fixture
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $root = (Get-Location).Path
-          $original = Join-Path $root 'tests/ipc1_s2_real_d3d9_resource.cpp'
-          $probe = Join-Path $root 'work/ipc1-native/credit-progress-probe.cpp'
-          $output = Join-Path $root 'work/ipc1-native/credit-progress-probe.exe'
-          $code = [IO.File]::ReadAllText($original)
-          $i = $code.IndexOf('if (defaultUnpaced) {')
-          if ($i -lt 0) { throw 'Unpaced fixture source missing' }
-          $before = $code.Substring(0,$i)
-          $body = $code.Substring($i)
-          $call = 'hr=upload->Unlock();'
-          if ([regex]::Matches($body,[regex]::Escape($call)).Count -ne 1) { throw 'Unpaced Unlock anchor ambiguous' }
-          $body = $body.Replace($call,'std::printf("IPC1_S2_CLIENT_UNLOCK_BEGIN index=%u\n",run); std::fflush(stdout); '+$call)
-          [IO.File]::WriteAllText($probe,$before+$body)
+          $probe = Join-Path $root 'tests/ipc1_s2_real_d3d9_resource.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_real_d3d9_resource.exe'
           Push-Location '.deps/ipc1-nvidia-original/bridge'
           try {
             $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
             & powershell.exe -NoProfile -Command $cmd
-            if ($LASTEXITCODE -ne 0) { throw 'Original x86 fixture compile failed' }
+            if ($LASTEXITCODE -ne 0) { throw 'x86 progress fixture compile failed' }
           } finally { Pop-Location }
-      - name: Prepare identical application observer and save historical Host source
-        shell: pwsh
-        run: |
-          python scripts/ipc1_s2_stage_host_resource_trace.py --source .deps/ipc1-nvidia-original
-          if ($LASTEXITCODE -ne 0) { throw 'Resource observer stage failed' }
-          Copy-Item .deps/ipc1-nvidia-original/bridge/src/server/main.cpp work/ipc1-native/historical-observed-main.cpp
-          Copy-Item .deps/ipc1-nvidia-original/bridge/_ipc1_x64/src/server/L4D2Bridge64.exe work/ipc1-native/pristine-historical-host.exe
-      - name: Compile historical A and source-restored B Host variants
+      - name: Compile historical A with only original credit omitted and shared S2 observation enabled
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
           $root=(Get-Location).Path
-          $source=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
-          $hostFile=Join-Path $source '_ipc1_x64/src/server/L4D2Bridge64.exe'
-          $hostSrc=Join-Path $source 'src/server/main.cpp'
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $hostFile=Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
           $work=Join-Path $root 'work/ipc1-native'
-          $pristine=Join-Path $work 'pristine-historical-host.exe'
-          $historical=Join-Path $work 'historical-observed-main.cpp'
+          $pristine=Join-Path $work 'pristine-restored-host.exe'
+          $omitted=Join-Path $work 'ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe'
+          Copy-Item $hostFile $pristine -Force
           $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
-          function Build-Host([string]$label) {
-            Push-Location $source
-            try {
-              $cmd='. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
-              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $work "$label-build.log")
-              if ($LASTEXITCODE -ne 0) { throw "Host compile failed: $label" }
-            } finally { Pop-Location }
-            Copy-Item $hostFile (Join-Path $work "$label-NOT-PLAYER-READY.exe") -Force
-          }
           try {
+            python scripts/ipc1_s2_stage_host_resource_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Shared S2 PRE POST observer failed' }
             python scripts/ipc1_s2_stage_original_host_credit.py --source .deps/ipc1-nvidia-original
-            if ($LASTEXITCODE -ne 0) { throw 'Historical omitted credit source staging failed' }
+            if ($LASTEXITCODE -ne 0) { throw 'Historical exact block omission staging failed' }
             python scripts/ipc1_s2_stage_host_stall.py --source .deps/ipc1-nvidia-original --stall-ms 1500
             if ($LASTEXITCODE -ne 0) { throw 'Historical Host pause stage failed' }
-            Build-Host 'credit-A-omitted-delayed'
-            Copy-Item $historical $hostSrc -Force
-            python scripts/ipc1_s2_stage_original_host_credit.py --source .deps/ipc1-nvidia-original --restore
-            if ($LASTEXITCODE -ne 0) { throw 'Verbatim upstream Host credit stage failed' }
-            Build-Host 'credit-B-restored-healthy'
-            python scripts/ipc1_s2_stage_host_stall.py --source .deps/ipc1-nvidia-original --stall-ms 1500
-            if ($LASTEXITCODE -ne 0) { throw 'Restored Host pause stage failed' }
-            Build-Host 'credit-B-restored-delayed'
+            Push-Location $src
+            try {
+              $cmd='. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $work 'historical-A-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Historical observed Host compile failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $omitted -Force
+            if ((Get-FileHash $omitted -Algorithm SHA256).Hash -eq $hash) { throw 'Historical A accidentally identical to restored B' }
           } finally {
             Copy-Item $pristine $hostFile -Force
-            Copy-Item $historical $hostSrc -Force
           }
-          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Historical Host original PE was not restored' }
-      - name: A reproduce historical 105s watchdog with same default ring and actual snapshots
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Restored B Host PE was not restored' }
+      - name: A only same delayed-host 105s historical experiment with current shared native progress runner
         shell: pwsh
         run: |
-          python scripts/ipc1_s2_real_credit_comparison.py --arm omitted --host work/ipc1-native/credit-A-omitted-delayed-NOT-PLAYER-READY.exe --probe work/ipc1-native/credit-progress-probe.exe --timeout 105
-          if ($LASTEXITCODE -ne 0) { throw 'Historical A evidence invalid; do not infer original behavior' }
-      - name: B exact upstream credit restored healthy control
-        if: '!cancelled()'
-        shell: pwsh
-        run: |
-          python scripts/ipc1_s2_real_credit_comparison.py --arm restored --healthy --host work/ipc1-native/credit-B-restored-healthy-NOT-PLAYER-READY.exe --probe work/ipc1-native/credit-progress-probe.exe --timeout 105
-          if ($LASTEXITCODE -ne 0) { throw 'Restored healthy B evidence invalid' }
-      - name: B exact upstream credit restored with same delayed Host and extended native retry budget
-        if: '!cancelled()'
-        shell: pwsh
-        run: |
-          python scripts/ipc1_s2_real_credit_comparison.py --arm restored --host work/ipc1-native/credit-B-restored-delayed-NOT-PLAYER-READY.exe --probe work/ipc1-native/credit-progress-probe.exe --timeout 370
-          if ($LASTEXITCODE -ne 0) { throw 'Restored delayed B evidence invalid' }
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 105
+          $rc=$LASTEXITCODE
+          $receipt='work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json'
+          if (!(Test-Path $receipt)) { throw 'Historical A receipt missing' }
+          $result=Get-Content $receipt -Raw | ConvertFrom-Json
+          Write-Host ('IPC1_S2_HISTORICAL_A_RESULT runner_exit='+$rc+' classification='+$result.unpaced_failure_class+' player_ready=0')
+          if ($result.unpaced_failure_class -in @('unclassified','MISSING_OR_MISMATCHED_PHYSICAL_NATIVE_EVIDENCE')) { throw 'Historical A physical evidence invalid' }
+          if (!$result.session_guid_sha256 -or !$result.actual_x86_Client_log_sha256 -or !$result.actual_x64_Host_log_sha256) { throw 'Historical A same-session log identity absent' }
+          $global:LASTEXITCODE=0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ipc1-s2-credit-closure-evidence
+          name: ipc1-s2-historical-A-credit-omission-evidence
           path: |
             work/ipc1-s2-source-receipt.json
             work/ipc1-s2-outer-abi.json
             work/ipc1-native/paired-binary-receipt.json
-            work/ipc1-native/credit-source-*.json
-            work/ipc1-native/credit-comparison-*.json
+            work/ipc1-native/credit-source-omitted.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json
             work/ipc1-native/*-build.log
-            work/ipc1-native/real-credit-*/**/*.log
-            work/ipc1-native/real-credit-*/**/session-info.txt
-            work/ipc1-native/credit-progress-probe.cpp
+            work/ipc1-native/real-resource-unpaced-delayed-*/**/*.log
+            work/ipc1-native/real-resource-unpaced-delayed-*/**/session-info.txt
           if-no-files-found: error
