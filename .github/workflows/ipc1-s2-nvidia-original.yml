@@ -12,6 +12,7 @@ on:
       - 'scripts/ipc1_s2_real_d3d9_resource.py'
       - 'scripts/ipc1_s2_default_unpaced.py'
       - 'scripts/ipc1_s2_stage_host_resource_trace.py'
+      - 'scripts/ipc1_s2_stage_client_credit_trace.py'
       - 'scripts/ipc1_s2_stage_host_stall.py'
       - 'scripts/ipc1_s2_stage_wrong_uid_host.py'
       - 'scripts/ipc1_s2_wrong_uid_negative.py'
@@ -195,6 +196,8 @@ jobs:
           python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 120
           if ($LASTEXITCODE -ne 0) { throw 'Genuine original default 96MiB Client channel >2 wraps and 226MiB byte parity NOT PROVEN' }
       - name: TRUE original DEFAULT 96MiB unpaced 27x8MiB full native backpressure (NO per-upload Host ACK)
+        id: healthy_unpaced
+        continue-on-error: true
         shell: pwsh
         run: |
           python scripts/ipc1_s2_default_unpaced.py --self-test
@@ -241,12 +244,49 @@ jobs:
           python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --delayed-recovery --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe --timeout 120
           if ($LASTEXITCODE -ne 0) { throw 'Original default 96MiB Host 1500ms delayed-reader recovery or full byte+UID+wrap proof failed' }
       - name: TRUE default 96MiB UNPACED original Client32 vs 1500ms delayed Host64 real backpressure
+        id: delayed_native
+        continue-on-error: true
         shell: pwsh
         run: |
           python scripts/ipc1_s2_default_unpaced.py --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Unpaced native full-stack adverse oracle selftest failed' }
           python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 380
           if ($LASTEXITCODE -ne 0) { throw 'Unpaced ORIGINAL 96MiB Client32 vs 1500ms late Host64 did NOT meet full source-byte/UID/wrap and final ACK gate; inspect raw logs + bounded watchdog receipt, no player package' }
+      - name: Conditional separate x86 Client credit trace (only if delayed original trial fails)
+        if: steps.delayed_native.outcome == 'failure'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root=(Get-Location).Path
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $clientFile=Join-Path $src '_ipc1_x86/src/client/d3d9.dll'
+          $pristine=Join-Path $root 'work/ipc1-native/ipc1_s2_pristine_client32.dll'
+          $observed=Join-Path $root 'work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_client32.dll'
+          Copy-Item $clientFile $pristine -Force
+          $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
+          try {
+            python scripts/ipc1_s2_stage_client_credit_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Client trace staging failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson compile -C _ipc1_x86; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $root 'work/ipc1-native/x86-client-credit-trace-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Client credit observer compile failed' }
+            } finally { Pop-Location }
+            Copy-Item $clientFile $observed -Force
+            if ((Get-FileHash $observed -Algorithm SHA256).Hash -eq $hash) { throw 'Observed Client is identical to original' }
+          } finally {
+            Copy-Item $pristine $clientFile -Force
+          }
+          if ((Get-FileHash $clientFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Client binary not restored' }
+          Write-Host 'IPC1_S2_PRISTINE_CLIENT_RESTORED_AFTER_CREDIT_OBSERVER_PASS'
+      - name: Same default delayed-reader configuration with both outer UID/credit observations
+        if: steps.delayed_native.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --trace-client work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_client32.dll --timeout 380
+          if ($LASTEXITCODE -ne 0) { throw 'Observed delayed trial remained negative; retain actual last Client UID and Host header/credit timeline' }
       - name: Recompile TEST-ONLY wrong-UID original x64 Host (do not alter pinned transport)
         shell: powershell
         run: |
@@ -281,6 +321,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Wrong-UID strict negative oracle failed' }
           python scripts/ipc1_s2_wrong_uid_negative.py --timeout 20
           if ($LASTEXITCODE -ne 0) { throw 'Actual physical original Client32 strict UID response rejection NOT PROVEN' }
+      - name: Preserve original healthy and delayed admission as separate outcomes
+        if: always()
+        shell: pwsh
+        run: |
+          if ('${{ steps.healthy_unpaced.outcome }}' -ne 'success' -or '${{ steps.delayed_native.outcome }}' -ne 'success') {
+            throw 'Original restored source default unpaced gate failed or not executed; diagnostics cannot override the original baseline, no player package'
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -321,6 +368,7 @@ jobs:
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
             work/ipc1-native/real-original-default-96MiB-unpaced-receipt.json
             work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-client-credit-receipt.json
             work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
             work/ipc1-native/real-wrong-uid-response-expected-negative-receipt.json
