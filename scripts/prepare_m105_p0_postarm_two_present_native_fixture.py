@@ -188,10 +188,10 @@ def patch(original):
           "actualDevice->Present(",
           "actualDevice->GetRenderTargetData("):
         if required not in s:
-            raise RuntimeError("real physical original Present two-frame anchor missing "+required)
+            raise RuntimeError("real physical original generic Present two-frame anchor missing "+required)
     if s.count("actualDevice->Present(")!=1 or \
        s.count("M105_P0_TWO_GENERIC_PRESENT_DXVK261_HOST64_PASS")!=1:
-        raise RuntimeError("two-frame Present real Host native source inconsistent")
+        raise RuntimeError("two-frame Present real Host original generic source inconsistent")
     if ("test_only_ack=1" in s or "testOnlyOwnerAbsent" in s or
         "M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS" in s):
         raise RuntimeError("old artificial owner result may not pass")
@@ -211,7 +211,7 @@ def main():
     if obj.get("schema")!="ldb.ipc3.m105.full-owner-postarm-v2-original-loan.v1":
         raise RuntimeError("full owner V2 native source manifest changed")
     obj.update({
-      "schema":"ldb.ipc3.m105.full-owner-postarm-two-native-present-rt.v1",
+      "schema":"ldb.ipc3.m105.full-owner-postarm-two-generic-present-backbuffer.v1",
       "native_fixture_sha256":hashlib.sha256(OUTPUT.read_bytes()).hexdigest(),
       "test_only_original_generic_present_commands":2,
       "test_only_host_dxvk261_backend_present_calls":2,
