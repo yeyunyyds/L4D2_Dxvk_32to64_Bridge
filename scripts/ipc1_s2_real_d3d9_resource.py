@@ -70,8 +70,8 @@ def verify_host_trace(host_text):
 
 STRESS_PATTERN = re.compile(
   r"IPC1_S2_HOST_RESOURCE_BYTES kind=(VB|IB|SURFACE) "
-  r"uid=(\\d+) bytes=(\\d+) fnv64=([0-9a-f]{16}) "
-  r"data_pos=(\\d+) data_total=(\\d+)"
+  r"uid=(\d+) bytes=(\d+) fnv64=([0-9a-f]{16}) "
+  r"data_pos=(\d+) data_total=(\d+)"
 )
 
 def verify_ring_stress(host_text):
@@ -151,7 +151,7 @@ def selftest():
       ("VB",262144,fnv64(fixture_bytes(0x60+i,262144))) for i in range(12)
     ]
     def synthetic(cursor):
-      return "\\n".join(
+      return "\n".join(
         "IPC1_S2_HOST_RESOURCE_BYTES kind=%s uid=%d bytes=%d fnv64=%s data_pos=%d data_total=240000" %
         (kind,100+2*i,size,digest,cursor[i])
         for i,(kind,size,digest) in enumerate(ex)
@@ -164,7 +164,7 @@ def selftest():
       good_ring.replace(" data_pos="," no_data_pos=",1),
       good_ring.replace("fnv64=", "fnv64=0",1),
       good_ring.replace("uid=102","uid=100",1),
-      "\\n".join(good_ring.splitlines()[:-1]),
+      "\n".join(good_ring.splitlines()[:-1]),
     ):
       try: verify_ring_stress(corrupted)
       except ValueError: continue
@@ -250,8 +250,6 @@ def main():
             raise ValueError("Client did not prove full resource sequence/teardown")
         if args.stress and "IPC1_S2_REAL_D3D9_STRESS_WRITES_PASS" not in out:
             raise ValueError("original Client did not complete all 12 ACK-fenced large uploads")
-        if False:
-            raise ValueError("Client did not prove full resource sequence/teardown")
         guid,c,h=handshake.find_fresh_log_pair(lab)
         host_text=h.read_text(encoding="utf-8",errors="replace")
         if DEVICE_HOST_MARKER not in host_text:
