@@ -75,8 +75,12 @@ def insert_trace(source: Path)->dict:
         raise ValueError("trace already injected; fail closed")
     if old.count("void ProcessDeviceCommandQueue()")!=1:
         raise ValueError("Host command loop anchor drift")
-    out=old.replace("void ProcessDeviceCommandQueue()",
-          "#include <iomanip>\n"+HELPER+"\nvoid ProcessDeviceCommandQueue()",1)
+    first_include=re.search(r"^#include\s",old,re.M)
+    if not first_include:
+        raise ValueError("Host translation unit include site missing")
+    with_header=old[:first_include.start()]+"#include <iomanip>\n"+old[first_include.start():]
+    out=with_header.replace("void ProcessDeviceCommandQueue()",
+          HELPER+"\nvoid ProcessDeviceCommandQueue()",1)
     for case,kind in (
         ("IDirect3DVertexBuffer9_Unlock","VB"),
         ("IDirect3DIndexBuffer9_Unlock","IB")):
