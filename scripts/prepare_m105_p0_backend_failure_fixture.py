@@ -22,7 +22,7 @@ SCHEMA="ldb.m105.p0.native-original-backend-invalid-reset-no-reopen.v1"
 CLIENT_START="    m105Check(backendStatus==S_OK &&"
 CLIENT_END='    std::printf("M105_FULL_HOSTOWNER_CREATEDEVICE_INBAND_CLIENT32_ACCEPT_PASS"'
 HOST_START="    const HRESULT realBackend=actualDevice->Reset(&actualParams);"
-HOST_END='    std::fprintf(stderr,"M105_REAL_HOST_STAGE_7_BEFORE_S3_DESTRUCTOR\n");'
+HOST_END=r'    std::fprintf(stderr,"M105_REAL_HOST_STAGE_7_BEFORE_S3_DESTRUCTOR\n");'
 
 CLIENT_FAILURE=r'''    // Genuine original next-UID Bridge_Response carries a REAL failed
     // official261 backend Reset. Old Host epoch was already detached.
