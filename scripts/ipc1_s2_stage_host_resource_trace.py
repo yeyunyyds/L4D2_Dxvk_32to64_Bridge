@@ -10,13 +10,10 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+from prepare_ipc1_nvidia_original import PINNED, assert_bytes
 
 PREPARED="bridge/src/server/main.cpp"
-SEVEN=(
-    "bridge/src/util/util_bridgecommand.cpp",
-    "bridge/src/util/util_bridgecommand.h",
-    "bridge/src/util/util_ipcchannel.h",
-)
+SEVEN=tuple("bridge/src/util/" + name for name in PINNED)
 MARKER="IPC1_S2_HOST_RESOURCE_BYTES"
 
 HELPER=r"""
@@ -70,6 +67,7 @@ def insert_trace(source: Path)->dict:
     if not (source/"bridge/src/util/util_bridgecommand.cpp").is_file():
         raise FileNotFoundError("original NVIDIA IPC tree missing")
     # Keep all seven pinned transport bytes unchanged by this observer.
+    assert_bytes(source)
     before={p:hashlib.sha256((source/p).read_bytes()).hexdigest() for p in SEVEN}
     path=source/PREPARED
     old=path.read_text(encoding="utf-8")
@@ -95,6 +93,7 @@ def insert_trace(source: Path)->dict:
         raise ValueError("three original Host observation sites missing")
     path.write_text(out,encoding="utf-8",newline="\n")
     after={p:hashlib.sha256((source/p).read_bytes()).hexdigest() for p in SEVEN}
+    assert_bytes(source)
     if after!=before:
         raise ValueError("observer illegally modified original NVIDIA transport")
     print("IPC1_S2_LAB_ONLY_HOST_RESOURCE_TRACE_STAGE_PASS "
