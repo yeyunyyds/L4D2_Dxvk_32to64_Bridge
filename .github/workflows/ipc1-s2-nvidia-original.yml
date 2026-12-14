@@ -253,6 +253,7 @@ jobs:
             work/ipc1-native/*.log
             work/ipc1-native/real-entry-*/**/*.log
             work/ipc1-native/real-resource-*/**/*.log
+            work/ipc1-native/real-host-stall-*/**/*.log
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
