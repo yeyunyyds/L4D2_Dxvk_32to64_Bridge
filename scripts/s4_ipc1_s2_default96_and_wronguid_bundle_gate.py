@@ -121,7 +121,7 @@ def audit(pair,logs):
                         "guid_sha256":guid,**detail}
         guids.append(guid)
     require(len(set(guids))==2,"independent default healthy and delayed trials share GUID")
-    receipt=json.loads(one(pair,"real-wrong-uid-response-expected-negative-receipt.json"))
+    receipt=json.loads(one(logs,"real-wrong-uid-response-expected-negative-receipt.json"))
     require(receipt.get("original_transport_source_files")==7 and
             receipt.get("original_Client32_sha256")==original["client32"] and
             receipt.get("original_Host64_uninstrumented_sha256")==original["host64"],
