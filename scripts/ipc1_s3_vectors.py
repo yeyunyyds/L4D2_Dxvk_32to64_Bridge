@@ -103,7 +103,8 @@ def build():
     add("scene_change_release_then_recreate",[
         transfer(600+i,("vb_lock","ib_lock","texture_lockrect")[i%3],
                  [17,127,1024,33,255,2048][i%6],
-                 resource=(1000+i//6 if i<12 else 2000+(i-12)//6),\n                 epoch=(1 if i<12 else 2)) for i in range(24)
+                 resource=(1000+i//6 if i<12 else 2000+(i-12)//6),
+                 epoch=(1 if i<12 else 2)) for i in range(24)
     ],cmd_slots=8,data_words=8192,expect_cmd_wrap=True,
         pressure="release_all_then_new_epoch")
     add("nonconsumer_full_queue_watchdog_negative",[
