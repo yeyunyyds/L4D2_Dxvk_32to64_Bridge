@@ -66,10 +66,10 @@ def patch(host):
     # watcher never owns a COM ref or dereferences a recorded pointer.
     destroy_begin="      case IDirect3DSwapChain9_Destroy:\n"
     destroy_end="      case IDirect3DSwapChain9_Present:\n"
-    // LDB's ACTUAL production Host does not call safeDestroy directly:
-    // it releases gSwapchainReferences children and conditionally releases
-    // the chain. Invalidate BEFORE that real COM retirement, never depend
-    // on upstream NVIDIA's now-replaced safeDestroy line.
+    # LDB's ACTUAL production Host does not call safeDestroy directly:
+    # it releases gSwapchainReferences children and conditionally releases
+    # the chain. Invalidate BEFORE that real COM retirement, never depend
+    # on upstream NVIDIA's now-replaced safeDestroy line.
     old="        const auto& pSwapChain = gpD3DSwapChains[pHandle];"
     new=(old+"\n"+GUARD+"\n"
         "        ldb_m105_p0_swap_link::originalReaderLinks().forgetHandle(\n"
