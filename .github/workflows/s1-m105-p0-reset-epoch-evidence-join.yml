@@ -1,0 +1,36 @@
+name: S1 M105 P0 old implicit COM → original Reset ACK → new Link/Present source-log admission (NO GAME)
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-reset-old-new-epoch-join]
+    paths:
+      - '.github/workflows/s1-m105-p0-reset-epoch-evidence-join.yml'
+      - 'scripts/s1_m105_p0_reset_epoch_log_join.py'
+      - 'tests/test_s1_m105_p0_reset_epoch_log_join.py'
+  workflow_dispatch:
+concurrency:
+  group: s1-m105-p0-old-new-source-log-join-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ubuntu-source-log-join:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact current M original source markers plus adversarial same-session joins
+        run: |
+          python3 -m py_compile scripts/s1_m105_p0_reset_epoch_log_join.py
+          python3 -m unittest discover -s tests -p test_s1_m105_p0_reset_epoch_log_join.py -v
+  windows-source-log-join:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Independent Windows read-only source-log parser no game or DLLs
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/s1_m105_p0_reset_epoch_log_join.py
+          python -m unittest discover -s tests -p test_s1_m105_p0_reset_epoch_log_join.py -v
