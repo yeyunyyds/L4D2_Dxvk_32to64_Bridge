@@ -36,16 +36,23 @@ class RealS3PhysicalOriginalFIFO(unittest.TestCase):
         self.assertIn("Direct3DCreate9",self.updated)
         self.assertIn("actualDxvkModuleOwnsHostDevice(",self.updated)
         self.assertIn("originalHostVB",self.updated)
-        self.assertIn("OriginalD3D9S3Device realS3(hostKey,actualDevice)",self.updated)
-        self.assertIn("realS3.bindOriginalWitness(",self.updated)
+        self.assertIn("std::unique_ptr<ldb_m105_s3::OriginalD3D9S3Device> realS3(",self.updated)
+        self.assertIn("realS3->bindOriginalWitness(",self.updated)
         self.assertIn("actualS3.onRegister(",self.updated)
         self.assertIn("actualS3.resolveAndPin(",self.updated)
         self.assertIn("actualS3.releasePin(",self.updated)
-        self.assertIn("realS3.canBeginOriginalHostEpochRevocation()",self.updated)
+        self.assertIn("realS3->canBeginOriginalHostEpochRevocation()",self.updated)
         self.assertIn("actualS3.onRetire(",self.updated)
-        self.assertIn("realS3.proveOldEpochDrained(Epoch+1)",self.updated)
-        self.assertIn("realS3.quiescent()",self.updated)
+        self.assertIn("realS3->proveOldEpochDrained(Epoch+1)",self.updated)
+        self.assertIn("realS3->quiescent()",self.updated)
         self.assertIn("actualDevice->Reset(&actualParams)",self.updated)
+        self.assertIn("realS3.reset();",self.updated)
+        self.assertIn("FreeLibrary(officialModule)",self.updated)
+        self.assertLess(self.updated.index("realS3.reset();"),
+                        self.updated.index("FreeLibrary(officialModule)"))
+        self.assertLess(self.updated.index("FreeLibrary(officialModule)"),
+                        self.updated.index("M105_ACTUAL_C53_REAL_S3_POSTACK_HOST64_PASS"))
+
 
     def test_physical_stop_precedes_irreversible_real_com_retire(self):
         body=self.updated
@@ -53,12 +60,12 @@ class RealS3PhysicalOriginalFIFO(unittest.TestCase):
         pool=body.index("const bool originalResetPoolProved=",begin)
         positive=body.index("originalResetStopProved && originalResetPoolProved",pool)
         retire=body.index("actualS3.onRetire(",positive)
-        nextEpoch=body.index("realS3.proveOldEpochDrained(Epoch+1)",retire)
+        nextEpoch=body.index("realS3->proveOldEpochDrained(Epoch+1)",retire)
         acknowledge=body.index("makeAcceptAfterVerifiedHostDetach(",nextEpoch)
         actualReset=body.index("actualDevice->Reset(&actualParams)",acknowledge)
         self.assertEqual(sorted([begin,pool,positive,retire,nextEpoch,acknowledge,actualReset]),
                          [begin,pool,positive,retire,nextEpoch,acknowledge,actualReset])
-        self.assertIn("originalResetStopProved,\n          realS3.quiescent() && testOnlyOwnerAbsent",body)
+        self.assertIn("originalResetStopProved,\n          realS3->quiescent() && testOnlyOwnerAbsent",body)
         self.assertNotIn("S3 COM is NOT installed in this fixture",body)
 
     def test_test_only_owner_gap_explicit_never_game_ready(self):
