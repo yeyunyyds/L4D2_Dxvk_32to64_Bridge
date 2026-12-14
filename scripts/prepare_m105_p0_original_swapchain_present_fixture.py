@@ -223,6 +223,22 @@ def main():
     blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
     if blob!=expected:raise RuntimeError("original native C53 source blob changed")
     source=patch(raw.decode("utf-8"))
+    # TEST ONLY: the original Host queue's current generic header owns
+    # pHandle, but the existing M105 probe exported only its opcode. Expose
+    # this read-only field in the fixture's already copied header. No new
+    # peek, buffer cursor, UID, serialization or production source changes.
+    originalQueue=OUT/"ipc_full"/"message_queue.h"
+    q=originalQueue.read_text(encoding="utf-8")
+    probe=("  uint16_t m105CurrentOriginalOpcode() const {\n"
+           "    return m_current?static_cast<uint16_t>(m_header.command):0xffffu;\n"
+           "  }")
+    if q.count(probe)!=1 or "m105CurrentOriginalObjectHandle()" in q:
+        raise RuntimeError("real original C53 header current-head accessor drift")
+    q=q.replace(probe,probe+"\n"
+       "  uint32_t m105CurrentOriginalObjectHandle() const {\n"
+       "    return m_current ? uint32_t(m_header.pHandle) : 0u;\n"
+       "  }",1)
+    originalQueue.write_text(q,encoding="utf-8",newline="\n")
     OUTPUT.write_text(source,encoding="utf-8",newline="\n")
     manifest=OUT/"m105-original-production-fixture.json"
     obj=json.loads(manifest.read_text("utf-8"))
