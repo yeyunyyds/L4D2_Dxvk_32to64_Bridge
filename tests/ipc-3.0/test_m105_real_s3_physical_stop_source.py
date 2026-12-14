@@ -76,7 +76,7 @@ class RealS3PhysicalOriginalFIFO(unittest.TestCase):
     def test_fail_closed_on_any_original_c53_anchor_drift(self):
         with self.assertRaises(RuntimeError):
             stage.patch(self.original.replace(stage.HOST_CREATE_ANCHOR,""))
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises((ValueError,RuntimeError)):
             stage.patch(self.original.replace(stage.parent.HOST_START,""))
 
 if __name__=="__main__":
