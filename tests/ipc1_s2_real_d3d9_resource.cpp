@@ -26,7 +26,8 @@ static void fillBytes(void* dst, unsigned size, uint8_t seed) {
 
 int wmain(int argc, wchar_t** argv) {
   const bool stress = argc==3 && std::wcscmp(argv[2], L"--stress")==0;
-  if ((!stress && argc != 2) || (stress && argc != 3) || !argv[1] || !argv[1][0]) return 2;
+  const bool stallBurst = argc==3 && std::wcscmp(argv[2], L"--stall-burst")==0;
+  if ((argc != 2 && !(stress || stallBurst)) || !argv[1] || !argv[1][0]) return 2;
   HMODULE dll = LoadLibraryExW(argv[1], nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
   if (!dll) return fail("LoadLibrary", HRESULT_FROM_WIN32(GetLastError()), 3);
@@ -142,6 +143,38 @@ int wmain(int argc, wchar_t** argv) {
     std::puts("IPC1_S2_REAL_D3D9_STRESS_WRITES_PASS "
               "rounds=12 buffer_bytes=262144 true_host_create_fences=12 "
               "host_cursor_wrap_not_yet_proven_by_client=1 game=0");
+    std::fflush(stdout);
+  }
+
+  if (stallBurst) {
+    // LAB negative: deliberately omit sequential Create replies, so the
+    // original producer really runs into a stopped Host reader.
+    // No special IPC calls: only original x86 D3D9 COM Lock/Unlock.
+    constexpr UINT size = 256u * 1024u;
+    constexpr unsigned attempts = 12;
+    IDirect3DVertexBuffer9* upload = nullptr;
+    hr=dev->CreateVertexBuffer(size,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&upload,nullptr);
+    if (FAILED(hr) || !upload) return fail("Burst.CreateVB",hr,26);
+    std::puts("IPC1_S2_LAB_CLIENT_BURST_BEGIN rounds=12 bytes_each=262144");
+    std::fflush(stdout);
+    for (unsigned run=0;run<attempts;++run) {
+      void* ptr=nullptr;
+      hr=upload->Lock(0,size,&ptr,0);
+      if (FAILED(hr) || !ptr) return fail("Burst.Lock",hr,27);
+      fillBytes(ptr,size,static_cast<uint8_t>(0x60+run));
+      hr=upload->Unlock();
+      if (FAILED(hr)) return fail("Burst.Unlock",hr,28);
+      std::printf("IPC1_S2_LAB_CLIENT_BURST_UNLCK index=%u\n",run);
+      std::fflush(stdout);
+    }
+    // This final Create response is deliberately NOT assumed to succeed.
+    // The external Python watchdog classifies a timeout separately.
+    IDirect3DVertexBuffer9* fence=nullptr;
+    hr=dev->CreateVertexBuffer(16,0,D3DFVF_XYZ,D3DPOOL_MANAGED,&fence,nullptr);
+    if (FAILED(hr) || !fence) return fail("Burst.FinalHostReply",hr,29);
+    fence->Release();
+    upload->Release();
+    std::puts("IPC1_S2_LAB_CLIENT_BURST_FINAL_ACK_RECEIVED");
     std::fflush(stdout);
   }
 
