@@ -23,7 +23,7 @@ GUARD_HOST="#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && 
 LOCK={
   "m105_original_create_device_protocol.h":"a649a587759885d59c723a3339c7b7eb07630896",
   "m105_original_create_device_client.h":"51c08569c4288dc832bfcf830c61ff179c773a75",
-  "m105_original_create_device_host.h":"1282fbf339ecd5aba52b4a4e9e9b1af2497ff4d6",
+  "m105_original_create_device_host.h":"66ebc030f48f375610c2d2e33a403c40b9174b40",
   "m102_m105_original_host_loan_fence.h":"176374f3d28c1cbffde36ea4b5d091d632b43cf0",
   "m105_original_reset_drain_protocol.h":"c9e3a1cccd7e9bd19caff94a7bca770f28de6a8c",
 }
@@ -104,8 +104,16 @@ def main():
     "            m105ResetOffer.originalCommandOrdinal,\n"
     "            m105ResetOffer.oldSessionNonce,m105ResetOffer.oldEpoch,\n"
     "            m105ResetOffer.sourceChallenge);\n"
-    "        const bool m105ResetPositiveGateEnabled=false; // still fail closed\n"
-    "        const bool m105ResetAccepted=m105ResetFrame &&\n"
+    "        // READ-ONLY physical FIFO + Host loan + actual S3 preflight.\\n"
+    "        // Not a Reset ACK, not physical display motion.\\n"
+    "        const auto m105Preflight=m105Owner.inspectOriginalResetDrain(\\n"
+    "          m105ResetOffer,uint32_t(currentUID),m105ResetSource,\\n"
+    "          m105StopObserved,m105StopObserved,m105LoansReturned);\\n"
+    "        using M105ResetGate=ldb_m105_create_device::OriginalHostCreateDeviceOwner<DeviceBridge>::ResetDrainPreflight;\\n"
+    "        const bool m105ResetPositiveGateEnabled=false; // still fail closed\\n"
+    "        const bool m105ResetAccepted=m105ResetFrame &&\\n"
+    "          m105ResetPositiveGateEnabled &&\\n"
+    "          m105Preflight==M105ResetGate::ReadyForOneWayFinalizer &&\\n"
     "          m105Owner.receiveOriginalResetDrain(m105ResetOffer,\n"
     "              uint32_t(currentUID),m105ResetSource,m105StopObserved,\n"
     "              m105ResetPositiveGateEnabled && m105StopObserved,\n"
@@ -115,7 +123,7 @@ def main():
     "          reply.send_data(HRESULT(m105ResetAccepted?S_OK:S_FALSE));\n"
     "          if(m105ResetAccepted)reply.send_data(uint32_t(sizeof(m105ResetAck)),&m105ResetAck);\n"
     "        }\n"
-    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN loans_returned=\"+std::to_string(uint32_t(m105LoansReturned))+\" stop_observed=\"+std::to_string(uint32_t(m105StopObserved)));\n"
+    "        if(!m105ResetAccepted)Logger::info(\"M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN loans_returned=\"+std::to_string(uint32_t(m105LoansReturned))+\" stop_observed=\"+std::to_string(uint32_t(m105StopObserved))+\" preflight=\"+std::to_string(uint32_t(m105Preflight)));\n"
     "        break;\n"
     "      }\n"
   )
