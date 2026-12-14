@@ -20,6 +20,7 @@ GUARD=("#if defined(_WIN64) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) "
        "LDB_M105_P0_OWNER_PRESENT_AUDIT) && LDB_M105_P0_OWNER_PRESENT_AUDIT")
 LINK_OLD="""        const auto hresult = pD3DDevice->GetSwapChain(0, &pSwapChain);
         if (SUCCEEDED(hresult)) {
+          gSwapchainReferences.adopt(pClientSwapchain, pSwapChain);
           gpD3DSwapChains[pClientSwapchain] = pSwapChain;
         }
 """
