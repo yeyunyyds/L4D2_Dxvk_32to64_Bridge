@@ -1,0 +1,62 @@
+name: IPC3 S4 P0 source evidence layer join
+on:
+  push:
+    branches: [research/ipc3-s4-evidence-harness]
+    paths:
+      - scripts/s4_m105_p0_evidence_layer_source_audit.py
+      - tests/test_s4_m105_p0_evidence_layer_source_audit.py
+      - .github/workflows/ipc-3-s4-m105-p0-evidence-layer.yml
+  workflow_dispatch:
+jobs:
+  physical-vs-subsystem:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Local evidence stage regressions
+        run: python -m unittest discover -s tests -p test_s4_m105_p0_evidence_layer_source_audit.py -v
+      - name: Exact current M original source positive subsystem
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: cee6e70f6977c89639273028213ce75b389adb00
+          path: pinned-m
+          persist-credentials: false
+      - name: Verify real source and actual M boundary not game
+        shell: python
+        run: |
+          import subprocess,pathlib
+          sha="cee6e70f6977c89639273028213ce75b389adb00"
+          actual=subprocess.check_output(["git","-C","pinned-m","rev-parse","HEAD"],text=True).strip()
+          assert actual==sha,(actual,sha)
+          expected={
+            "scripts/prepare_m105_original_create_device_runtime.py":"207911aaa3b10fc3d2241b992b3e725f7b553839",
+            "tests/ipc-3.0/direct-span/m105_original_real_dxvk_host_one_shot_reset.inl":"dc978a61c96648583c49c6bd578258a17983380c"}
+          for f,blob in expected.items():
+            actual=subprocess.check_output(["git","hash-object",f],cwd="pinned-m",text=True).strip()
+            assert actual==blob,(f,actual,blob)
+          print("S4_M105_PINNED_TRUE_DXVK_HOST_AND_GAME_GATE_BLOBS_PASS")
+      - name: Audit actual latest M stage, require independent reset game still OFF
+        run: python scripts/s4_m105_p0_evidence_layer_source_audit.py --m-checkout pinned-m --m-commit cee6e70f6977c89639273028213ce75b389adb00 --out S4-M105-LEVELS.json
+      - name: Enforce no promotion from TEST-SUPPLIED Host positive
+        shell: python
+        run: |
+          import json,pathlib
+          d=json.loads(pathlib.Path("S4-M105-LEVELS.json").read_text())
+          assert d["stage"]=="SOURCE_LOCKED_DEFAULT_DENY_POSITIVE_SUBSYSTEM_ONLY",d
+          assert d["source_still_default_denies_reset"] is True
+          assert d["host_subsystem_stop_pool_are_test_supplied"] is True
+          assert d["host_subsystem_did_not_execute_backend_reset_or_pixels"] is True
+          assert d["backend_reset_game_verified"] is False
+          print("S4_M105_REAL_HOST_SUBSYSTEM_NOT_E2E_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-M105-EVIDENCE-LEVELS-${{ matrix.os }}
+          path: S4-M105-LEVELS.json
