@@ -162,6 +162,20 @@ def patch(fixture,case):
         fixture.count(CONSUMER_END)!=1 or TEST_MARK in fixture):
         raise RuntimeError("full original HostOwner fixture anchors no longer unique")
     fixture=fixture.replace(OWNER_DECL,OWNER_SINGLE,1)
+    # Native-only adapter for the production Host Logger referenced by
+    # the extracted body. Real production logger and case text are not changed.
+    before_logger='#ifndef REMIX_BRIDGE_CLIENT\\n'
+    test_logger=('\n#ifndef REMIX_BRIDGE_CLIENT\n'
+      '#include <string>\n'
+      'struct M105NativeHostOriginalResetLog {\n'
+      '  static void info(const std::string& m) {\n'
+      '    std::printf("M105_P0_SOURCE_EXACT_HOST_LOG %s\\n",m.c_str());\n'
+      '  }\n'
+      '};\n#endif\n')
+    include_anchor='#include "ipc_full/m105_original_create_device_host.h"\n'
+    if fixture.count(include_anchor)!=1:
+        raise RuntimeError("original HostOwner include/logger adapter source drift")
+    fixture=fixture.replace(include_anchor,include_anchor+test_logger,1)
     fixture=base.swap_section(fixture,CONSUMER_START,CONSUMER_END,
                              native_insert(case))
     if (fixture.count("originalGameOwner<M105Device>()")!=1 or
