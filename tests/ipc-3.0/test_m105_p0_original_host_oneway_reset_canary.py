@@ -83,7 +83,7 @@ class HostOneWayResetCanary(unittest.TestCase):
             canary.patch(wrong)
 
     def test_canary_cannot_be_staged_twice(self):
-        with self.assertRaisesRegex(ValueError,"anchor drift"):
+        with self.assertRaisesRegex(ValueError,"already staged"):
             canary.patch(canary.patch(source()))
 
     def test_no_install_or_default_mutation_in_staging_script(self):
