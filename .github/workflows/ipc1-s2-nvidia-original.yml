@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/prepare_ipc1_nvidia_original.py'
       - 'scripts/stage_ipc1_s2_outer_abi.py'
+      - 'scripts/ipc1_s2_pair_proof.py'
       - '.github/workflows/ipc1-s2-nvidia-original.yml'
       - 'patches/l4d2-bridge.patch'
   workflow_dispatch:
@@ -68,6 +69,21 @@ jobs:
             if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
             Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
           }
+      - name: Verify real PE32 / PE32+ identity and upstream source receipts
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_pair_proof.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 native PE/provenance proof failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-${{ github.run_id }}
+          path: |
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x86/src/client/d3d9.dll
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x64/src/server/L4D2Bridge64.exe
+            work/ipc1-s2-source-receipt.json
+            work/ipc1-s2-outer-abi.json
+            work/ipc1-native/paired-binary-receipt.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -76,6 +92,7 @@ jobs:
             work/ipc1-s2-source-receipt.json
             work/ipc1-s2-outer-abi.json
             work/ipc1-native/*.log
+            work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
           if-no-files-found: warn
