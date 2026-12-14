@@ -29,6 +29,23 @@ def adapt(source:Path)->dict:
              "gbBridgeRunning",new)
   new=re.sub(r"\bgbBridgeRunning\.store\(false,\s*std::memory_order_release\)",
              "gbBridgeRunning = false",new)
+  # Source baseline used to transitively include diagnostic declarations
+  # from LDB's modified util_bridgecommand.h. With the genuine NVIDIA
+  # header restored, include the same independent diagnostics explicitly
+  # at their OWNER sites, not by patching original transport.
+  diagnostics={
+   "bridge/src/client/d3d9_lss.h":("data_diagnostics.h",),
+   "bridge/src/server/main.cpp":("data_diagnostics.h","exception_diagnostics.h"),
+   "bridge/src/server/module_processing.cpp":
+       ("data_diagnostics.h","exception_diagnostics.h"),
+  }
+  if rel in diagnostics:
+   headers="".join('#include "'+h+'"\\n' for h in diagnostics[rel]
+                   if '#include "'+h+'"' not in new)
+   if headers:
+    match=re.search(r"^#include\\s",new,re.M)
+    if not match:raise RuntimeError("Missing include anchor in "+rel)
+    new=new[:match.start()]+headers+new[match.start():]
   # C32's ApiEntryScope was a later optimization's internal diagnostic
   # and cannot be resurrected from PR6 inside the IPC1 control arm.
   new=new.replace(API_SCOPE, "")
