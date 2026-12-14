@@ -219,6 +219,7 @@ def main():
         if args.stress:
             f.write("# Research-only: force repeated genuine data ring wraps.\n")
             f.write("clientChannelMemSize = 1048576\n")
+            f.write("useSharedHeap = False\n")
     receipt={
       "original_upstream_transport_files":7,
       "client32_sha256":sha(dll),
@@ -252,6 +253,8 @@ def main():
             raise ValueError("original Client did not complete all 12 ACK-fenced large uploads")
         guid,c,h=handshake.find_fresh_log_pair(lab)
         host_text=h.read_text(encoding="utf-8",errors="replace")
+        if args.stress and "Max retries reached waiting on the server" in c.read_text(encoding="utf-8",errors="replace"):
+            raise ValueError("real original Client reported reader-credit timeout exhaustion")
         if DEVICE_HOST_MARKER not in host_text:
             raise ValueError("host original CreateDevice implementation not observed")
         if trace_mode:
