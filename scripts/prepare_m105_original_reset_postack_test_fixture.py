@@ -51,9 +51,20 @@ CLIENT_REPLACEMENT=r'''    const HRESULT resetStatus=HRESULT(M105Device::get_dat
        "test-supplied S3 ACK validates exact original UID and keeps live "
        "source in HostRevoked + BackendResetOnly (NOT real S3 approval)");
 '''
-CLIENT_TAIL_START='    std::printf("M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS"'
+CLIENT_NATIVE_NEG_START="    // An ordinary C53 PSCS native Draw/State command bypasses Command\\n"
+CLIENT_NATIVE_NEG_END='    std::printf("M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS"'
+CLIENT_NATIVE_NONMUTATING=r'''    // The old negative fixture deliberately calls illegal Native here,
+    // which faults the actual original Bridge and MUST stop a later Reset.
+    // This positive case checks the same original barrier WITHOUT attempting
+    // an illegal publication or poisoning its physical queue.
+    const uint32_t nativeUidBefore=uint32_t(M105Device::Command::get_uid());
+    m105Check(M105Device::m105OriginalResetWriterSealedForDevice(42u) &&
+       nativeUidBefore==resetUid+1,
+       "original Source remains sealed after test S3 ACK until backend Reset");
+'''
+CLIENT_TAIL_START=CLIENT_NATIVE_NEG_END
 CLIENT_TAIL_END='    std::printf("M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS"'
-CLIENT_TAIL_REPLACEMENT=r'''    std::printf("M105_ORIGINAL_RESET_POSTACK_NATIVE_DENIED_CLIENT32_PASS"
+CLIENT_TAIL_REPLACEMENT=r'''    std::printf("M105_ORIGINAL_RESET_POSTACK_SOURCE_SEALED_CLIENT32_PASS"
        " backend_reset_only=1 uid_unchanged=1 live_source_host_revoked=3\n");
     uint32_t backendUid=UINT32_MAX;
     {
@@ -151,6 +162,8 @@ HOST_REPLACEMENT=r'''    ldb_m105_reset::OriginalDrainAccept testAck{};
 
 def patch(source):
     result=replace_section(source,CLIENT_START,CLIENT_END,CLIENT_REPLACEMENT)
+    result=replace_section(result,CLIENT_NATIVE_NEG_START,
+                           CLIENT_NATIVE_NEG_END,CLIENT_NATIVE_NONMUTATING)
     result=replace_section(result,CLIENT_TAIL_START,CLIENT_TAIL_END,
                            CLIENT_TAIL_REPLACEMENT)
     result=replace_section(result,HOST_START,HOST_END,HOST_REPLACEMENT)
