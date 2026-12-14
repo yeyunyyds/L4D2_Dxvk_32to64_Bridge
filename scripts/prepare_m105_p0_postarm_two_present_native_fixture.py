@@ -78,7 +78,8 @@ HOST_PAIR=r'''    // TEST-ONLY original Native Present handler. It deliberately 
           rtDesc.Width,rtDesc.Height,rtDesc.Format,D3DPOOL_SYSTEMMEM,
           &stagingSurface,nullptr)) && stagingSurface,
        "real official261 system-memory readback surface for target GPU results");
-    displayBackbuffer->Release();
+    // Keep the implicit PRESENTED backbuffer alive across both GPU reads.
+    // An unrelated RT0 may change while this SwapChain stays frozen.
     displayRenderTarget->Release();
     // The two RGB patterns differ in ALL channels. Backbuffer readback is
     // an actual DXVK GPU-render-target value, but it is NOT proof a window
@@ -110,13 +111,12 @@ HOST_PAIR=r'''    // TEST-ONLY original Native Present handler. It deliberately 
       m105Check(SUCCEEDED(actualDevice->Clear(
           0,nullptr,D3DCLEAR_TARGET,color,1.0f,0)),
           "real official261 backend Clear frame content");
-      IDirect3DSurface9* rt=nullptr;
-      m105Check(SUCCEEDED(actualDevice->GetRenderTarget(0,&rt)) && rt,
-          "real Device9 RT0 after native frame Clear");
-      const HRESULT gpuRead=actualDevice->GetRenderTargetData(rt,stagingSurface);
-      rt->Release();
+      // Read the actual implicit SwapChain Backbuffer, NOT just RT0:
+      // offscreen rendering is not evidence of a displayed frame change.
+      const HRESULT gpuRead=actualDevice->GetRenderTargetData(
+          displayBackbuffer,stagingSurface);
       m105Check(SUCCEEDED(gpuRead),
-          "real official261 GPU render target -> systemmem readback");
+          "real official261 implicit PRESENT backbuffer -> systemmem readback");
       D3DLOCKED_RECT rect{};
       m105Check(SUCCEEDED(stagingSurface->LockRect(
               &rect,nullptr,D3DLOCK_READONLY)) &&
@@ -140,11 +140,12 @@ HOST_PAIR=r'''    // TEST-ONLY original Native Present handler. It deliberately 
     m105Check(actualReadback[0]!=actualReadback[1] &&
        (actualReadback[0]&0x00ffffffu)!=
        (actualReadback[1]&0x00ffffffu),
-       "two distinct real official261 backend RT0 pixel frames observed");
+       "two distinct real official261 implicit PRESENT backbuffer pixels observed");
     stagingSurface->Release();
+    displayBackbuffer->Release();
     std::puts("M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS"
        " client32_original_uid_order=1 actual_hostowner=1"
-       " real_backend_present_sok=2 real_gpu_rt_readback_changed=1"
+       " real_backend_present_sok=2 real_gpu_backbuffer_readback_changed=1"
        " main_menu_pixels_observed=0 windows_compositor_observed=0");
 '''
 
@@ -186,7 +187,7 @@ def main():
       "native_fixture_sha256":hashlib.sha256(OUTPUT.read_bytes()).hexdigest(),
       "test_only_original_native_present_commands":2,
       "test_only_host_dxvk261_backend_present_calls":2,
-      "test_only_gpu_rt0_two_distinct_readbacks_required":True,
+      "test_only_gpu_backbuffer_two_distinct_readbacks_required":True,
       "production_game_present_dispatch_exercised":False,
       "actual_windows_compositor_displayed_pixels_observed":False,
       "in_game_main_menu_motion_proven":False,
@@ -198,7 +199,7 @@ def main():
     manifest.write_text(json.dumps(obj,sort_keys=True,indent=2)+"\n",encoding="utf-8")
     print("M105_P0_POSTARM_TWO_PRESENT_ORIGINAL_NATIVE_SOURCE_STAGED_PASS"
           " source_x86_native_uid=1 host_dxvk261_present=1"
-          " two_gpu_rt_readbacks=1 main_menu_motion=0 game_reset=0")
+          " two_gpu_backbuffer_readbacks=1 main_menu_motion=0 game_reset=0")
 
 if __name__=="__main__":
     main()
