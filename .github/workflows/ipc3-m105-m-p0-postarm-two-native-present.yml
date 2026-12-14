@@ -1,4 +1,4 @@
-name: M105 real original Client32 two Native Present and official261 GPU RT delta before physical Reset
+name: M105 original Client32 Native Present -> official261 distinct SwapChain Backbuffer before Reset
 on:
   push:
     branches: [research/ipc3-m105-m-p0-postarm-present-two-frame-native]
@@ -239,13 +239,13 @@ jobs:
                throw "Two original FIFO Present UIDs or real DXVK261 backend GPU RT delta missing $marker"
             }
           }
-          if (($log.Split('M105_P0_TWO_NATIVE_PRESENT_GPU_RT_TWO_MODES_PASS').Count - 1) -ne 1 -or
-              ($log.Split('real_backend_present_sok=2 real_gpu_rt_readback_changed=1').Count - 1) -ne 2 -or
+          if (($log.Split('M105_P0_TWO_NATIVE_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS').Count - 1) -ne 1 -or
+              ($log.Split('real_backend_present_sok=2 real_gpu_backbuffer_readback_changed=1').Count - 1) -ne 2 -or
               ($log.Split('main_menu_pixels_observed=0 windows_compositor_observed=0').Count - 1) -ne 2) {
              throw 'Actual two-frame backend Present+readback proof or explicit no-game-visual boundary absent'
           }
           Write-Host 'M105_P0_REAL_ORIGINAL_X86_NATIVE_PRESENT_DXVK261_TWO_FRAMES_PASS'
-          Write-Host 'real_backend_present=2 changed_gpu_rt=1 game_pixels=0 compositor_pixels=0 game_reset=0'
+          Write-Host 'real_backend_present=2 changed_present_backbuffer=1 game_pixels=0 compositor_pixels=0 game_reset=0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
