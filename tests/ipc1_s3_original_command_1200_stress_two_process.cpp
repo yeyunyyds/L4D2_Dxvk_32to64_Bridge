@@ -176,8 +176,21 @@ void writer(const std::string& name,const std::wstring& t){
   if(channel.data->get_pos()<old)++wraps;
   sum=roll(sum,i,bytes.data(),bytes.size());
   writerBlocked=gWriterWaitWarnings.load();
-  if(gWriterWaitExhausted.load()!=0 || !gbBridgeRunning)
+  if(gWriterWaitExhausted.load()!=0 || !gbBridgeRunning) {
+     std::fprintf(stderr,"IPC1_S3_ORIGINAL_STRESS_WRITER_DIAG"
+       " index=%u next_uid=%u warnings=%u exhausted=%u"
+       " writer_pos=%llu host_read_pos=%lld expected_pos=%lld reset_needed=%u"
+       " command_running=%u bridge_running=%u\n",
+       i,OriginalBridge<StressTag>::s_cmdUID,gWriterWaitWarnings.load(),
+       gWriterWaitExhausted.load(),
+       static_cast<unsigned long long>(channel.data->get_pos()),
+       static_cast<long long>(*channel.serverDataPos),
+       static_cast<long long>(*channel.clientDataExpectedPos),
+       static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
+       static_cast<unsigned>(channel.pbCmdInProgress->load()),
+       static_cast<unsigned>(gbBridgeRunning?1:0));
      throw std::runtime_error("original NVIDIA sender lost data credit / retry exhaustion");
+  }
  }
  ok(OriginalBridge<StressTag>::s_cmdUID==N &&
     OriginalBridge<StressTag>::s_cmdCounter==N,
@@ -207,10 +220,22 @@ void host(const std::string& name,const std::wstring& t) {
  for(uint32_t i=0;i<N;++i) {
   bridge_util::Result result=bridge_util::Result::Failure;
   const Header rpcHeader=channel.commands->pull(result,12000);
-  ok(result==bridge_util::Result::Success &&
+  if(!(result==bridge_util::Result::Success &&
        rpcHeader.command==Commands::Bridge_DebugMessage &&
-       rpcHeader.pHandle==Base+i,
-       "original Host64 Header UID/order mismatch or queue timeout");
+       rpcHeader.pHandle==Base+i)) {
+    std::fprintf(stderr,"IPC1_S3_ORIGINAL_STRESS_HOST_DIAG"
+      " index=%u result=%u expected_pHandle=%u observed_pHandle=%u"
+      " observed_opcode=%u reader_pos=%llu writer_read_pos=%lld"
+      " protected_pos=%lld needs_reset=%u credit_releases=%u\n",
+      i,static_cast<unsigned>(result),Base+i,
+      rpcHeader.pHandle,static_cast<unsigned>(rpcHeader.command),
+      static_cast<unsigned long long>(channel.data->get_pos()),
+      static_cast<long long>(*channel.serverDataPos),
+      static_cast<long long>(*channel.clientDataExpectedPos),
+      static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
+      gHostCreditReleases.load());
+    throw std::runtime_error("original Host64 Header UID/order mismatch or queue timeout");
+  }
   ok(DeviceBridge::begin_read_data()==Result::Success,
      "original Host begin_read_data failed");
   const auto before=DeviceBridge::get_data_pos();
