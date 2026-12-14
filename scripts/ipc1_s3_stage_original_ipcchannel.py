@@ -23,15 +23,17 @@ NEW='#include "ipc1_s3_original_timeout_shim.h"'
 def canonical(path):
     x=path.read_bytes().replace(b"\r\n",b"\n")
     return hashlib.sha1(b"blob "+str(len(x)).encode()+b"\0"+x).hexdigest()
-def stage(src,dst):
+def stage(src,dst, timeout_header="ipc1_s3_original_timeout_shim.h"):
     src,dst=Path(src),Path(dst)
     for name,expected in SOURCE_BLOBS.items():
         if canonical(src/name)!=expected:
             raise ValueError(f"ORIGINAL_NVIDIA_DEPENDENCY_DRIFT {name}")
     sem=(src/"util_semaphore.cpp").read_text(encoding="utf-8").replace("\r\n","\n")
     if sem.count(OLD)!=1:raise ValueError("ORIGINAL_SEMAPHORE_OPTIONS_ANCHOR_DRIFT")
-    patched=sem.replace(OLD,NEW)
-    if patched.replace(NEW,OLD)!=sem:
+    if timeout_header not in ("ipc1_s3_original_timeout_shim.h", "ipc1_s3_original_sync_timeout_shim.h"):
+        raise ValueError("UNAUTHORIZED_TEST_TIMEOUT_HEADER")
+    patched=sem.replace(OLD,'#include "'+timeout_header+'"')
+    if patched.replace('#include "'+timeout_header+'"',OLD)!=sem:
         raise ValueError("UNAUTHORIZED_ORIGINAL_SEMAPHORE_SOURCE_CHANGE")
     dst.mkdir(parents=True,exist_ok=True)
     (dst/"util_semaphore.cpp").write_text(patched,encoding="utf-8",newline="\n")
@@ -43,6 +45,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",required=True)
     p.add_argument("--out",required=True)
+    p.add_argument("--timeout-header",default="ipc1_s3_original_timeout_shim.h")
     a=p.parse_args()
-    stage(a.source,a.out)
+    stage(a.source,a.out,a.timeout_header)
 if __name__=="__main__":main()
