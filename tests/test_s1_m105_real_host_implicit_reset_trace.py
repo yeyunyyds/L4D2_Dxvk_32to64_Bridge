@@ -84,7 +84,9 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertEqual(output.count("onOriginalDepthLinked(uint32_t(pD3DDeviceHandle)"),1)
         self.assertEqual(output.count("onOriginalChainLinked(uint32_t(pD3DDeviceHandle)"),1)
         self.assertEqual(output.count("const bool m105ResetPositiveGateEnabled=false;"),1)
-        self.assertEqual(output.count("gSwapchainReferences.release(pHandle)"),4)
+        self.assertEqual(output.count("gSwapchainReferences.release(pHandle)"),5)
+        # One chain release + two mutually exclusive branches for Surface Destroy
+        # + two mutually exclusive branches for Bridge_UnlinkResource.
         self.assertIn("#else\n        gSwapchainReferences.release(pHandle);",output)
         self.assertIn('originalReaderTrace().inspect(m105ResetSource)',output)
         self.assertIn("reset_authorized=0 game_pixels=0",output)
