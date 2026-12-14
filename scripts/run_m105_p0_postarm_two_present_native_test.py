@@ -13,8 +13,8 @@ from run_m105_original_physical_full_hostowner_test import (
 def main():
     mf=OUT/"m105-original-production-fixture.json"
     m=json.loads(mf.read_text("utf-8"))
-    if m.get("schema")!="ldb.ipc3.m105.full-owner-postarm-two-native-present-rt.v1":
-        raise RuntimeError("native C53 two-frame HostOwner fixture was not staged")
+    if m.get("schema")!="ldb.ipc3.m105.full-owner-postarm-two-generic-present-backbuffer.v1":
+        raise RuntimeError("generic C53 two-frame HostOwner fixture was not staged")
     truth=(
        "full_original_hostowner_installed",
        "original_hostowner_session_installed",
@@ -40,7 +40,7 @@ def main():
     for field in falsehoods:
         if m.get(field) is not False:
             raise RuntimeError("cannot claim game/compositor proof "+field)
-    if (m.get("test_only_original_native_present_commands")!=2 or
+    if (m.get("test_only_original_generic_present_commands")!=2 or
         m.get("test_only_host_dxvk261_backend_present_calls")!=2):
         raise RuntimeError("two distinct native Present commands not pinned")
     src=OUT/"m105_original_reply_reset_fenced_x86_x64_queue.h"
@@ -61,8 +61,8 @@ def main():
             print(output.getvalue(),flush=True)
         data=output.getvalue()
         required=(
-            "M105_P0_TWO_NATIVE_PRESENT_CLIENT32_PASS",
-            "M105_P0_TWO_NATIVE_PRESENT_DXVK261_HOST64_PASS",
+            "M105_P0_TWO_GENERIC_PRESENT_CLIENT32_PASS",
+            "M105_P0_TWO_GENERIC_PRESENT_DXVK261_HOST64_PASS",
             "M105_FULL_HOSTOWNER_POSTARM_V2_LOAN_HOST64_PASS",
             "M105_FULL_HOSTOWNER_POSTARM_V2_CLIENT32_PASS",
             "M105_FULL_HOSTOWNER_REGISTER_LIVE_VB_HOST64_PASS",
@@ -82,7 +82,7 @@ def main():
       "schema":"ldb.m105.p0.two-original-native-present-rt-readback.v1",
       "real_32bit_client":True,"real_64bit_host":True,
       "same_original_c53_fifo":True,
-      "original_present_uid_sequence_after_real_owner_v2":True,
+      "original_generic_present_uid_sequence_after_real_owner_v2":True,
       "real_hostowner_still_installed_during_both_backend_presents":True,
       "two_actual_dxvk261_backend_device_presents_sok":True,
       "two_distinct_official261_implicit_swapchain_backbuffer_readbacks":True,
@@ -99,8 +99,8 @@ def main():
     }
     (OUT/"m105-p0-postarm-two-native-present-result.json").write_text(
         json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
-    print("M105_P0_TWO_NATIVE_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS"
-      " real_x86_native_present_uid=2 original_fifo=1"
+    print("M105_P0_TWO_GENERIC_PRESENT_GPU_BACKBUFFER_TWO_MODES_PASS"
+      " real_x86_generic_present_uid=2 original_fifo=1"
       " real_dxvk261_backend_present_sok=2"
       " actual_gpu_present_backbuffer_changed=1 physical_screen_proof=0"
       " original_hostowner_v2=1 reset_gate_game=0",flush=True)
