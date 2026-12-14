@@ -7,6 +7,7 @@ on:
       - 'scripts/prepare_m105_p0_backend_failure_fixture.py'
       - 'scripts/run_m105_p0_backend_failure_test.py'
       - 'tests/ipc-3.0/test_m105_p0_backend_failed_source.py'
+      - 'docs/IPC-3.0-M105-P0-REAL-BACKEND-FAIL-NO-REOPEN.md'
   workflow_dispatch:
 permissions:
   contents: read
@@ -190,7 +191,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'x86 Client32 and x64 Host64 PE identity invalid' }
           python scripts/run_m105_p0_backend_failure_test.py |
             Tee-Object -FilePath work/m105-p0-real-backend-failed.log
-          if ($LASTEXITCODE -ne 0) { throw 'TRUE FIFO STOP+real verified COM S3+DXVK261 Reset test FAILED' }
+          if ($LASTEXITCODE -ne 0) { throw 'TRUE FIFO real HostOwner+S3 with failed DXVK261 Reset negative FAILED' }
           $log = Get-Content work/m105-p0-real-backend-failed.log -Raw
           foreach ($mark in @(
               'M105_P0_REAL_BACKEND_RESET_FAILURE_CLIENT32_PASS',
