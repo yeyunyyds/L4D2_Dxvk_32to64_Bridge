@@ -46,6 +46,23 @@ def adapt(source:Path)->dict:
     match=re.search(r"^#include\s",new,re.M)
     if not match:raise RuntimeError("Missing include anchor in "+rel)
     new=new[:match.start()]+headers+new[match.start():]
+  # Retain the later outer callsite's specific catch syntax without
+  # importing its newer transport exception implementation. NVIDIA
+  # itself does not throw this type; Host can still throw it explicitly
+  # when it detects malformed Lock data. This is a TYPE shim only.
+  if "BridgeReadFailure" in new:
+   support='#include "ipc1_s2_original_outer_compat.h"'
+   if support not in new:
+    match=re.search(r"^#include\\s",new,re.M)
+    if not match:raise RuntimeError("IPC1 catch include anchor missing: "+rel)
+    new=new[:match.start()]+support+"\\n"+new[match.start():]
+  # NVIDIA's original waitForCommand uses parameter two as the actual
+  # timeout (five arguments); preserve the LDB opt-in timeout value.
+  if rel=="bridge/src/client/d3d9_device_base.cpp":
+   oldcall="Commands::Bridge_Response, 0, nullptr, true, currentUID, createDeviceTimeout)"
+   if oldcall not in new:raise RuntimeError("original wait ABI drift")
+   new=new.replace(oldcall,
+       "Commands::Bridge_Response, createDeviceTimeout, nullptr, true, currentUID)")
   # Original NVIDIA Command publishes from its DESTRUCTOR, not
   # LDB's later finish(). Check the real original transport fault flag
   # AFTER the scope/destructor, preserving publication ordering.
@@ -93,6 +110,11 @@ def adapt(source:Path)->dict:
        old.count("gbBridgeRunning.load(std::memory_order_acquire)")-
        new.count("gbBridgeRunning.load(std::memory_order_acquire)")
    }
+ # A type-only outer shim is never injected into the original seven.
+ shim=source/"bridge/src/util/ipc1_s2_original_outer_compat.h"
+ shim.write_text("// SPDX-License-Identifier: MIT\\n#pragma once\\n"
+                 "// Original NVIDIA does not throw this later LDB exception.\\n"
+                 "struct BridgeReadFailure {};\\n",encoding="utf-8")
  assert_bytes(source)
  if sum(x["c32_scope_removed"] for x in modified.values())<1:
   raise RuntimeError("No C32 ApiEntryScope macro found; source drift")
