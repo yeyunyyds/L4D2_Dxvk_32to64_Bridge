@@ -20,9 +20,12 @@ def sample():
         const auto m105Preflight=m105Owner.inspectOriginalResetDrain();
         Logger::info("S1_M105_GAME_HOST_IMPLICIT_RESET_OWNED_RELEASES state=");
         const bool m105ResetPositiveGateEnabled=false; // still fail closed
-        const bool m105ResetAccepted=m105Owner.receiveOriginalResetDrain(
+        const bool m105ResetAccepted=m105ResetFrame &&
+          m105ResetPositiveGateEnabled &&
+          m105Preflight==M105ResetGate::ReadyForOneWayFinalizer &&
+          m105Owner.receiveOriginalResetDrain(
               m105ResetOffer,uint32_t(currentUID),m105ResetSource,
-              m105StopObserved,m105StopObserved,
+              m105StopObserved,m105ResetPositiveGateEnabled && m105StopObserved,
               m105LoansReturned,m105ResetAck);
         {
           ServerMessage reply(Commands::Bridge_Response,currentUID);
