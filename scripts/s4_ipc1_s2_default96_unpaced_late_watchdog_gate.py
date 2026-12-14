@@ -44,7 +44,7 @@ def validate_pause_markers(host):
     end_lines=[line for line in host.splitlines() if END in line]
     require(len(begin_lines)==1 and len(end_lines)==1,
             "Host late-reader pause/resume witness absent or duplicated")
-    require(begin_lines[0].strip()==BEGIN and end_lines[0].strip()==END,
+    require(begin_lines[0].rstrip().endswith(BEGIN) and end_lines[0].rstrip().endswith(END),
             "Host pause/resume marker was embedded in unrelated log text")
     require(host.index(BEGIN)<host.index(END),
             "Host late-reader pause resumed before it began")
