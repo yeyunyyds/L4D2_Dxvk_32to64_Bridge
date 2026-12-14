@@ -27,7 +27,8 @@ static void fillBytes(void* dst, unsigned size, uint8_t seed) {
 int wmain(int argc, wchar_t** argv) {
   const bool stress = argc==3 && std::wcscmp(argv[2], L"--stress")==0;
   const bool stallBurst = argc==3 && std::wcscmp(argv[2], L"--stall-burst")==0;
-  if ((argc != 2 && !(stress || stallBurst)) || !argv[1] || !argv[1][0]) return 2;
+  const bool defaultRing = argc==3 && std::wcscmp(argv[2], L"--default-ring")==0;
+  if ((argc != 2 && !(stress || stallBurst || defaultRing)) || !argv[1] || !argv[1][0]) return 2;
   HMODULE dll = LoadLibraryExW(argv[1], nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
   if (!dll) return fail("LoadLibrary", HRESULT_FROM_WIN32(GetLastError()), 3);
@@ -175,6 +176,37 @@ int wmain(int argc, wchar_t** argv) {
     fence->Release();
     upload->Release();
     std::puts("IPC1_S2_LAB_CLIENT_BURST_FINAL_ACK_RECEIVED");
+    std::fflush(stdout);
+  }
+
+  if (defaultRing) {
+    // NVIDIA original default 96MiB Client channel (minus queue overhead):
+    // 27 * 8MiB sequential original D3D9 VB uploads exceed two full
+    // default channel spans, and every upload has an actual Host HRESULT
+    // response fence. No altered ring size, retry count, or timeout.
+    constexpr UINT size = 8u * 1024u * 1024u;
+    constexpr unsigned repeats = 27;
+    IDirect3DVertexBuffer9* upload = nullptr;
+    hr=dev->CreateVertexBuffer(size,0,D3DFVF_XYZ,D3DPOOL_MANAGED,
+                               &upload,nullptr);
+    if (FAILED(hr) || !upload) return fail("DefaultRing.CreateVB",hr,30);
+    for (unsigned run=0;run<repeats;++run) {
+      void* bytes = nullptr;
+      hr=upload->Lock(0,size,&bytes,0);
+      if (FAILED(hr) || !bytes) return fail("DefaultRing.Lock",hr,31);
+      fillBytes(bytes,size,static_cast<uint8_t>(0x80+run));
+      hr=upload->Unlock();
+      if (FAILED(hr)) return fail("DefaultRing.Unlock",hr,32);
+      IDirect3DVertexBuffer9* ordered = nullptr;
+      hr=dev->CreateVertexBuffer(16,0,D3DFVF_XYZ,D3DPOOL_MANAGED,
+                                 &ordered,nullptr);
+      if (FAILED(hr) || !ordered) return fail("DefaultRing.HostFence",hr,33);
+      ordered->Release();
+    }
+    upload->Release();
+    std::puts("IPC1_S2_REAL_D3D9_DEFAULT_RING_WRITES_PASS "
+              "original_default_channel=1 rounds=27 bytes_each=8388608 "
+              "real_original_host_create_replies=27 game=0 fps=0");
     std::fflush(stdout);
   }
 
