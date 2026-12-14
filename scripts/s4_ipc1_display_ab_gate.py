@@ -28,7 +28,7 @@ def audit(doc):
         id=run.get("run_id");arm=run.get("arm");scene=run.get("scene")
         if type(id)!=str or not id or arm not in ("A_v138","B_ipc1","C_v138_native_off") or scene not in SCENES:
             raise ValueError("run identification")
-        required=("dxvk_git_commit","dxvk_binary_sha256","game_quality_profile","mods_fingerprint",
+        required=("dxvk_version","dxvk_git_commit","dxvk_binary_sha256","game_quality_profile","mods_fingerprint",
                   "game_map","game_version","client_build_sha256","host_build_sha256",
                   "host_process_bitness","client_process_bitness","native_fastpath_enabled",
                   "display_continuity_verified","native_command_correctness_verified",
@@ -38,6 +38,8 @@ def audit(doc):
             import re
             if not isinstance(run[k],str) or not re.fullmatch("[a-f0-9]{64}",run[k]):
                 raise ValueError("invalid digest "+k)
+        if run["dxvk_version"]!="2.6.1":
+            raise ValueError("DXVK2.6.1 fixed control required")
         if run["client_process_bitness"]!=32 or run["host_process_bitness"]!=64:
             raise ValueError("wrong actual game architecture")
         if type(run["native_fastpath_enabled"]) is not bool:raise ValueError("native flag")
@@ -72,10 +74,23 @@ def audit(doc):
             scene_results[scene]=res;continue
         pair=pair[:4]
         base=pair[0][0]
-        condition_keys=("dxvk_git_commit","dxvk_binary_sha256","game_quality_profile",
+        condition_keys=("dxvk_version","dxvk_git_commit","dxvk_binary_sha256","game_quality_profile",
                         "mods_fingerprint","game_map","game_version","frame_capture_clock")
         if any(any(row.get(k)!=base.get(k) for k in condition_keys) for row,_ in pair):
             res["reason"]="SCENE_MODS_DXVK_OR_CAPTURE_MISMATCH";scene_results[scene]=res;continue
+        # Each of the two repeated A and B runs must truly be the same
+        # built binaries. Different A vs B hashes are expected.
+        repeated={}
+        for row,_ in pair:
+            key=(row["client_build_sha256"],row["host_build_sha256"])
+            repeated.setdefault(row["arm"],set()).add(key)
+        if any(len(builds)!=1 for builds in repeated.values()):
+            res["reason"]="SAME_ARM_BUILD_HASH_DRIFT";scene_results[scene]=res;continue
+        # Short isolated microtests can never become a 60-second long-frame
+        # rate or a high-pressure P99 A/B verdict.
+        if any(m["duration_s"]<60 for _,m in pair):
+            res["reason"]="INSUFFICIENT_DISPLAY_CAPTURE_DURATION";
+            scene_results[scene]=res;continue
         native={row["native_fastpath_enabled"] for row,_ in pair}
         if len(native)!=1:
             res["reason"]="NATIVE_FASTPATH_CONFOUND";res["native_fastpath_confounded"]=True
