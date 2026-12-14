@@ -52,6 +52,8 @@ class OriginalHostLinkMappedPresent(unittest.TestCase):
         result=patcher.patch(source)
         self.assertEqual(result.count(patcher.LINK_OLD),1)
         self.assertEqual(result.count("gpD3DSwapChains[pClientSwapchain] = pSwapChain;"),1)
+        self.assertEqual(result.count("gSwapchainReferences.adopt(pClientSwapchain, pSwapChain);"),1)
+        self.assertLess(result.index("gSwapchainReferences.adopt(pClientSwapchain, pSwapChain);"),result.index("gpD3DSwapChains[pClientSwapchain] = pSwapChain;"))
         self.assertEqual(result.count("S1_M105_GAME_HOST_SWAPCHAIN_LINK"),1)
         self.assertIn("pD3DDevice->GetSwapChain(0, &pSwapChain)",result)
         self.assertEqual(result.count("s1OriginalLinkSamples++<128u"),1)
