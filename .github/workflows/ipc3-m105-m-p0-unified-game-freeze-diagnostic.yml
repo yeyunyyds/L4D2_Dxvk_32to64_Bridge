@@ -242,25 +242,34 @@ jobs:
           Write-Host 'M105_C53_NATIVE_PSCS_POSTSEAL_SOURCE_STOP_PASS'
           Write-Host 'M105_REAL_RESET_0XFFFC_SOURCE_STOP_HOST_POOL_POSITIVE_PROOF_PASS'
           Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
-      - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
+      - name: Compile actual original x86 Client32 and x64 Host64 with P0 diagnostic ON, Host32 legacy OFF
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1'
           Push-Location '.deps/dxvk-remix/bridge'
           try {
             foreach ($arch in @('x86','x64')) {
               $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _m105_{0}_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _m105_{0}_proof; & meson compile -C _m105_{0}_proof; exit $LASTEXITCODE' -f $arch
-              & powershell.exe -NoProfile -Command $cmd
-              if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
+              & powershell.exe -NoProfile -Command $cmd 2>&1 | Tee-Object -FilePath "m105-p0-$arch-real-original-msvc.log"
+              if ($LASTEXITCODE -ne 0) { throw "M105 P0 actual x86/x64 source compile failed: $arch" }
+              $auditLog=Get-Content "m105-p0-$arch-real-original-msvc.log" -Raw
+              if ($arch -eq 'x86') {
+                if (-not $auditLog.Contains('M105_P0_ORIGINAL_CLIENT_SWAPCHAIN_LINK_UID_AUDIT_COMPILED')) { throw 'Original Client32 implicit Link UID not compiled' }
+              } elseif (-not $auditLog.Contains('S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED') -or
+                         -not $auditLog.Contains('M105_P0_ACTUAL_GAME_HOST_SWAPCHAIN_LINK_AUDIT_COMPILED')) {
+                throw 'Original production Host64 Owner/map Present not compiled'
+              }
             }
             # The normal game distribution includes this x86 compatibility
             # Host. It is built from exactly the same pinned C53 source,
             # with experimental M105 disabled: only x64 Host may attach V2.
+            Remove-Item Env:CL -ErrorAction SilentlyContinue
             $host32Cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson setup _m105_x86_server_proof --buildtype release --backend ninja -Dexperimental_x86_server=true -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=0; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_x86_server_proof; & meson compile -C _m105_x86_server_proof; exit $LASTEXITCODE'
             & powershell.exe -NoProfile -Command $host32Cmd
             if ($LASTEXITCODE -ne 0) { throw 'M105 source-matched legacy Host32 compile failed' }
-          } finally { Pop-Location }
-          Write-Host 'M105_REAL_PREPARED_CLIENT_X86_TYPED_HOST_X64_ORIGINAL_V2_GATE_COMPILE_PASS'
+          } finally { Pop-Location; Remove-Item Env:CL -ErrorAction SilentlyContinue }
+          Write-Host 'M105_P0_REAL_ORIGINAL_GAME_CLIENT32_HOST64_LINK_UID_OWNER_PRESENT_BUILD_PASS'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
