@@ -5,6 +5,9 @@
 // shim in staging and optional unused Tracy include stub.
 // No original util_ipcchannel, queue, shared memory or semaphore algorithm
 // edited. No complete BridgeCommand::syncDataQueue/D3D9/game.
+#ifndef NOMINMAX
+#define NOMINMAX 1
+#endif
 #include <windows.h>
 #include <objbase.h>
 #include <array>
