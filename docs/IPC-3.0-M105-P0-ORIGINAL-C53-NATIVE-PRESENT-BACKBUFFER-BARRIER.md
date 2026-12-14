@@ -1,4 +1,4 @@
-# M105 P0: genuine Client32 original Native Present → real Host64 DXVK261 Backbuffer
+# M105 P0: genuine Client32 original generic Present → real Host64 DXVK261 Backbuffer
 
 **Offline test-only native C53 proof. Not a production game frame or compositor capture.**
 
@@ -10,6 +10,14 @@ x86 Client32 and x64 Host64 processes. M merged #114 added one
 post-handshake V2 public SetVSFloat delivered through the production
 HostOwner LoanFence. S1 merged #115 proved native official261 HostOwner
 D3D9 Device9/implicit SwapChain/Backbuffer/HWND target.
+
+The C53 PSCS Native scalar whitelist intentionally covers only a limited
+set of state/draw commands. **Present is not supported by Native**, and
+must NOT be added to that fastpath solely to make the fixture pass.
+A previous test-only Native submit correctly failed closed. This proof
+uses the **original generic DeviceBridge::Command Present**, retaining
+the actual original writer UID, command argument framing, Host ordered
+queue head and the original generic Reader completion path.
 
 Those do **not** prove Client32 Present commands are delivered or that
 the Backbuffer handed to Present has new frame content.
@@ -25,7 +33,7 @@ the Backbuffer handed to Present has new frame content.
    Commands::IDirect3DDevice9Ex_Present heads with original contiguous UIDs,
    each containing exactly four null presentation arguments. Client waits
    for Host completion event after each, not just native publish success.
-4. Host64 owns each actual original FIFO Native head, verifies exact UID,
+4. Host64 owns each actual original FIFO generic command head, verifies exact UID,
    opcode and 16-byte payload and still checks the live HostOwner Endpoint.
    **A test-only Host handler** (NOT the game's real Host Present switch)
    then executes real official261 Clear with two different RGB colors.
@@ -48,7 +56,7 @@ the Backbuffer handed to Present has new frame content.
 
 | Evidence | Permitted conclusion |
 | --- | --- |
-| Original C53 x86 Native Present heads with exact Host64 UIDs | Real physical original command delivery into a TEST handler |
+| Original C53 x86 generic Present heads with exact Host64 UIDs | Real physical original command delivery into a TEST handler |
 | Both actual official261 Present calls return S_OK | Real D3D9 backend API returned success |
 | Two distinct actual implicit Backbuffer readbacks | Presentable GPU Backbuffer content changed before both calls |
 | HostOwner Device9 and alive HWND verified | A valid target exists for this 64x64 native test |
@@ -57,7 +65,7 @@ the Backbuffer handed to Present has new frame content.
 | CI two-frame test | **NOT** moving L4D2 main-menu picture or FPS proof |
 
 S1 independent PR #116 tests actual Host-local two Present + Backbuffer
-readback but does not carry those two original Client32 Native Present UIDs.
+readback but does not carry those two original Client32 generic Present UIDs.
 M PR #117 covers that cross-process gap, without counting either result as
 two independently observed displayed frames.
 
