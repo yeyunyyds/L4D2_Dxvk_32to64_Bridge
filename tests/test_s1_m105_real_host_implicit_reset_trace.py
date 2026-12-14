@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""S1 read-only Host actual source hook negative/source-locked tests."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"scripts"))
+import s1_m105_stage_real_host_implicit_reset_trace as stage
+
+def original_host():
+    return """#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"
+#pragma message("S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED")
+      case IDirect3DDevice9Ex_LinkSwapchain:
+      {
+        GET_RES(pD3DDevice, gpD3DDevices);
+        PULL_HND(pClientSwapchain);
+        gSwapchainReferences.adopt(pClientSwapchain, pSwapChain);
+          gpD3DSwapChains[pClientSwapchain] = pSwapChain;
+        break;
+      }
+      case IDirect3DDevice9Ex_LinkBackBuffer:
+      {
+        GET_RES(pD3DDevice, gpD3DDevices);
+        gSwapchainReferences.adopt(pSurfaceHandle, pBackbuffer);
+          gpD3DResources[pSurfaceHandle] = pBackbuffer;
+        break;
+      }
+      case IDirect3DDevice9Ex_LinkAutoDepthStencil:
+      {
+        GET_RES(pD3DDevice, gpD3DDevices);
+        gSwapchainReferences.adopt(pSurfaceHandle, pDepthStencil);
+          gpD3DResources[pSurfaceHandle] = pDepthStencil;
+        break;
+      }
+      case IDirect3DDevice9Ex_QueryInterface:
+        break;
+      case static_cast<Commands::D3D9Command>(0xfffcu):
+      {
+        const uint32_t m105ResetSource=rpcHeader.pHandle;
+        const bool m105ResetFrame=true;
+        const bool m105ResetPositiveGateEnabled=false; // still fail closed
+        break;
+      }
+      case IDirect3D9Ex_CreateDeviceEx:
+        break;
+      case IDirect3DSwapChain9_Destroy:
+      {
+        const bool ownedReference = gSwapchainReferences.release(pHandle);
+        gpD3DSwapChains.erase(pHandle);
+        break;
+      }
+      case IDirect3DSwapChain9_Present:
+        break;
+      case IDirect3DSurface9_Destroy:
+      {
+        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        if (!gSwapchainReferences.release(pHandle)) { safeDestroy(pSurface, pHandle); }
+        gpD3DResources.erase(pHandle);
+        break;
+      }
+      case IDirect3DSurface9_GetDevice:
+        break;
+      case Bridge_UnlinkResource:
+      {
+        GET_HND(pHandle);
+        gSwapchainReferences.release(pHandle);
+        gpD3DResources.erase(pHandle);
+        gResourceInventory.erase(pHandle, true);
+        break;
+      }
+      case Bridge_UnlinkVolumeResource:
+        break;
+"""
+
+class RealHostImplicitTrace(unittest.TestCase):
+    def test_exact_original_host_cases_staged_once_and_guarded(self):
+        output=stage.patch(original_host())
+        self.assertEqual(output.count("S1_M105_GAME_HOST_IMPLICIT_RESET_OWNED_RELEASES state="),1)
+        self.assertEqual(output.count("onRealSurfaceReleased(uint32_t(pHandle)"),2)
+        self.assertEqual(output.count("onRealChainReleased(uint32_t(pHandle)"),1)
+        self.assertEqual(output.count("onOriginalBackbufferLinked(uint32_t(pD3DDeviceHandle)"),1)
+        self.assertEqual(output.count("onOriginalDepthLinked(uint32_t(pD3DDeviceHandle)"),1)
+        self.assertEqual(output.count("onOriginalChainLinked(uint32_t(pD3DDeviceHandle)"),1)
+        self.assertEqual(output.count("const bool m105ResetPositiveGateEnabled=false;"),1)
+        self.assertEqual(output.count("gSwapchainReferences.release(pHandle)"),4)
+        self.assertIn("#else\n        gSwapchainReferences.release(pHandle);",output)
+        self.assertIn('originalReaderTrace().inspect(m105ResetSource)',output)
+        self.assertIn("reset_authorized=0 game_pixels=0",output)
+        self.assertIn('S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED',output)
+    def test_duplicate_stage_denied(self):
+        with self.assertRaisesRegex(ValueError,"duplicate"):
+            stage.patch(stage.patch(original_host()))
+    def test_no_actual_owner_adopt_link_ref_denied(self):
+        altered=original_host().replace(
+            "gpD3DSwapChains[pClientSwapchain] = pSwapChain;",
+            "gpD3DSwapChains[pClientSwapchain] = null;")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_no_actual_original_backbuffer_link_denied(self):
+        altered=original_host().replace(
+            "gpD3DResources[pSurfaceHandle] = pBackbuffer;",
+            "gpD3DResources[pSurfaceHandle] = null;")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_no_actual_original_auto_depth_link_denied(self):
+        altered=original_host().replace(
+            "gpD3DResources[pSurfaceHandle] = pDepthStencil;",
+            "gpD3DResources[pSurfaceHandle] = null;")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_no_real_owned_chain_release_denied(self):
+        altered=original_host().replace(
+            "gpD3DSwapChains.erase(pHandle);",
+            "gpD3DSwapChains.clear();")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_missing_real_surface_release_denied(self):
+        altered=original_host().replace(
+            "if (!gSwapchainReferences.release(pHandle))",
+            "if (true)")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_missing_unlink_release_denied(self):
+        altered=original_host().replace(
+            "gSwapchainReferences.release(pHandle);\n        gpD3DResources.erase(pHandle);",
+            "gSwapchainReferences.release(0);\n        gpD3DResources.erase(pHandle);")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_positive_game_reset_gate_cannot_be_rewritten(self):
+        altered=original_host().replace(
+            "m105ResetPositiveGateEnabled=false",
+            "m105ResetPositiveGateEnabled=true")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_original_host_present_stage_receipt_required(self):
+        altered=original_host().replace(
+            '#pragma message("S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED")',
+            "// noop")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_source_true_ref_release_with_no_extra_COM_calls(self):
+        output=stage.patch(original_host())
+        a=original_host()
+        # Native Release on real tracked COM class is EXACTLY once per
+        # branch. Optional witness only captures original return.
+        for original in (
+            "gSwapchainReferences.release(pHandle)",
+            "gpD3DResources.erase(pHandle)",
+            "gpD3DSwapChains.erase(pHandle)",
+        ):
+            self.assertIn(original,output)
+            self.assertIn(original,a)
+        self.assertNotIn("->AddRef(",output)
+        self.assertNotIn("->GetBackBuffer(",output)
+        self.assertNotIn("->Reset(",output)
+    def test_no_new_command_uid_send_or_present(self):
+        output=stage.patch(original_host())
+        for name in ("ClientMessage ","ServerMessage ","new UID","->Present("):
+            self.assertNotIn(name,output)
+        self.assertIn("no_new_ipc_or_present",Path(stage.__file__).read_text())
+
+if __name__=="__main__":unittest.main()
