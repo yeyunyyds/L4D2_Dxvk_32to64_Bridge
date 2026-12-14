@@ -88,27 +88,29 @@ def insert_trace(source: Path)->dict:
         out=replace_in_case(out,case,old_copy,
              old_copy+'\n        ipc1S2LogObservedBytes("'+kind+
              '", currentUID, ipc1S2BytesHash(data, SizeToLock), SizeToLock);')
-    # Surface has an LDB outer callsite error-handling adaptation: inspect
-    # the actual staged case and anchor at its unique final break rather
-    # than assuming NVIDIA's exact assignment expression around UnlockRect.
+    # Staged LDB Host Surface upload is NOT upstream FOR_EACH_RECT_ROW:
+    # LDB replaces the copy with its validated l4d2_upload::copyRows.
+    # Verify that this actual after-IPC copy path and success guard remain
+    # in the same original switch case. Observe only AFTER copying/unlocking.
     case="IDirect3DSurface9_UnlockRect"
-    anchor="case "+case+":"
-    start=out.index(anchor)
-    end=out.find("\n      case ",start+len(anchor))
+    case_anchor="case "+case+":"
+    start=out.index(case_anchor)
+    end=out.find("\n      case ",start+len(case_anchor))
     if end<0:
-        raise ValueError("original Surface handler block missing")
+        raise ValueError("staged Surface handler end missing")
     block=out[start:end]
-    for required in ("FOR_EACH_RECT_ROW", "memcpy(", "pData", "IncomingPitch",
-                     "rowSize", "pSurface->UnlockRect()"):
+    for required in ("const bool copied = l4d2_upload::copyRows(",
+                     "const auto unlockResult",
+                     "if (!copied || FAILED(unlockResult))",
+                     "pData", "IncomingPitch", "rowSize", "numRows"):
         if required not in block:
-            raise ValueError("Surface actual memcpy / UnlockRect path missing: "+required)
-    finish=re.search(r"(?m)^([ \t]*)break;([ \t]*\n[ \t]*})",block)
-    if not finish or len(re.findall(r"(?m)^[ \t]*break;[ \t]*\n[ \t]*}",block))!=1:
-        raise ValueError("Surface final break / end not unique")
-    observation=("ipc1S2LogSurfaceRows(currentUID, pData, IncomingPitch, rowSize, "
-                 "bridge_util::calcStride(height, format));")
-    block=block[:finish.start()] + finish.group(1) + observation + "\n" + block[finish.start():]
-    out=out[:start]+block+out[end:]
+            raise ValueError("staged LDB Surface byte-consumption path drift: "+required)
+    final="\n        break;\n      }"
+    if block.count(final)!=1:
+        raise ValueError("staged Surface final success exit not unique")
+    observe=("\n        ipc1S2LogSurfaceRows(currentUID, pData, IncomingPitch, "
+             "rowSize, numRows);")
+    out=out[:start]+block.replace(final,observe+final,1)+out[end:]
     if out.count("ipc1S2LogObservedBytes(\"VB\"")!=1 or out.count("ipc1S2LogObservedBytes(\"IB\"")!=1 or out.count("ipc1S2LogSurfaceRows(currentUID")!=1:
         raise ValueError("three original Host observation sites missing")
     path.write_text(out,encoding="utf-8",newline="\n")
