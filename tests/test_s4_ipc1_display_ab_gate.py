@@ -11,6 +11,7 @@ def sample(arm,scene="horde_lights_on"):
  "client_build_sha256":h("client-"+arm),"host_build_sha256":h("host-"+arm),
  "host_process_bitness":64,"client_process_bitness":32,
  "native_fastpath_enabled":False,
+ "observed_execution_paths":{"legacy_command":80,"public_v2":0,"internal_direct":0,"native_shortcut":0},
  "display_continuity_verified":True,"native_command_correctness_verified":True,
  "source_provenance_verified":True,"game_stable":True,"frame_capture_clock":"presentmon-visible",
  "display_frame_ms":[20.,21.,22.,55.,19.,18.,20.,21.,20.,21.]*300,
@@ -91,4 +92,33 @@ class StrictAB(unittest.TestCase):
  def test_valid_one_minute_abba(self):
   d=fixture()
   self.assertTrue(m.audit(d)["scenes"]["horde_lights_on"]["comparison_eligible"])
+class PathHitAudit(unittest.TestCase):
+ def test_no_path_counter_never_eligible(self):
+  d=fixture();del d["runs"][0]["observed_execution_paths"]
+  with self.assertRaises(ValueError):m.audit(d)
+ def test_zero_path_hints_refused(self):
+  d=fixture();d["runs"][0]["observed_execution_paths"]["legacy_command"]=0
+  with self.assertRaises(ValueError):m.audit(d)
+ def test_native_shortcut_disabled_but_used_refused(self):
+  d=fixture();d["runs"][0]["observed_execution_paths"]["native_shortcut"]=1
+  with self.assertRaises(ValueError):m.audit(d)
+ def test_legacy_only_not_internal_architecture(self):
+  d=fixture();v=m.audit(d)
+  self.assertTrue(v["scenes"]["horde_lights_on"]["candidate_legacy_renderer_only"])
+  self.assertFalse(v["scenes"]["horde_lights_on"]["candidate_internal_direct_observed"])
+ def test_new_internal_hit_distinguished_without_claiming_game(self):
+  d=fixture()
+  for i in (1,2):
+   d["runs"][i]["observed_execution_paths"]["internal_direct"]=8
+   d["runs"][i]["observed_execution_paths"]["legacy_command"]=72
+  v=m.audit(d)
+  self.assertTrue(v["scenes"]["horde_lights_on"]["candidate_internal_direct_observed"])
+  self.assertFalse(v["performance_claim_authorized"])
+ def test_public_v2_not_internal_direct(self):
+  d=fixture()
+  for i in (1,2):
+   d["runs"][i]["observed_execution_paths"]["public_v2"]=12
+  v=m.audit(d)
+  self.assertFalse(v["scenes"]["horde_lights_on"]["candidate_internal_direct_observed"])
+  self.assertFalse(v["scenes"]["horde_lights_on"]["candidate_legacy_renderer_only"])
 if __name__=="__main__":unittest.main()
