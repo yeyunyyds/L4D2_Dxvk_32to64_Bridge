@@ -9,8 +9,10 @@ on:
       - 'scripts/ipc1_s2_pair_proof.py'
       - 'scripts/ipc1_s2_runtime_smoke.py'
       - 'scripts/ipc1_s2_real_handshake.py'
+      - 'scripts/ipc1_s2_real_d3d9_resource.py'
       - 'tests/ipc1_s2_native_client_loader.cpp'
       - 'tests/ipc1_s2_real_client_entry.cpp'
+      - 'tests/ipc1_s2_real_d3d9_resource.cpp'
       - '.github/workflows/ipc1-s2-nvidia-original.yml'
       - 'patches/l4d2-bridge.patch'
   workflow_dispatch:
@@ -104,6 +106,24 @@ jobs:
             & powershell.exe -NoProfile -Command $cmd
             if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 genuine x86 entry probe compile failed" }
           } finally { Pop-Location }
+      - name: Compile genuine x86 D3D9 VB IB Texture native probe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_real_d3d9_resource.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_real_d3d9_resource.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 D3D9 resource probe MSVC compilation failed" }
+          } finally { Pop-Location }
+      - name: Static adversarial D3D9 resource receipt oracle
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 resource oracle negative test failed" }
       - name: Runtime probe real x86 Client DLL and x64 Host rejection (not handshake)
         shell: pwsh
         run: |
@@ -119,6 +139,11 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_handshake.py --timeout 35
           if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 full native SYN ACK CONTINUE NOT PROVEN; inspect evidence" }
+      - name: Actual original Client32 and Host64 D3D9 VB IB Texture resource trial
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --timeout 65
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 real x86 -> x64 D3D9 resource path NOT PROVEN; inspect receipt" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -131,6 +156,7 @@ jobs:
             work/ipc1-native/paired-binary-receipt.json
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
+            work/ipc1-native/real-resource-roundtrip-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -141,8 +167,10 @@ jobs:
             work/ipc1-s2-outer-abi.json
             work/ipc1-native/*.log
             work/ipc1-native/real-entry-*/**/*.log
+            work/ipc1-native/real-resource-*/**/*.log
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
+            work/ipc1-native/real-resource-roundtrip-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
