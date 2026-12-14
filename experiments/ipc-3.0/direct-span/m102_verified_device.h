@@ -137,12 +137,14 @@ public:
   // Source STOP must still prevent new operations; Reset rechecks everything.
   Status preflightOriginalHostRevocation(
       const HostDeviceIdentity& expectedOld) const noexcept {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(closed_)return Status::Closed;
-      if(resetting_||activeOperations_)return Status::Busy;
-      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
-    }
+    // One read-only observation spans BOTH operation counts and native COM
+    // Release/pin counters. No driver callback executes within either lock.
+    // Registry methods finish before the outer Operation guard reacquires
+    // the wrapper mutex, so this lock order introduces no inversion.
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(closed_)return Status::Closed;
+    if(resetting_||activeOperations_)return Status::Busy;
+    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
     return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
   }
   // Only THIS verified Host S3 instance can attest that deviceLost()
@@ -152,12 +154,14 @@ public:
   // before using this for stale Host Ledger entry reconciliation.
   Status preflightOriginalHostLostOwnershipDrained(
       const HostDeviceIdentity& expectedOld) const noexcept {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(closed_)return Status::Closed;
-      if(resetting_ || activeOperations_)return Status::Busy;
-      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
-    }
+    // Atomic wrapper+Registry read-only preflight. An in-flight Host
+    // verifier must not enter between checking activeOperations_ and
+    // pendingDrops. This is NOT a durable certificate or Reset authority;
+    // M must independently seal ingress and recheck finalizer fences.
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(closed_)return Status::Closed;
+    if(resetting_ || activeOperations_)return Status::Busy;
+    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
     return registry_.preflightLostHostEpochOwnershipDrained(
         expectedOld.deviceEpoch);
   }

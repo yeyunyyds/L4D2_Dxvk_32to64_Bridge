@@ -28,7 +28,7 @@ def main():
     blobs={
       "m102_registry.h":"ad9081992b41dc5909591a0ae69104c361ae8df7",
       "m102_registry.cpp":"edf06083b60183f1b9b0688c9831445410d1ff4e",
-      "m102_verified_device.h":"b9c22974e811d563519622e0a9fc8e7a8678145b",
+      "m102_verified_device.h":"d076fdf105f0f2b10f2084b03d3eb25674a7f74d",
       INL:"63cc42631181267264498fd41d4a0ca2e83ffaa3",
     }
     for name,blob in blobs.items():
