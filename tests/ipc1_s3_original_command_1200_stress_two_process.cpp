@@ -165,6 +165,15 @@ void writer(const std::string& name,const std::wstring& t){
  for(uint32_t i=0;i<N;++i){
   auto bytes=payload(i);
   const auto old=channel.data->get_pos();
+  if(i>=24 && i<=34)
+    std::fprintf(stderr,"IPC1_S3_STRESS_BEFORE_SEND index=%u size=%llu"
+      " writer_pos=%llu host_pos=%lld expected=%lld reset=%u warnings=%u\n",
+      i,static_cast<unsigned long long>(bytes.size()),
+      static_cast<unsigned long long>(old),
+      static_cast<long long>(*channel.serverDataPos),
+      static_cast<long long>(*channel.clientDataExpectedPos),
+      static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
+      gWriterWaitWarnings.load());
   {
    OriginalBridge<StressTag>::Command cmd(
     Commands::Bridge_DebugMessage,
@@ -174,6 +183,14 @@ void writer(const std::string& name,const std::wstring& t){
   }
   ok(!channel.pbCmdInProgress->load(),"original dtor failed to publish Header");
   if(channel.data->get_pos()<old)++wraps;
+  if(i>=24 && i<=34)
+    std::fprintf(stderr,"IPC1_S3_STRESS_AFTER_SEND index=%u"
+      " writer_pos=%llu host_pos=%lld expected=%lld reset=%u warnings=%u exhausted=%u\n",
+      i,static_cast<unsigned long long>(channel.data->get_pos()),
+      static_cast<long long>(*channel.serverDataPos),
+      static_cast<long long>(*channel.clientDataExpectedPos),
+      static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
+      gWriterWaitWarnings.load(),gWriterWaitExhausted.load());
   sum=roll(sum,i,bytes.data(),bytes.size());
   writerBlocked=gWriterWaitWarnings.load();
   if(gWriterWaitExhausted.load()!=0 || !gbBridgeRunning) {
@@ -256,6 +273,13 @@ void host(const std::string& name,const std::wstring& t) {
 #define CHECK_DATA_OFFSET (DeviceBridge::get_data_pos()==rpcHeader.dataOffset)
 #include "ipc1_s3_original_host_credit_release.inl"
 #undef CHECK_DATA_OFFSET
+  if(i>=24 && i<=34)
+    std::fprintf(stderr,"IPC1_S3_STRESS_HOST_AFTER_READ index=%u"
+      " host_pos=%llu protected=%lld reset=%u releases=%u\n",
+      i,static_cast<unsigned long long>(DeviceBridge::get_data_pos()),
+      static_cast<long long>(*channel.clientDataExpectedPos),
+      static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
+      gHostCreditReleases.load());
   if(i%32==0)Sleep(2); // Controlled bounded reader lag/backpressure.
  }
  await(done.h,10000,"original x86 Client could not finish 1200 sends");
