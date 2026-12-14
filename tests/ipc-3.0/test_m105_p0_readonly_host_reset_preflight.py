@@ -49,7 +49,7 @@ class RealHostResetPreflight(unittest.TestCase):
                "!originalPoolLoansAllReturned","loanFence_->snapshot()",
                "canRevokeHostRegistrationsAtOriginalReset(true,true)",
                "canBeginOriginalHostEpochRevocation()",
-               "ReadyForOneWayFinalizer"]
+               "return Gate::ReadyForOneWayFinalizer;"]
         offsets=[candidate.index(t) for t in gates]
         self.assertEqual(offsets,sorted(offsets))
 
