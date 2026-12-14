@@ -66,7 +66,9 @@ jobs:
           f=pathlib.Path("S4-IPC1-UID-WAIT.json")
           if f.exists():
             d=json.loads(f.read_text())
-            for x in d.get("callsites",[]):\n              print("S4_UID_CALLSITE", x["path"], x["line"], "args",x["arg_count"],"cmd",x["command"],"verify",x["verify_uid_argument"],"uid",x["uid_supplied"])\n            print("S4_IPC1_PREPARED_UID_CALLSITE_REVIEW",d["status"],
+            for x in d.get("callsites",[]):
+              print("S4_UID_CALLSITE", x["path"], x["line"], "args",x["arg_count"],"cmd",x["command"],"verify",x["verify_uid_argument"],"uid",x["uid_supplied"])
+            print("S4_IPC1_PREPARED_UID_CALLSITE_REVIEW",d["status"],
                 "count",len(d.get("callsites",[])),
                 "unsafe",len(d.get("unsafe_bridge_any",[])),
                 "ambiguous",len(d.get("ambiguous_verification",[])))
