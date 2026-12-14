@@ -1,0 +1,86 @@
+name: IPC1 S4 independent original 96MiB UNPACED real linked Client32 Host64
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_default96_unpaced_actual_gate.py
+      - tests/test_s4_ipc1_s2_default96_unpaced_actual_gate.py
+      - .github/workflows/ipc1-s4-s2-default96-unpaced.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  s2-original-native-unpaced:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent no-fence 96MiB full-Host vector and watchdog negative mutations
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_default96_unpaced_actual_gate.py -v
+      - name: Pin actual tested S2 unpaced full x86 D3D9 source fixture
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: a28dde1bcc07721407ae403c61038ba69033d0ce
+          path: pinned-s2
+          persist-credentials: false
+      - name: Verify genuine native tested S2 source and original unpaced trial Git blobs
+        shell: python
+        run: |
+          import subprocess
+          ref="a28dde1bcc07721407ae403c61038ba69033d0ce"
+          head=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
+          assert head==ref,(head,ref)
+          for path,sha in (
+            ("tests/ipc1_s2_real_d3d9_resource.cpp","8552d6190d4549c2e65ebaea6e0b3f87df031431"),
+            ("scripts/ipc1_s2_default_unpaced.py","49e9d131162d5a0537ec0bb92972ebe1676cae0c")):
+            got=subprocess.check_output(["git","hash-object",path],cwd="pinned-s2",text=True).strip()
+            assert got==sha,(path,got,sha)
+          print("S4_S2_TRUE_ORIGINAL_DEFAULT_96MIB_UNPACED_NATIVE_SOURCE_PIN_PASS")
+      - name: Download actual S2 same native CI Win32 and Win64 PE originals
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49269347993
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49269347993
+          path: original-pair
+      - name: Download same S2 native run UNPACED original Client and Host logs
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49269347993
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49269347993
+          path: original-logs
+      - name: Audit actual no-fence 27x8MiB SHA-joined x86 and Host64 event source bytes
+        run: python scripts/s4_ipc1_s2_default96_unpaced_actual_gate.py --pair-dir original-pair --logs-dir original-logs --out S4-IPC1-S2-ORIGINAL-UNPACED-96MIB.json
+      - name: Admit healthy default unpaced only, not indefinite stopped reader or FPS
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          p=pathlib.Path("S4-IPC1-S2-ORIGINAL-UNPACED-96MIB.json")
+          if not p.exists():raise RuntimeError("S4 unpaced physical audit JSON missing")
+          d=json.loads(p.read_text())
+          print("S4_ORIGINAL_UNPACED_STAGE",d.get("status"),d.get("reason","none"))
+          assert d["status"]=="ACTUAL_S2_ORIGINAL_96MIB_UNPACED_CPU_SOURCE_PARITY_VERIFIED",d
+          assert d["host_data"]["exact_host_source_bytes"]==226492534
+          assert d["host_data"]["host_reader_wraps"]==2
+          assert d["no_per_upload_Host_ack_receipt"] is True
+          assert d["S2_native_stdout_raw_independently_available"] is False
+          assert d["default_96MiB_permanently_nonreading_Host_safe"] is False
+          assert d["default_96MiB_unpaced_late_reader_safe"] is False
+          assert d["fps_eligible"] is False and d["player_ready"] is False
+          print("S4_ACTUAL_S2_ORIGINAL_96MIB_UNPACED_CPU_BYTES_NO_GAME_PROMOTION_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-S2-ORIGINAL-96MIB-UNPACED-${{ matrix.os }}
+          path: S4-IPC1-S2-ORIGINAL-UNPACED-96MIB.json
+          if-no-files-found: warn
