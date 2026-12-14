@@ -28,7 +28,8 @@ int wmain(int argc, wchar_t** argv) {
   const bool stress = argc==3 && std::wcscmp(argv[2], L"--stress")==0;
   const bool stallBurst = argc==3 && std::wcscmp(argv[2], L"--stall-burst")==0;
   const bool defaultRing = argc==3 && std::wcscmp(argv[2], L"--default-ring")==0;
-  if ((argc != 2 && !(stress || stallBurst || defaultRing)) || !argv[1] || !argv[1][0]) return 2;
+  const bool defaultUnpaced = argc==3 && std::wcscmp(argv[2], L"--default-unpaced")==0;
+  if ((argc != 2 && !(stress || stallBurst || defaultRing || defaultUnpaced)) || !argv[1] || !argv[1][0]) return 2;
   HMODULE dll = LoadLibraryExW(argv[1], nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
   if (!dll) return fail("LoadLibrary", HRESULT_FROM_WIN32(GetLastError()), 3);
@@ -207,6 +208,44 @@ int wmain(int argc, wchar_t** argv) {
     std::puts("IPC1_S2_REAL_D3D9_DEFAULT_RING_WRITES_PASS "
               "original_default_channel=1 rounds=27 bytes_each=8388608 "
               "real_original_host_create_replies=27 game=0 fps=0");
+    std::fflush(stdout);
+  }
+
+  if (defaultUnpaced) {
+    // Test the ORIGINAL 96MiB client queue under deliberately UNPACED
+    // consecutive original D3D9 Upload command publication. Do NOT add a
+    // Host ACK inside this loop: it would conceal the original wrap credit
+    // circular wait observed in S3's source-exact minimal oracle.
+    // The only Host Create/UID reply comes AFTER all 27 Unlock calls.
+    constexpr UINT size = 8u * 1024u * 1024u;
+    constexpr unsigned rounds = 27;
+    IDirect3DVertexBuffer9* upload = nullptr;
+    hr = dev->CreateVertexBuffer(size,0,D3DFVF_XYZ,D3DPOOL_MANAGED,
+                                 &upload,nullptr);
+    if (FAILED(hr) || !upload) return fail("DefaultUnpaced.CreateVB",hr,34);
+    std::puts("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_BEGIN "
+              "rounds=27 bytes_each=8388608 no_internal_host_ack_fence=1");
+    std::fflush(stdout);
+    for(unsigned run=0;run<rounds;++run) {
+      void* bytes = nullptr;
+      hr=upload->Lock(0,size,&bytes,0);
+      if (FAILED(hr) || !bytes) return fail("DefaultUnpaced.Lock",hr,35);
+      fillBytes(bytes,size,static_cast<uint8_t>(0x80+run));
+      hr=upload->Unlock();
+      if (FAILED(hr)) return fail("DefaultUnpaced.Unlock",hr,36);
+      std::printf("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK index=%u\n",run);
+      std::fflush(stdout);
+    }
+    IDirect3DVertexBuffer9* finalAck = nullptr;
+    hr=dev->CreateVertexBuffer(16,0,D3DFVF_XYZ,D3DPOOL_MANAGED,
+                               &finalAck,nullptr);
+    if (FAILED(hr) || !finalAck)
+      return fail("DefaultUnpaced.OnlyFinalHostReply",hr,37);
+    finalAck->Release();
+    upload->Release();
+    std::puts("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_END "
+              "rounds=27 only_final_host_create_reply=1 "
+              "client_upload_success_not_host_byte_parity=1 game=0");
     std::fflush(stdout);
   }
 
