@@ -72,6 +72,19 @@ def after(events_list,boundary):
 def before(events_list,boundary):
     return [(pos,fields) for pos,fields in events_list if pos<boundary]
 
+def exact_marker_coverage(text,rx,marker,name):
+    # A malformed extra marker cannot be ignored in favor of one
+    # well-formed positive event from another game/session.
+    n=text.count(marker)
+    parsed=len(events(text,rx))
+    require(n==parsed,name+"_malformed_or_duplicate")
+    return parsed
+
+def unique_nonzero_sample_count(rows,name):
+    nums=[int(fields[0]) for _,fields in rows]
+    require(all(n>0 for n in nums) and len(nums)==len(set(nums)),
+            name+"_duplicate_count_or_zero")
+
 def capture_contract(c,h,manifest):
     require(isinstance(manifest,dict) and manifest.get("schema")==INPUT_SCHEMA,
             "capture_schema")
@@ -98,6 +111,27 @@ def audit(client,host,manifest):
             "failed_or_mixed_client_reset")
     require(host.count("M105_GAME_HOST_RESET_DRAIN_DENIED_UNPROVEN")==0,
             "failed_or_mixed_host_drain")
+
+    for text,rx,mark,name in (
+        (client,C_LINK,"M105_GAME_CLIENT_SWAP_LINK_SOURCE","client_link"),
+        (client,C_OLD_DRAIN,"M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED","client_drain"),
+        (client,C_PRESENT,"S1_M105_GAME_CLIENT_SWAP_PRESENT_SOURCE","client_present"),
+        (host,H_IMPLICIT,"S1_M105_GAME_HOST_IMPLICIT_RESET_OWNED_RELEASES","host_implicit"),
+        (host,H_PRE,"M105_P0_GAME_HOST_RESET_FINALIZER_CANARY stage=PRE_FINALIZER","host_canary_pre"),
+        (host,H_POST,"M105_P0_GAME_HOST_RESET_FINALIZER_CANARY stage=POST_FINALIZER","host_canary_post"),
+        (host,H_BACKEND,"event=reset_backend_result","host_backend"),
+        (host,H_LINK,"M105_GAME_HOST_SWAP_LINK path=SWAPCHAIN","host_map"),
+        (host,H_ENTER,"M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN","host_enter"),
+        (host,H_RETURN,"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN","host_return"),
+    ):
+        exact_marker_coverage(text,rx,mark,name)
+    for rows,name in (
+        (events(client,C_PRESENT),"client_present"),
+        (events(host,H_LINK),"host_map"),
+        (events(host,H_ENTER),"host_present_enter"),
+        (events(host,H_RETURN),"host_present_return"),
+    ):
+        unique_nonzero_sample_count(rows,name)
 
     cdrain,drain_fields=exactly_one(client,C_OLD_DRAIN,"client_source_72b_ack_branch")
     hsample,sample=exactly_one(host,H_IMPLICIT,"real_host_implicit_old_refs")
@@ -190,6 +224,8 @@ def audit(client,host,manifest):
         "entire_d3d9_com_inventory_cleared_independently_proven":False,
         "original_72b_ack_uid_and_challenge_independently_proven":False,
         "real_game_executed_independently_proven":False,
+        "host_implicit_trace_new_epoch_rearmed_in_production_proven":False,
+        "multiple_reset_cycles_supported_by_this_audit":False,
         "compositor_display_frames_changed_proven":False,
         "game_reset_authorized":False,
         "fps_eligible":False,
