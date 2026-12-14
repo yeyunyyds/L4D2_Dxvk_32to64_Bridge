@@ -1,0 +1,93 @@
+name: IPC1 S3 actual original NVIDIA IpcChannel 12B header x86 x64 OS-process
+on:
+  push:
+    branches: [research/ipc1-s3-upstream-transport-oracle]
+    paths:
+      - 'tests/ipc1_s3_original_ipcchannel_cross_arch.cpp'
+      - 'tests/ipc1_s3_original_timeout_shim.h'
+      - 'scripts/ipc1_s3_stage_original_ipcchannel.py'
+      - '.github/workflows/ipc1-s3-original-nvidia-full-ipcchannel-x86-x64.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-original-ipcchannel-win32-win64:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: .deps/nvidia-original
+          filter: blob:none
+          sparse-checkout: |
+            bridge/src/util
+          sparse-checkout-cone-mode: false
+      - name: Pin actual NVIDIA sources and stage only full-game config include
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          New-Item -ItemType Directory work -Force | Out-Null
+          if ((git -C .deps/nvidia-original rev-parse HEAD).Trim() -ne "9aa74f8dfad2188efbd0f717c64d9f8fa909787e") {throw 'NVIDIA original revision wrong'}
+          $src=".deps/nvidia-original/bridge/src/util"
+          python scripts/ipc1_s3_vectors.py source-lock --root $src
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python scripts/ipc1_s3_stage_original_ipcchannel.py --source $src --out work/sem_stage | Tee-Object work/stage_source.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory .deps/nvidia-original/bridge/src/tracy -Force | Out-Null
+          Set-Content .deps/nvidia-original/bridge/src/tracy/tracy.hpp "#pragma once" -Encoding ascii
+          $vswhere=Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $vsroot=(& $vswhere -latest -products "*" -property installationPath).Trim()
+          if (-not $vsroot) {throw "VS 2022 missing"}
+          $vcvars=Join-Path $vsroot 'VC/Auxiliary/Build/vcvarsall.bat'
+          $cpp="tests/ipc1_s3_original_ipcchannel_cross_arch.cpp"
+          $shared="$src/util_sharedmemory.cpp"
+          $sem="work/sem_stage/util_semaphore.cpp"
+          $flags='/nologo /EHsc /std:c++17 /O2 /W3 /I "'+$src+'" /I tests "'+$cpp+'" "'+$shared+'" "'+$sem+'" ole32.lib '
+          cmd /c ('"'+$vcvars+'" x86 >nul && cl '+$flags+' /Fe:work/ipc1_s3_original_channel_writer32.exe')
+          if ($LASTEXITCODE -ne 0) {throw "exact upstream Original IpcChannel x86 compile failed"}
+          cmd /c ('"'+$vcvars+'" x64 >nul && cl '+$flags+' /Fe:work/ipc1_s3_original_channel_reader64.exe')
+          if ($LASTEXITCODE -ne 0) {throw "exact upstream Original IpcChannel x64 compile failed"}
+          python -c "import pathlib,struct; a=pathlib.Path('work/ipc1_s3_original_channel_writer32.exe').read_bytes();b=pathlib.Path('work/ipc1_s3_original_channel_reader64.exe').read_bytes();pe=lambda x:struct.unpack_from('<H',x,struct.unpack_from('<I',x,0x3c)[0]+4)[0];assert pe(a)==0x14c and pe(b)==0x8664;print('IPC1_S3_ORIGINAL_IPCCHANNEL_PHYSICAL_PE_X86_X64_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw "wrong native bitness"}
+          python scripts/ipc1_s3_vectors.py source-lock --root $src
+          if ($LASTEXITCODE -ne 0) {throw "original NVIDIA seven source drift after compile"}
+      - name: Native x86 writer actual upstream IpcChannel to x64 original Reader shared memory and semaphore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $name="S3"+(Get-Random -Minimum 1000000 -Maximum 9999999)
+          $guid=[guid]::NewGuid().ToString("D")
+          $producer=Start-Process -FilePath (Resolve-Path work/ipc1_s3_original_channel_writer32.exe) -ArgumentList @("--writer",$name,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/client32.out -RedirectStandardError work/client32.err
+          Start-Sleep -Milliseconds 300
+          $readerProc=Start-Process -FilePath (Resolve-Path work/ipc1_s3_original_channel_reader64.exe) -ArgumentList @("--reader",$name,$guid) -NoNewWindow -PassThru -RedirectStandardOutput work/host64.out -RedirectStandardError work/host64.err
+          try {
+            if (-not $producer.WaitForExit(22000)) {throw "Actual Nvidia IpcChannel x86 producer timeout"}
+            if (-not $readerProc.WaitForExit(22000)) {throw "Actual Nvidia IpcChannel x64 reader timeout"}
+            $producer.Refresh();$readerProc.Refresh()
+            Get-Content work/client32.out
+            Get-Content work/host64.out
+            if (Test-Path work/client32.err) {Get-Content work/client32.err}
+            if (Test-Path work/host64.err) {Get-Content work/host64.err}
+            if ($producer.ExitCode -ne 0 -or $readerProc.ExitCode -ne 0) {throw "Native failure writer=$($producer.ExitCode) reader=$($readerProc.ExitCode)"}
+            if (-not (Select-String work/client32.out -Pattern "IPC1_S3_ACTUAL_NVIDIA_IPCCHANNEL_X86_WRITER_PASS" -Quiet)) {throw "Original IpcChannel Writer marker absent"}
+            if (-not (Select-String work/host64.out -Pattern "IPC1_S3_ACTUAL_NVIDIA_IPCCHANNEL_X64_READER_PASS" -Quiet)) {throw "Original IpcChannel Reader marker absent"}
+            Write-Host "IPC1_S3_ACTUAL_UNMODIFIED_NVIDIA_IPCCHANNEL_OS_CROSS_ARCH_PASS full_12B_header=1 original_shared_memory=1 original_named_semaphore=1 original_queue=1 writer32_exit0=1 host64_exit0=1 original_bridgecommand=0 original_syncDataQueue=0 game_pixels=0"
+          }
+          finally {
+            foreach($p in @($producer,$readerProc)) {
+              if (-not $p.HasExited) {taskkill /PID $p.Id /T /F | Out-Null}
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPC1-S3-ACTUAL-NVIDIA-FULL-IPCCHANNEL-X86-X64
+          if-no-files-found: error
+          path: |
+            work/stage_source.log
+            work/client32.out
+            work/client32.err
+            work/host64.out
+            work/host64.err
