@@ -32,20 +32,27 @@ jobs:
         run: |
           git -C .deps/ipc1-nvidia-original submodule update --init --depth=1 submodules/Detours
           if ($LASTEXITCODE -ne 0) { throw "Detours fetch failed" }
-      - name: Compile original IPC Client32 and Host64
+      - name: Compile original IPC Client32 AND Host64 (retain first real errors)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $source = Join-Path (Get-Location) '.deps/ipc1-nvidia-original/bridge'
+          New-Item -ItemType Directory -Force work/ipc1-native | Out-Null
+          $failures = @()
           Push-Location $source
           try {
             foreach ($role in @('x86','x64')) {
-              $arch = $role
-              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _ipc1_{0} --buildtype release --backend ninja; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _ipc1_{0}; & meson compile -C _ipc1_{0}; exit $LASTEXITCODE' -f $arch
-              & powershell.exe -NoProfile -Command $cmd
-              if ($LASTEXITCODE -ne 0) { throw "IPC1 original $role compile failed with $LASTEXITCODE" }
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _ipc1_{0} --buildtype release --backend ninja; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _ipc1_{0}; & meson compile -C _ipc1_{0}; exit $LASTEXITCODE' -f $role
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path (Get-Location) "../../..//work/ipc1-native/$role-build.log")
+              if ($LASTEXITCODE -ne 0) {
+                $failures += $role
+                Write-Host "IPC1_S2_NATIVE_COMPILE_FAIL role=$role"
+              } else {
+                Write-Host "IPC1_S2_NATIVE_COMPILE_PASS role=$role"
+              }
             }
           } finally { Pop-Location }
+          if ($failures.Count -gt 0) { throw "IPC1 native roles failed: $($failures -join ',')" }
       - name: Verify original matched binaries
         shell: pwsh
         run: |
@@ -61,6 +68,7 @@ jobs:
           name: ipc1-s2-original-native-evidence-${{ github.run_id }}
           path: |
             work/ipc1-s2-source-receipt.json
+            work/ipc1-native/*.log
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
           if-no-files-found: warn
