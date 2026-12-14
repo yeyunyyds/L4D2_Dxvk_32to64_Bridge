@@ -23,7 +23,7 @@ jobs:
           python-version: '3.11'
       - name: Independent source and A-B rejection fixtures
         run: python -m unittest discover -s tests -p test_s4_ipc1_*.py -v
-      - name: Exact unpatched NVIDIA IPC1 upstream snapshot
+      - name: Keep byte-exact Git checkout, including on Windows\n        run: git config --global core.autocrlf false\n      - name: Exact unpatched NVIDIA IPC1 upstream snapshot
         uses: actions/checkout@v4
         with:
           repository: NVIDIAGameWorks/dxvk-remix
