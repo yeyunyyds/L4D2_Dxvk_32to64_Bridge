@@ -226,7 +226,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'S1 original Host64 source overlay real native MSVC compile failed' }
             $log=Get-Content s1-host64-owner-stage-msvc.log -Raw
             if (-not $log.Contains('S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED') -or
-                -not $log.Contains('M105_P0_ACTUAL_GAME_HOST_SWAPCHAIN_LINK_AUDIT_COMPILED') -or
                 -not $log.Contains('M105_P0_ACTUAL_GAME_HOST_SWAPCHAIN_LINK_AUDIT_COMPILED')) {
               throw 'S1 diagnostic Host64 owner not actually compiled with opt-in flag'
             }
