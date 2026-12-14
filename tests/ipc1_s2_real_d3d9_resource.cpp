@@ -231,9 +231,13 @@ int wmain(int argc, wchar_t** argv) {
       hr=upload->Lock(0,size,&bytes,0);
       if (FAILED(hr) || !bytes) return fail("DefaultUnpaced.Lock",hr,35);
       fillBytes(bytes,size,static_cast<uint8_t>(0x80+run));
+      std::printf("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK_BEGIN index=%u tick_ms=%llu\n",
+                  run,static_cast<unsigned long long>(GetTickCount64()));
+      std::fflush(stdout);
       hr=upload->Unlock();
       if (FAILED(hr)) return fail("DefaultUnpaced.Unlock",hr,36);
-      std::printf("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK index=%u\n",run);
+      std::printf("IPC1_S2_REAL_D3D9_DEFAULT_UNPACED_UNLOCK index=%u tick_ms=%llu\n",
+                  run,static_cast<unsigned long long>(GetTickCount64()));
       std::fflush(stdout);
     }
     IDirect3DVertexBuffer9* finalAck = nullptr;
