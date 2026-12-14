@@ -257,6 +257,10 @@ def adapt(source:Path)->dict:
    "if (!layoutValid) { std::abort(); /* no incomplete original UID publication */ }",1)
  volume=volume.replace(volume_finish,
    "// NVIDIA original Command publishes on destruction.",1)
+ if '#include <cstdlib>' not in volume:
+  loc=re.search(r"^#include\s",volume,re.M)
+  if not loc:raise RuntimeError("IPC1 Volume std::abort include missing")
+  volume=volume[:loc.start()]+"#include <cstdlib>\n"+volume[loc.start():]
  volume_path.write_text(volume,encoding="utf-8",newline="\n")
  # Restore exactly eight transport-facing ORIGINAL Host switch handlers
  # from the pinned NVIDIA upstream Git tree. They are non-transport FILES,
