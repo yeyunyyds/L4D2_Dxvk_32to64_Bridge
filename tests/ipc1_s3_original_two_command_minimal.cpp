@@ -202,10 +202,11 @@ bool receive(ReaderChannel& host,uint32_t i,bool expectCorrupt){
 // do NOT infer the same wall clock duration or return behavior.
 void writer(const std::string& name,const std::wstring& tag,bool late) {
  WinHandle first(CreateEventW(nullptr,FALSE,FALSE,eventName(tag,L"FIRST").c_str()));
+ WinHandle hostReady(CreateEventW(nullptr,FALSE,FALSE,eventName(tag,L"HOSTREADY").c_str()));
  WinHandle read(CreateEventW(nullptr,FALSE,FALSE,eventName(tag,L"READ").c_str()));
  WinHandle second(CreateEventW(nullptr,FALSE,FALSE,eventName(tag,L"SECOND").c_str()));
  WinHandle finished(CreateEventW(nullptr,FALSE,FALSE,eventName(tag,L"FINISHED").c_str()));
- check(first.x&&read.x&&second.x&&finished.x,"original minimal event creation");
+ check(first.x&&hostReady.x&&read.x&&second.x&&finished.x,"original minimal event creation");
  WriterChannel c(name,1024,8,0);
  check(c.data->get_total_size()==168 && c.m_cmdMemSize==352,
    "original minimal 168 word data ring invariant");
@@ -214,6 +215,10 @@ void writer(const std::string& name,const std::wstring& tag,bool late) {
  check(c.data->get_pos()==156 && !*c.serverResetPosRequired,
    "first original 616 byte Command cursor wrong");
  signal(first.x,"original first Command header absent");
+ // Real OS start/visibility barrier BEFORE entering original second
+ // command: the x64 Reader MUST have opened the channel or the bounded
+ // test-only retry may expire before it can inspect the original wait.
+ if(late)await(hostReady.x,10000,"real x64 Host was not ready before original wait");
  if(!late) {
    await(read.x,10000,"healthy control real Host64 did not consume first Command");
    check(*c.serverDataPos==156,"healthy Host64 original credit not really published");
@@ -251,7 +256,7 @@ void writer(const std::string& name,const std::wstring& tag,bool late) {
  S3OriginalBridge<S3OriginalBridgeTag>::s_pWriterChannel=nullptr;
 }
 void hostReader(const std::string& name,const std::wstring& tag,bool late) {
- WinHandle first,read,second,finished;
+ WinHandle first,hostReady,read,second,finished;
  auto open=[&](const wchar_t* suffix)->HANDLE{
   for(unsigned i=0;i<120;++i){
    HANDLE h=OpenEventW(SYNCHRONIZE|EVENT_MODIFY_STATE,FALSE,
@@ -261,13 +266,14 @@ void hostReader(const std::string& name,const std::wstring& tag,bool late) {
   }
   return nullptr;
  };
- first.x=open(L"FIRST");read.x=open(L"READ");
+ first.x=open(L"FIRST");hostReady.x=open(L"HOSTREADY");read.x=open(L"READ");
  second.x=open(L"SECOND");finished.x=open(L"FINISHED");
- check(first.x&&read.x&&second.x&&finished.x,
+ check(first.x&&hostReady.x&&read.x&&second.x&&finished.x,
        "original Host64 event open failure");
  await(first.x,10000,"original Writer32 first Header absent");
  ReaderChannel c(name,1024,8,0);
  S3OriginalBridge<S3OriginalBridgeTag>::s_pReaderChannel=&c;
+ signal(hostReady.x,"real original Host channel-open acknowledgement failed");
  if(late) {
    const auto begin=GetTickCount64();
    while(*c.clientDataExpectedPos!=155) {
