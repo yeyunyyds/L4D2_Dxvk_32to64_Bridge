@@ -53,7 +53,7 @@ def main():
     dest=out/BASE/"m105_host_source_lifecycle_receipts.h"
     dest.parent.mkdir(parents=True,exist_ok=True)
     dest.write_text(revised,encoding="utf-8",newline="\n")
-    if not revised.count("lostEpochReconciled_")==4:
+    if revised.count("lostEpochReconciled_")!=5:
         raise RuntimeError("S3 lost Ledger gate not installed in every target")
     print("S3_M105_ACTUAL_M_LEDGER_LOST_RECONCILIATION_STAGE_PASS"
           " original_m_blob_locked=1 old_uid_unchanged=1"
