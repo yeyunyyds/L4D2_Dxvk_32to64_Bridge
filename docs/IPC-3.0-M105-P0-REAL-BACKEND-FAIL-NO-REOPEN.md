@@ -23,7 +23,7 @@ a valid host resource/SwapChain lifecycle.
 - `scripts/prepare_m105_p0_backend_failure_fixture.py`: source-locks exact
   existing M full-HostOwner native C53 fixture. It changes **only the
   post-ACK test**: actual loaded official DXVK261 Device9 receives an invalid
-  `Reset(nullptr)`, not a fabricated HRESULT; source requires an error
+  `Reset(&invalidResetParams)`, not a fabricated HRESULT; source requires an error
   return and sends that real HRESULT under original `backendUid` response.
   Host never waits for a fake resumed Native command.
 - Client checks its genuine original FIFO `backendUid=resetUid+1` and failed
@@ -45,8 +45,12 @@ a valid host resource/SwapChain lifecycle.
 This is an actual two-process original-FIFO negative in a **test-specific
 handler**. It does **not** execute the original production Host
 `server/main.cpp` Reset switch, and it does **not** test a valid-argument
-Reset that fails naturally due to device loss. `Reset(nullptr)` deliberately
-exercises an invalid request failure. If the real DXVK261 returns success or
+Reset that fails naturally due to device loss. `Reset(&invalidResetParams)` deliberately
+exercises an invalid request failure. At pinned DXVK261 source revision
+`2b1a284f`, `ValidatePresentationParameters()` dereferences its pointer,
+so `Reset(nullptr)` would test a potential AV, not the intended HRESULT.
+Using a non-null copy of valid `D3DPRESENT_PARAMETERS` with
+`SwapEffect=D3DSWAPEFFECT(0)` reaches its explicit `D3DERR_INVALIDCALL` case. If the real DXVK261 returns success or
 crashes, CI must be RED and the test or backend investigated. Negative result
 does not itself repair the frozen game.
 
