@@ -135,8 +135,8 @@ void guid(const char* s){
 std::wstring eventName(const std::wstring& s,const wchar_t* suffix) {
  return L"Local\\S3_ORIGINAL_COMMAND_STRESS_"+s+L"_"+suffix;
 }
-Handle create(const std::wstring& s,const wchar_t* suffix) {
- Handle h(CreateEventW(nullptr,TRUE,FALSE,eventName(s,suffix).c_str()));
+Handle create(const std::wstring& s,const wchar_t* suffix,bool manualReset=true) {
+ Handle h(CreateEventW(nullptr,manualReset?TRUE:FALSE,FALSE,eventName(s,suffix).c_str()));
  ok(h.h,"CreateEventW real original IPC stress failed");return h;
 }
 Handle open(const std::wstring& s,const wchar_t* suffix) {
@@ -151,8 +151,9 @@ Handle open(const std::wstring& s,const wchar_t* suffix) {
 void await(HANDLE h,DWORD timeout,const char* msg){
  ok(h && WaitForSingleObject(h,timeout)==WAIT_OBJECT_0,msg);
 }
-void writer(const std::string& name,const std::wstring& t){
+void writer(const std::string& name,const std::wstring& t,bool paced){
  auto ready=create(t,L"READY"),done=create(t,L"DONE");
+ auto drained=create(t,L"DRAIN",false);
  auto hostDone=create(t,L"HOSTDONE");
  WriterChannel channel(name,SharedBytes,CmdSlots,0);
  OriginalBridge<StressTag>::s_pWriterChannel=&channel;
@@ -193,6 +194,8 @@ void writer(const std::string& name,const std::wstring& t){
       gWriterWaitWarnings.load(),gWriterWaitExhausted.load());
   sum=roll(sum,i,bytes.data(),bytes.size());
   writerBlocked=gWriterWaitWarnings.load();
+  if(paced && ((i+1)%8)==0)
+     await(drained.h,10000,"paced Host64 failed to consume eight original Commands");
   if(gWriterWaitExhausted.load()!=0 || !gbBridgeRunning) {
      std::fprintf(stderr,"IPC1_S3_ORIGINAL_STRESS_WRITER_DIAG"
        " index=%u next_uid=%u warnings=%u exhausted=%u"
@@ -213,10 +216,15 @@ void writer(const std::string& name,const std::wstring& t){
     OriginalBridge<StressTag>::s_cmdCounter==N,
     "original ctor dtor UID/counter not contiguous for 1200 commands");
  ok(wraps>=10,"original NVIDIA data ring failed to wrap many times");
- ok(writerBlocked>0,"stress did not trigger any original data queue backpressure");
+ if(!paced) ok(writerBlocked>0,"stress did not trigger any original data queue backpressure");
  ok(SetEvent(done.h)!=0,"writer done notification failed");
  await(hostDone.h,30000,"real original Host failed to drain all 1200 Headers/Blobs");
- std::printf("IPC1_S3_ORIGINAL_COMMAND_1200_X86_WRITER_PASS count=%u"
+ std::printf(paced?"IPC1_S3_ORIGINAL_COMMAND_1200_X86_WRITER_PASS count=%u"
+               " uid_next=%u data_wraps=%u original_wait_warnings=%u"
+               " original_wait_exhaustion=0 original_ctor_dtor=1"
+               " original_inline_upload=1 original_syncDataQueue=1"
+               " fnv64=%016llx mode=paced game=0\n"
+    :"IPC1_S3_ORIGINAL_COMMAND_1200_X86_WRITER_PASS count=%u"
    " uid_next=%u data_wraps=%u original_wait_warnings=%u"
    " original_wait_exhaustion=0 original_ctor_dtor=1"
    " original_inline_upload=1 original_syncDataQueue=1"
@@ -225,8 +233,9 @@ void writer(const std::string& name,const std::wstring& t){
    static_cast<unsigned long long>(sum));
  OriginalBridge<StressTag>::s_pWriterChannel=nullptr;
 }
-void host(const std::string& name,const std::wstring& t) {
+void host(const std::string& name,const std::wstring& t,bool paced) {
  auto ready=open(t,L"READY"),done=open(t,L"DONE");
+ auto drained=open(t,L"DRAIN");
  auto hostDone=open(t,L"HOSTDONE");
  ReaderChannel channel(name,SharedBytes,CmdSlots,0);
  OriginalBridge<StressTag>::s_pReaderChannel=&channel;
@@ -280,15 +289,22 @@ void host(const std::string& name,const std::wstring& t) {
       static_cast<long long>(*channel.clientDataExpectedPos),
       static_cast<unsigned>(*channel.serverResetPosRequired?1:0),
       gHostCreditReleases.load());
-  if(i%32==0)Sleep(2); // Controlled bounded reader lag/backpressure.
+  if(paced && ((i+1)%8)==0)
+     ok(SetEvent(drained.h)!=0,"Host64 paced consumption signal lost");
+  if(!paced && i%32==0)Sleep(2); // Deliberate original writer overrun stress.
  }
  await(done.h,10000,"original x86 Client could not finish 1200 sends");
  ok(wraps>=10,"Host original DataQueue did not wrap enough");
  ok(channel.commands->isEmpty(),"original Host command ring not empty after all UID receipts");
- ok(gHostCreditReleases.load()>0,
+ if(!paced)ok(gHostCreditReleases.load()>0,
     "original Host server/main.cpp credit release never exercised");
  ok(SetEvent(hostDone.h)!=0,"host completion not published");
- std::printf("IPC1_S3_ORIGINAL_COMMAND_1200_X64_HOST_PASS count=%u"
+ std::printf(paced?"IPC1_S3_ORIGINAL_COMMAND_1200_X64_HOST_PASS count=%u"
+   " data_wraps=%u original_host_credit_releases=%u"
+   " original_reader_wrap=1 original_host_credit_logic=verbatim"
+   " each_original_uid=1 all_blob_bytes_equal=1"
+   " fnv64=%016llx mode=paced game=0\n"
+  :"IPC1_S3_ORIGINAL_COMMAND_1200_X64_HOST_PASS count=%u"
    " data_wraps=%u original_host_credit_releases=%u"
    " original_reader_wrap=1 original_host_credit_logic=verbatim"
    " each_original_uid=1 all_blob_bytes_equal=1"
@@ -300,10 +316,12 @@ void host(const std::string& name,const std::wstring& t) {
 }
 int main(int argc,char** argv){
  try {
-  ok(argc==4,"usage --writer|--host session GUID");
+  ok(argc==5,"usage --writer|--host session GUID --stress|--paced");
   auto t=tag(argv[2]);guid(argv[3]);
-  if(std::strcmp(argv[1],"--writer")==0)writer(argv[2],t);
-  else if(std::strcmp(argv[1],"--host")==0)host(argv[2],t);
+  const bool paced=std::strcmp(argv[4],"--paced")==0;
+  ok(paced||std::strcmp(argv[4],"--stress")==0,"unsupported stress mode");
+  if(std::strcmp(argv[1],"--writer")==0)writer(argv[2],t,paced);
+  else if(std::strcmp(argv[1],"--host")==0)host(argv[2],t,paced);
   else throw std::runtime_error("invalid S3 original stress role");
   return 0;
  }catch(const std::exception& e){
