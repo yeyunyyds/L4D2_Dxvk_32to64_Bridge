@@ -250,9 +250,17 @@ def main():
               str(e).split(":")[-1],file=sys.stderr)
         return 2
     if a.out:
-        require(not a.out.exists(),"refuse_overwrite")
-        a.out.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n",
-                         encoding="utf-8")
+        if a.out.exists():
+            print("S1_M105_RESET_EPOCH_LOG_JOIN_NOT_ATTESTED reason=refuse_overwrite",
+                  file=sys.stderr)
+            return 2
+        try:
+            a.out.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n",
+                             encoding="utf-8")
+        except OSError:
+            print("S1_M105_RESET_EPOCH_LOG_JOIN_NOT_ATTESTED reason=write_failed",
+                  file=sys.stderr)
+            return 2
     print("S1_M105_ONE_LAUNCH_OLD_IMPLICIT_REF_TO_NEW_LINK_PRESENT"
           "_SOURCE_LOG_COHERENT_WITH_LIMITS"
           " real_game_proven=0 display_pixels_proven=0 reset_authorized=0")
