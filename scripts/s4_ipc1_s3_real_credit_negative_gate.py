@@ -13,6 +13,14 @@ FILES={
 def require(ok,m):
  if not ok:raise ValueError(m)
 def verify(files):
+ # GitHub upload-artifact strips the common "work/s3sync/" directory.
+ # Accept ONLY that exact known transformation; refuse ambiguous aliases.
+ normalized={}
+ for name,data in files.items():
+  actual=name if name.startswith("work/s3sync/") else "work/s3sync/"+name
+  require(actual not in normalized,"ambiguous duplicate artifact member")
+  normalized[actual]=data
+ files=normalized
  required=set(FILES)
  require(required.issubset(files),"missing actual x86/x64 output or exact method receipt")
  for name in files:
