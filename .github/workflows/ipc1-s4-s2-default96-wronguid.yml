@@ -39,7 +39,7 @@ jobs:
           got=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
           assert got==expected,(got,expected)
           for path,blob in (
-            ("tests/ipc1_s2_real_d3d9_resource.cpp","3b1315760699855e9fcb7946ca8a72ce1f5deb60"),
+            ("tests/ipc1_s2_real_d3d9_resource.cpp","7dafdb1cba52829ec0f70cc21b15899ba6738f09"),
             ("scripts/ipc1_s2_real_d3d9_resource.py","b64bc3df90fe10f3ac7270aefac1edfda6923b71"),
             ("scripts/ipc1_s2_wrong_uid_negative.py","c43f5011a7822cbaa4c4825e13e2d57deeed4293")):
             actual=subprocess.check_output(["git","hash-object",path],cwd="pinned-s2",text=True).strip()
