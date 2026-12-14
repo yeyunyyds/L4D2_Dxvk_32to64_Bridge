@@ -145,6 +145,22 @@ public:
     }
     return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
   }
+  // Only THIS verified Host S3 instance can attest that deviceLost()
+  // disposed ALL of its old COM slots, returned all Pins and completed
+  // every native Release callback. No wire/request/Source bool is proof.
+  // M also needs the original Reader's actual STOP+Pool final frontier
+  // before using this for stale Host Ledger entry reconciliation.
+  Status preflightOriginalHostLostOwnershipDrained(
+      const HostDeviceIdentity& expectedOld) const noexcept {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if(closed_)return Status::Closed;
+      if(resetting_ || activeOperations_)return Status::Busy;
+      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
+    }
+    return registry_.preflightLostHostEpochOwnershipDrained(
+        expectedOld.deviceEpoch);
+  }
   void deviceLost() noexcept {
     // Device-loss must be able to race an ongoing Reset and win as a NEW loss.
     // Never hold mutex_ while the Registry destroys native COM owners.
