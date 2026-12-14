@@ -51,7 +51,7 @@ class OriginalImplicitLifetime {
     if(!bound_){device_=device;bound_=true;}
     if(device!=device_) {poisoned_=true;return false;}
     if(kind==Kind::ImplicitChain) {
-      if(activeChain()) {poisoned_=true;return false;}
+      if(sawChain_ || activeChain()) {poisoned_=true;return false;}
       sawChain_=true;
     } else if(!sawChain_ || !activeChain()) {
       // LinkBackBuffer/LinkAutoDepthStencil cannot be attributed to a
