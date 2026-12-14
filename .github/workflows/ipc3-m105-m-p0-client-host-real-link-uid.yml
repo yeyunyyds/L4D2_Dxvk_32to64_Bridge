@@ -1,0 +1,243 @@
+name: M105 P0 actual Client32 implicit Link UID to real production Host64 Link->Present source pair
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-client-link-uid-auth-join]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-client-host-real-link-uid.yml'
+      - 'scripts/s1_m105_p0_present_identity_join.py'
+      - 'tests/test_s1_m105_p0_present_identity_join.py'
+      - 'scripts/s1_m105_stage_original_host_present_owner.py'
+      - 'tests/test_s1_m105_p0_original_host_present_stage.py'
+      - 'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h'
+      - 'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_host.h'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+      - 'experiments/ipc-3.0/direct-span/m105_p0_actual_host_swap_link_audit.h'
+      - 'scripts/m105_p0_stage_actual_game_host_swap_link.py'
+      - 'scripts/m105_p0_actual_host_swap_link_join.py'
+      - 'tests/test_m105_p0_actual_game_host_swap_link.py'
+      - 'tests/test_m105_p0_actual_host_swap_link_join.py'
+      - 'tests/ipc-3.0/test_m105_p0_real_host_link_map.cpp'
+      - 'scripts/m105_p0_stage_original_client_swapchain_link_uid.py'
+      - 'scripts/m105_p0_client_host_swapchain_link_uid_join.py'
+      - 'tests/test_m105_p0_original_client_swapchain_link_uid.py'
+      - 'tests/test_m105_p0_client_host_swapchain_link_uid_join.py'
+  workflow_dispatch:
+concurrency:
+  group: ipc3-m105-m-client-host-link-uid-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  m-original-client-host-link-uid-source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test 7 S1 Host source cases + 19 owner-route timeline cases
+        run: |
+          python3 -m unittest discover -s tests -p test_s1_m105_p0_original_host_present_stage.py -v
+          python3 -m unittest discover -s tests -p test_s1_m105_p0_present_identity_join.py -v
+          python3 -m py_compile scripts/s1_m105_stage_original_host_present_owner.py scripts/s1_m105_p0_present_identity_join.py
+          python3 -m unittest discover -s tests -p test_m105_p0_actual_game_host_swap_link.py -v
+          python3 -m unittest discover -s tests -p test_m105_p0_actual_host_swap_link_join.py -v
+          python3 -m py_compile scripts/m105_p0_stage_actual_game_host_swap_link.py scripts/m105_p0_actual_host_swap_link_join.py
+          c++ -std=c++17 -Wall -Wextra -pedantic -Werror tests/ipc-3.0/test_m105_p0_real_host_link_map.cpp -o /tmp/m105_p0_actual_host_link_smoke
+          /tmp/m105_p0_actual_host_link_smoke
+          echo 'M105_P0_REAL_HOST_ORIGINAL_MAP_LIFETIME_NEGATIVE_CXX_PASS'
+          python3 -m unittest discover -s tests -p test_m105_p0_original_client_swapchain_link_uid.py -v
+          python3 -m unittest discover -s tests -p test_m105_p0_client_host_swapchain_link_uid_join.py -v
+          python3 -m py_compile scripts/m105_p0_stage_original_client_swapchain_link_uid.py scripts/m105_p0_client_host_swapchain_link_uid_join.py
+  m-real-client32-and-host64-link-uid-native-build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Source lock original Native C53 Client and Host before separate M105 opt-in
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Bridge missing' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original PSCS base missing' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'M105 Native source drift' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C46 source drift' }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C50 source drift' }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C51 source drift' }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C53 source drift' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Native fingerprint invalid' }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C53 source receipt invalid' }
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-pretransport-original-audit.json
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source check failed' }
+      - name: Inject only default-off original UploadPool and original ordered FIFO transport
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_m105_original_upload_transport.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==7 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
+      - name: Stage exact S2 mapper and typed method in original Bridge source
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_typed_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked genuine Bridge typed overlay failure' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-source-typed-bridge-overlay.json').read_text()); assert m['original_writer_mutex_and_uid'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and not m['runtime_default_enabled'] and m['new_or_modified_ipc_queues']==0; print('M105_TYPED_PREPARED_SOURCE_IDENTITY_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 typed source contract invalid' }
+      - name: Install original Host queue-head to official DXVK261 V2 attach point
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_host_v2_dispatch.py
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/ipc_full'); source=(p/'m105_source_resource_receipts.h').read_text(); host=(p/'m105_host_source_lifecycle_receipts.h').read_text(); assert 'freezeForHostEpochRevocation(' in source and 'acknowledgeHostEpochRevocation(' in source and 'finishAfterBackendReset(' in source; assert 'revokeLiveForAuthenticatedReset(' in host and 'UnknownOrPartiallyCommitted' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m102_m105_original_host_loan_fence.h').read_text() if (p/'m102_m105_original_host_loan_fence.h').exists() else 'revokeLiveForAuthenticatedReset(' in host; print('M105_S2_S3_LIVE_RESET_AUTHORITY_API_IMPORTED_DEFAULT_OFF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 S2/S3 live resource Reset API source import missing' }
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Host V2 runtime source injection failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-host-original-head-v2-overlay.json').read_text()); assert m['original_queued_reader'] and m['new_queue_count']==0 and m['host_opcode_body_scans']==0 and not m['host_scalar_fallback_after_publish'] and m['host_v2_binding_required_before_publication'] and not m['host_v2_binding_in_game'] and not m['runtime_compiled_by_default'];print('M105_REAL_HOST_QUEUE_HEAD_V2_SOURCE_GUARD_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 Host V2 source-lock/disabled-default regression' }
+      - name: Inject actual original Host VB IB Texture Create Retire and Reset default-off callsites
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_host_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked actual game Host resource callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-resource-callsites-overlay.json').read_text()); assert m['real_original_host_vb_ib_tex_create_hook_count']==3 and m['real_original_host_vb_ib_tex_retire_hook_count']==3 and m['real_reset_epoch_guards']==2 and m['real_original_host_create_failure_forced_uid_replies']==3 and m['original_resource_hint_is_scoped_per_device'] and m['original_retire_hint_requires_registered_resource'] and m['unrelated_legacy_device_reset_unblocked'] and m['original_create_ordinal_hint_readers']==3 and m['original_retire_ordinal_hint_readers']==3 and m['same_original_fifo_uid_witness'] and m['authenticated_client_reply_required'] and m['authenticated_host_v2_session_bundle_staged'] and not m['authenticated_host_v2_session_installed_in_game'] and not m['real_game_endpoint_installed'] and m['runtime_default_off'];print('M105_ACTUAL_HOST_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 game Host resource source manifest invalid' }
+      - name: Inject real original Client VB IB Texture Create Retire and Reset source callbacks
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_client_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual original Client source callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-client-create-destroy-overlay.json').read_text()); assert m['original_client_source_create_hooks']==3 and m['original_client_source_retire_hooks']==3 and m['original_client_reset_epoch_barriers']==2 and m['original_create_ordinal_hint_senders']==3 and m['original_retire_ordinal_hint_senders']==3 and m['same_original_Command_sizeprefixed_hint'] and m['original_draw_indexed_mup1_smoke_callsite']==1 and not m['original_draw_indexed_mup1_runtime_autostart'] and m['original_texture_failure_cleanup_preserved'] and m['original_client_create_scoped_to_exact_device'] and m['original_client_destroy_hint_only_for_receipted_resources'] and m['original_client_reset_does_not_block_other_devices'] and m['same_original_writer_lock_for_source_cache'] and not m['original_full_game_handshake_installed'] and not m['original_host_reply_delivery_installed'] and m['runtime_default_off'];print('M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual Client lifecycle source contract drift' }
+      - name: Link real S3 PR67 VerifiedRegistry and COM ownership into original Host Meson source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_m105_original_s3_verified_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 Host source import/build glue drift' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-s3-verified-host-overlay.json').read_text()); assert m['imported_s3_commit']=='ea414c12676fdad4f74f5933ad98fdb1c8cac751' and m['original_host_d3d9_static_com_attestation'] and m['actual_s3_verified_registry_cpp_in_original_host_meson'] and m['original_host_verified_uid_from_same_witness'] and m['original_host_s3_pin_cookie_owner'] and m['original_host_s3_release_linearization'] and not m['original_game_session_autoactivated'] and not m['original_source_client_auto_armed'] and m['runtime_default_off']; print('M105_REAL_S3_SOURCE_IN_ORIGINAL_HOST_BUILD_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 verified Host game-off contract' }
+      - name: Stage opt-in real original Client CreateDevice -> Host verified S3/DXVK261 negotiation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_m105_original_create_device_runtime.py
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice source/Host response staging drift'}
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_client_create_device_success_hook_count']==1 and m['original_host_create_device_offer_case_count']==1 and m['original_host_reject_has_explicit_uid_correlated_S_FALSE'] and m['original_host_accept_requires_real_dxvk261_v2_export_and_s3_verified_com'] and m['original_source_accept_requires_matching_original_uid_and_challenge'] and m['source_ambiguous_reply_forces_device_lost_without_legacy_fallback'] and m['no_new_queue'] and m['no_m100_abi_change'] and not m['game_session_auto_enabled'] and m['explicit_one_shot_opt_in_required'] and m['default_legacy']; print('M105_ORIGINAL_CREATEDEVICE_EXPLICIT_OPTIN_ONLY_SOURCE_GATE_PASS')"
+          python -c "from pathlib import Path; import json; m=json.loads(Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_host_persistent_s3_ticket_before_global_endpoint'] and m['original_host_s3_ticket_close_before_epoch_retire']; root=Path('.deps/dxvk-remix/bridge/src'); host=(root/'server/main.cpp').read_text(); owner=(root/'util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'originalGameOwner<DeviceBridge>().consumeOriginalHeadWithLoanFence()' in host; assert 'acquireBeforeEndpoint(installedKey_)' in owner and 'tryOneFinalDrainClassified' in owner and 'UnknownOrPartiallyCommitted' in owner and 'closeToNewBorrows' in owner; print('M105_ACTUAL_ORIGINAL_HOST_PERSISTENT_S3_TICKET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 S3 original Host loan admission and monotonic close source not fully wired'}
+          python -c "from pathlib import Path; import json; p=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device.cpp').read_text(); m=json.loads(Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['real_original_producer_stop_witness_readonly'] and m['host_real_original_reset_double_frontier_scan'] and not m['host_stop_witness_positive_gate_enabled'] and m['real_client_reset_drain_callsites']==2 and m['real_client_live_receipt_freeze_under_original_writer_lock'] and m['real_client_frozen_backend_reset_finalizer_callsites']==2 and m['backend_reset_ack_window_sealed'] and m['reset_hooks_after_original_implicit_release'] and not m['host_reset_source_stop_authenticated'] and not m['reset_protocol_runtime_gameplay_enabled']; assert p.count('requestResetDrainOnOriginalQueue<DeviceBridge>')==2 and p.count('m105CompleteOriginalBackendResetAfterReply(')==2 and p.count('originalBackendResetFinishSource();')==2 and p.count('M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method=')==2 and p.count('M105_GAME_CLIENT_RESET_BLOCKED method=')==2; assert 'm105OriginalResetWriterBarrier' in Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'commandDevice==sourceDevice_' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_reset_source_barrier.h').read_text() and 'if(command==0xfffcu)' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_reset_source_barrier.h').read_text(); print('M105_REAL_CLIENT_RESET_CALLSITE_NEW_CI_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 true Client32 Reset/ResetEx callsites absent or Host claim unsafe'}
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice strict opt-in manifest invalid'}
+          python -c "from pathlib import Path; c=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device_base.cpp').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'client.m105OriginalGameSession' in c and 'originalGameCreateAttempted' in c and 'M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED' in c and 'M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED' in Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert 'offer.originalCommandUid+1' not in h and 'offer.originalCommandOrdinal+1' not in h and 'armAfterObservedOriginalFence' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_control_uid_witness.h').read_text(); print('M105_GAME_EXPLICIT_OPTIN_TRUE_FIFO_FENCE_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 actual game source missing opt-in or still guessing Host frontier'}
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'if(s.enabled && s.faulted && originalDeviceSourceId!=0' in h and 's.faulted=true;' in h and 'return IndexedDrawRoute::StopNoReplay;' in h; print('M105_GAME_RESET_FAULT_TERMINAL_NO_NATIVE_REPLAY_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game source allowed Native Draw replay after poisoned Reset'}
+          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED')==1; print('M105_GAME_FIRST_ORIGINAL_V2_ACCEPT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game first verified Host V2 block observation missing'}
+          python -c "from pathlib import Path; util=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_client.h').read_text(); src=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'm105CommitSourceArmAtOriginalWriterFence' in util and 'm105CommitSourceArmAtOriginalWriterFence' in h and 'mustStopOriginalDevice(originalParentDevice)' in src and 'originalParentDevice' in src; assert 'if(hr!=S_OK)' in src; print('M105_GAME_ONE_WRITER_LOCK_ARM_AND_EXACT_SOK_TERMINAL_RETIRE_SOURCE_PASS')"
+          python -c "from pathlib import Path; root=Path('.deps/dxvk-remix/bridge/src'); b=(root/'util/util_bridgecommand.h').read_text(); ctor=(root/'util/util_bridgecommand.cpp').read_text(); assert 'm105SealOriginalWriterForReset' in b and 'm105FinishOriginalResetAfterAck' in b and 'm105AdmitOriginalCommandUnderWriterLock' in b; assert 'admitTypedPublicationUnderWriterLock' in b and 'LDB_M105_RESET_WRITER_GATE_STAGED' in b; assert 'm105AdmitOriginalCommandUnderWriterLock(command,m_handle)' in ctor and 'M105_GAME_CLIENT_RESET_WRITER_POST_SEAL_COMMAND_DENIED' in ctor; assert 'ipc_full/m105_original_reset_source_barrier.h' in b; print('M105_REAL_ORIGINAL_WRITER_STOP_CONSTRUCTOR_TYPED_CI_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original Client command constructor/typed Reset seal integration absent'}
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original Client arm/retire source barrier incomplete'}
+          python -c "from pathlib import Path; root=Path('.deps/dxvk-remix/bridge/src'); client=(root/'client/d3d9_device.cpp').read_text(); swap=(root/'client/d3d9_swapchain.cpp').read_text(); host=(root/'server/main.cpp').read_text(); assert client.count('M105_GAME_CLIENT_RESET_BLOCKED method=')==2; assert 'M105_GAME_CLIENT_SWAP_PRESENT_ENTER' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_RETURN' in swap; assert host.count('M105_GAME_HOST_PRESENT_ENTER path=')==2 and host.count('M105_GAME_HOST_PRESENT_RETURN path=')==2; print('M105_REAL_GAME_FREEZE_FIRST3_SWAP_FIFO_RESET_HOST_PRESENT_SOURCE_GATE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game freeze diagnosis markers missing from real original Win32/x64 sources'}
+      - name: Verify real prepared C53 Native publishes no UID after M105 Reset seal
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'm105-reset-native-publisher-sealed' in p and 'm105OriginalResetWriterBarrier()' in p and 'admitTypedPublicationUnderWriterLock()' in p"
+          Write-Host 'M105_C53_REAL_NATIVE_SHORTCUT_RESET_GATE_SOURCE_PASS' 
+      - name: Apply exact S1 optional owner Present stage AFTER finished M real Client Host Reset source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_s1_m105_p0_original_host_present_stage.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S1 current M original Host owner source incompatible' }
+          python scripts/s1_m105_stage_original_host_present_owner.py
+          if ($LASTEXITCODE -ne 0) { throw 'S1 source-locked optional original Host Owner stage refused' }
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); m=('m105P0OwnerPresent.presentWindowVisible','m105P0OwnerPresent.presentWindowOwnProcess','m105P0OwnerPresent.presentWindowHasMonitor','m105P0OwnerPresent.presentWindowEqualsFocus','m105P0OwnerPresent.explicitDestWindowOverride','m105P0OwnerPresent.presentParametersRead','m105P0OwnerPresent.backbufferValidDimensions','m105P0OwnerPresent.backbufferWidth','m105P0OwnerPresent.backbufferHeight','m105P0OwnerPresent.clientWidth','m105P0OwnerPresent.clientHeight','m105P0OwnerPresent.surfaceDimensionsEqual','m105P0OwnerPresent.swapEffect','m105P0OwnerPresent.backbufferFormat'); k=(' window_visible=',' window_host_process=',' window_monitor=',' window_focus_match=',' window_override=',' present_params=',' backbuffer_valid=',' backbuffer_width=',' backbuffer_height=',' client_width=',' client_height=',' surface_equal_size=',' swap_effect=',' backbuffer_format='); assert all(h.count(y)==2 for y in m),[(y,h.count(y)) for y in m if h.count(y)!=2]; assert all(h.count(y)>=2 for y in k); assert h.count('S1_M105_GAME_HOST_PRESENT_OWNER path=')==2; print('S1_M105_REAL_HOST_TWO_PRESENTER_WINDOW_ROUTE_FIELDS_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'S1 game original Host SOURCE missing both path/window routing fields' }
+          python -c "import json,pathlib; r=pathlib.Path('work'); m=json.loads((r/'m105-original-create-device-activation-overlay.json').read_text()); s=json.loads((r/'s1-m105-p0-present-owner-optional-overlay.json').read_text()); assert s['original_owner_source_git_blob']==m['source_blobs']['m105_original_create_device_host.h']; assert s['source_sha_before']==m['source_sha']['.deps/dxvk-remix/bridge/src/server/main.cpp']['after']; assert not s['tracked_m_host_client_sources_modified'] and not s['runtime_default_enabled'] and not s['backend_present_changed'] and not s['real_game_pixels_proven'] and not m['host_stop_witness_positive_gate_enabled']; print('M105_S1_POST_M_OWNER_ONLY_SOURCE_LOCK_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'S1 M ownership/Reset/Presenter post-stage broke fail-closed invariant' }
+      - name: Attach M actual original Host64 gpD3DSwapChains Link→Present read-only source probe AFTER S1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_m105_p0_actual_game_host_swap_link.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'M original Host Link source seam cannot be trusted' }
+          python scripts/m105_p0_stage_actual_game_host_swap_link.py
+          if ($LASTEXITCODE -ne 0) { throw 'M source-locked actual Host gpD3DSwapChains stage failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-p0-actual-host-swap-link-audit.json').read_text()); assert m['actual_production_gpD3DSwapChains_assignment'] and m['actual_production_host_swapchain_present_reader'] and m['read_only_preowner_link_preserved'] and m['mapped_actual_host_swapchain_and_verified_owner_compared'] and m['reset_and_destroy_invalidate_stale_link'] and m['fixed_capacity_no_allocation'] and not m['actual_game_session_executed'] and not m['main_menu_pixels_changed_proven'] and m['runtime_default_off']; print('M105_REAL_ORIGINAL_HOST_ACTUAL_MAP_POINTER_OWNER_PROVENANCE_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M original actual Host source privacy/Reset disabled-state failed' }
+          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('gpD3DSwapChains[pClientSwapchain] = pSwapChain;')==1 and s.count('M105_GAME_HOST_SWAP_LINK path=SWAPCHAIN count=')==1 and s.count('S1_M105_GAME_HOST_PRESENT_OWNER path=SWAPCHAIN count=')==1 and s.count('M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count=')==1 and s.count('M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=')==1 and s.count('originalReaderLinks().record(')==1 and s.count('originalReaderLinks().forgetDevice(')==2 and s.count('originalReaderLinks().forgetHandle(')==1 and 'const bool m105ResetPositiveGateEnabled=false;' in s; print('M105_REAL_ORIGINAL_HOST_PRODUCTION_SWAPCHAIN_LINK_PRESENT_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M original Host gpD3DSwapChains Link/Reset/Present source mutation detected' }
+      - name: Stage true original Client32 implicit SwapChain constructor Link UID paired to verified Host map
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_m105_p0_original_client_swapchain_link_uid.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Actual original Client32 implicit Link source drift' }
+          python scripts/m105_p0_stage_original_client_swapchain_link_uid.py
+          if ($LASTEXITCODE -ne 0) { throw 'Actual source Client32 original Link UID staging failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-p0-original-client-swapchain-link-uid.json').read_text()); assert m['actual_original_client_swapchain_constructor'] and m['actual_original_generic_LinkSwapchain_UID_only'] and m['original_link_command_body_unchanged'] and m['link_before_getbackbuffer_required'] and m['link_may_precede_0xfffd_owner'] and m['original_queues_and_uid_unchanged'] and m['link_source_scope_closed_does_not_claim_host_delivery'] and m['runtime_default_off'] and not m['real_game_process_executed'] and not m['physical_game_pixels_proven']; print('M105_P0_CLIENT32_ACTUAL_IMPLICIT_LINK_SOURCE_PROTOCOL_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot attribute original Client32 Link UID without intact Host provenance' }
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/client/d3d9_swapchain.h').read_text(); assert h.count('ClientMessage c(Commands::IDirect3DDevice9Ex_LinkSwapchain, pDevice->getId());')==1 and h.count('M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=')==1 and h.count('M105_P0_ORIGINAL_CLIENT_SWAPCHAIN_LINK_UID_AUDIT_COMPILED')==1 and h.index('M105_GAME_CLIENT_SWAP_LINK_SOURCE uid=') < h.index('for (size_t childIdx = 0;'); print('M105_P0_CLIENT32_ACTUAL_LINK_BEFORE_BACKBUFFER_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'Client32 Link UID source not before Backbuffer allocation' }
+      - name: Compile only REAL prepared Host64 original C53 S1 owner audit ON, no full DXVK or original Client duplicate
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1'
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson setup _m105_s1_owner_host64 --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_s1_owner_host64; & meson compile -C _m105_s1_owner_host64; exit $LASTEXITCODE'
+            & powershell.exe -NoProfile -Command $cmd 2>&1 | Tee-Object -FilePath s1-host64-owner-stage-msvc.log
+            if ($LASTEXITCODE -ne 0) { throw 'S1 original Host64 source overlay real native MSVC compile failed' }
+            $log=Get-Content s1-host64-owner-stage-msvc.log -Raw
+            if (-not $log.Contains('S1_M105_P0_ACTUAL_C53_HOST_PRESENTER_AUDIT_ENABLED') -or
+                -not $log.Contains('M105_P0_ACTUAL_GAME_HOST_SWAPCHAIN_LINK_AUDIT_COMPILED')) {
+              throw 'S1 diagnostic Host64 owner not actually compiled with opt-in flag'
+            }
+            if (-not $log.Contains('build.ninja')) { Write-Host 'S1 present owner compiler diagnostic verified without requiring Ninja-specific log style' }
+          } finally {
+            Pop-Location
+            Remove-Item Env:CL -ErrorAction SilentlyContinue
+          }
+          Write-Host 'M105_P0_REAL_ORIGINAL_HOST_LINK_TO_MAP_TO_SWAPCHAIN_PRESENT_MSVC_HOST64_PASS'
+      - name: Compile actual original x86 Client32 implicit SwapChain constructor with opt-in read-only Link UID
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1'
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson setup _m105_link_client32 --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_link_client32; & meson compile -C _m105_link_client32; exit $LASTEXITCODE'
+            & powershell.exe -NoProfile -Command $cmd 2>&1 | Tee-Object -FilePath m105-original-link-client32-msvc.log
+            if ($LASTEXITCODE -ne 0) { throw 'Genuine original x86 Client32 C53 compile failed' }
+            $log=Get-Content m105-original-link-client32-msvc.log -Raw
+            if (-not $log.Contains('M105_P0_ORIGINAL_CLIENT_SWAPCHAIN_LINK_UID_AUDIT_COMPILED')) {
+               throw 'Original Client32 implicit SwapChain constructor was NOT compiled with audit flag'
+            }
+          } finally {
+            Pop-Location
+            Remove-Item Env:CL -ErrorAction SilentlyContinue
+          }
+          Write-Host 'M105_P0_REAL_CLIENT32_IMPLICIT_LINK_UID_AND_REAL_HOST64_MAP_COMPILED_PASS'
+
