@@ -93,8 +93,12 @@ def patch_client(src):
     return src
 
 def patch_host(src):
-    if "S1_M105_GAME_HOST_PRESENT_UID_" in src:
+    if "S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED" in src or "S1_M105_GAME_HOST_PRESENT_UID_" in src:
         raise ValueError("duplicate S1 Host Present UID stage")
+    src=once(src,
+        '#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"',
+        '#include "ipc_full/m105_p0_actual_host_swap_link_audit.h"\\n'
+        '#pragma message("S1_M105_P0_REAL_HOST64_PRESENT_UID_AUDIT_COMPILED")')
     enter='Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum));'
     ret='Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));'
     src=once(src,enter,'Logger::info("M105_GAME_HOST_PRESENT_ENTER path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" original_uid="+std::to_string(uint32_t(currentUID)));')
