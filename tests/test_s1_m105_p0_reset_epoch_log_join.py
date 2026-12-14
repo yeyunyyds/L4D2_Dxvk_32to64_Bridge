@@ -179,6 +179,48 @@ class S1OneRunOldToNew(unittest.TestCase):
         self.assertFalse(result["host_implicit_trace_new_epoch_rearmed_in_production_proven"])
         self.assertFalse(result["multiple_reset_cycles_supported_by_this_audit"])
 
+    def test_cli_real_file_inputs_produce_redacted_new_report(self):
+        import json
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)
+            (p/"client.log").write_text(CLIENT,encoding="utf-8")
+            (p/"host.log").write_text(HOST,encoding="utf-8")
+            (p/"capture.json").write_text(json.dumps(capture()),encoding="utf-8")
+            output=p/"result.json"
+            cmd=[sys.executable,str(ROOT/"scripts/s1_m105_p0_reset_epoch_log_join.py"),
+                 "--client",str(p/"client.log"),"--host",str(p/"host.log"),
+                 "--capture",str(p/"capture.json"),"--out",str(output)]
+            run=subprocess.run(cmd,capture_output=True,text=True,timeout=20)
+            self.assertEqual(run.returncode,0,run.stderr)
+            self.assertIn("SOURCE_LOG_COHERENT_WITH_LIMITS",run.stdout)
+            report=json.loads(output.read_text("utf-8"))
+            self.assertFalse(report["compositor_display_frames_changed_proven"])
+            self.assertNotIn("0x1234",output.read_text("utf-8"))
+            self.assertNotIn("original_uid=25",output.read_text("utf-8"))
+            self.assertFalse(report["game_reset_authorized"])
+
+    def test_cli_output_never_overwrites_previous_report(self):
+        import json
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)
+            (p/"client.log").write_text(CLIENT,encoding="utf-8")
+            (p/"host.log").write_text(HOST,encoding="utf-8")
+            (p/"capture.json").write_text(json.dumps(capture()),encoding="utf-8")
+            output=p/"result.json"
+            output.write_text("prior-trusted-receipt",encoding="utf-8")
+            run=subprocess.run(
+                [sys.executable,str(ROOT/"scripts/s1_m105_p0_reset_epoch_log_join.py"),
+                 "--client",str(p/"client.log"),"--host",str(p/"host.log"),
+                 "--capture",str(p/"capture.json"),"--out",str(output)],
+                capture_output=True,text=True,timeout=20)
+            self.assertEqual(run.returncode,2)
+            self.assertIn("refuse_overwrite",run.stderr)
+            self.assertEqual(output.read_text("utf-8"),"prior-trusted-receipt")
+
     def test_real_original_m_source_markers_are_not_invented(self):
         refs={
           "scripts/s1_m105_stage_real_host_implicit_reset_trace.py":
