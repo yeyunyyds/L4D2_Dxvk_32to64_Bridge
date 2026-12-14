@@ -33,7 +33,7 @@ def sha(path):
 
 TRACE_RECEIPT = WORK / "real-resource-host-byte-trace-receipt.json"
 TRACE_PATTERN = re.compile(r"IPC1_S2_HOST_RESOURCE_BYTES kind=(VB|IB|SURFACE) "
-                           r"uid=(\\d+) bytes=(\\d+) fnv64=([0-9a-f]{16})")
+                           r"uid=(\d+) bytes=(\d+) fnv64=([0-9a-f]{16})")
 
 def fnv64(data):
     h = 14695981039346656037
@@ -85,7 +85,7 @@ def selftest():
             continue
         raise AssertionError("negative accepted")
     examples=expected_host_trace()
-    good="\\n".join("IPC1_S2_HOST_RESOURCE_BYTES kind=%s uid=%s bytes=%s fnv64=%s" %
+    good="\n".join("IPC1_S2_HOST_RESOURCE_BYTES kind=%s uid=%s bytes=%s fnv64=%s" %
                    (kind,100+i*2,size,digest)
                    for i,(kind,size,digest) in enumerate(examples))
     assert verify_host_trace(good)["host_exact_resource_bytes_verified"] == 118
@@ -94,9 +94,9 @@ def selftest():
       good.replace("fnv64=", "fnv64=0", 1),
       good.replace("bytes=48", "bytes=49", 1),
       good.replace("uid=102", "uid=100", 1),
-      "\\n".join(reversed(lines)),
-      "\\n".join(lines[:2]),
-      "\\n".join(lines+[lines[2]]),
+      "\n".join(reversed(lines)),
+      "\n".join(lines[:2]),
+      "\n".join(lines+[lines[2]]),
       good.replace("kind=SURFACE", "kind=VB", 1),
     ):
         try: verify_host_trace(candidate)
