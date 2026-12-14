@@ -1,0 +1,56 @@
+name: IPC3 S3 M105 hidden COM callback pre-revoke preflight
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_registry.h'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_pending_com_drop_preflight_fixture.cpp'
+      - '.github/workflows/ipc-3-s3-m105-host-pending-com-drop-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Real native pending-drop COM callback and verified Host preflight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $p="experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "$p/m102_m105_host_pending_com_drop_preflight_fixture.cpp" /Fe:s3_pending_com_drop_preflight.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_pending_com_drop_preflight.exe | Tee-Object -FilePath s3_pending_com_drop_preflight.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_pending_com_drop_preflight.log -Pattern "S3_M105_HOST_PENDING_COM_DROP_PREFLIGHT_PASS" -Quiet)) {throw "Missing native pendingDrops witness"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-HOST-PENDING-COM-REVOKE-PREFLIGHT-WIN64
+          if-no-files-found: error
+          path: |
+            s3_pending_com_drop_preflight.exe
+            s3_pending_com_drop_preflight.log
+  linux-gcc-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real native pending-drop COM callback and verified Host preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I "$p" "$p/m102_registry.cpp" "$p/m102_m105_host_pending_com_drop_preflight_fixture.cpp" -o s3_pending_com_drop_preflight
+          ./s3_pending_com_drop_preflight | tee s3_pending_com_drop_preflight.log
+          grep -q S3_M105_HOST_PENDING_COM_DROP_PREFLIGHT_PASS s3_pending_com_drop_preflight.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-HOST-PENDING-COM-REVOKE-PREFLIGHT-LINUX
+          if-no-files-found: error
+          path: s3_pending_com_drop_preflight.log

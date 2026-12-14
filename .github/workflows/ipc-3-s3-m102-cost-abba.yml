@@ -1,0 +1,84 @@
+name: IPC3 S3 M102 original-vs-verified ResourceApi ABBA CPU
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_pair_cost.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_verified_adapter.h'
+      - '.github/workflows/ipc-3-s3-m102-cost-abba.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcc-x64-abba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: c56e57136a08075a5aae5491f611bebc9f1e3f0c
+          path: m105
+      - name: Verify immutable original M105 ABI and compile exact two adapters
+        run: |
+          set -euo pipefail
+          s3=s3/experiments/ipc-3.0/direct-span
+          m=m105/experiments/ipc-3.0/direct-span
+          echo "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff  $m/m100_contract.h" | sha256sum -c -
+          echo "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0  $m/m105_integration_seam.h" | sha256sum -c -
+          mkdir stage
+          cp "$s3"/m102_* stage/
+          cp "$m"/m100_*.h stage/
+          cp "$m"/m101_*.h stage/
+          cp "$m"/m105_*.h stage/
+          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic stage/m102_registry.cpp stage/m102_m105_pair_cost.cpp -o m102_pair_cost
+          ./m102_pair_cost | tee m102_pair_cost_linux.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M102-M105-ABBA-LINUX-RAW
+          path: m102_pair_cost_linux.log
+          if-no-files-found: error
+  msvc-x64-abba:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: c56e57136a08075a5aae5491f611bebc9f1e3f0c
+          path: m105
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Verify and measure genuine pinned original versus checked M105 ResourceApi
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $m="m105/experiments/ipc-3.0/direct-span"
+          $s3="s3/experiments/ipc-3.0/direct-span"
+          $sh={param([string]$path)
+            $txt=[IO.File]::ReadAllText((Resolve-Path $path))
+            $bytes=[Text.Encoding]::UTF8.GetBytes($txt.Replace(([string][char]13+[string][char]10),([string][char]10)))
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+          }
+          if ((& $sh "$m/m100_contract.h") -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff") {throw "M100 ABI source mismatch"}
+          if ((& $sh "$m/m105_integration_seam.h") -ne "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0") {throw "M105 API source mismatch"}
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "$s3/m102_*" stage/
+          Copy-Item "$m/m100_*.h" stage/
+          Copy-Item "$m/m101_*.h" stage/
+          Copy-Item "$m/m105_*.h" stage/
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_m105_pair_cost.cpp /Fe:m102_pair_cost.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./m102_pair_cost.exe | Tee-Object -FilePath m102_pair_cost_win64.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M102-M105-ABBA-WIN64-RAW
+          path: m102_pair_cost_win64.log
+          if-no-files-found: error

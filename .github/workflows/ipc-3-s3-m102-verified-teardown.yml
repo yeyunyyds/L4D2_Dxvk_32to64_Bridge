@@ -1,0 +1,97 @@
+name: IPC3 S3 M102 real verified teardown and late original ACK
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_session_teardown_fixture.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_p0_resource_progress.h'
+      - '.github/workflows/ipc-3-s3-m102-verified-teardown.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-x64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 33c2215d597751e0e1f9fe683e44c944daead240
+          path: m105
+      - name: Build source-locked exact original M105 64B ACK and verified S3 fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          m=m105/experiments/ipc-3.0/direct-span
+          s=s3/experiments/ipc-3.0/direct-span
+          printf '%s  %s\n' 1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff "$m/m100_contract.h" | sha256sum --check
+          printf '%s  %s\n' 1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff "$s/m100_contract.h" | sha256sum --check
+          printf '%s  %s\n' 1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0 "$m/m105_integration_seam.h" | sha256sum --check
+          mkdir stage
+          cp "$s"/m102_* stage/
+          cp "$m"/m100_*.h "$m"/m101_*.h "$m"/m105_*.h stage/
+          g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -pedantic stage/m102_registry.cpp stage/m102_verified_session_teardown_fixture.cpp -o m102_teardown
+          ./m102_teardown | tee m102_teardown_linux.log
+          grep -q 'M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS' m102_teardown_linux.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M102-VERIFIED-TEARDOWN-LINUX-X64
+          path: m102_teardown_linux.log
+          if-no-files-found: error
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 33c2215d597751e0e1f9fe683e44c944daead240
+          path: m105
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Real MSVC x64 native reentrant COM lifecycle and original 64B late replies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $m="m105/experiments/ipc-3.0/direct-span"
+          $s="s3/experiments/ipc-3.0/direct-span"
+          $hash = {param([string]$p)
+            $txt=[IO.File]::ReadAllText((Resolve-Path $p))
+            $lf=$txt.Replace(([string][char]13+[string][char]10),([string][char]10))
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($lf))).ToLowerInvariant()
+          }
+          if ((& $hash "$m/m100_contract.h") -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff" -or
+              (& $hash "$s/m100_contract.h") -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff") {throw "original M100 ABI changed"}
+          if ((& $hash "$m/m105_integration_seam.h") -ne "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0") {throw "original M105 Host API changed"}
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "$s/m102_*" stage/
+          Copy-Item "$m/m100_*.h" stage/
+          Copy-Item "$m/m101_*.h" stage/
+          Copy-Item "$m/m105_*.h" stage/
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_verified_session_teardown_fixture.cpp /Fe:m102_teardown.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./m102_teardown.exe | Tee-Object -FilePath m102_teardown_win64.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path m102_teardown_win64.log -Pattern "M102_M105_VERIFIED_SESSION_TEARDOWN_REENTRY_FULL_PASS" -Quiet)) {throw "incomplete teardown test"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M102-VERIFIED-TEARDOWN-WIN64-IMPORT
+          if-no-files-found: error
+          path: |
+            m102_teardown_win64.log
+            m102_teardown.exe
+            stage/m102_verified_device.h
+            stage/m102_registry.h
+            stage/m102_registry.cpp
+            stage/m102_verified_session_teardown_fixture.cpp
+            stage/m105_original_lifecycle_reply_wire.h
+            stage/m105_source_resource_receipts.h
+            stage/m105_integration_seam.h
+            stage/m100_contract.h

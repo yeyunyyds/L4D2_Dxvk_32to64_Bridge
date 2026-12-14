@@ -1,0 +1,90 @@
+name: IPC3 S3 M105 actual M imported original Host ordered S3 epoch revoke
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_ordered_epoch_revoke.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_host_ordered_epoch_revoke_fixture.cpp'
+      - '.github/workflows/ipc-3-s3-m105-real-host-ordered-epoch-revoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-msvc-x64:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 7cb6e1737d86b7d27a36f5eefdafb829960060c3
+          path: m
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Compile exact integrated M Host ledger + real S3 registry + loan fence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          if ((git -C m rev-parse HEAD).Trim() -ne "7cb6e1737d86b7d27a36f5eefdafb829960060c3") {throw "M source drift"}
+          if ((git -C m hash-object experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h).Trim() -ne "5df4c923e2d6b3e59ec518b7f3bd7a060cb29f6b") {throw "M live Ledger source blob drift"}
+          $m="m/experiments/ipc-3.0/direct-span"
+          $s3="s3/experiments/ipc-3.0/direct-span"
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "$m/m100_*.h" stage/
+          Copy-Item "$m/m105_integration_seam.h" stage/
+          Copy-Item "$m/m105_host_source_lifecycle_receipts.h" stage/
+          Copy-Item "$s3/m102_registry.*" stage/
+          Copy-Item "$s3/m102_m105_original_host_loan_fence.h" stage/
+          Copy-Item "$s3/m102_m105_host_ordered_epoch_revoke.h" stage/
+          Copy-Item "$s3/m102_m105_host_ordered_epoch_revoke_fixture.cpp" stage/
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I stage stage/m102_registry.cpp stage/m102_m105_host_ordered_epoch_revoke_fixture.cpp /Fe:s3_host_ordered_epoch_revoke.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_host_ordered_epoch_revoke.exe | Tee-Object -FilePath s3_host_ordered_epoch_revoke.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_host_ordered_epoch_revoke.log -Pattern "S3_M105_REAL_LEDGER_LIVE_EPOCH_REVOKE_PASS" -Quiet)) {throw "Missing native original M Ledger marker"}
+          if (-not (Select-String -Path s3_host_ordered_epoch_revoke.log -Pattern "ordered_fence_live_revoke=1" -Quiet)) {throw "Missing S3 ordered coordinator marker"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-ORDERED-REVOKE-WIN64
+          if-no-files-found: error
+          path: |
+            s3_host_ordered_epoch_revoke.exe
+            s3_host_ordered_epoch_revoke.log
+            stage/m102_m105_host_ordered_epoch_revoke.h
+            stage/m102_m105_host_ordered_epoch_revoke_fixture.cpp
+  linux-gcc-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: s3}
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 7cb6e1737d86b7d27a36f5eefdafb829960060c3
+          path: m
+      - name: Compile exact integrated M Host ledger + real S3 registry + loan fence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C m rev-parse HEAD)" = "7cb6e1737d86b7d27a36f5eefdafb829960060c3"
+          test "$(git -C m hash-object experiments/ipc-3.0/direct-span/m105_host_source_lifecycle_receipts.h)" = "5df4c923e2d6b3e59ec518b7f3bd7a060cb29f6b"
+          m=m/experiments/ipc-3.0/direct-span
+          s3=s3/experiments/ipc-3.0/direct-span
+          mkdir stage
+          cp "$m"/m100_*.h "$m"/m105_integration_seam.h "$m"/m105_host_source_lifecycle_receipts.h stage/
+          cp "$s3"/m102_registry.* "$s3"/m102_m105_original_host_loan_fence.h "$s3"/m102_m105_host_ordered_epoch_revoke.h "$s3"/m102_m105_host_ordered_epoch_revoke_fixture.cpp stage/
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I stage stage/m102_registry.cpp stage/m102_m105_host_ordered_epoch_revoke_fixture.cpp -o s3_host_ordered_epoch_revoke
+          ./s3_host_ordered_epoch_revoke | tee s3_host_ordered_epoch_revoke.log
+          grep -q S3_M105_REAL_LEDGER_LIVE_EPOCH_REVOKE_PASS s3_host_ordered_epoch_revoke.log
+          grep -q 'ordered_fence_live_revoke=1' s3_host_ordered_epoch_revoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-ORDERED-REVOKE-LINUX
+          if-no-files-found: error
+          path: |
+            s3_host_ordered_epoch_revoke.log
+            stage/m102_m105_host_ordered_epoch_revoke.h
+            stage/m102_m105_host_ordered_epoch_revoke_fixture.cpp

@@ -1,0 +1,86 @@
+name: IPC3 S3 M102 actual M-owned Host D3D9 teardown/rebuild
+on:
+  push:
+    branches: [research/ipc3-s3-m102-persistent-registry]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_m105_actual_host_owner_drain_win.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_d3d9_iid_owner_win.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.cpp'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_verified_adapter.h'
+      - '.github/workflows/ipc-3-s3-m102-m105-actual-owner-drain.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-m-owned-owner:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: s3
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 06ec1e927d07d63e4c3f863ed5ebcb0722852307
+          path: m105
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Source-verify and compile EXACT M OriginalD3D9S3Device with S3 x64 Registry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $m="m105/experiments/ipc-3.0/direct-span"
+          $s="s3/experiments/ipc-3.0/direct-span"
+          $sha={param([string]$file)
+            $txt=[IO.File]::ReadAllText((Resolve-Path $file))
+            $bytes=[Text.Encoding]::UTF8.GetBytes($txt.Replace(([string][char]13+[string][char]10),([string][char]10)))
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+          }
+          if ((& $sha "$m/m100_contract.h") -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff") {throw "M100 authority changed"}
+          if ((& $sha "$s/m100_contract.h") -ne "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff") {throw "S3 M100 must be identical"}
+          if ((& $sha "$m/m105_integration_seam.h") -ne "1b9f5b076ff465a8b5cb1852fd7d1c244b14f043c7f88a5654d109705e0822a0") {throw "M105 original Host API changed"}
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item "$m/*.h" stage/
+          Copy-Item "$m/*.inl" stage/ -ErrorAction SilentlyContinue
+          Copy-Item "$s/m102_*.h" stage/
+          Copy-Item "$s/m102_registry.cpp" stage/
+          Copy-Item "$s/m102_d3d9_iid_owner_win.cpp" stage/
+          Copy-Item "$s/m102_m105_actual_host_owner_drain_win.cpp" stage/
+          $owner=(Get-FileHash -Algorithm SHA256 "$m/m105_original_s3_device_binding.h").Hash
+          Write-Host "ORIGINAL_M_OWNER_HEADER_RAW_SHA256=$owner"
+          if ($owner -ne "EED2E23C35F706B7ED1749ED4E7FBB9DAEF49CCF87BE6816CF98C7C3AFE4E91C") {throw "M-owned OriginalD3D9S3Device source drift"}
+          # Staged integration candidate only: M-owned production header stays
+          # byte-identical in checkout. S3 supplies the guarded Reset method;
+          # main M must explicitly review and land this ONE callsite change.
+          $candidate="stage/m105_original_s3_device_binding.h"
+          $text=[IO.File]::ReadAllText((Resolve-Path $candidate))
+          $oldCall="verified_.reset(identity_,next)"
+          $newCall="verified_.resetAfterRetirement(identity_,next)"
+          if (-not $text.Contains($oldCall) -or $text.Contains($newCall)) {throw "Unexpected M reset callsite; fail closed"}
+          $patched=$text.Replace($oldCall,$newCall)
+          [IO.File]::WriteAllText((Resolve-Path $candidate).Path,$patched,[Text.UTF8Encoding]::new($false))
+          Write-Host "M105_STAGED_ONE_LINE_STRICT_DRAIN_PATCH=1 ORIGINAL_M_OWNER_UNMODIFIED=1"
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 /I stage stage/m102_registry.cpp stage/m102_d3d9_iid_owner_win.cpp stage/m102_m105_actual_host_owner_drain_win.cpp /Fe:m102_real_owner.exe /link d3d9.lib ole32.lib user32.lib
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./m102_real_owner.exe | Tee-Object -FilePath m102_real_owner_native.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path m102_real_owner_native.log -Pattern "M102_M105_REAL_HOST_OWNER_DRAIN_REBUILD_FULL_PASS" -Quiet)) {throw "owner test proof missing"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M102-M105-ACTUAL-HOST-OWNER-DRAIN-REBUILD-WIN64
+          if-no-files-found: error
+          path: |
+            m102_real_owner.exe
+            m102_real_owner_native.log
+            stage/m100_contract.h
+            stage/m102_registry.h
+            stage/m102_registry.cpp
+            stage/m102_d3d9_iid_owner_win.cpp
+            stage/m102_verified_device.h
+            stage/m102_m105_verified_adapter.h
+            stage/m102_d3d9_attestation.h
+            stage/m102_m105_actual_host_owner_drain_win.cpp
+            stage/m105_original_s3_device_binding.h
+            stage/m105_original_host_session_bundle.h
