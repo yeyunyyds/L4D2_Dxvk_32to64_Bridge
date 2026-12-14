@@ -25,6 +25,15 @@ def main():
     orig=m/BASE/"m105_host_source_lifecycle_receipts.h"
     if canonical_blob(orig)!=ORIGINAL_M_LEDGER_BLOB:
         raise RuntimeError("original M Host Ledger SHA drift")
+    blobs={
+      "m102_registry.h":"ad9081992b41dc5909591a0ae69104c361ae8df7",
+      "m102_registry.cpp":"edf06083b60183f1b9b0688c9831445410d1ff4e",
+      "m102_verified_device.h":"b9c22974e811d563519622e0a9fc8e7a8678145b",
+      INL:"63cc42631181267264498fd41d4a0ca2e83ffaa3",
+    }
+    for name,blob in blobs.items():
+        if canonical_blob(s3/BASE/name)!=blob:
+            raise RuntimeError("S3 real Registry/loss reconciliation source drift: "+name)
     patch=s3/BASE/INL
     patch_text=patch.read_text(encoding="utf-8").replace("\r\n","\n")
     if patch_text.count("EpochRevocation reconcileAlreadyLostHostRegistrationsForReset(")!=1:
