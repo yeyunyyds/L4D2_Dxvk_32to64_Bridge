@@ -1,5 +1,11 @@
 # S2 IPC1 physical Host resource-byte oracle — research-only
 
+## Verified native milestones
+
+- **118-byte real Host source-parity acceptance: GREEN.** Windows [CI #49259969959](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/49259969959), tested Git SHA `259b5c68c8c7b8483801197d1065740e8b58c9dc`, terminal **SUCCESS**. All three independent exact checksums match (48 B VB, 6 B IB, 64 B Surface) and three original Host UID observations strictly increase. Native SHA matching was preserved while backing up and restoring the pristine Host EXE. Artifacts: matched original, **NOT-PLAYER-READY** Client32/Host64 ID `16737626615`; trace/receipts ID `16736633643`.
+- **Original full compiled Device + reply proof:** same run confirms actual same-GUID original NVIDIA Client32↔Host64 handshake, Host D3D9 device creation, original resource calls and final Host create HRESULT fence (also verified by prior CI #49242343350).
+- **New stress gate is separate and not pre-certified:** reduced 1 MiB original IPC1 Client data ring, explicit `useSharedHeap=False`, 12 genuine 256 KiB VB uploads with Host create-reply fence after each, and mandatory physical Host data reader cursor regressions (at least two wraps). The stress code is integrated into the same S2 workflow; report only its actual latest terminal result when available.
+
 ## Purpose and provenance
 
 This experiment checks **actual consumed data** in the genuine compiled NVIDIA-original IPC1 x86 Client32 DLL → x64 Host64 EXE path. It does not change seven upstream NVIDIA IPC transport source files, the original queues, semaphore, Command ctor/dtor or UID wire representation.
