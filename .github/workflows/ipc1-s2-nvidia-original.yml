@@ -240,6 +240,13 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --delayed-recovery --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe --timeout 120
           if ($LASTEXITCODE -ne 0) { throw 'Original default 96MiB Host 1500ms delayed-reader recovery or full byte+UID+wrap proof failed' }
+      - name: TRUE default 96MiB UNPACED original Client32 vs 1500ms delayed Host64 real backpressure
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Unpaced native full-stack adverse oracle selftest failed' }
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 105
+          if ($LASTEXITCODE -ne 0) { throw 'Unpaced ORIGINAL 96MiB Client32 vs 1500ms late Host64 did NOT meet full source-byte/UID/wrap and final ACK gate; inspect raw logs + bounded watchdog receipt, no player package' }
       - name: Recompile TEST-ONLY wrong-UID original x64 Host (do not alter pinned transport)
         shell: powershell
         run: |
@@ -312,6 +319,7 @@ jobs:
             work/ipc1-native/real-resource-ring-wrap-receipt.json
             work/ipc1-native/real-resource-original-default-96MiB-receipt.json
             work/ipc1-native/real-original-default-96MiB-unpaced-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json
             work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
             work/ipc1-native/real-host-stall-expected-negative-receipt.json
             work/ipc1-native/real-wrong-uid-response-expected-negative-receipt.json
