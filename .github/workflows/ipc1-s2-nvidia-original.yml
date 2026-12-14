@@ -10,6 +10,7 @@ on:
       - 'scripts/ipc1_s2_runtime_smoke.py'
       - 'scripts/ipc1_s2_real_handshake.py'
       - 'scripts/ipc1_s2_real_d3d9_resource.py'
+      - 'scripts/ipc1_s2_stage_host_resource_trace.py'
       - 'tests/ipc1_s2_native_client_loader.cpp'
       - 'tests/ipc1_s2_real_client_entry.cpp'
       - 'tests/ipc1_s2_real_d3d9_resource.cpp'
@@ -144,6 +145,37 @@ jobs:
         run: |
           python scripts/ipc1_s2_real_d3d9_resource.py --timeout 65
           if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 real x86 -> x64 D3D9 resource path NOT PROVEN; inspect receipt" }
+      - name: Separate LAB-only Host64 source memcpy observer and recompilation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path (Get-Location).Path '.deps/ipc1-nvidia-original/bridge'
+          $hostFile = Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $pristine = Join-Path (Get-Location).Path 'work/ipc1-native/ipc1_s2_pristine_host64.exe'
+          $observer = Join-Path (Get-Location).Path 'work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe'
+          Copy-Item $hostFile $pristine -Force
+          $original = (Get-FileHash $pristine -Algorithm SHA256).Hash
+          try {
+            python scripts/ipc1_s2_stage_host_resource_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Test-only Host source observer staging failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path (Get-Location) '../../../work/ipc1-native/x64-host-resource-trace-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Test-only observed Host compilation failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $observer -Force
+            if ((Get-FileHash $observer -Algorithm SHA256).Hash -eq $original) { throw 'Observer did not affect Host binary' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $original) { throw 'Original Host DLL/EXE pair was not restored' }
+          Write-Host 'IPC1_S2_PRISTINE_HOST_RESTORED_AFTER_TEST_OBSERVER_PASS original_binary_unmodified=1'
+      - name: Real native instrumented Host64 independently hash-check original VB IB Surface uploads
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 65
+          if ($LASTEXITCODE -ne 0) { throw 'Original real Client32 to observed Host64 byte parity / UID not proved' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -157,6 +189,7 @@ jobs:
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
+            work/ipc1-native/real-resource-host-byte-trace-receipt.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -171,6 +204,7 @@ jobs:
             work/ipc1-native/runtime-smoke-receipt.json
             work/ipc1-native/real-session-handshake-receipt.json
             work/ipc1-native/real-resource-roundtrip-receipt.json
+            work/ipc1-native/real-resource-host-byte-trace-receipt.json
             work/ipc1-native/paired-binary-receipt.json
             .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
             .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
