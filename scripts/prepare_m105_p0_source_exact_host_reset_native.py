@@ -78,10 +78,10 @@ def inject(fixture,decision):
         raise RuntimeError("full actual physical HostOwner base fixture drift")
     section=StringReplacement(decision)
     updated=base.swap_section(fixture,HOST_START,HOST_END,section)
-    if updated.count(decision)!=1 or updated.count(MARK)!=1 or
-       updated.count("owner.receiveOriginalResetDrain(")!=0 or
-       updated.count("m105Owner.receiveOriginalResetDrain(")!=1 or
-       "makeAcceptAfterVerifiedHostDetach(" in updated:
+    if (updated.count(decision)!=1 or updated.count(MARK)!=1 or
+        updated.count("owner.receiveOriginalResetDrain(")!=0 or
+        updated.count("m105Owner.receiveOriginalResetDrain(")!=1 or
+        "makeAcceptAfterVerifiedHostDetach(" in updated):
         raise RuntimeError("production actual Reset expression not the unique native owner call")
     return updated
 
