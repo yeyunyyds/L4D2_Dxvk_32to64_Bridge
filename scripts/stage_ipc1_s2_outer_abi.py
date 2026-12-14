@@ -202,6 +202,14 @@ def adapt(source:Path)->dict:
   raise RuntimeError("Original Surface sender lacks real ClientMessage")
  surface_function=original_surface.replace(
    surface_git_anchor,surface_old_anchor,1)
+ # LDB's outer surface class changed this method to non-const when it
+ # introduced retention/mapping bookkeeping. Match the actual declared
+ # signature; the original *wire body* remains unaltered.
+ upstream_signature="sendDataToServer(const LockInfo& lockInfo) const {"
+ if surface_function.count(upstream_signature)!=1:
+  raise RuntimeError("IPC1 Surface original const signature drift")
+ surface_function=surface_function.replace(
+   upstream_signature,"sendDataToServer(const LockInfo& lockInfo) {",1)
  end_brace=surface_function.rfind("\n}")
  if end_brace<0:raise RuntimeError("Original Surface sender end brace missing")
  surface_function=surface_function[:end_brace]+(
