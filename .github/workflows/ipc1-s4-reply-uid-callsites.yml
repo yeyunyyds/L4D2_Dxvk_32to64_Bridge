@@ -1,0 +1,80 @@
+name: IPC1 S4 actual S2 prepared reverse UID wait callsite trust audit
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_original_reply_uid_callsite_gate.py
+      - tests/test_s4_ipc1_original_reply_uid_callsite_gate.py
+      - .github/workflows/ipc1-s4-reply-uid-callsites.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-wait-callsites:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Disable Windows Git source text conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source-neutral original UID bypass negative tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_original_reply_uid_callsite_gate.py -v
+      - name: Exact S2 latest final prepared outer ABI code under review
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 0130477092f011aa29050a840c7e9cea6e0664ee
+          path: pinned-s2
+          persist-credentials: false
+      - name: Genuine NVIDIA original S2 working source
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pinned-nvidia
+          persist-credentials: false
+      - name: Verify exact S2 staging script and NVIDIA original
+        shell: python
+        run: |
+          import subprocess
+          for folder,expected in [
+              ("pinned-s2","0130477092f011aa29050a840c7e9cea6e0664ee"),
+              ("pinned-nvidia","9aa74f8dfad2188efbd0f717c64d9f8fa909787e")]:
+              x=subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()
+              assert x==expected,(folder,x)
+          x=subprocess.check_output(["git","hash-object","scripts/stage_ipc1_s2_outer_abi.py"],
+                 cwd="pinned-s2",text=True).strip()
+          assert x=="80041ad81757423ccb04d8e5905f6c3ff6357189",x
+          print("S4_IPC1_S2_ACTUAL_FINAL_ADAPTER_AND_UPSTREAM_PIN_PASS")
+      - name: Real S2 outer ABI adaptation against pristine NVIDIA source
+        run: |
+          python pinned-s2/scripts/prepare_ipc1_nvidia_original.py --source pinned-nvidia
+          python pinned-s2/scripts/stage_ipc1_s2_outer_abi.py --source pinned-nvidia
+      - name: Inspect actual prepared original client and server UID wait callsites
+        run: python scripts/s4_ipc1_original_reply_uid_callsite_gate.py --prepared-source pinned-nvidia --out S4-IPC1-UID-WAIT.json
+      - name: Report immutable no-game boundary
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          f=pathlib.Path("S4-IPC1-UID-WAIT.json")
+          if f.exists():
+            d=json.loads(f.read_text())
+            print("S4_IPC1_PREPARED_UID_CALLSITE_REVIEW",d["status"],
+                "count",len(d.get("callsites",[])),
+                "unsafe",len(d.get("unsafe_bridge_any",[])),
+                "ambiguous",len(d.get("ambiguous_verification",[])))
+            assert d["fps_or_player_ready"] is False
+          else:print("S4_UID_CALLSITE_JSON_MISSING")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-S2-PREPARED-UID-WAIT-${{ matrix.os }}
+          path: S4-IPC1-UID-WAIT.json
+          if-no-files-found: warn
