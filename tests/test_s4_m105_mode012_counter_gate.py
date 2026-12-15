@@ -38,6 +38,10 @@ class Gate(unittest.TestCase):
     def test_no_native_or_fps_proof(self):
         x=audit(run());self.assertFalse(x["new_draw_path_native_execution_proven"])
         self.assertFalse(x["fps_p99_comparison_eligible"])
+    def test_fast_hit_without_actual_source_route_rejected(self):
+        x=run(2,3)
+        x["source_path_observed"]=False
+        with self.assertRaises(ValueError):audit(x)
     def test_mode0_unauthorized_fast(self):
         with self.assertRaises(ValueError):audit(run(0,1))
     def test_mode1_multi_hit(self):
