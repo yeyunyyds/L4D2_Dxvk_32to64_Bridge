@@ -119,7 +119,7 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertEqual(output.count("hresult==D3D_OK"),4)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1",output)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1",output)
-        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),5)
+        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),6)
         self.assertEqual(output.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind="),3)
         self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=chain",output)
         self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=backbuffer",output)
