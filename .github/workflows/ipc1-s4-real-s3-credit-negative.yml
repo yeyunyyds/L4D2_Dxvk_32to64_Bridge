@@ -1,0 +1,63 @@
+name: IPC1 S4 independently verify S3 real x86 x64 syncDataQueue negative
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s3_real_credit_negative_gate.py
+      - tests/test_s4_ipc1_s3_real_credit_negative_gate.py
+      - .github/workflows/ipc1-s4-real-s3-credit-negative.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  original-credit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Eight source-neutral negative and positive evidence tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s3_real_credit_negative_gate.py -v
+      - name: Retrieve original NVIDIA S3 two OS-process real credit and data overwrite evidence
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49229529621
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: IPC1-S3-ORIGINAL-SOURCE-TRUE-TWO-PROCESS-CREDIT-AND-NEGATIVE
+          path: real-s3-evidence
+      - name: Independently verify actual S3 output bytes
+        run: python scripts/s4_ipc1_s3_real_credit_negative_gate.py --artifact-dir real-s3-evidence --out S4-IPC1-REAL-CREDIT-NEGATIVE.json
+      - name: Expose fail-closed diagnostic without exposing raw paths
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          p=pathlib.Path('S4-IPC1-REAL-CREDIT-NEGATIVE.json')
+          if p.exists():
+            d=json.loads(p.read_text())
+            print('S4_EVIDENCE_STAGE',d.get('status'),'reason',d.get('reason','none'))
+          else: print('S4_EVIDENCE_JSON_MISSING')
+      - name: Require risk stays a negative not a performance boost
+        shell: python
+        run: |
+          import json,pathlib
+          d=json.loads(pathlib.Path("S4-IPC1-REAL-CREDIT-NEGATIVE.json").read_text())
+          assert d["status"]=="REAL_S3_PHYSICAL_CREDIT_POSITIVE_AND_CORRUPTION_NEGATIVE_OBSERVED",d
+          assert d["positive_real_two_pid_reader_credit_reported"] is True
+          assert d["negative_real_two_pid_old_blob_corruption_reported"] is True
+          assert d["performance_record_eligible"] is False
+          assert d["original_linked_s2_client_host_correctness_proven"] is False
+          assert d["player_ready"] is False
+          print("S4_REAL_NVIDIA_SYNC_READ_CREDIT_AND_FAIL_OPEN_NEGATIVE_AUDIT_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-S3-REAL-CREDIT-REVIEW-${{ matrix.os }}
+          path: S4-IPC1-REAL-CREDIT-NEGATIVE.json
+          if-no-files-found: warn

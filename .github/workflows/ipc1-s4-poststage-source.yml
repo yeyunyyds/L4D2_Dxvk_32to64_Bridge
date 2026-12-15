@@ -1,0 +1,74 @@
+name: IPC1 S4 actual S2 staged source semantic audit
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_poststage_semantic_gate.py
+      - tests/test_s4_ipc1_poststage_semantic_gate.py
+      - .github/workflows/ipc1-s4-poststage-source.yml
+  workflow_dispatch:
+jobs:
+  poststage:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Raw upstream Git checkout must keep exact blob bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source-lock actual S2 outer compatibility script
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 5f4b3094a2b39e69a55a055c9c679077c5bb0a6f
+          path: pinned-s2
+          persist-credentials: false
+      - name: Check out exact PR6-before original NVIDIA full source
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pristine-upstream
+          persist-credentials: false
+      - name: Independent pristine NVIDIA reference for byte comparison
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIAGameWorks/dxvk-remix
+          ref: 9aa74f8dfad2188efbd0f717c64d9f8fa909787e
+          path: pristine-reference
+          persist-credentials: false
+      - name: Verify S2 source stage identity
+        shell: python
+        run: |
+          import subprocess
+          for folder,sha in (
+              ("pinned-s2","5f4b3094a2b39e69a55a055c9c679077c5bb0a6f"),
+              ("pristine-upstream","9aa74f8dfad2188efbd0f717c64d9f8fa909787e")):
+              got=subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()
+              assert got==sha,(got,sha)
+          name="scripts/stage_ipc1_s2_outer_abi.py"
+          blob=subprocess.check_output(["git","hash-object",name],cwd="pinned-s2",text=True).strip()
+          assert blob=="0411a6d4e567fbf96c5177cfe48a18b7392a1b6d",blob
+          print("S4_S2_ACTUAL_OUTER_ADAPTER_PIN_PASS")
+      - name: Unit test independent S4 region extraction
+        run: python -m unittest discover -s tests -p test_s4_ipc1_poststage_semantic_gate.py -v
+      - name: Run genuine S2 prepare + outer ABI staging on NVIDIA source
+        run: |
+          python pinned-s2/scripts/prepare_ipc1_nvidia_original.py --source pristine-upstream
+          python pinned-s2/scripts/stage_ipc1_s2_outer_abi.py --source pristine-upstream
+      - name: Independently hash final actual staged source segments
+        run: python scripts/s4_ipc1_poststage_semantic_gate.py --upstream-root pristine-reference --final-root pristine-upstream --out S4-IPC1-POSTSTAGE.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-S2-ACTUAL-POSTSTAGE-${{ matrix.os }}
+          path: |
+            S4-IPC1-POSTSTAGE.json
+            pinned-s2/work/ipc1-s2-outer-abi.json
+            pinned-s2/work/ipc1-s2-source-receipt.json

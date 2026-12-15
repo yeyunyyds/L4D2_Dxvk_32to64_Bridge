@@ -1,0 +1,89 @@
+name: IPC1 S4 independent original linked 96MiB + 1500ms recovery + wrong UID
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_default96_and_wronguid_bundle_gate.py
+      - tests/test_s4_ipc1_s2_default96_and_wronguid_bundle_gate.py
+      - .github/workflows/ipc1-s4-s2-default96-wronguid.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-s2-default96:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent fixed-vector wrong UID and 96MiB Host cursor adversarial tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_default96_and_wronguid_bundle_gate.py -v
+      - name: Verify exact S2 original tested x86 fixture and source
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 709e876dd46bf9a32aa96a9c25dbd56006bde8bd
+          path: pinned-s2
+          persist-credentials: false
+      - name: Exact S2 commit and host resource/wrong UID oracle Git blobs
+        shell: python
+        run: |
+          import subprocess
+          expected="709e876dd46bf9a32aa96a9c25dbd56006bde8bd"
+          got=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
+          assert got==expected,(got,expected)
+          for path,blob in (
+            ("tests/ipc1_s2_real_d3d9_resource.cpp","7dafdb1cba52829ec0f70cc21b15899ba6738f09"),
+            ("scripts/ipc1_s2_real_d3d9_resource.py","b64bc3df90fe10f3ac7270aefac1edfda6923b71"),
+            ("scripts/ipc1_s2_wrong_uid_negative.py","c43f5011a7822cbaa4c4825e13e2d57deeed4293")):
+            actual=subprocess.check_output(["git","hash-object",path],cwd="pinned-s2",text=True).strip()
+            assert actual==blob,(path,actual,blob)
+          print("S4_ACTUAL_S2_DEFAULT96_AND_WRONG_UID_ORIGINAL_SOURCE_LOCK_PASS")
+      - name: Download true original paired Win32 Client/Win64 Host binaries
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49268118860
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49268118860
+          path: s2-original-pair
+      - name: Download original real source default/slow-reader/wrong-UID process logs
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49268118860
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49268118860
+          path: s2-actual-evidence
+      - name: Independently source-hash three distinct same-GUID sessions and expected 226MiB payloads
+        run: python scripts/s4_ipc1_s2_default96_and_wronguid_bundle_gate.py --pair-dir s2-original-pair --logs-dir s2-actual-evidence --out S4-IPC1-S2-96MIB-UID-REVIEW.json
+      - name: Keep default unpaced infinite stop and player performance outside successful proof
+        shell: python
+        if: always()
+        run: |
+          import json,pathlib
+          p=pathlib.Path("S4-IPC1-S2-96MIB-UID-REVIEW.json")
+          if not p.exists():raise RuntimeError("S4 real S2 independent review JSON absent")
+          d=json.loads(p.read_text())
+          print("S4_DEFAULT96_WRONG_UID_REVIEW",d["status"],d.get("error","none"))
+          assert d["status"]=="S2_ORIGINAL_DEFAULT96_AND_WRONG_UID_RAW_LOGS_INDEPENDENTLY_VERIFIED",d
+          assert len(d["positive_default_sessions"])==2
+          for x in d["positive_default_sessions"].values():
+            assert x["exact_host_source_bytes"]==226492534
+            assert x["host_reader_wraps"]==2
+          assert d["wrong_uid_rejected_at_CreateVB"] is True
+          assert d["game_default_indefinite_nonreader_safety_proven"] is False
+          assert d["unpaced_game_default_contention_liveness_proven"] is False
+          assert d["GPU_VRAM_bytes_proven"] is False
+          assert d["fps_eligible"] is False and d["player_ready"] is False
+          print("S4_ORIGINAL_IPC1_DEFAULT96_BYTES_TWO_SESSION_UID_NEGATIVE_NO_PLAYER_PROMOTION_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-DEFAULT96-AND-WRONG-UID-${{ matrix.os }}
+          path: S4-IPC1-S2-96MIB-UID-REVIEW.json
+          if-no-files-found: warn

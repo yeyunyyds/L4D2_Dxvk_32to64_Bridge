@@ -1,0 +1,53 @@
+name: IPC1 S4 independent actual S2 PE pair artifact audit
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_actual_native_pair_artifact_gate.py
+      - tests/test_s4_ipc1_actual_native_pair_artifact_gate.py
+      - .github/workflows/ipc1-s4-s2-real-pe-artifact.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-pair:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent malformed PE and source proof adversarial tests
+        run: python -m unittest discover -s tests -p test_s4_ipc1_actual_native_pair_artifact_gate.py -v
+      - name: Download actual completed S2 Windows x86 and x64 binary artifact, NOT player ready
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49220747226
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49220747226
+          path: s2-native-pair
+      - name: Verify physical uploaded pair SHA256 PE architecture and original 7 source receipts
+        run: python scripts/s4_ipc1_actual_native_pair_artifact_gate.py --artifact-dir s2-native-pair --out S4-IPC1-S2-REAL-PE-REVIEW.json
+      - name: Required negative milestone controls
+        shell: python
+        run: |
+          import json,pathlib
+          x=json.loads(pathlib.Path("S4-IPC1-S2-REAL-PE-REVIEW.json").read_text())
+          assert x["status"]=="ACTUAL_S2_COMPILE_ONLY_PAIR_INDEPENDENTLY_VERIFIED",x
+          assert x["actual_client32_host64_compiled_pair"] is True
+          assert x["original_bridge_two_pid_handshake_proven"] is False
+          assert x["game_pixels_proven"] is False
+          assert x["player_ready"] is False
+          assert x["fps_p99_authorized"] is False
+          print("S4_IPC1_S2_TRUE_ARTIFACT_COMPILE_ONLY_NO_GAME_PROMOTION_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-REAL-PE-AUDIT-${{ matrix.os }}
+          path: S4-IPC1-S2-REAL-PE-REVIEW.json
+          if-no-files-found: warn

@@ -1,0 +1,84 @@
+name: IPC1 S4 genuine S2 full DLL Host64 3MiB byte and cursor wraps
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_s2_real_ring_byte_audit.py
+      - tests/test_s4_ipc1_s2_real_ring_byte_audit.py
+      - .github/workflows/ipc1-s4-s2-ring-byte-real.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-linked-original-ring:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent 12 failure mutants and generated FNV-1a oracle
+        run: python -m unittest discover -s tests -p test_s4_ipc1_s2_real_ring_byte_audit.py -v
+      - name: Lock actual tested S2 original client upload fixture
+        uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 3e0c488b5a68413f030b8259c79f61a6e8e1005f
+          path: pinned-s2
+          persist-credentials: false
+      - name: Refuse fixture revision or payload seed drift
+        shell: python
+        run: |
+          import subprocess
+          ref="3e0c488b5a68413f030b8259c79f61a6e8e1005f"
+          got=subprocess.check_output(["git","-C","pinned-s2","rev-parse","HEAD"],text=True).strip()
+          assert got==ref,(got,ref)
+          blob=subprocess.check_output(["git","hash-object","tests/ipc1_s2_real_d3d9_resource.cpp"],
+             cwd="pinned-s2",text=True).strip()
+          assert blob=="3b1315760699855e9fcb7946ca8a72ce1f5deb60",blob
+          print("S4_ACTUAL_S2_LINKED_RING_TEST_VECTOR_SOURCE_LOCK_PASS")
+      - name: Retrieve physical matched original Win32 and Win64 compiled pair
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49260692898
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-49260692898
+          path: real-pair
+      - name: Retrieve same physical S2 CI run log evidence, including observed Host trace
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 49260692898
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: ipc1-s2-original-native-evidence-49260692898
+          path: real-evidence
+      - name: Independently recalculate actual 15 Host source consumed FNV vectors and original 3 wraps
+        run: python scripts/s4_ipc1_s2_real_ring_byte_audit.py --pair-dir real-pair --logs-dir real-evidence --out S4-IPC1-ACTUAL-LINKED-RING-REVIEW.json
+      - name: Restrict completion to lab healthy reader only, not game defaults or timeout safety
+        if: always()
+        shell: python
+        run: |
+          import json,pathlib
+          p=pathlib.Path("S4-IPC1-ACTUAL-LINKED-RING-REVIEW.json")
+          if not p.exists():raise RuntimeError("actual ring review JSON missing")
+          d=json.loads(p.read_text())
+          print("S4_IPC1_RING_STAGE",d.get("status"),"reason",d.get("error","none"))
+          assert d["status"]=="ACTUAL_LINKED_S2_LAB_HEALTHY_READER_WRAP_BYTES_VERIFIED",d
+          assert d["exact_host_cpu_source_bytes"]==3145846
+          assert d["real_host_reader_wrap_count"]==3
+          assert d["events"]==15 and d["large_vb_uploads"]==12
+          assert d["game_default_queue_params_tested"] is False
+          assert d["original_fail_open_absent_under_stalled_reader_proven"] is False
+          assert d["actual_host_gpu_vram_parity_proven"] is False
+          assert d["fps_eligible"] is False and d["player_ready"] is False
+          print("S4_REAL_LINKED_IPC1_3MIB_HOST_BYTES_WRAP_HEALTHY_ONLY_PASS")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-IPC1-REAL-LINKED-RING-${{ matrix.os }}
+          path: S4-IPC1-ACTUAL-LINKED-RING-REVIEW.json
+          if-no-files-found: warn

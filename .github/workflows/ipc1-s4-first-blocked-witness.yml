@@ -1,0 +1,24 @@
+name: IPC1 S4 first blocked native two-PID witness admission
+on:
+  push:
+    branches: [research/ipc1-s4-upstream-abi-ab-gate]
+    paths:
+      - scripts/s4_ipc1_first_blocked_witness.py
+      - tests/test_s4_ipc1_first_blocked_witness.py
+      - .github/workflows/ipc1-s4-first-blocked-witness.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  witness-negative:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify no cross PID clock / missing event / fake progress promotion
+        run: python -m unittest discover -s tests -p test_s4_ipc1_first_blocked_witness.py -v
