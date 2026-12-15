@@ -9,6 +9,7 @@ on:
       - scripts/ipc1_f07_schedule_oracle.py
       - scripts/ipc1_f07_mixed_bitness_lab.py
       - scripts/ipc1_f07_duplex_lifecycle_lab.py
+      - scripts/ipc1_f07_unified_duplex_lab.py
       - docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md
       - .github/workflows/ipc1-f07-monotonic-credit-lab.yml
   workflow_dispatch:
@@ -42,6 +43,8 @@ jobs:
               "scripts/ipc1_f07_mixed_bitness_lab.py",
               "experiments/ipc1/f07/duplex_lifecycle_lab.cpp",
               "scripts/ipc1_f07_duplex_lifecycle_lab.py",
+              "experiments/ipc1/f07/unified_duplex_ring_lab.cpp",
+              "scripts/ipc1_f07_unified_duplex_lab.py",
               "tests/ipc1_f07_monotonic_credit_lab_tests.cpp",
               "scripts/ipc1_f07_schedule_oracle.py",
               "docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md",
@@ -147,4 +150,41 @@ jobs:
         with:
           name: f07-duplex-lifecycle-receipt-only
           path: work/f07-duplex-lifecycle-receipt.json
+          if-no-files-found: warn
+
+  unified-duplex-ring:
+    name: Actual mixed-bitness variable-length duplex and lease lab
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compile unified PE32 client
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-unified-client32.exe experiments\ipc1\f07\unified_duplex_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "unified PE32 compile failed" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile unified PE32+ host
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-unified-host64.exe experiments\ipc1\f07\unified_duplex_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "unified PE32+ compile failed" }
+      - name: Run actual duplex variable-ring, delayed borrow and peer-exit cases
+        shell: pwsh
+        run: |
+          python scripts/ipc1_f07_unified_duplex_lab.py --client f07-unified-client32.exe --host f07-unified-host64.exe --receipt work/f07-unified-duplex-receipt.json
+          if ($LASTEXITCODE -ne 0) { throw "unified duplex lab failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f07-unified-duplex-receipt-only
+          path: work/f07-unified-duplex-receipt.json
           if-no-files-found: warn
