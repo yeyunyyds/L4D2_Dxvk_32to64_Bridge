@@ -100,8 +100,8 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_current_child_double_reset.cpp -o /tmp/m105-current-child-double-reset && /tmp/m105-current-child-double-reset
           mkdir -p /tmp/m105-s3-child-joint
           python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/m105-s3-child-joint/s1_actual_owned_map_fixture.h
-          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -pthread -I/tmp/m105-s3-child-joint -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m102_registry.cpp tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp -o /tmp/m105-s3-child-joint
-          /tmp/m105-s3-child-joint | grep 'S3_M105_FIELD_CHILD_REAL_S3_SECOND_RESET_JOINT_PASS'
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -pthread -I/tmp/m105-s3-child-joint -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m102_registry.cpp tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp -o /tmp/m105-s3-child-joint.exe
+          /tmp/m105-s3-child-joint.exe | grep 'S3_M105_FIELD_CHILD_REAL_S3_SECOND_RESET_JOINT_PASS'
           python3 -m unittest discover -s tests -p test_m105_m_real_host_old_ack_uid_chronology.py -v
           python3 -m py_compile scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_fresh_s3_prepared_raii.py -v
