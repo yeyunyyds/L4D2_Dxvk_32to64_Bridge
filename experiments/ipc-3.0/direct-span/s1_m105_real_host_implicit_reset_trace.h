@@ -21,7 +21,7 @@ struct ShadowLinkIdentity {
   uint32_t handle=0;
   Kind kind=Kind::ImplicitChain;
   uintptr_t originalComIdentity=0;
-  uint64_t originalFifoOrdinal=0;
+  uint32_t originalFifoUid=UINT32_MAX; // original Host reader currentUID, NOT frame-local command counter
 };
 template<class VerifiedKey>
 struct ShadowTransferProof {
@@ -49,7 +49,7 @@ class ActualHostReaderTrace {
   // Backend S_OK alone is NOT an authenticated x86 Client32 72B ACK.
   // Quarantine subsequent implicit Links as an UNVERIFIED SHADOW instead of
   // poisoning the old ledger or advancing to a fictitious confirmed epoch.
-  struct Candidate {uint32_t handle=0;Kind kind=Kind::ImplicitChain;uintptr_t identity=0;uint64_t ordinal=0;};
+  struct Candidate {uint32_t handle=0;Kind kind=Kind::ImplicitChain;uintptr_t identity=0;uint32_t originalUid=UINT32_MAX;};
   std::array<Candidate,256> postBackendCandidates_{};
   bool backendSuccessSeen_=false, backendSucceededWithOldRefs_=false;
   bool badCandidate_=false;
@@ -180,6 +180,22 @@ public:
   uint32_t shadowCandidateChains() const noexcept{return candidateChainCount_;}
   uint32_t shadowCandidateBackbuffers() const noexcept{return candidateBackbufferCount_;}
   uint32_t shadowCandidateDepths() const noexcept{return candidateDepthCount_;}
+  // Read-only actual ORIGINAL Link-site COM identity and Host FIFO UID
+  // witness. Still NOT proof of live map ownership at the later 0xfffd
+  // offer head, S3 installation, or Client ACK consumption.
+  bool postBackendAllThreeLinkComAndUidObservedOnly() const noexcept {
+    if(!postBackendCandidateUnverified() || candidateCount_!=3 ||
+       candidateChainCount_!=1 || candidateBackbufferCount_!=1 ||
+       candidateDepthCount_!=1)return false;
+    uint32_t lastUid=0;
+    for(uint32_t i=0;i<candidateCount_;++i) {
+      const auto& c=postBackendCandidates_[i];
+      if(!c.identity || c.originalUid==UINT32_MAX ||
+         (i!=0 && c.originalUid<=lastUid))return false;
+      lastUid=c.originalUid;
+    }
+    return true;
+  }
   bool shadowCandidatePoisoned() const noexcept{return badCandidate_;}
   uint32_t failedBackendResults() const noexcept{return failedBackendCount_;}
   // Original gpD3DSwapChains lookup must have matched the actual COM ptr
@@ -241,7 +257,7 @@ public:
   bool onOriginalAttestedShadowLink(uint32_t source,
       ShadowLinkIdentity link) noexcept {
     if(!backendSuccessSeen_ || !link.originalComIdentity ||
-       !link.originalFifoOrdinal ||
+       link.originalFifoUid==UINT32_MAX ||
        (link.kind!=Kind::ImplicitChain && link.kind!=Kind::Backbuffer &&
         link.kind!=Kind::AutoDepth)) {
       if(backendSuccessSeen_)badCandidate_=true;
@@ -250,12 +266,12 @@ public:
     for(uint32_t i=0;i<candidateCount_;++i)
       if(!postBackendCandidates_[i].identity ||
          postBackendCandidates_[i].identity==link.originalComIdentity ||
-         postBackendCandidates_[i].ordinal>=link.originalFifoOrdinal) {
+         postBackendCandidates_[i].originalUid>=link.originalFifoUid) {
         badCandidate_=true;return false;
       }
     if(!shadowOnly(source,link.handle,link.kind))return false;
     auto& c=postBackendCandidates_[candidateCount_-1];
-    c.identity=link.originalComIdentity;c.ordinal=link.originalFifoOrdinal;
+    c.identity=link.originalComIdentity;c.originalUid=link.originalFifoUid;
     return true;
   }
 
@@ -289,24 +305,27 @@ public:
     if(!p.authenticatedOldDrain || !p.authenticatedOriginalNewOffer ||
        !p.oldComAndLoansRetired || !p.realBackendSOk ||
        !p.newS3AndDxvkAttached || p.oldDrainUid==UINT32_MAX ||
-       p.offerUid==UINT32_MAX || p.oldDrainUid==p.offerUid ||
-       !p.offerChallenge || !p.oldDrainOrdinal ||
-       p.offerOrdinal<=p.oldDrainOrdinal)
+       p.offerUid==UINT32_MAX || p.oldDrainUid>=p.offerUid ||
+       !p.offerChallenge)
       return R::OfferNotAttested;
     if(candidateCount_!=3 || candidateChainCount_!=1 ||
        candidateBackbufferCount_!=1 || candidateDepthCount_!=1)
       return R::PartialOrDuplicateShadow;
-    uint64_t last=p.oldDrainOrdinal;
+    // The NVIDIA original Command::get_counter is frame-local and can
+    // reset at Present. Only the genuine Host Reader currentUID remains
+    // strictly ordered across frames. Do NOT compare packet ordinals.
+    uint32_t last=p.oldDrainUid;
     for(uint32_t i=0;i<candidateCount_;++i) {
       const auto& c=postBackendCandidates_[i];
-      if(!c.identity || c.ordinal<=last || c.ordinal>=p.offerOrdinal)
+      if(!c.identity || c.originalUid<=last ||
+         c.originalUid>=p.offerUid)
         return R::IdentityMismatch;
-      last=c.ordinal;
+      last=c.originalUid;
       uint32_t matches=0;
       for(const auto& m:p.currentOwnedMaps)
         if(m.handle==c.handle && m.kind==c.kind &&
            m.originalComIdentity==c.identity &&
-           m.originalFifoOrdinal==c.ordinal)++matches;
+           m.originalFifoUid==c.originalUid)++matches;
       if(matches!=1)return R::IdentityMismatch;
     }
     // Work on a bounded copy. Failure cannot clear quarantined live refs or
