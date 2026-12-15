@@ -52,7 +52,8 @@ public:
     }
     w->lastUid=uid;
     ++w->count;
-    if(w->count==1 || w->count==2 || w->count==64 || w->count==1024) {
+    if(w->count==1 || w->count==2 || w->count==64 || w->count==1024 ||
+       w->count==16384 || w->count==65536 || w->count==262144 || w->count==1048576) {
       sample=*w;
       return PublicationNote::Sample;
     }
