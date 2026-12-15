@@ -46,10 +46,10 @@ struct F {
     if(record)assert(c.recordCompletedDrain(old,drain));
     trace.noteRealBackendResetResult(7,true);
     assert(gate.onBackendResetReturned(7,true));
-    chains[71]=&chain;surfaces[81]=&f.bb;surfaces[82]=&depth;
-    owned.roots={{71,&chain},{81,&f.bb},{82,&depth}};
+    chains[71]=&chain;surfaces[81]=&bb;surfaces[82]=&depth;
+    owned.roots={{71,&chain},{81,&bb},{82,&depth}};
     assert(trace.onOriginalAttestedShadowLink(7,{71,K::ImplicitChain,reinterpret_cast<uintptr_t>(&chain),110}));
-    assert(trace.onOriginalAttestedShadowLink(7,{81,K::Backbuffer,reinterpret_cast<uintptr_t>(&f.bb),111}));
+    assert(trace.onOriginalAttestedShadowLink(7,{81,K::Backbuffer,reinterpret_cast<uintptr_t>(&bb),111}));
     assert(trace.onOriginalAttestedShadowLink(7,{82,K::AutoDepth,reinterpret_cast<uintptr_t>(&depth),112}));
     assert(gate.onRealNewImplicitLinks(7,true,true,true));
     assert(makeOffer(7,120,0,12345,2,2,true,offer));
