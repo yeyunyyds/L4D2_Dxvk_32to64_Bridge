@@ -28,8 +28,8 @@ def one(s,old,new):
     return s.replace(old,new,1)
 
 def patch_owner(s):
-    if "m105OriginalAuthenticatedOldAckUidForNextOffer()" in s or
-       "onGenuineOldHostResetAckBuilt(" in s:
+    if ("m105OriginalAuthenticatedOldAckUidForNextOffer()" in s or
+        "onGenuineOldHostResetAckBuilt(" in s):
         raise ValueError("original Host old-ACK UID witness stage attempted twice")
     if (s.count("m105HostPostresetAdmission_.onRealHostOldEpochDetached(")!=1 or
         s.count("m105InspectOriginalNextOffer(")!=1 or
