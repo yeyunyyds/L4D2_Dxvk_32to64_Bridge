@@ -1,0 +1,51 @@
+name: S3 M105 real lost ledger Host detach reconciliation
+on:
+  push:
+    branches: [research/ipc3-s3-m105-lost-ledger-host-detach-reconcile]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-real-m-verified-device-loss:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual M S3 COM Registry and Host Ledger native loss
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I"$p" "$p/m102_registry.cpp" tests/ipc-3.0/direct-span/s3_m105_lost_live_ledger_native.cpp -o s3_lost
+          ./s3_lost | tee s3_lost.log
+          grep -q S3_M105_ACTUAL_M_LOST_LEDGER_COM_RECONCILE_PASS s3_lost.log
+          grep -q endpoint_matches_for_detach=1 s3_lost.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-REAL-LOST-LEDGER-LINUX
+          if-no-files-found: error
+          path: s3_lost.log
+  windows-real-m-verified-device-loss:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Native MSVC registry/ledger callback and actual Host Owner signature
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $p="experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /I "$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_lost_live_ledger_native.cpp" /Fe:s3_lost.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_lost.exe | Tee-Object -FilePath s3_lost.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_lost.log -Pattern 'endpoint_matches_for_detach=1' -Quiet)) {throw "no actual Host Ledger Detach proof"}
+          cl /nologo /EHsc /std:c++17 /W3 /I "$p" /c tests/test_m105_original_host_real_s3_link.cpp /Fo:s3_original_host_owner.obj
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-REAL-LOST-LEDGER-WINDOWS
+          if-no-files-found: error
+          path: s3_lost.log
