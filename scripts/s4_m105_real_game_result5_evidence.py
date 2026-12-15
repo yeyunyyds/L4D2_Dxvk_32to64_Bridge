@@ -17,6 +17,7 @@ REPORT = "ldb.s4.m105.real-postreset-result5-review.v1"
 PREFLIGHT = "M105_M_GAME_HOST_NEXT_ORIGINAL_FFFD_PREFLIGHT_CANDIDATE_ONLY"
 ROOT = "M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"
 FINGERPRINT = "M105_M_GAME_HOST_NEXT_FFFD_RESULT5_FINGERPRINT"
+SCOPE = "M105_M_GAME_HOST_NEXT_FFFD_ROOT_SCOPE"
 CLIENT = "M105_M_REAL_CLIENT32_NEXT_FFFD_REARM"
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 ATTR = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z_0-9]*)=(-?\d+)(?=\s|$)")
@@ -103,6 +104,50 @@ def audit(receipt, client_bytes, host_bytes):
         require(root["root_result"]!=0 or
                 not(root["snapshot_ready"] and root["link_uid_order"]),
                 "positive current-owned-root match contradicts root rejection")
+    scope=parse_one(h,SCOPE)
+    if scope is not None:
+        require(root is not None and root.get("root_result") in ROOT_RESULTS,
+                "root scope emitted without actual same-UID root rejection")
+        require(root.get("snapshot_ready")==1 and
+                root.get("link_uid_order")==1 and
+                root.get("root_result")!=0,
+                "root scope did not follow original rejecting map verification")
+        require(scope.get("uid")==uid and scope.get("no_gate_override")==1,
+                "foreign root scope UID or changed acceptance gate")
+        binary=("shape_valid","inventory_complete")
+        fields=("root_matches","root_map_missing","root_map_changed",
+                "root_owned_wrong","current_chain_child_matches",
+                "current_chain_child_wrong","extra_unscoped","extra_other_owner")
+        require(all(scope.get(k) in (0,1) for k in binary),
+                "invalid root-scope boolean")
+        require(all(type(scope.get(k)) is int and scope[k]>=0 for k in fields),
+                "missing or invalid root-scope counts")
+        require(scope["root_matches"]<=3 and
+                sum(scope[k] for k in
+                    ("root_matches","root_map_missing","root_map_changed",
+                     "root_owned_wrong"))<=3,
+                "inconsistent three-root shape")
+        if scope["shape_valid"]==1:
+            require(sum(scope[k] for k in
+                    ("root_matches","root_map_missing","root_map_changed",
+                     "root_owned_wrong"))==3,
+                    "valid three-root snapshot did not classify three roots")
+        else:
+            require(scope["root_matches"]==0 and
+                    sum(scope[k] for k in
+                        ("root_map_missing","root_map_changed","root_owned_wrong"))==0,
+                    "invalid shape cannot attribute individual roots")
+        if scope["inventory_complete"]==1:
+            total=(sum(scope[k] for k in
+                       ("root_matches","root_map_missing","root_map_changed",
+                        "root_owned_wrong"))+
+                   sum(scope[k] for k in
+                       ("current_chain_child_matches","current_chain_child_wrong",
+                        "extra_unscoped","extra_other_owner")))
+            # A missing/misowned root might remain in owned map; therefore
+            # category totals are not a complete map cardinality.
+            require(total<=root["owned_count"]+3,
+                    "bounded root-scope inventory incompatible with owned count")
     # Logs with new markers can narrow causes; old field archives lack those
     # source additions and must NEVER be retroactively filled in.
     root_class=ROOT_RESULTS[root["root_result"]] if root else "NOT_OBSERVED"
@@ -118,6 +163,9 @@ def audit(receipt, client_bytes, host_bytes):
         "user_observed_frozen":True,
         "host_fingerprint":fingerprint,
         "owned_root_rejection":root,
+        "owned_root_scope":scope,
+        "global_owned_count_not_root_identity_proof":True,
+        "current_three_roots_independently_authenticated":False,
         "owned_root_diagnostic":root_class,
         "specific_subpredicate_root_cause_proven":False,
         "api_present_s_ok_proves_displayed_pixels":False,
