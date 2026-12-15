@@ -201,6 +201,21 @@ Status Registry::preflightHostEpochRevocation(
     return Status::Busy;
   return Status::Ok; // resources may still be live and will be retired later
 }
+Status Registry::preflightLostHostEpochOwnershipDrained(
+    uint32_t expectedOldEpoch) const noexcept {
+  auto s=state_;
+  std::lock_guard<std::mutex> lock(s->mutex);
+  if(s->closed)return Status::Closed;
+  if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;
+  // An empty-but-NOT-lost Registry cannot authorize dropping Host Ledger
+  // records. A DeviceLost observed only on x86 or inferred from HRESULT
+  // is NOT this authoritative x64 S3 loss.
+  if(!s->lost || !s->lossEvents)return Status::Refusal;
+  // Public liveSlots/outstandingPins alone omit native pendingDrops.
+  if(s->resetting || s->counts.outstandingPins || s->pendingDrops ||
+     !s->slots.empty() || s->counts.liveSlots)return Status::Busy;
+  return Status::Ok;
+}
 Status Registry::reset(uint32_t nextEpoch) noexcept {
  auto s=state_;std::unordered_map<uint32_t,Slot> prior;
  uint64_t lossBefore=0;
