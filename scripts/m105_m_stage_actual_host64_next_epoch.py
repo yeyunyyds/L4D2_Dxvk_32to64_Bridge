@@ -161,7 +161,7 @@ def patch_host(s):
           "            const bool m105EpochBackendSOk=\n"
           "              m105OriginalEpochOwner.m105OriginalHostObserveRealBackendReset(\n"
           "                uint32_t(pD3DDeviceHandle),hresult==D3D_OK);\n"
-          "            Logger::info(\"M105_M_GAME_HOST_POSTRESET_BACKEND_EPOCH api="+api
+          "            Logger::info(\"M105_M_GAME_HOST_POSTRESET_BACKEND_EPOCH api="+api+
           " actual_backend_s_ok=\"+std::to_string(uint32_t(hresult==D3D_OK))+\n"
           "              \" gate_ok=\"+std::to_string(uint32_t(m105EpochBackendSOk))+\n"
           "              \" next_epoch=\"+std::to_string(\n"
@@ -188,7 +188,7 @@ def patch_host(s):
         "                  uint32_t(pD3DDeviceHandle),\n"
         "                  true,true,!m105ActualPostReset.shadowCandidatePoisoned() &&\n"
         "                  m105ActualPostReset.postBackendCandidateUnverified());\n"
-        "              Logger::info(\""+NO_OFFER
+        "              Logger::info(\""+NO_OFFER+
         " new_implicit_host_proof=\"+\n"
         "                std::to_string(uint32_t(m105NewImplicitEpochAdmitted))+\n"
         "                \" next_epoch=\"+std::to_string(\n"
