@@ -217,33 +217,50 @@ int main(){
            t.inspect(7).state==State::PoisonedOrOverflow,
            "bad candidate cannot be cleared by external bool flags");
  }
- // No postbackend real Host Present can be claimed from the old chain
- // before a genuine backend S_OK and newly Linked actual implicit chain.
+ // A real old Host original backend Reset S_OK and NEW implicit Link are
+ // required BEFORE any extra lookup. Direct note() cannot mint a receipt.
  {
    ActualHostReaderTrace t;
    require(t.onOriginalChainLinked(7,71),"old linked");
    require(!t.postBackendUnverifiedChain(71) &&
+           !t.beginPostBackendSwapchainPresentProbe() &&
            !t.noteRealPostBackendSwapchainPresent(71,true),
            "old Present cannot masquerade as new post-Reset present");
+   require(t.postBackendSwapchainPresentAttempts()==0,
+           "no original backend event must cost zero new Host map lookups");
    t.onRealChainReleased(71,true,true);
    t.noteRealBackendResetResult(7,true);
-   require(!t.noteRealPostBackendSwapchainPresent(71,true),
-           "backend S_OK without new Host Link cannot make a frame");
+   require(!t.beginPostBackendSwapchainPresentProbe() &&
+           t.postBackendSwapchainPresentAttempts()==0,
+           "backend S_OK without new Host Link cannot consume probe budget");
    require(t.onOriginalChainLinked(7,72),"true new candidate chain");
    require(t.postBackendUnverifiedChain(72) &&
            !t.postBackendUnverifiedChain(71),
            "only new actual Link candidate may be observed");
+   require(!t.noteRealPostBackendSwapchainPresent(72,true),
+           "note without a begun original Host Present does not prove a frame");
+   require(t.beginPostBackendSwapchainPresentProbe() &&
+           !t.beginPostBackendSwapchainPresentProbe(),
+           "one original Present must own exactly one observation ticket");
    require(!t.noteRealPostBackendSwapchainPresent(72,false),
            "original Host map identity MUST match real COM chain");
-   require(!t.noteRealPostBackendSwapchainPresent(71,true),
+   require(!t.noteRealPostBackendSwapchainPresent(72,true),
+           "completed map-miss observation ticket cannot be reused");
+   require(t.beginPostBackendSwapchainPresentProbe() &&
+           !t.noteRealPostBackendSwapchainPresent(71,true),
            "stale original handle MUST NOT pass");
-   require(t.noteRealPostBackendSwapchainPresent(72,true)==1 &&
+   require(t.beginPostBackendSwapchainPresentProbe() &&
+           t.noteRealPostBackendSwapchainPresent(72,true)==1,
+           "first real backend Present reached actual new Host chain");
+   require(t.beginPostBackendSwapchainPresentProbe() &&
            t.noteRealPostBackendSwapchainPresent(72,true)==2 &&
-           t.noteRealPostBackendSwapchainPresent(72,true)==0 &&
-           t.postBackendSwapchainPresentSamples()==2,
-           "only two actual backend-return sampled post-reset Host Present outcomes");
+           !t.beginPostBackendSwapchainPresentProbe() &&
+           t.postBackendSwapchainPresentSamples()==2 &&
+           t.postBackendSwapchainPresentAttempts()==4 &&
+           !t.postBackendSwapchainPresentProbeExhausted(),
+           "only two real backend Present samples; no future Host map lookups");
    require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
-           "Present return CANNOT certify Client x86 ACK");
+           "Host Present return CANNOT certify Client x86 ACK");
    require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired,
            "new Host Present receipt cannot erase old COM reference evidence");
  }
@@ -255,22 +272,111 @@ int main(){
    require(t.onOriginalChainLinked(7,72),"new candidate");
    require(!t.onOriginalChainLinked(8,73),"foreign device forbidden");
    require(!t.postBackendUnverifiedChain(72) &&
-           !t.noteRealPostBackendSwapchainPresent(72,true),
-           "poisoned new shadow cannot certify post-reset Present");
+           !t.beginPostBackendSwapchainPresentProbe() &&
+           !t.noteRealPostBackendSwapchainPresent(72,true) &&
+           t.postBackendSwapchainPresentAttempts()==0,
+           "poisoned shadow cannot allocate a Present map lookup");
  }
  {
    ActualHostReaderTrace t;
    require(t.onOriginalChainLinked(7,71),"old linked");
-   // Original backend failure must not permit later new chain testimony.
    t.onRealChainReleased(71,true,true);
    t.noteRealBackendResetResult(7,false);
    require(!t.postBackendUnverifiedChain(71) &&
+           !t.beginPostBackendSwapchainPresentProbe() &&
            !t.noteRealPostBackendSwapchainPresent(71,true) &&
-           t.failedBackendResults()==1,
-           "failed backend cannot mint a post-reset Host Presented frame");
+           t.failedBackendResults()==1 &&
+           t.postBackendSwapchainPresentAttempts()==0,
+           "failed backend cannot mint a post-reset Host Present receipt");
+ }
+ // An adversarial permanent *real Host map mismatch* must not make the
+ // Present hook scan gpD3DSwapChains forever. The last 64th mismatch is
+ // terminal; every later original backend Present does ZERO extra map work.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.onOriginalChainLinked(7,72),"new candidate");
+   const uint32_t limit=t.postBackendSwapchainPresentAttemptLimit();
+   require(limit==64u,"exact bounded original game map lookup budget");
+   for(uint32_t n=0;n<limit;++n) {
+     require(t.beginPostBackendSwapchainPresentProbe(),
+             "up to 64 genuine Host Present returns are observable");
+     require(!t.noteRealPostBackendSwapchainPresent(72,false),
+             "permanently wrong actual Host map rejected");
+     require(t.postBackendSwapchainPresentAttempts()==n+1u,
+             "failed attempt must consume exactly one bounded lookup");
+     require(t.postBackendSwapchainPresentProbeExhausted()==(n+1u==limit),
+             "only the 64th missed attempt emits the one terminal signal");
+   }
+   for(uint32_t n=0;n<4096u;++n)
+     require(!t.beginPostBackendSwapchainPresentProbe(),
+             "all later real Host Present calls must skip map after limit");
+   require(t.postBackendSwapchainPresentAttempts()==limit &&
+           t.postBackendSwapchainPresentSamples()==0u &&
+           !t.noteRealPostBackendSwapchainPresent(72,true) &&
+           t.postBackendSwapchainPresentProbeExhausted(),
+           "permanent mismatch must NOT be promoted to positive Present");
+   require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired &&
+           !t.permitsOriginalGameReset(),
+           "exhaustion must NEVER authorize Reset or erase old owned COM proof");
+ }
+ // One successful Host backend Present cannot defer the finite map budget
+ // indefinitely. At 64 total attempts, the second missing sample is
+ // explicitly and permanently bounded (no retroactive second success).
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.onOriginalChainLinked(7,72),"new candidate");
+   require(t.beginPostBackendSwapchainPresentProbe() &&
+           t.noteRealPostBackendSwapchainPresent(72,true)==1,"first sampled");
+   for(uint32_t n=1;n<64u;++n) {
+     require(t.beginPostBackendSwapchainPresentProbe(),"remaining bounded budget");
+     require(!t.noteRealPostBackendSwapchainPresent(72,false),"wrong map");
+   }
+   require(t.postBackendSwapchainPresentSamples()==1u &&
+           t.postBackendSwapchainPresentAttempts()==64u &&
+           t.postBackendSwapchainPresentProbeExhausted() &&
+           !t.beginPostBackendSwapchainPresentProbe(),
+           "one success plus 63 misses is terminal, never a second fake success");
+ }
+ // A pending observation must be completed before a new real Host Present
+ // can begin. No asynchronous pointer/slot is retained across callbacks.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.onOriginalChainLinked(7,72),"new");
+   require(t.beginPostBackendSwapchainPresentProbe(),"begin pending");
+   require(!t.beginPostBackendSwapchainPresentProbe() &&
+           t.postBackendSwapchainPresentAttempts()==1u,
+           "pending probe cannot spend two credits or double-read map");
+   require(!t.noteRealPostBackendSwapchainPresent(71,true),
+           "wrong handle consumes pending probe");
+   require(t.beginPostBackendSwapchainPresentProbe() &&
+           t.noteRealPostBackendSwapchainPresent(72,true)==1u,
+           "new Present can begin only after prior completion");
+ }
+ // An independently verified pre-Link ACK advances to a fresh old-ledger
+ // generation, not an excuse to retain a stale sampled Present budget.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "no postbackend candidate means verified rearm may proceed");
+   require(t.postBackendSwapchainPresentAttempts()==0u &&
+           t.postBackendSwapchainPresentSamples()==0u &&
+           !t.beginPostBackendSwapchainPresentProbe(),
+           "verified rearm resets observation-only budget without fake Link");
  }
  std::puts("S1_M105_REAL_ORIGINAL_HOST_IMPLICIT_REF_EVENTS_NATIVE_PASS"
-           " test_cases=17 real_COM_calls=0 reset_authorized=0"
+           " test_cases=21 real_COM_calls=0 reset_authorized=0"
            " physical_original_game=0 compositor_pixels=0");
  return 0;
 }
