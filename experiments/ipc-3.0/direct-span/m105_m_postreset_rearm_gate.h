@@ -19,6 +19,12 @@ inline bool same(const Key& a,const Key& b) noexcept {
     a.epoch==b.epoch && a.sessionNonce==b.sessionNonce &&
     a.hostDeviceId==b.hostDeviceId;
 }
+// A reset cannot advance into UINT32_MAX, since the wire DeviceKey
+// explicitly reserves UINT32_MAX as invalid. Reject BEFORE old COM teardown.
+inline bool validNextEpoch(uint32_t oldEpoch,uint32_t candidate) noexcept {
+  return oldEpoch!=0 && oldEpoch<UINT32_MAX-1u &&
+    candidate==oldEpoch+1u;
+}
 enum class Phase : uint8_t {
   Empty=0, Live=1, OldAck=2, BackendOk=3, ImplicitReady=4,
   NewOfferPending=5, Poisoned=6
@@ -37,6 +43,12 @@ class ClientRearmGate {
 public:
   Phase phase()const noexcept{return phase_;}
   uint32_t expectedNextEpoch()const noexcept{return nextEpoch_;}
+  // The original Source Reset callback cleared public Runtime identity. Only
+  // this admission gate retains the prior authenticated stream/device scope.
+  // Returning it does NOT permit any command until original Writer permits it.
+  Key previousVerifiedKeyForReoffer() const noexcept {
+    return phase_==Phase::ImplicitReady ? current_ : Key{};
+  }
   bool initialArmed(Key exactOriginalAckKey) noexcept {
     if(phase_!=Phase::Empty || !valid(exactOriginalAckKey) ||
        exactOriginalAckKey.epoch!=1)return fail();
@@ -48,7 +60,7 @@ public:
        bool originalUidChallengeReplyVerified) noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalUidChallengeReplyVerified ||
-       verifiedNextEpoch!=current_.epoch+1)return fail();
+       !validNextEpoch(current_.epoch,verifiedNextEpoch))return fail();
     nextEpoch_=verifiedNextEpoch;
     phase_=Phase::OldAck;return true;
   }
@@ -105,6 +117,11 @@ class HostRearmGate {
 public:
   Phase phase()const noexcept{return phase_;}
   uint32_t expectedNextEpoch()const noexcept{return nextEpoch_;}
+  // Read-only prior original FIFO/S3 identity. Not a new trusted HostKey;
+  // the old installed Endpoint was already detached by genuine 0xfffc.
+  Key previousVerifiedKeyForNextOffer()const noexcept {
+    return phase_==Phase::ImplicitReady ? current_ : Key{};
+  }
   bool initialInstalled(Key actualHostKey)noexcept {
     if(phase_!=Phase::Empty || !valid(actualHostKey) ||
        actualHostKey.epoch!=1)return fail();
@@ -114,7 +131,7 @@ public:
        bool originalHeadAndStopVerified,bool loansPinsComEmpty)noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalHeadAndStopVerified || !loansPinsComEmpty ||
-       nextEpoch!=old.epoch+1)return fail();
+       !validNextEpoch(old.epoch,nextEpoch))return fail();
     nextEpoch_=nextEpoch;phase_=Phase::OldAck;return true;
   }
   bool onBackendResetReturned(uint32_t exactSource,

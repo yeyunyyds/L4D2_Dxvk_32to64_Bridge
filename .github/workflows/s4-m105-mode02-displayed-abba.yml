@@ -1,0 +1,24 @@
+name: S4 M105 Mode0 Mode2 original displayed ABBA source review
+on:
+  push:
+    branches: [research/ipc3-s4-m105-mode012-coverage-gate]
+    paths:
+      - scripts/s4_m105_mode02_presentmon_abba.py
+      - tests/test_s4_m105_mode02_presentmon_abba.py
+      - .github/workflows/s4-m105-mode02-displayed-abba.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  declared-and-display-evidence:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify source-bound displayed ABBA reviewer and fail-closed inputs
+        run: python -m unittest discover -s tests -p test_s4_m105_mode02_presentmon_abba.py -v
