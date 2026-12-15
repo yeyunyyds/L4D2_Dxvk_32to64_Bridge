@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Actual original C53 one-FIFO 0xfffd owned COM root source negatives."""
+import sys
+import unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"scripts"))
+import m105_m_stage_actual_host_owned_roots_at_original_offer as m
+
+def fixture():
+    return (
+      '#pragma message("S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED")\n'
+      '      case static_cast<Commands::D3D9Command>(0xfffdu):\n'
+      '        if(m105Frame && m105Offer.expectedDeviceEpoch>1u) {\n'
+      '          const auto& m105Shadow=\n'
+      '            s1_m105_actual_implicit::originalReaderTrace();\n'
+      '          const bool m105ShadowMetadataValid=\n'
+      '            m105Shadow.backendResetSuccessObservedOnly() &&\n'
+      '            m105Shadow.postBackendAllThreeLinkComAndUidObservedOnly();\n'
+      '          const auto m105NextInspection=\n'
+      '            m105Owner.m105InspectOriginalNextOffer(\n'
+      '          m105Owner.receiveOriginalOffer(\n'
+      '      case static_cast<Commands::D3D9Command>(0xfffcu):\n'
+    )
+class GenuineOwnedMapAtNextOffer(unittest.TestCase):
+    def test_actual_head_and_current_root_map(self):
+        s=m.patch_host(fixture())
+        self.assertIn("m105Shadow.copyUnverifiedAttestedLinksForSameOriginalOffer(",s)
+        self.assertIn("l.originalFifoUid>=uint32_t(currentUID)",s)
+        self.assertIn("s1_m105_current_implicit::verify(",s)
+        self.assertIn("m105RootLinks,gpD3DSwapChains,gpD3DResources,",s)
+        self.assertIn("gSwapchainReferences);",s)
+        self.assertIn("m105CurrentThreeOwnedRoots;",s)
+        self.assertEqual(s.count("m105Owner.receiveOriginalOffer("),1)
+        self.assertEqual(s.count("m105Owner.m105InspectOriginalNextOffer("),1)
+        self.assertNotIn("onActualNewS3AndDxvkInstalled(",s)
+    def test_no_extra_host_ipc_or_com_mutations(self):
+        s=m.patch_host(fixture())
+        self.assertNotIn("->AddRef(",s)
+        self.assertNotIn("->Release(",s)
+        self.assertNotIn("GetDevice(",s)
+        self.assertNotIn("SendMessage(",s)
+        self.assertNotIn("new_0xfffd_ACK=1",s)
+    def test_single_header_included(self):
+        s=m.patch_host(fixture())
+        self.assertEqual(s.count('include "ipc_full/s1_m105_current_implicit_owned_map_proof.h"'),1)
+    def test_requires_exact_original_head(self):
+        with self.assertRaises(ValueError):
+            m.patch_host(fixture().replace("case static_cast<Commands::D3D9Command>(0xfffdu):","case SyntheticOffer:"))
+    def test_requires_old_original_finalizer_after_offer(self):
+        with self.assertRaises(ValueError):
+            m.patch_host(fixture().replace("case static_cast<Commands::D3D9Command>(0xfffcu):","case SyntheticReset:"))
+    def test_requires_original_host_owner_readonly(self):
+        with self.assertRaises(ValueError):
+            m.patch_host(fixture().replace("m105Owner.m105InspectOriginalNextOffer(","fakeNoHostAdmission("))
+    def test_requires_s1_true_three_link_witness(self):
+        with self.assertRaises(ValueError):
+            m.patch_host(fixture().replace("postBackendAllThreeLinkComAndUidObservedOnly()","pretendShadowReady()"))
+    def test_cannot_double_stage(self):
+        with self.assertRaises(ValueError):m.patch_host(m.patch_host(fixture()))
+    def test_exact_pinned_original_map_accessor_matches_source(self):
+        a,b=m.owned.original_and_staged()
+        self.assertNotIn("m105OwnsExactRootReference",a)
+        self.assertEqual(b.count("m105OwnsExactRootReference"),1)
+        self.assertIn("entry->second.owner==0",b)
+        self.assertIn("entry->second.object==object",b)
+        self.assertEqual(a.count("m105P0OwnedReferences()"),1)
+    def test_identity_conversion_is_not_reinterpret_cast(self):
+        s=m.HEADER.read_text("utf-8")
+        self.assertIn("m105OwnsExactRootReference(l.handle,it->second)",s)
+        self.assertNotIn("reinterpret_cast<IUnknown*>",s)
+        self.assertIn("owned.m105P0OwnedReferences()!=links.size()",s)
+        self.assertIn("MissingOrWrongOwnedReference",s)
+    def test_snapshot_origin_is_exact_original_link_metadata(self):
+        s=m.prev.s1.SOURCE.read_text("utf-8")
+        self.assertIn("copyUnverifiedAttestedLinksForSameOriginalOffer(",s)
+        self.assertIn("c.originalUid",s)
+        self.assertIn("c.identity",s)
+        self.assertIn("postBackendAllThreeLinkComAndUidObservedOnly()",s)
+
+if __name__=="__main__":unittest.main()
