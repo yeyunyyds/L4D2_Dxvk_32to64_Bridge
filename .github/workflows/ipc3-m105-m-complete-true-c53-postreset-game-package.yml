@@ -30,6 +30,7 @@ on:
       - 'tests/test_m105_m_next_fffd_sender_source.py'
       - 'scripts/m105_m_stage_actual_client32_postreset_second_fffd_reoffer_lab.py'
       - 'tests/test_m105_m_real_client32_postreset_second_fffd_reoffer_lab.py'
+      - 'scripts/s1_m105_host261_source_lock.py'
       - 'scripts/package_m105_original_game_postreset_rearm_lab.py'
       - 'scripts/package_m105_original_game.py'
       - 'tests/test_m105_m_complete_true_c53_game_lab_package.py'
@@ -588,12 +589,12 @@ jobs:
           $ErrorActionPreference='Stop'
           $root='.deps/dxvk-remix/bridge'
           $client=Join-Path $root '_m105_same_source_client_x86/src/client/d3d9.dll'
-          $host=Join-Path $root '_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe'
+          $hostExe=Join-Path $root '_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe'
           $host32=Join-Path $root '_m105_same_source_compat_host32/src/server/L4D2Bridge32.exe'
-          foreach($f in @($client,$host,$host32)) { if(!(Test-Path $f)) {throw "Missing true C53 PE: $f"} }
+          foreach($f in @($client,$hostExe,$host32)) { if(!(Test-Path $f)) {throw "Missing true C53 PE: $f"} }
           New-Item -ItemType Directory -Force 'm105-c53-reset-rearm-compiled-bridge/bin/.l4d2bridge' | Out-Null
           Copy-Item $client 'm105-c53-reset-rearm-compiled-bridge/bin/dxvk_d3d9.dll'
-          Copy-Item $host 'm105-c53-reset-rearm-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
+          Copy-Item $hostExe 'm105-c53-reset-rearm-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
           Copy-Item $host32 'm105-c53-reset-rearm-compiled-bridge/bin/.l4d2bridge/L4D2Bridge32.exe'
           python -c "from pathlib import Path;import hashlib,struct;root=Path('m105-c53-reset-rearm-compiled-bridge/bin');c=(root/'dxvk_d3d9.dll').read_bytes();h=(root/'.l4d2bridge/L4D2Bridge64.exe').read_bytes();x=(root/'.l4d2bridge/L4D2Bridge32.exe').read_bytes();machine=lambda b:struct.unpack_from('<H',b,struct.unpack_from('<I',b,0x3c)[0]+4)[0];assert machine(c)==0x14c and machine(h)==0x8664 and machine(x)==0x14c and b'M105_M_REAL_CLIENT32_NEXT_FFFD_REARM method=' in c and b'M105_M_NEXT_HOST_COMMIT_TERMINAL' in h and b'M105_M_NEXT_HOST_COMMIT_TERMINAL' not in x;print('M105_M_TRUE_C53_MATCHED_CLIENT32_HOST64_HOST32_BINARY_PATHS_PASSED',*[hashlib.sha256(b).hexdigest() for b in (c,h,x)])"
           if ($LASTEXITCODE -ne 0) { throw 'actual full C53 original machine/real lab marker binary gate failed' }
