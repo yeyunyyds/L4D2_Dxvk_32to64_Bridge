@@ -118,11 +118,16 @@ int main(){
    require(!t.permitsOriginalGameReset(),"no auto positive Reset from shadow");
    require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,false),
            "backend S_OK but no independent x86 ACK must NOT open epoch");
-   require(t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
-           "separate external M ACK/COM proof may safely advance the metadata");
-   require(!t.backendResetSuccessObservedOnly() && !t.postBackendCandidateUnverified(),
-           "verified epoch advance clears the old unverified shadow");
-   require(t.onOriginalChainLinked(7,71),"fresh independently verified next epoch Link");
+   require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "late ACK cannot erase new observed shadow COM links without verified promotion");
+   require(t.backendResetSuccessObservedOnly() && t.postBackendCandidateUnverified() &&
+           t.shadowCandidateChains()==1 && t.shadowCandidateBackbuffers()==1 &&
+           t.shadowCandidateDepths()==1,
+           "fail-closed late ACK must preserve all unverified new COM link evidence");
+   require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired,
+           "late ACK cannot destroy old actual COM retirement proof");
+   require(!t.onOriginalChainLinked(7,71),
+           "late ACK cannot allow repeated new SwapChain Link to bypass shadow");
  }
  {
    ActualHostReaderTrace t;
@@ -179,8 +184,41 @@ int main(){
            t.inspect(7).state==State::PoisonedOrOverflow,
            "unverified second backend success can't silently leap generation");
  }
+ // A genuine externally authenticated ACK received BEFORE any new Link
+ // can advance the old cleared metadata. Once new links are seen, replay
+ // would be required and must be explicitly owned by M, not silently erased.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain linked");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "complete old COM and independent ACK before new links may verify epoch");
+   require(!t.backendResetSuccessObservedOnly() &&
+           t.inspect(7).state==State::NoVerifiedImplicitLink,
+           "acknowledged epoch requires genuinely observed fresh Link");
+   require(t.onOriginalChainLinked(7,72),"new real Link after ACK becomes verified");
+   require(t.onOriginalBackbufferLinked(7,82),"new real Backbuffer after ACK tracked");
+   require(t.inspect(7).state==State::LiveOldImplicitReferences,
+           "next-epoch COM references cannot be hidden by old map proof");
+ }
+ // Shadow contamination is sticky: a later purportedly valid ACK must not
+ // wash away invalid child-before-parent, duplicate-chain or wrong-device.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain linked");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(!t.onOriginalBackbufferLinked(7,82),"shadow child without chain refused");
+   require(t.shadowCandidatePoisoned(),"bad candidate independently witnessed");
+   require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "verified ACK does not forgive poisoned postbackend order");
+   require(t.shadowCandidatePoisoned() &&
+           t.inspect(7).state==State::PoisonedOrOverflow,
+           "bad candidate cannot be cleared by external bool flags");
+ }
  std::puts("S1_M105_REAL_ORIGINAL_HOST_IMPLICIT_REF_EVENTS_NATIVE_PASS"
-           " test_cases=12 real_COM_calls=0 reset_authorized=0"
+           " test_cases=14 real_COM_calls=0 reset_authorized=0"
            " physical_original_game=0 compositor_pixels=0");
  return 0;
 }
