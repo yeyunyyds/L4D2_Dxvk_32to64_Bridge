@@ -58,7 +58,8 @@ struct Fixture {
 int main() {
  try {
   {Fixture f;
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==3 && c.ownerZero==3 && c.ownerTagged==0 &&
         c.candidatePresent==3 && c.candidateOwnerZero==3 &&
         c.candidateOwnerTagged==0 && c.extraOwnerZero==0 &&
@@ -71,7 +72,8 @@ int main() {
    // The REAL LDB SwapChain9::GetBackBuffer path calls adopt(surface, p, chain)
    // with a nonzero owner, independent from the three implicit roots.
    f.owned.adopt(101,&f.otherChild,71);
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==4 && c.ownerZero==3 && c.ownerTagged==1 &&
         c.candidatePresent==3 && c.candidateOwnerZero==3 &&
         c.extraOwnerZero==0 && c.extraOwnerTagged==1,
@@ -83,7 +85,8 @@ int main() {
   {Fixture f;
    // The real CreateAdditionalSwapChain path can also adopt owner=0.
    f.owned.adopt(102,&f.otherRoot);
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==4 && c.ownerZero==4 && c.ownerTagged==0 &&
         c.candidateOwnerZero==3 && c.extraOwnerZero==1 &&
         c.extraOwnerTagged==0,
@@ -96,7 +99,8 @@ int main() {
    // Global count equal to 3 cannot certify all three wanted roots.
    need(f.owned.release(81),"remove actual target backbuffer owner");
    f.owned.adopt(102,&f.otherRoot);
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==3 && c.ownerZero==3 && c.candidatePresent==2 &&
         c.candidateOwnerZero==2 && c.extraOwnerZero==1,
         "global count==3 masks one missing candidate and one foreign root");
@@ -108,7 +112,8 @@ int main() {
    // Same map identity, but the candidate's original owned entry is now a
    // nonzero-parent reference. Not a root and must never be promoted.
    f.owned.adopt(81,&f.bb,71);
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==3 && c.ownerZero==2 && c.ownerTagged==1 &&
         c.candidatePresent==3 && c.candidateOwnerZero==2 &&
         c.candidateOwnerTagged==1 && !c.extraOwnerZero &&
@@ -121,7 +126,8 @@ int main() {
   {Fixture f;
    f.owned.adopt(102,&f.otherRoot);
    f.owned.adopt(103,&f.otherChild,71);
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==5 && c.ownerZero==4 && c.ownerTagged==1 &&
         c.candidateOwnerZero==3 && c.extraOwnerZero==1 &&
         c.extraOwnerTagged==1 && f.releaseCalls()==before,
@@ -131,7 +137,8 @@ int main() {
   }
   {Fixture f;
    f.chains[71]=nullptr;
-   const auto before=f.releaseCalls(), c=f.count();
+   const auto before=f.releaseCalls();
+   const auto c=f.count();
    need(c.total==3 && c.candidateOwnerZero==3 &&
         f.check()==Result::MissingMap && f.releaseCalls()==before,
         "footprint does NOT claim map/COM identity correctness");
