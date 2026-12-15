@@ -902,7 +902,7 @@ jobs:
         with:
           name: M105-OFFICIAL261-MATCHED-DXVK-BINARY
           path: staged-dxvk
-      - name: Strict four PE official261 V2 and independent real Client/Host Lab code: emit ONE FULL game zip
+      - name: Strict four PE official261 V2 and independent real Client/Host Lab code to emit ONE FULL game zip
         run: |
           python -m py_compile scripts/package_m105_original_game.py scripts/package_m105_original_game_postreset_rearm_lab.py
           python -m unittest discover -s tests -p test_m105_m_complete_true_c53_game_lab_package.py -v
