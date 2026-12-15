@@ -126,7 +126,8 @@ def patch(src):
        '        if(m105PresentSample)Logger::info('
        '"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+'
        'std::to_string(m105PresentNum)+" hr="+'
-       'std::to_string(uint32_t(hresult)));'
+       'std::to_string(uint32_t(hresult))+" original_uid="+'
+       'std::to_string(uint32_t(currentUID)));'
        '\n#endif')
     post_present=guarded(
        '        const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
