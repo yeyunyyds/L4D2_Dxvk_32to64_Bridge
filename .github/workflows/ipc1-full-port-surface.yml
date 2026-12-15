@@ -1,10 +1,11 @@
-name: IPC1 full port Surface and buffer parity compile
+name: IPC1 full port Surface buffer query state compile
 on:
   push:
     branches: [research/ipc1-full-port-surface-parity]
     paths:
       - scripts/prepare_ipc1_full_port_surface.py
       - scripts/prepare_ipc1_full_port_buffer.py
+      - scripts/prepare_ipc1_full_port_query_state.py
       - .github/workflows/ipc1-full-port-surface.yml
   workflow_dispatch:
 permissions:
@@ -21,7 +22,7 @@ jobs:
       - name: Stage full-port outer Surface functions, verify original transport
         shell: pwsh
         run: |
-          python scripts/prepare_ipc1_full_port_buffer.py
+          python scripts/prepare_ipc1_full_port_query_state.py
           if ($LASTEXITCODE -ne 0) { throw "IPC1 surface stage failed" }
       - name: Prepare native compiler inputs
         shell: pwsh
