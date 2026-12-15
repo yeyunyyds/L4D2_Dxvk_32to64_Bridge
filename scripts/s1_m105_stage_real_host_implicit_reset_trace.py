@@ -127,25 +127,25 @@ def patch(src):
        '"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+'
        'std::to_string(m105PresentNum)+" hr="+'
        'std::to_string(uint32_t(hresult)));'
-       '\\n#endif')
+       '\n#endif')
     post_present=guarded(
-       '        const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\\n'
-       '        const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\\n'
-       '        const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\\n'
-       '          s1PostActualMap->second==pSwapChain;\\n'
-       '        const uint32_t s1PostPresentSample=\\n'
-       '          s1_m105_actual_implicit::originalReaderTrace()\\n'
-       '          .noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch);\\n'
-       '        if(s1PostPresentSample)Logger::info(\\n'
-       '          "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\\n'
-       '          std::to_string(s1PostPresentSample)+\\n'
-       '          " original_map_match=1 backend_s_ok="+\\n'
-       '          std::to_string(uint32_t(hresult==D3D_OK))+\\n'
+       '        const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
+       '        const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\n'
+       '        const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\n'
+       '          s1PostActualMap->second==pSwapChain;\n'
+       '        const uint32_t s1PostPresentSample=\n'
+       '          s1_m105_actual_implicit::originalReaderTrace()\n'
+       '          .noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch);\n'
+       '        if(s1PostPresentSample)Logger::info(\n'
+       '          "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\n'
+       '          std::to_string(s1PostPresentSample)+\n'
+       '          " original_map_match=1 backend_s_ok="+\n'
+       '          std::to_string(uint32_t(hresult==D3D_OK))+\n'
        '          " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");')
     src=edit_case(src,
-      "      case IDirect3DSwapChain9_Present:\\n",
-      "      case IDirect3DSwapChain9_GetFrontBufferData:\\n",
-      present_sample,present_sample+"\\n"+post_present)
+      "      case IDirect3DSwapChain9_Present:\n",
+      "      case IDirect3DSwapChain9_GetFrontBufferData:\n",
+      present_sample,present_sample+"\n"+post_present)
 
     # In the REAL swapchain Destroy, the legacy patch releases owner-tagged
     # children then the single adopted COM chain ref, and erases map.
