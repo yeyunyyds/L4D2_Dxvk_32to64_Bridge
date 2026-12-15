@@ -109,8 +109,6 @@ def patch_host(s):
       "                m105Shadow.backendResetSuccessObservedOnly()))+\n"
       "              \" shadow_unverified=\"+std::to_string(uint32_t(\n"
       "                m105Shadow.postBackendCandidateUnverified()))+\n"
-      "              \" uid_com_triplet=\"+std::to_string(uint32_t(\n"
-      "                m105Shadow.postBackendAllThreeLinkComAndUidObservedOnly()))+\n"
       "              \" chain=\"+std::to_string(m105Shadow.shadowCandidateChains())+\n"
       "              \" backbuffer=\"+std::to_string(m105Shadow.shadowCandidateBackbuffers())+\n"
       "              \" depth=\"+std::to_string(m105Shadow.shadowCandidateDepths())+\n"
