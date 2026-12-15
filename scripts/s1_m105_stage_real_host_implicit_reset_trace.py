@@ -140,8 +140,10 @@ def patch(src):
        '        if(s1PostPresentSample)Logger::info(\n'
        '          "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\n'
        '          std::to_string(s1PostPresentSample)+\n'
+       '          " original_uid="+std::to_string(uint32_t(currentUID))+\n'
        '          " original_map_match=1 backend_s_ok="+\n'
        '          std::to_string(uint32_t(hresult==D3D_OK))+\n'
+       '          " hr="+std::to_string(uint32_t(hresult))+\n'
        '          " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");')
     src=edit_case(src,
       "      case IDirect3DSwapChain9_Present:\n",
