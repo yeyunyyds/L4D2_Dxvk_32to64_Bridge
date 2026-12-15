@@ -1,0 +1,27 @@
+name: S1 M105 current child two-Reset regression
+on:
+  push:
+    branches: [research/ipc3-s1-m105-current-child-double-reset]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_current_child_double_reset.cpp -o /tmp/s1_two_reset
+          /tmp/s1_two_reset
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_current_child_double_reset.cpp /Fe:s1_two_reset.exe
+          if errorlevel 1 exit /b 1
+          s1_two_reset.exe
+          if errorlevel 1 exit /b 1
