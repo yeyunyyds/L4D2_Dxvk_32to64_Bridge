@@ -1,0 +1,32 @@
+name: S1 M105 post-reset child provenance (candidate-only)
+on:
+  push:
+    branches: [research/ipc3-s1-m105-postreset-child-provenance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 scripts/s1_m105_postreset_child_adoption_source_audit.py
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 tests/ipc-3.0/test_s1_m105_postreset_child_provenance.cpp -o /tmp/s1_child
+          /tmp/s1_child
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - shell: cmd
+        run: |
+          python scripts\\s1_m105_postreset_child_adoption_source_audit.py
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_postreset_child_provenance.cpp /Fe:s1_child.exe
+          if errorlevel 1 exit /b 1
+          s1_child.exe
+          if errorlevel 1 exit /b 1
