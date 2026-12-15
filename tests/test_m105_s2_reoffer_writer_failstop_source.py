@@ -37,7 +37,7 @@ class OriginalClientSourceNegatives(unittest.TestCase):
         patched=stage.patch_device(source)
         self.assertEqual(patched.count("DeviceBridge::m105StopOriginalWriterAfterReofferFailure()"),2)
         self.assertEqual(patched.count(stage.GUARD),2)
-        self.assertEqual(patched.count(stage.FAIL),0)
+        self.assertEqual(patched.count(stage.FAIL),2)
         with self.assertRaisesRegex(ValueError,"source anchor drift|not real"):
           stage.patch_device(source.replace(stage.FAIL,"",1))
     def test_duplicate_actual_helper_fails_closed(self):
