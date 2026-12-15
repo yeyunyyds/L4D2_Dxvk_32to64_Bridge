@@ -28,9 +28,17 @@ def fixture():
           "    initImplicitObjects(presParam);\n"
           "    const bool m105LocalImplicitRebuilt=true;\n"
           "    const bool m105SourceStillLive=true;\n"
+          "    if(!m105LocalImplicitRebuilt || !m105SourceStillLive) {\n"
+          "      m_resetState.failTransport();\n"
+          "      ldb_m105_client_lifecycle::poison();\n"
+          "    }\n"
           "    if(m105LocalImplicitRebuilt && m105SourceStillLive) {\n"
           "      const bool m105NextEpochLocalReady=true;\n"
           "      m105Gate.onRealClientImplicitRebuild(true,true,true);\n"
+          "      if(!m105NextEpochLocalReady) {\n"
+          "        m_resetState.failTransport();\n"
+          "        ldb_m105_client_lifecycle::poison();\n"
+          "      }\n"
           '      Logger::info("M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method='+name+' valid="+\n'
           '          " new_original_offer_sent=0 host_ack_proven=0 pixels_proven=0");\n'
           "    }\n"
@@ -80,8 +88,8 @@ class TrueResetAndResetExOnce(unittest.TestCase):
         self.assertEqual(s.count('"client.m105OriginalGameSession",false'),2)
     def test_failstop_without_lambda_hard_hresult_return(self):
         s=m.patch_device(fixture())
-        self.assertEqual(s.count("m_resetState.failTransport();"),2)
-        self.assertEqual(s.count("ldb_m105_client_lifecycle::poison();"),2)
+        self.assertEqual(s.count("m_resetState.failTransport();"),6)
+        self.assertEqual(s.count("ldb_m105_client_lifecycle::poison();"),6)
         self.assertNotIn("return D3DERR_DEVICELOST;",s)
         self.assertNotIn("LegacyHostDeclined",s)
     def test_no_extra_ipc_commands_or_per_draw_logs(self):
