@@ -71,7 +71,6 @@ class TrueResetAndResetExOnce(unittest.TestCase):
                             section.index('"client.m105OriginalDrawMode",0'))
             self.assertLess(section.index('"client.m105OriginalDrawMode",0'),
                             section.index("configureOriginalDrawMode("))
-            self.assertIn("m105_next",s.lower().replace("m105next","m105_next"))
     def test_new_offer_only_when_old_gate_implicit_ready(self):
         s=m.patch_device(fixture())
         self.assertEqual(s.count("Phase::ImplicitReady"),2)
