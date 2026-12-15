@@ -137,12 +137,17 @@ public:
   // Source STOP must still prevent new operations; Reset rechecks everything.
   Status preflightOriginalHostRevocation(
       const HostDeviceIdentity& expectedOld) const noexcept {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(closed_)return Status::Closed;
-      if(resetting_||activeOperations_)return Status::Busy;
-      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
-    }
+    // One read-only observation of BOTH wrapper verification and the real
+    // Registry pin/native COM Release frontier. Releasing the wrapper lock
+    // before entering Registry previously allowed a fresh Host verifier to
+    // start in between the two observations. There are no COM callbacks
+    // under either lock. This does NOT authorize Reset or constitute a
+    // durable certificate after return; authenticated STOP and the final
+    // HostOwner/S3 detach still own the one-way admission decision.
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(closed_)return Status::Closed;
+    if(resetting_||activeOperations_)return Status::Busy;
+    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
     return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
   }
   void deviceLost() noexcept {

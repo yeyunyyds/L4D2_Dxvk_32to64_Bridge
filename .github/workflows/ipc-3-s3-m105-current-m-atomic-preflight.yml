@@ -1,0 +1,61 @@
+name: S3 M105 current M atomic Host COM preflight native
+on:
+  push:
+    branches: [research/ipc3-s3-m105-m-atomic-import]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'tests/ipc-3.0/direct-span/s3_m105_current_m_atomic_preflight.cpp'
+      - 'scripts/s3_m105_check_current_m_atomic_preflight.py'
+      - 'docs/IPC-3.0-S3-M105-CURRENT-M-ATOMIC-PREFLIGHT-IMPORT.md'
+      - '.github/workflows/ipc-3-s3-m105-current-m-atomic-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-m-linux-gcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: S3 original-M preflight source guard
+        run: python3 scripts/s3_m105_check_current_m_atomic_preflight.py
+      - name: Compile and run genuine M verified COM registry regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I"$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_current_m_atomic_preflight.cpp" -o s3_m105_atomic
+          ./s3_m105_atomic | tee s3_m105_atomic.log
+          grep -q S3_M105_CURRENT_M_ATOMIC_HOST_COM_PREFLIGHT_NATIVE_PASS s3_m105_atomic.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-CURRENT-M-ATOMIC-LINUX
+          if-no-files-found: error
+          path: s3_m105_atomic.log
+  original-m-windows-msvc:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: S3 original-M preflight source guard
+        shell: pwsh
+        run: |
+          py -3 scripts/s3_m105_check_current_m_atomic_preflight.py
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Compile and run genuine M verified COM registry regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $p="experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_current_m_atomic_preflight.cpp" /Fe:s3_m105_atomic.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_m105_atomic.exe | Tee-Object -FilePath s3_m105_atomic.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_m105_atomic.log -Pattern "S3_M105_CURRENT_M_ATOMIC_HOST_COM_PREFLIGHT_NATIVE_PASS" -Quiet)) {throw "native regression marker absent"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-CURRENT-M-ATOMIC-WINDOWS
+          if-no-files-found: error
+          path: s3_m105_atomic.log
