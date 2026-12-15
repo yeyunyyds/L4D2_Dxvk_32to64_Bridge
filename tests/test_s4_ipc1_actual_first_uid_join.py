@@ -78,6 +78,11 @@ class NativeJoin(unittest.TestCase):
     def test_unverified_uid_rejected(self):
         with self.assertRaises(ValueError):
             self.runjoin(physical_mutation=lambda p:p.update(Host_seen_original_UIDs=[52]))
+    def test_receipt_only_unconsumed_uid_spoof_rejected(self):
+        with self.assertRaises(ValueError):
+            self.runjoin(
+                lambda r:r.update(unconsumed_uid_from_original_client_source_trace=51),
+                lambda p:p.update(Host_seen_original_UIDs=[]))
     def test_wrong_guid_rejected(self):
         with self.assertRaises(ValueError):
             self.runjoin(lambda r:r.update(session_guid_sha256="0"*64))
