@@ -77,6 +77,26 @@ def audit(doc):
         require(fast<=eligible, "fast sent exceeds eligible")
         require(fast==0 or row["source_path_observed"],
                 "fast hit counters without observed runtime source route")
+        # The real original Client disarms V2 after Reset/ResetEx and its
+        # CreateDevice Offer is one-shot. A configured Mode2 is not a
+        # post-Reset fastpath proof. Partition counter snapshots by epoch.
+        phase=row.get("draw_phase")
+        require(phase in ("before_reset", "after_reset", "no_reset"), "draw phase absent")
+        boundary=row.get("reset_boundary_observed")
+        require(type(boundary) is bool, "Reset boundary observation absent")
+        require((phase=="after_reset")==boundary or
+                (phase=="before_reset" and boundary),
+                "inconsistent Reset epoch partition")
+        for name in ("new_original_offer_verified","new_host_owner_epoch_verified",
+                     "postreset_client_ready_verified"):
+            require(type(row.get(name)) is bool, "missing epoch evidence: "+name)
+        if phase=="after_reset" and fast:
+            require(row["new_original_offer_verified"] and
+                    row["new_host_owner_epoch_verified"] and
+                    row["postreset_client_ready_verified"],
+                    "post-Reset Fast Draw without new authenticated V2 epoch")
+        # Pre-Reset fast counts may only originate from the initial authenticated
+        # CreateDevice epoch; after-reset rearm must not inherit old credentials.
         # A host receive can be ahead of retirement, but execution must not
         # exceed delivered count at this bounded snapshot.
         host_in=counters["host_fast_received"]
@@ -101,6 +121,10 @@ def audit(doc):
             "fast_sent":fast,"fast_executed":executed,"unretired_fast":unretired,
             "coverage_pct":(100*fast/total if total else None),
             "path_consistency":"COUNTER_CONSISTENT_SELF_REPORTED",
+            "draw_phase":phase,
+            "new_authenticated_epoch_declared":phase=="after_reset" and
+                all(row[k] for k in ("new_original_offer_verified",
+                "new_host_owner_epoch_verified","postreset_client_ready_verified")),
             "mode1_one_hit_observed_in_counters":mode==1 and executed==1,
             "mode2_continuous_hits_observed_in_counters":mode==2 and executed>1,
             "displayed_pixels_independently_verified":False,
