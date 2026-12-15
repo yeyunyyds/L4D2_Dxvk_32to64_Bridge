@@ -248,8 +248,8 @@ jobs:
             & powershell.exe -NoProfile -Command $cmd 2>&1 | Tee-Object -FilePath m105-same-source-client32-msvc.log
             if ($LASTEXITCODE -ne 0) { throw 'actual original Win32 game Client32 full source compilation failed' }
             $client = '_m105_same_source_client_x86/src/client/d3d9.dll'
-            $host = '_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe'
-            if (!(Test-Path $client) -or !(Test-Path $host)) {
+            $hostBinaryPath = '_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe'
+            if (!(Test-Path $client) -or !(Test-Path $hostBinaryPath)) {
               throw 'same source original Client32 DLL and Host64 PE program both required'
             }
             Write-Host 'M105_P0_FULL_REAL_ORIGINAL_CLIENT32_AND_HOST64_SAME_SOURCE_MSVC_COMPILED_PASS'
