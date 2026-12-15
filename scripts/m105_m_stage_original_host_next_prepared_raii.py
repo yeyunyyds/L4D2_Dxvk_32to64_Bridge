@@ -69,9 +69,8 @@ def patch_host(s):
         seg.count("m105CurrentThreeOwnedRoots;")!=1 or
         seg.count("m105OldGenuineAckUid")<3):
         raise ValueError("not genuine same original Host64 C53 next 0xfffd COM/ACK chronology")
-    seg=one(seg,originalOwner,originalOwner+"\n"+originalDevice)
-    seg=one(seg,originalDevice+"\n        ldb_m105_create_device::OriginalAccept m105Accept{};",
-        "        ldb_m105_create_device::OriginalAccept m105Accept{};")
+    # M #164 already places the genuine gpD3DDevices lookup BEFORE the
+    # second-epoch preflight. Reuse it, never duplicate/move the map probe.
     injection=(
       "          // "+MARK+"\n"
       "          // This exact Host currentUID already passed old 0xfffc\n"
