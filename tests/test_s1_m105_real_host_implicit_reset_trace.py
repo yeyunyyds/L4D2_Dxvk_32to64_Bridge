@@ -116,7 +116,7 @@ class RealHostImplicitTrace(unittest.TestCase):
     def test_true_original_backend_reset_and_resetex_results_only_observed(self):
         output=stage.patch(original_host())
         self.assertEqual(output.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),"),2)
-        self.assertEqual(output.count("hresult==D3D_OK"),4)
+        self.assertEqual(output.count("hresult==D3D_OK"),5)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1",output)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1",output)
         self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),6)
