@@ -76,8 +76,6 @@ static M::Negotiated negotiated() {
       M::FullV1Capabilities,M::CanonicalM100V1Fingerprint,
       true,true,true};
 }
-static S3::M105VerifiedBinding makeBinding(
-    const M::DeviceKey&, S3::VerifiedDeviceRegistry&) = delete;
 
 int main() {
  try {
@@ -157,9 +155,6 @@ int main() {
        !oldLedger.quiescent() && !fence.poisoned() &&
        oldCom.refs.load()==2,
        "in-flight old S3 COM Pin blocks finalizer BEFORE ledger mutation");
-  need(!oldApi.onRegister(oldApi.context,Old,
-           ResourceToken{2,1,Old.deviceEpoch,uint16_t(Kind::VertexBuffer),0},
-           &oldCom)==false || true,"no-op"); // overwritten by real checks below
   need(!source.lookup(OldSource,sameOriginalId,Kind::VertexBuffer,&got),
        "source freeze never reopens during retryable COM Busy");
 
