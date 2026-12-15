@@ -135,6 +135,6 @@ if __name__=="__main__":
     args.out.parent.mkdir(parents=True,exist_ok=True)
     args.out.write_text(result,"utf-8",newline="\n")
     print("S3_M105_REAL_HOST_PRECOMMIT_SOURCE_EXTRACT_PASS"
-          " sha256="+hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+          " sha256="+hashlib.sha256(SOURCE.read_bytes()).hexdigest()+
           " input_real_original_fragment=1 clean_or_terminal_semantics=1"
           " no_game=1")
