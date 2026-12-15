@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include "s1_m105_original_implicit_reset_lifetime.h"
-#include "m105_m_postreset_rearm_gate.h"
 
 namespace s1_m105_actual_implicit {
 using s1_m105_implicit_reset::Kind;
@@ -24,8 +23,9 @@ struct ShadowLinkIdentity {
   uintptr_t originalComIdentity=0;
   uint64_t originalFifoOrdinal=0;
 };
+template<class VerifiedKey>
 struct ShadowTransferProof {
-  ldb_m105_postreset::Key oldKey{}, nextKey{};
+  VerifiedKey oldKey{}, nextKey{};
   uint32_t oldDrainUid=UINT32_MAX, offerUid=UINT32_MAX;
   uint64_t oldDrainOrdinal=0, offerOrdinal=0, offerChallenge=0;
   bool authenticatedOldDrain=false, authenticatedOriginalNewOffer=false;
@@ -265,11 +265,11 @@ public:
   // S3, DXVK or an x86 ACK. No ownership calls, allocation, or hot-path work.
   // Initial scope deliberately requires one Chain, one Backbuffer, one Depth.
   // Rejected transactions preserve all observed state (including poison).
+  template<class VerifiedKey,class HostGate>
   ShadowTransferResult promoteAttestedShadow(
-      const ShadowTransferProof& p,
-      const ldb_m105_postreset::HostRearmGate& gate) noexcept {
+      const ShadowTransferProof<VerifiedKey>& p,
+      const HostGate& gate) noexcept {
     using R=ShadowTransferResult;
-    using namespace ldb_m105_postreset;
     if(!backendSuccessSeen_)return R::NoPendingBackend;
     if(badCandidate_ || badRelease_ || backendSucceededWithOldRefs_)
       return R::Poisoned;
@@ -280,7 +280,8 @@ public:
     if(!valid(p.oldKey) || !valid(p.nextKey) ||
        p.oldKey.source!=backendSource_ || p.nextKey.source!=backendSource_ ||
        p.oldKey.stream!=p.nextKey.stream || p.oldKey.epoch!=old.epoch ||
-       !validNextEpoch(old.epoch,p.nextKey.epoch) ||
+       old.epoch==0 || old.epoch>=UINT32_MAX-1u ||
+       p.nextKey.epoch!=old.epoch+1u ||
        p.oldKey.sessionNonce==p.nextKey.sessionNonce ||
        p.oldKey.hostDeviceId==p.nextKey.hostDeviceId ||
        !gate.nextOfferMayEnter(p.nextKey.source,p.nextKey.stream,p.nextKey.epoch))
