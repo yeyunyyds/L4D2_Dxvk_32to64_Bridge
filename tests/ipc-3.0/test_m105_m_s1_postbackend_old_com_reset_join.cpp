@@ -101,11 +101,29 @@ int main() {
          !canAttemptOneWayHostReset(
              immutableOld,3,3,owned.m105P0OwnedReferences()),
          "new generation postbackend COM ref must not reuse sealed OLD proof or authorize second Reset");
+  // Critical S1 review regression: M only learns of an authenticated x86
+  // ACK AFTER an actual new Link has already been observed by the original
+  // Host reader. Clearing the shadow at that point would falsely erase the
+  // already adopted NEW COM reference held in the real LDB map.
+  expect(!trace.advanceAfterIndependentlyVerifiedBackendReset(
+             OriginalSource,true,true,true) &&
+         trace.postBackendCandidateUnverified() &&
+         trace.shadowCandidateChains()==1 &&
+         owned.m105P0OwnedReferences()==1 &&
+         !eligible(),
+         "late x86 ACK cannot erase real already adopted new implicit COM shadow");
   expect(!trace.onOriginalChainLinked(Foreign,52) &&
          trace.shadowCandidatePoisoned() &&
          trace.inspect(OriginalSource).state==State::PoisonedOrOverflow &&
          !eligible(),
          "wrong-source new Link poisons candidate without damaging old sealed evidence");
+  expect(!trace.advanceAfterIndependentlyVerifiedBackendReset(
+             OriginalSource,true,true,true) &&
+         trace.shadowCandidatePoisoned() &&
+         trace.inspect(OriginalSource).state==State::PoisonedOrOverflow &&
+         owned.m105P0OwnedReferences()==1 &&
+         !eligible(),
+         "late ACK cannot wash away poisoned shadow and unblock real COM gate");
   expect(!trace.permitsOriginalGameReset(),
          "observer never gets Reset authority");
   expect(owned.release(11) && newChain.released==1 &&
