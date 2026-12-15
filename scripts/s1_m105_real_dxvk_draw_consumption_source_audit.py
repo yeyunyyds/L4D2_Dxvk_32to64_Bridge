@@ -118,9 +118,9 @@ def audit(texts):
     contains(dxvk,"hr=device->SetStreamSource(","DXVK PUBLIC D3D9 VB bind")
     contains(dxvk,"hr=device->SetIndices(","DXVK PUBLIC D3D9 IB bind")
     contains(dxvk,"hr=device->SetTexture(","DXVK PUBLIC D3D9 texture bind")
-    contains(dxvk,"hr=device->SetVertexShaderConstantF(",
+    contains(dxvk,"?device->SetVertexShaderConstantF(",
              "DXVK PUBLIC D3D9 VS constants")
-    contains(dxvk,"device->SetPixelShaderConstantF(",
+    contains(dxvk,":device->SetPixelShaderConstantF(",
              "DXVK PUBLIC D3D9 PS constants")
     exactly(dxvk,"hr=device->DrawIndexedPrimitive(",1,
             "DXVK PUBLIC D3D9 DrawIndexedPrimitive re-entry")
