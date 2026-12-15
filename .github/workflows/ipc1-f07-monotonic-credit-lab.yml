@@ -1,0 +1,66 @@
+name: IPC1 F07 monotonic-credit standalone laboratory
+
+on:
+  push:
+    branches: [research/ipc1-f07-monotonic-credit-lab]
+    paths:
+      - experiments/ipc1/f07/**
+      - tests/ipc1_f07_monotonic_credit_lab_tests.cpp
+      - scripts/ipc1_f07_schedule_oracle.py
+      - docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md
+      - .github/workflows/ipc1-f07-monotonic-credit-lab.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-source-and-small-ring:
+    name: Lab isolation and exhaustive scheduler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject modifications to original IPC1 or production adapters
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 55e292b6e794ccd5a3f54321349ac64dd02f5e68 HEAD > /tmp/f07-changed-paths
+          python - <<'PY'
+          from pathlib import Path
+          allowed = {
+              "experiments/ipc1/f07/monotonic_credit_lab.h",
+              "tests/ipc1_f07_monotonic_credit_lab_tests.cpp",
+              "scripts/ipc1_f07_schedule_oracle.py",
+              "docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md",
+              ".github/workflows/ipc1-f07-monotonic-credit-lab.yml",
+          }
+          actual = set(Path("/tmp/f07-changed-paths").read_text().splitlines())
+          if not actual or not actual.issubset(allowed):
+              raise SystemExit(f"IPC1_F07_ISOLATION_FAIL {sorted(actual - allowed)}")
+          print("IPC1_F07_SOURCE_ISOLATION_PASS modified="+str(len(actual))+" original_transport_changed=0")
+          PY
+      - name: Run exhaustive small-ring scheduling oracle
+        run: python scripts/ipc1_f07_schedule_oracle.py
+      - name: Compile and run C++17 ledger lab with GCC
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread \
+            tests/ipc1_f07_monotonic_credit_lab_tests.cpp -o /tmp/ipc1-f07-ledger
+          /tmp/ipc1-f07-ledger
+
+  native-windows-ledger:
+    name: Native Windows C++17 ledger lab
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile standalone lab with real MSVC and run it
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /Fe:ipc1-f07-ledger.exe tests\ipc1_f07_monotonic_credit_lab_tests.cpp
+          if ($LASTEXITCODE -ne 0) { throw "F07 MSVC lab compilation failed" }
+          .\ipc1-f07-ledger.exe
+          if ($LASTEXITCODE -ne 0) { throw "F07 MSVC lab execution failed" }
