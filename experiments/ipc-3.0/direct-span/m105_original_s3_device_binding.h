@@ -111,6 +111,15 @@ public:
       verified_.preflightOriginalHostRevocation(identity_)==
         ldb_m102::Status::Ok;
   }
+  // Exact already-lost original Host S3 owner proof only. This calls the
+  // ACTUAL installed VerifiedRegistry lost+Pin+pending COM Release frontier,
+  // not a wire flag or user-provided D3DERR_DEVICELOST HRESULT.
+  // Original FIFO Writer STOP and Host LoanFence are independent gates.
+  bool canReconcileOriginalHostLostLedger() const noexcept {
+    return device_.value && !retiredEpoch_ && binding_.quiescent() &&
+      verified_.preflightOriginalHostLostOwnershipDrained(identity_)==
+        ldb_m102::Status::Ok;
+  }
   // S3 Reset alone observes the private pendingDrops counter, which
   // covers COM Release callbacks still executing outside the Registry
   // mutex. Public outstandingPins/liveSlots counters are insufficient.
