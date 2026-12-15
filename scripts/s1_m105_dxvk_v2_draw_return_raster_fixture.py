@@ -22,8 +22,8 @@ def patch(src):
     src=once(src,'#include "m105_dxvk_uid_v2.h"',
            '#include "m105_dxvk_uid_v2.h"\n'
            '#include "s1_m105_dxvk_v2_draw_return_receipt.h"')
-    anchor=('   const auto* recv=query(ldb_m105uid::NativeAbi,ldb_m105uid::Fingerprint);\n'
-            '   require(ldb_m105uid::compatible(recv),"M105 UID receiver v2 ABI drift");')
+    anchor=('  const auto* recv=query(ldb_m105uid::NativeAbi,ldb_m105uid::Fingerprint);\n'
+            '  require(ldb_m105uid::compatible(recv),"M105 UID receiver v2 ABI drift");')
     injected=(anchor+'\n'
        '   // Exactly the same custom official261 DXVK module and C53 Host thread.\n'
        '   auto* s1M105ReadActualDraw=reinterpret_cast<\n'
@@ -50,8 +50,8 @@ def patch(src):
        '       &s1M105Initial,sizeof(s1M105Initial)-1),\n'
        '       "wrong S1 private telemetry ABI or size accepted");')
     src=once(src,anchor,injected)
-    anchor=('     uint32_t executed=0;\n'
-            '     auto status=recv->submit(d.p,packet.data(),uint32_t(packet.size()),')
+    anchor=('    uint32_t executed=0;\n'
+            '    auto status=recv->submit(d.p,packet.data(),uint32_t(packet.size()),')
     injected=(
        '     // A real ordinary D3D9 DrawIndexedPrimitive already produced\n'
        '     // pixels above; it MUST NOT affect private original UID V2 counts.\n'
@@ -65,7 +65,7 @@ def patch(src):
        '        "ordinary baseline Draw contaminated private V2 counters");\n'
        +anchor)
     src=once(src,anchor,injected)
-    anchor='     require(status==Delivery::Accepted&&executed==6,"M103 real native apply");'
+    anchor='    require(status==Delivery::Accepted&&executed==6,"M103 real native apply");'
     injected=(anchor+'\n'
        '     ldb_s1_m105_draw_return::Snapshot s1M105AfterDirect{};\n'
        '     require(s1M105ReadActualDraw(\n'
@@ -81,7 +81,7 @@ def patch(src):
        '        s1M105AfterDirect.lastReturnedHresult==uint32_t(D3D_OK),\n'
        '        "real DXVK261 V2 UID505 DrawIndexed returned D3D_OK exactly once");')
     src=once(src,anchor,injected)
-    anchor='     const auto hostStatus=deliver();'
+    anchor='    const auto hostStatus=deliver();'
     injected=(anchor+'\n'
        '     ldb_s1_m105_draw_return::Snapshot s1M105AfterHost{};\n'
        '     require(s1M105ReadActualDraw(\n'
@@ -96,9 +96,9 @@ def patch(src):
        '        s1M105AfterHost.lastVerifiedOriginalOrdinal==1005,\n'
        '        "real original Host borrowed V2 submit did not execute one real DXVK Draw");')
     src=once(src,anchor,injected)
-    anchor=('     require(deliver()==Delivery::StaleLease &&\n'
-            '             ack.notifications==1 && host.deliveredBlocks==1,\n'
-            '             "M105 duplicated original lease must never redraw/ack");')
+    anchor=('    require(deliver()==Delivery::StaleLease &&\n'
+            '            ack.notifications==1 && host.deliveredBlocks==1,\n'
+            '            "M105 duplicated original lease must never redraw/ack");')
     injected=(anchor+'\n'
        '     ldb_s1_m105_draw_return::Snapshot s1M105AfterDuplicate{};\n'
        '     require(s1M105ReadActualDraw(\n'
