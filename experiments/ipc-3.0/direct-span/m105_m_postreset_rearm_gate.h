@@ -37,6 +37,12 @@ class ClientRearmGate {
 public:
   Phase phase()const noexcept{return phase_;}
   uint32_t expectedNextEpoch()const noexcept{return nextEpoch_;}
+  // The original Source Reset callback cleared public Runtime identity. Only
+  // this admission gate retains the prior authenticated stream/device scope.
+  // Returning it does NOT permit any command until original Writer permits it.
+  Key previousVerifiedKeyForReoffer() const noexcept {
+    return phase_==Phase::ImplicitReady ? current_ : Key{};
+  }
   bool initialArmed(Key exactOriginalAckKey) noexcept {
     if(phase_!=Phase::Empty || !valid(exactOriginalAckKey) ||
        exactOriginalAckKey.epoch!=1)return fail();
@@ -48,6 +54,7 @@ public:
        bool originalUidChallengeReplyVerified) noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalUidChallengeReplyVerified ||
+       verifiedNextEpoch==UINT32_MAX ||
        verifiedNextEpoch!=current_.epoch+1)return fail();
     nextEpoch_=verifiedNextEpoch;
     phase_=Phase::OldAck;return true;
@@ -114,7 +121,7 @@ public:
        bool originalHeadAndStopVerified,bool loansPinsComEmpty)noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalHeadAndStopVerified || !loansPinsComEmpty ||
-       nextEpoch!=old.epoch+1)return fail();
+       nextEpoch==UINT32_MAX || nextEpoch!=old.epoch+1)return fail();
     nextEpoch_=nextEpoch;phase_=Phase::OldAck;return true;
   }
   bool onBackendResetReturned(uint32_t exactSource,
