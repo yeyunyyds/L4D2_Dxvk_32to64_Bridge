@@ -75,7 +75,7 @@ def main():
         raise RuntimeError("M #157 real original Client32 source receipt changed")
     if ((DEST/SENDER.name).exists() or
         b"previousVerifiedKeyForReoffer()" not in gate or
-        b"verifiedNextEpoch==UINT32_MAX" not in gate or
+        b"validNextEpoch(current_.epoch,verifiedNextEpoch)" not in gate or
         b"requestNextEpochOnOriginalQueue(" not in header or
         b"m105CommitSourceArmAtOriginalWriterFence(" not in header or
         b"onAuthenticatedNewHostAccept(" not in header or
