@@ -1,0 +1,17 @@
+# S4 M105 Mode0/Mode1/Mode2 three-end source counter admission
+
+Central dispatch: #29 2026-12-14 18:41 PT (after the actual Mode0 2026-12-14 game recovery). This is **S4 independent measurement preparation** on M's current #147 baseline; it is NOT a runtime modification, new ZIP, or user-test request.
+
+Run:
+
+`python scripts/s4_m105_mode012_counter_gate.py --input mode012-evidence.json --out mode012-review.json`
+
+Input `schema=ldb.s4.m105.mode012-counters.v1`, with `runs` array. Each run has `run_id`, `mode` (0/1/2), `session_guid`, `source_commit`, real Client32/Host64/DXVK261 PE SHA256, three original log SHA256, `dxvk_version=2.6.1`, `client_bits=32`, `host_bits=64`, `source_path_observed` boolean, `counter_sampling_overhead_calibrated` boolean, and `snapshot_kind=terminal|inflight`. Across modes source and binary SHA must match the same packaged candidate.
+
+Each run declares nonnegative `counters`: `client_draw_total`, `client_eligible`, `client_fast_sent`, `client_legacy_sent`, `client_fallback`, `host_fast_received`, `host_fast_delivered`, `dxvk_fast_consumed`, `dxvk_fast_executed`. `fallback_reasons` has exact keys `unsupported_state`, `resource_invalid`, `sync_boundary`, `capacity`, `capability_mismatch`, `other`; its sum must equal client fallback. The admitted partition is client total = fast sent + legacy sent, fast <= eligible <= total, fallback <= eligible-fast. Physical path counts are conservative: executed <= consumed <= Host delivered <= Host received <= Client fast sent; terminal snapshots cannot hide pending fast entries. Mode0 requires all fast hits zero; Mode1 at most one fast sent; Mode2 requires >1 executed for reported continuous hits.
+
+**Provenance boundary:** this gate evaluates *source-declared* counter consistency. It does not fetch actual game logs, independently hash the binaries, verify three-end event emission, display continuity, pixels, CPU cost or frame P99; even a coherent summary is explicitly `COUNTER_CONSISTENT_SELF_REPORTED` and `new_draw_path_native_execution_proven=false`. It never generates FPS or claims a game result. A positive Mode1/Mode2 counters-only result is **not** enough to ask the user to switch game modes.
+
+M/S1/S2/S3 should emit low-frequency bounded snapshots without per-Draw sync/logging and attach an original same-session manifest and original raw logs. S4 will next bind counters to those raw logs and independently displayed samples; earlier S4 PresentMon importer and ABBA/BAAB logic can be reused when M has a matched user-approved unified candidate. Mode0 (true old Draw) is an internal same-ZIP control, not a copy of stable v1.3.8. A comparison of Mode0 vs Mode2 is only eligible after Mode2 actual correctness, two cold starts, equal capture windows and calibrated instrumentation. No Mode1/2 game request before central approval.
+
+IPC1 #108 independently confirmed default 96MiB original late-reader liveness no-go; retain archive and do not reuse its read path as a new performance success. Stable v1.3.8, M100 and release status untouched.
