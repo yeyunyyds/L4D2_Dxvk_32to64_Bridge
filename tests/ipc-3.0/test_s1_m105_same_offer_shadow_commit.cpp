@@ -114,4 +114,5 @@ int main(){
   { F f;assert(f.prepareChild()==Result::Ready);f.addChild();assert(f.promoteChild()==Result::RootsChanged); }
   { F f;f.addChild();f.owned.children[91]={&f.bb,71};f.surfaces[91]=&f.bb;assert(f.prepareChild()==Result::RootsChanged); }
   std::puts("S1_M105_SAME_OFFER_SHADOW_COMMIT_NATIVE_PASS cases=30 actual_ipc=0 actual_com=0 ack_sent=0 game=0");
+  return 0;
 }
