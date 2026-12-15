@@ -214,7 +214,8 @@ int main() {
        mutationCalls==1 && loan.snapshot().committed &&
        registry.preflightOriginalHostRevocation(S::fromM105(New))==S::Status::Refusal &&
        vb.refs.load()==1 &&
-       ledger.quiescent() && !loan.tryOneFinalDrainClassified(finalize) &&
+       !ledger.ready() && !ledger.quiescent() &&
+       !loan.tryOneFinalDrainClassified(finalize) &&
        mutationCalls==1,
        "one-way original Host finalizer retires the real S3 AddRef ONCE");
   need(!api.resolveAndPin(api.context,New,receipts.last.token,&pin) &&
