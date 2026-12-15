@@ -43,6 +43,20 @@ def original_host():
         const bool m105ResetPositiveGateEnabled=false; // still fail closed
         break;
       }
+      case IDirect3DDevice9Ex_Reset:
+      {
+        const HRESULT hresult = D3D_OK;
+        l4d2_color::observe(pD3DDeviceHandle, l4d2_color::State::Reset, 0, currentUID, hresult);
+        break;
+      }
+      case IDirect3DDevice9Ex_ResetEx:
+      {
+        const HRESULT hresult = D3D_OK;
+        l4d2_color::observe(pD3DDeviceHandle, l4d2_color::State::Reset, 1, currentUID, hresult);
+        break;
+      }
+      case IDirect3DDevice9Ex_Present:
+        break;
       case IDirect3D9Ex_CreateDeviceEx:
         break;
       case IDirect3DSwapChain9_Destroy:
@@ -91,6 +105,26 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertIn('originalReaderTrace().inspect(m105ResetSource)',output)
         self.assertIn("reset_authorized=0 game_pixels=0",output)
         self.assertIn('S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED',output)
+    def test_true_original_backend_reset_and_resetex_results_only_observed(self):
+        output=stage.patch(original_host())
+        self.assertEqual(output.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),"),2)
+        self.assertEqual(output.count("hresult==D3D_OK"),4)
+        self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1",output)
+        self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1",output)
+        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),2)
+        self.assertNotIn("advanceAfterIndependentlyVerifiedBackendReset(",output)
+    def test_missing_actual_reset_result_anchor_refused(self):
+        altered=original_host().replace(
+            "State::Reset, 0, currentUID, hresult);",
+            "State::Reset, 0, currentUID, S_OK);")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_missing_actual_resetex_result_anchor_refused(self):
+        altered=original_host().replace(
+            "State::Reset, 1, currentUID, hresult);",
+            "State::Reset, 1, currentUID, S_OK);")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
     def test_duplicate_stage_denied(self):
         with self.assertRaisesRegex(ValueError,"duplicate"):
             stage.patch(stage.patch(original_host()))
