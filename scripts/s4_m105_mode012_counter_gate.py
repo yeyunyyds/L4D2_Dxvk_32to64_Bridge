@@ -21,6 +21,7 @@ FIELDS = (
 )
 REASONS = ("unsupported_state", "resource_invalid", "sync_boundary", "capacity", "capability_mismatch", "other")
 SHA = re.compile(r"[a-f0-9]{64}\Z")
+GIT_SHA1 = re.compile(r"[a-f0-9]{40}\Z")
 RAW_FILES = {
     "client.log":"client_log_sha256",
     "host.log":"host_log_sha256",
@@ -69,7 +70,9 @@ def audit(doc, raw_root=None):
         identities[(mode,run_id)] = True
         require(SAFE_ID.fullmatch(run_id) is not None, "unsafe run_id")
         require(type(row.get("session_guid")) is str and GUID.fullmatch(row["session_guid"].lower()), "GUID")
-        for k in ("source_commit","client_pe_sha256","host_pe_sha256","dxvk_pe_sha256",
+        require(type(row.get("source_commit")) is str and
+                GIT_SHA1.fullmatch(row["source_commit"]), "invalid source Git SHA-1")
+        for k in ("client_pe_sha256","host_pe_sha256","dxvk_pe_sha256",
                   "client_log_sha256","host_log_sha256","dxvk_log_sha256"):
             require(type(row.get(k)) is str and SHA.fullmatch(row[k]), "invalid "+k)
         require(row.get("dxvk_version")=="2.6.1", "only official 2.6.1 candidate")
