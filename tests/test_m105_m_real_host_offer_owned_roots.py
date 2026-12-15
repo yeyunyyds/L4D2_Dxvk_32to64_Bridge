@@ -47,6 +47,17 @@ class GenuineOwnedMapAtNextOffer(unittest.TestCase):
         self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
         self.assertLess(s.index("M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"),
                         s.index("m105Owner.m105InspectOriginalNextOffer("))
+    def test_composes_with_actual_old_ack_uid_chronology(self):
+        import m105_m_stage_real_host_old_ack_uid_next_offer_chronology as chronology
+        s=chronology.patch_host(m.patch_host(fixture()))
+        self.assertEqual(s.count(chronology.MARK),1)
+        self.assertIn("l.originalFifoUid<=m105OldGenuineAckUid",s)
+        self.assertIn("m105OldGenuineAckUid<uint32_t(currentUID)",s)
+        self.assertIn("m105RootLinkUidOrder=m105OriginalLinkUidOrder;",s)
+        self.assertIn("std::to_string(uint32_t(m105RootLinkUidOrder))",s)
+        self.assertLess(s.index("l.originalFifoUid<=m105OldGenuineAckUid"),
+                        s.index("m105RootLinkUidOrder=m105OriginalLinkUidOrder;"))
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
     def test_no_extra_host_ipc_or_com_mutations(self):
         s=m.patch_host(fixture())
         self.assertNotIn("->AddRef(",s)
