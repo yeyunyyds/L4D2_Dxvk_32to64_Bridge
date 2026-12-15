@@ -12,7 +12,7 @@ class MPostStageS3DeviceLost(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         old=(m.BASE/"m105_original_create_device_host.h").read_text("utf-8")
-        cls.owner=m.before.patch_owner(m.before.prev.patch_owner(old))
+        cls.owner=m.before.patch_owner(m.before.prior.patch_owner(old))
     def test_exact_old_host_callback_uses_real_verified_registry(self):
         s=m.patch_owner(self.owner)
         self.assertIn("m105S3ReallyAlreadyLost",s)
