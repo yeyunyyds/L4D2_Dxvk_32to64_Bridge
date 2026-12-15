@@ -75,6 +75,8 @@ def audit(doc):
         require(fallback<=eligible-fast, "fallback exceeds eligible unsent")
         require(sum(reasons.values())==fallback, "fallback reason sum mismatch")
         require(fast<=eligible, "fast sent exceeds eligible")
+        require(fast==0 or row["source_path_observed"],
+                "fast hit counters without observed runtime source route")
         # A host receive can be ahead of retirement, but execution must not
         # exceed delivered count at this bounded snapshot.
         host_in=counters["host_fast_received"]
