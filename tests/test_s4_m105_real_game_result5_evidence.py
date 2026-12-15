@@ -25,6 +25,13 @@ FINGERPRINT=(
     " shadow_poison=0 mapped_input=0 phase=2"
     " x86_next_offer_published=1 ack=0 no_gate_override=1\n"
 ).encode()
+SCOPE=(
+    "[Host] M105_M_GAME_HOST_NEXT_FFFD_ROOT_SCOPE uid=30290"
+    " shape_valid=1 inventory_complete=1 root_matches=3"
+    " root_map_missing=0 root_map_changed=0 root_owned_wrong=0"
+    " current_chain_child_matches=1 current_chain_child_wrong=0"
+    " extra_unscoped=0 extra_other_owner=0 no_gate_override=1\n"
+).encode()
 def receipt(h=HOST,c=CLIENT):
     return {"schema":m.SCHEMA,"field_session_kind":"actual_original_game_Mode0",
             "client_log_sha256":hashlib.sha256(c).hexdigest(),
@@ -46,6 +53,31 @@ class Field(unittest.TestCase):
         x=m.audit(receipt(host),CLIENT,host)
         self.assertEqual(x["owned_root_diagnostic"],"UNEXPECTED_OWNED_COUNT")
         self.assertFalse(x["api_present_s_ok_proves_displayed_pixels"])
+    def test_new_scope_explicit_healthy_roots_but_extra_child_not_causal(self):
+        h=HOST+ROOT+FINGERPRINT+SCOPE
+        r=m.audit(receipt(h),CLIENT,h)
+        self.assertEqual(r["owned_root_scope"]["root_matches"],3)
+        self.assertEqual(r["owned_root_scope"]["current_chain_child_matches"],1)
+        self.assertTrue(r["global_owned_count_not_root_identity_proof"])
+        self.assertFalse(r["specific_subpredicate_root_cause_proven"])
+    def test_scope_not_seen_in_original_old_build(self):
+        r=m.audit(receipt(),CLIENT,HOST)
+        self.assertIsNone(r["owned_root_scope"])
+    def test_scope_without_root_rejection_refused(self):
+        h=HOST+SCOPE
+        with self.assertRaises(ValueError):m.audit(receipt(h),CLIENT,h)
+    def test_scope_wrong_original_uid_refused(self):
+        h=HOST+ROOT+SCOPE.replace(b"uid=30290",b"uid=5")
+        with self.assertRaises(ValueError):m.audit(receipt(h),CLIENT,h)
+    def test_scope_bad_three_root_sum_refused(self):
+        h=HOST+ROOT+SCOPE.replace(b"root_matches=3",b"root_matches=4")
+        with self.assertRaises(ValueError):m.audit(receipt(h),CLIENT,h)
+    def test_scope_missing_root_attestation_not_forged(self):
+        h=HOST+ROOT+SCOPE.replace(b"root_matches=3",b"root_matches=2")
+        with self.assertRaises(ValueError):m.audit(receipt(h),CLIENT,h)
+    def test_scope_false_gate_override_refused(self):
+        h=HOST+ROOT+SCOPE.replace(b"no_gate_override=1",b"no_gate_override=0")
+        with self.assertRaises(ValueError):m.audit(receipt(h),CLIENT,h)
     def test_tampered_host_hash_fails(self):
         with self.assertRaises(ValueError):m.audit(receipt(),CLIENT,HOST+b"tampered")
     def test_wrong_uid_fails(self):
