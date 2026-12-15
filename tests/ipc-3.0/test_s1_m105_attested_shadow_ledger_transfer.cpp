@@ -21,9 +21,9 @@ struct Fixture {
     p.authenticatedOriginalNewOffer=true;p.oldComAndLoansRetired=true;
     p.realBackendSOk=true;p.newS3AndDxvkAttached=true;
     // Reused sparse handles are intentional, but old refs have retired.
-    p.currentOwnedMaps={{{71,Kind::ImplicitChain,0x1111,110},
-                         {81,Kind::Backbuffer,0x2222,111},
-                         {82,Kind::AutoDepth,0x3333,112}}};
+    p.currentOwnedMaps={{{71,Kind::ImplicitChain,0x1111,60},
+                         {81,Kind::Backbuffer,0x2222,61},
+                         {82,Kind::AutoDepth,0x3333,62}}};
     require(t.onOriginalChainLinked(7,71),"old chain");
     require(t.onOriginalBackbufferLinked(7,81),"old bb");
     require(t.onOriginalDepthLinked(7,82),"old depth");
@@ -86,11 +86,18 @@ int main(){
   {Fixture f;f.p.newS3AndDxvkAttached=false;f.reject(R::OfferNotAttested);}
   {Fixture f;f.p.offerChallenge=0;f.reject(R::OfferNotAttested);}
   {Fixture f;f.p.offerUid=f.p.oldDrainUid;f.reject(R::OfferNotAttested);}
-  {Fixture f;f.p.offerOrdinal=112;f.reject(R::IdentityMismatch);}
-  {Fixture f;f.p.oldDrainOrdinal=111;f.reject(R::IdentityMismatch);}
+  { // Real Command::get_counter is frame-local. Even a Present reset
+    // between the old 0xfffc and new 0xfffd cannot invalidate true UID order.
+    Fixture f;f.p.oldDrainOrdinal=111;f.p.offerOrdinal=0;
+    require(f.t.promoteAttestedShadow(f.p,f.gate)==R::Promoted,
+            "frame-local original ordinal reset is legal");
+  }
+  {Fixture f;f.p.offerUid=62;f.reject(R::IdentityMismatch);}
+  {Fixture f;f.p.oldDrainUid=60;f.reject(R::IdentityMismatch);}
+  {Fixture f;f.p.oldDrainUid=71;f.reject(R::OfferNotAttested);}
   {Fixture f;f.p.currentOwnedMaps[0].originalComIdentity=0x4444;f.reject(R::IdentityMismatch);}
   {Fixture f;f.p.currentOwnedMaps[1]=f.p.currentOwnedMaps[0];f.reject(R::IdentityMismatch);}
-  {Fixture f;f.p.currentOwnedMaps[2].originalFifoOrdinal=113;f.reject(R::IdentityMismatch);}
+  {Fixture f;f.p.currentOwnedMaps[2].originalFifoUid=63;f.reject(R::IdentityMismatch);}
   {Fixture f(false);f.reject(R::PartialOrDuplicateShadow);}
   {Fixture f(true,false);f.reject(R::IdentityMismatch);}
   {Fixture f;require(!f.t.onOriginalAttestedShadowLink(7,{83,Kind::ImplicitChain,0x4444,113}),"duplicate chain");
