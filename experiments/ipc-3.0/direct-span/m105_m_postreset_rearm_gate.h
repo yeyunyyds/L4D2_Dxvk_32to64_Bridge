@@ -113,10 +113,28 @@ class HostRearmGate {
   Phase phase_=Phase::Empty;
   Key current_{};
   uint32_t nextEpoch_=0;
+  uint32_t authenticatedOldDrainUid_=UINT32_MAX;
   bool fail()noexcept{phase_=Phase::Poisoned;return false;}
 public:
   Phase phase()const noexcept{return phase_;}
   uint32_t expectedNextEpoch()const noexcept{return nextEpoch_;}
+  // This is the *genuine* original Host 0xfffc successful 72B ACK UID,
+  // never original frame-local Command::get_counter and never wire-provided.
+  // Available only after the same Host has truly retired its old S3 and
+  // recorded that its actual uid-correlated response could be built.
+  uint32_t authenticatedOldDrainUidForNextOffer()const noexcept {
+    return phase_==Phase::ImplicitReady ? authenticatedOldDrainUid_ :
+      UINT32_MAX;
+  }
+  bool onGenuineOldHostResetAckBuilt(uint32_t originalReaderOwnedUid,
+       bool validOldResetAckBytesProduced) noexcept {
+    if(phase_!=Phase::OldAck || !validOldResetAckBytesProduced ||
+       !valid(current_) || !nextEpoch_ ||
+       originalReaderOwnedUid==UINT32_MAX ||
+       authenticatedOldDrainUid_!=UINT32_MAX)return fail();
+    authenticatedOldDrainUid_=originalReaderOwnedUid;
+    return true;
+  }
   // Read-only prior original FIFO/S3 identity. Not a new trusted HostKey;
   // the old installed Endpoint was already detached by genuine 0xfffc.
   Key previousVerifiedKeyForNextOffer()const noexcept {
@@ -132,6 +150,7 @@ public:
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalHeadAndStopVerified || !loansPinsComEmpty ||
        !validNextEpoch(old.epoch,nextEpoch))return fail();
+    authenticatedOldDrainUid_=UINT32_MAX;
     nextEpoch_=nextEpoch;phase_=Phase::OldAck;return true;
   }
   bool onBackendResetReturned(uint32_t exactSource,
@@ -160,7 +179,8 @@ public:
        !valid(next) || next.sessionNonce==current_.sessionNonce ||
        next.hostDeviceId==current_.hostDeviceId || !realNewS3Owner ||
        !dxvk261EndpointVerified || !originalOfferAckBuilt)return fail();
-    current_=next;nextEpoch_=0;phase_=Phase::Live;return true;
+    current_=next;nextEpoch_=0;authenticatedOldDrainUid_=UINT32_MAX;
+    phase_=Phase::Live;return true;
   }
   bool currentHostOwner(Key key)const noexcept {
     return phase_==Phase::Live && same(current_,key);

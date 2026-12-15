@@ -146,6 +146,44 @@ int main() {
     assert(validNextEpoch(1,2));
     assert(validNextEpoch(UINT32_MAX-2,UINT32_MAX-1));
   }
+  { // HOST-only true old 0xfffc response UID: no guess from source wire
+    // fields, frame-local Command ordinal, or synthetic second Offer.
+    HostRearmGate h;
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);
+    assert(h.initialInstalled(old));
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);
+    assert(h.onRealHostOldEpochDetached(old,2,true,true));
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);
+    assert(h.onGenuineOldHostResetAckBuilt(50,true));
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);
+    assert(h.onBackendResetReturned(77,true));
+    assert(h.onRealNewImplicitLinks(77,true,true,true));
+    assert(h.authenticatedOldDrainUidForNextOffer()==50);
+    assert(h.nextOfferMayEnter(77,77,2));
+    assert(h.onActualNewS3AndDxvkInstalled(next,true,true,true));
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);
+    assert(h.onRealHostOldEpochDetached(next,3,true,true));
+    assert(h.onGenuineOldHostResetAckBuilt(120,true));
+    assert(h.onBackendResetReturned(77,true));
+    assert(h.onRealNewImplicitLinks(77,true,true,true));
+    assert(h.authenticatedOldDrainUidForNextOffer()==120);
+  }
+  {HostRearmGate h;assert(!h.onGenuineOldHostResetAckBuilt(15,true));
+    assert(h.phase()==Phase::Poisoned);}
+  {HostRearmGate h;assert(h.initialInstalled(old));
+    assert(!h.onGenuineOldHostResetAckBuilt(15,true));}
+  {HostRearmGate h;assert(h.initialInstalled(old));
+    assert(h.onRealHostOldEpochDetached(old,2,true,true));
+    assert(!h.onGenuineOldHostResetAckBuilt(15,false));
+    assert(h.authenticatedOldDrainUidForNextOffer()==UINT32_MAX);}
+  {HostRearmGate h;assert(h.initialInstalled(old));
+    assert(h.onRealHostOldEpochDetached(old,2,true,true));
+    assert(!h.onGenuineOldHostResetAckBuilt(UINT32_MAX,true));}
+  {HostRearmGate h;assert(h.initialInstalled(old));
+    assert(h.onRealHostOldEpochDetached(old,2,true,true));
+    assert(h.onGenuineOldHostResetAckBuilt(0,true)); // UID 0 is legal
+    assert(!h.onGenuineOldHostResetAckBuilt(3,true));
+    assert(h.phase()==Phase::Poisoned);}
   std::puts("M105_M_AUTHENTICATED_POSTRESET_EPOCH_ADMISSION_NATIVE_PASS"
     " cross_epoch=1 no_replay=1 original_fifo_witness_required=1"
     " true_game_hook=0 no_fps_claim=1");
