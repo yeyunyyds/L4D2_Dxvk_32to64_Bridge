@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include "swapchain_references.h"
 #include "s1_m105_real_host_implicit_reset_trace.h"
