@@ -13,7 +13,7 @@ def run(mode=2, fast=3, total=10):
     return {
         "run_id":"source-format-unit", "mode":mode,
         "session_guid":"12345678-1234-4234-8234-1234567890ab",
-        "source_commit":"a"*64,
+        "source_commit":"a"*40,
         "client_pe_sha256":"b"*64,"host_pe_sha256":"c"*64,
         "dxvk_pe_sha256":"d"*64,"client_log_sha256":"e"*64,
         "host_log_sha256":"f"*64,"dxvk_log_sha256":"0"*64,
@@ -130,6 +130,12 @@ class Gate(unittest.TestCase):
     def test_missing_log_digest(self):
         x=run();del x["host_log_sha256"]
         with self.assertRaises(ValueError):audit(x)
+    def test_wrong_git_sha_width_rejected(self):
+        x=run();x["source_commit"]="a"*64
+        with self.assertRaises(ValueError):audit(x)
+    def test_git_sha40_accepted_separately_from_pe_sha256(self):
+        x=run();self.assertEqual(len(x["source_commit"]),40)
+        self.assertEqual(audit(x)["runs"][0]["mode"],2)
     def test_wrong_dxvk_version(self):
         x=run();x["dxvk_version"]="3.2.1"
         with self.assertRaises(ValueError):audit(x)
