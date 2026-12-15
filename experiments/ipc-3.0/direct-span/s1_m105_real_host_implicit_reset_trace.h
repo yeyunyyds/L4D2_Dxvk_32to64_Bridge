@@ -143,7 +143,14 @@ public:
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
       bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
-    if(badRelease_ ||
+    // Source has already observed REAL new implicit Host COM-owned Links.
+    // A later Client ACK alone cannot discard those shadow candidates:
+    // clearing them without a COM/UID-attested candidate-to-ledger promotion
+    // would launder live new COM refs into an empty "verified" new epoch.
+    // Nor can a previously poisoned shadow be repaired by an ACK bool.
+    // Until M owns such promotion, allow rearm only BEFORE any shadow Link.
+    if(badRelease_ || badCandidate_ || backendSucceededWithOldRefs_ ||
+       candidateCount_!=0 ||
        !ledger_.advanceAfterVerifiedBackendReset(source,actualBackendSuccess,
             actualHostOwnedComCleared,originalX86Ack))return false;
     for(auto& row:rows_)row.live=false;
