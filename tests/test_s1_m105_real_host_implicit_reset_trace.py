@@ -43,6 +43,20 @@ def original_host():
         const bool m105ResetPositiveGateEnabled=false; // still fail closed
         break;
       }
+      case IDirect3DDevice9Ex_Reset:
+      {
+        const HRESULT hresult = D3D_OK;
+        l4d2_color::observe(pD3DDeviceHandle, l4d2_color::State::Reset, 0, currentUID, hresult);
+        break;
+      }
+      case IDirect3DDevice9Ex_ResetEx:
+      {
+        const HRESULT hresult = D3D_OK;
+        l4d2_color::observe(pD3DDeviceHandle, l4d2_color::State::Reset, 1, currentUID, hresult);
+        break;
+      }
+      case IDirect3DDevice9Ex_Present:
+        break;
       case IDirect3D9Ex_CreateDeviceEx:
         break;
       case IDirect3DSwapChain9_Destroy:
@@ -91,6 +105,39 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertIn('originalReaderTrace().inspect(m105ResetSource)',output)
         self.assertIn("reset_authorized=0 game_pixels=0",output)
         self.assertIn('S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED',output)
+    def test_true_original_backend_reset_and_resetex_results_only_observed(self):
+        output=stage.patch(original_host())
+        self.assertEqual(output.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),"),2)
+        self.assertEqual(output.count("hresult==D3D_OK"),4)
+        self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1",output)
+        self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1",output)
+        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),5)
+        self.assertEqual(output.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind="),3)
+        self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=chain",output)
+        self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=backbuffer",output)
+        self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=depth",output)
+        self.assertEqual(output.count("shadowCandidatePoisoned()"),3)
+        self.assertNotIn("advanceAfterIndependentlyVerifiedBackendReset(",output)
+    def test_shadow_notes_are_only_host_readonly_no_x86_ack(self):
+        output=stage.patch(original_host())
+        self.assertEqual(output.count("backend_s_ok_seen=1 client_ack_proven=0"),3)
+        self.assertIn("new_epoch_verified=0 reset_authorized=0",output)
+        self.assertNotIn("advanceAfterIndependentlyVerifiedBackendReset(",output)
+        self.assertNotIn("m105ResetPositiveGateEnabled=true",output)
+        self.assertEqual(output.count("gpD3DSwapChains[pClientSwapchain] = pSwapChain;"),1)
+        self.assertEqual(output.count("gSwapchainReferences.release(pHandle)"),5)
+    def test_missing_actual_reset_result_anchor_refused(self):
+        altered=original_host().replace(
+            "State::Reset, 0, currentUID, hresult);",
+            "State::Reset, 0, currentUID, S_OK);")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_missing_actual_resetex_result_anchor_refused(self):
+        altered=original_host().replace(
+            "State::Reset, 1, currentUID, hresult);",
+            "State::Reset, 1, currentUID, S_OK);")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
     def test_duplicate_stage_denied(self):
         with self.assertRaisesRegex(ValueError,"duplicate"):
             stage.patch(stage.patch(original_host()))

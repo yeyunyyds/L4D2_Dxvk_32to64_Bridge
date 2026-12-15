@@ -83,8 +83,104 @@ int main(){
    require(t.inspect(7).state==State::PoisonedOrOverflow,
            "duplicate live Client32 handle fail closed");
  }
+ // S1 NEW: a real Reset/ResetEx S_OK does NOT authorize an x86 ACK.
+ // The genuine production Host can see new Link commands without knowing
+ // if original Client32 authenticated the earlier old-epoch receipt.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old genuine Link");
+   require(t.onOriginalBackbufferLinked(7,81),"old owner0 BB");
+   require(t.onOriginalDepthLinked(7,82),"old owner0 depth");
+   t.onRealSurfaceReleased(81,true,true);
+   t.onRealSurfaceReleased(82,true,true);
+   t.onRealChainReleased(71,true,true);
+   require(t.inspect(7).state==State::AllObservedOldReferencesRetired,"old closed");
+   t.noteRealBackendResetResult(7,false);
+   require(t.failedBackendResults()==1 && !t.backendResetSuccessObservedOnly(),
+           "backend invalidcall never enters new generation");
+   require(t.inspect(7).state==State::AllObservedOldReferencesRetired,
+           "backend failure cannot fictitiously advance");
+   t.noteRealBackendResetResult(7,true);
+   require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired,
+           "old exact owned COM evidence remains preserved");
+   require(t.inspect(7).state==State::NoVerifiedImplicitLink,
+           "backend success NOT new ACK/implicit-epoch proof");
+   require(t.onOriginalChainLinked(7,71),"new raw x86 chain handle reused as SHADOW");
+   require(t.onOriginalBackbufferLinked(7,81),"new implicit Backbuffer only shadow");
+   require(t.onOriginalDepthLinked(7,82),"new auto depth only shadow");
+   require(t.postBackendCandidateUnverified() && t.shadowCandidateChains()==1 &&
+           t.shadowCandidateBackbuffers()==1 && t.shadowCandidateDepths()==1,
+           "new Link lifecycle candidates observed with ACK status unknown");
+   require(t.originalLinks()==3 && t.actualOwnedReleases()==3,
+           "post-Reset candidate MUST NOT alter old independently verified counts");
+   require(t.inspect(7).state==State::NoVerifiedImplicitLink,
+           "new candidate not transformed into verified new implicit generation");
+   require(!t.permitsOriginalGameReset(),"no auto positive Reset from shadow");
+   require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,false),
+           "backend S_OK but no independent x86 ACK must NOT open epoch");
+   require(t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "separate external M ACK/COM proof may safely advance the metadata");
+   require(!t.backendResetSuccessObservedOnly() && !t.postBackendCandidateUnverified(),
+           "verified epoch advance clears the old unverified shadow");
+   require(t.onOriginalChainLinked(7,71),"fresh independently verified next epoch Link");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.noteRealBackendResetResult(7,true);
+   require(t.inspectSealedOldEpoch(7).state==State::LiveOldImplicitReferences,
+           "backend S_OK cannot erase old COM ref");
+   require(t.inspect(7).state==State::PoisonedOrOverflow,
+           "backend S_OK with old COM still live fails closed");
+   require(!t.onOriginalChainLinked(7,72),"unverified backend with old live ref can't certify candidate");
+   require(!t.postBackendCandidateUnverified(),"old COM alive blocks new provenance");
+   require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "no full old COM drain is not bypassable");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(!t.onOriginalBackbufferLinked(7,81),
+           "new Backbuffer without new candidate chain fail closed");
+   require(t.shadowCandidatePoisoned() &&
+           t.inspect(7).state==State::PoisonedOrOverflow,
+           "missing postReset Link poisons shadow, not old actual COM evidence");
+   require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired,
+           "old COM evidence remains immutable");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(!t.onOriginalChainLinked(8,72),"wrong device shadow rejected");
+   require(t.inspect(7).state==State::PoisonedOrOverflow,
+           "cross-device postreset candidate prohibited");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.onOriginalChainLinked(7,72),"first new link only shadow");
+   require(!t.onOriginalChainLinked(7,73),"second new link without ACK rejected");
+   require(t.inspect(7).state==State::PoisonedOrOverflow,
+           "shadow duplicate chain poison");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old chain");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.shadowCandidatePoisoned() &&
+           t.inspect(7).state==State::PoisonedOrOverflow,
+           "unverified second backend success can't silently leap generation");
+ }
  std::puts("S1_M105_REAL_ORIGINAL_HOST_IMPLICIT_REF_EVENTS_NATIVE_PASS"
-           " test_cases=6 real_COM_calls=0 reset_authorized=0"
+           " test_cases=12 real_COM_calls=0 reset_authorized=0"
            " physical_original_game=0 compositor_pixels=0");
  return 0;
 }
