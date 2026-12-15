@@ -36,6 +36,8 @@ def classify(rows):
     uids = set()
     cursor = {}
     watchdog = False
+    terminated_client = False
+    last_stage_by_role = {}
     for row in rows:
         if not isinstance(row, dict):
             fail("non-object JSONL record")
@@ -62,13 +64,19 @@ def classify(rows):
         if role in clocks and stamp <= clocks[role]:
             fail("non-monotonic per-PID native clock")
         clocks[role] = stamp
+        if role == "client32" and terminated_client:
+            fail("client event recorded after external watchdog")
         if event == "EXTERNAL_WATCHDOG":
             if watchdog or role != "client32":
                 fail("invalid or duplicate watchdog")
             watchdog = True
+            terminated_client = True
             continue
         if event not in ROLES[role]:
             fail("wrong event/role pairing")
+        if role in last_stage_by_role and ORDER[event] <= last_stage_by_role[role]:
+            fail("per-PID semantic event order reversed")
+        last_stage_by_role[role] = ORDER[event]
         key = (role, uid, event)
         if key in seen:
             fail("replayed native witness")
