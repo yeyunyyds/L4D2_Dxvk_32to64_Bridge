@@ -1,0 +1,59 @@
+name: S3 M105 real S2 S3 Host ledger epoch ABA native
+on:
+  push:
+    branches: [research/ipc3-s3-m105-real-ledger-epoch-aba]
+    paths:
+      - 'tests/ipc-3.0/direct-span/s3_m105_real_registry_ledger_epoch_aba.cpp'
+      - 'scripts/s3_m105_real_registry_ledger_epoch_aba_source.py'
+      - 'docs/IPC-3.0-S3-M105-REAL-LEDGER-EPOCH-ABA-RESET.md'
+      - '.github/workflows/ipc3-s3-m105-real-ledger-epoch-aba.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-real-s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/s3_m105_real_registry_ledger_epoch_aba_source.py
+      - name: Native compiled real M S2 source Host ledger S3 registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I"$p" "$p/m102_registry.cpp" tests/ipc-3.0/direct-span/s3_m105_real_registry_ledger_epoch_aba.cpp -o s3_epoch
+          ./s3_epoch | tee s3_epoch.log
+          grep -q S3_M105_REAL_LEDGER_EPOCH_ABA_NATIVE_PASS s3_epoch.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-REAL-SOURCE-LEDGER-ABA-LINUX
+          if-no-files-found: error
+          path: s3_epoch.log
+  windows-real-s3:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Actual source authority
+        shell: pwsh
+        run: |
+          py -3 scripts/s3_m105_real_registry_ledger_epoch_aba_source.py
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Native MSVC original S2 source Host S3 COM lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $p="experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_real_registry_ledger_epoch_aba.cpp" /Fe:s3_epoch.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_epoch.exe | Tee-Object -FilePath s3_epoch.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_epoch.log -Pattern "S3_M105_REAL_LEDGER_EPOCH_ABA_NATIVE_PASS" -Quiet)) {throw "no real M S3 Native PASS marker"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-REAL-SOURCE-LEDGER-ABA-WINDOWS
+          if-no-files-found: error
+          path: s3_epoch.log
