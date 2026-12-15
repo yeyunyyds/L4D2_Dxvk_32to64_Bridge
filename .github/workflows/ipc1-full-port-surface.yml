@@ -1,4 +1,4 @@
-name: IPC1 full port F05 Reset Present compile
+name: IPC1 full port F06 convergence compile
 on:
   push:
     branches: [research/ipc1-full-port-surface-parity]
@@ -7,6 +7,10 @@ on:
       - scripts/prepare_ipc1_full_port_buffer.py
       - scripts/prepare_ipc1_full_port_query_state.py
       - scripts/prepare_ipc1_full_port_reset_present.py
+      - scripts/prepare_ipc1_full_port_convergence.py
+      - scripts/stage_ipc1_s2_outer_abi.py
+      - scripts/prepare_ipc1_nvidia_original.py
+      - patches/l4d2-bridge.patch
       - .github/workflows/ipc1-full-port-surface.yml
   workflow_dispatch:
 permissions:
@@ -15,6 +19,8 @@ jobs:
   source-stage-and-compile:
     runs-on: windows-2022
     timeout-minutes: 35
+    env:
+      L4D2_BRIDGE_BUILD_ID: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,8 +29,8 @@ jobs:
       - name: Stage full-port outer Surface functions, verify original transport
         shell: pwsh
         run: |
-          python scripts/prepare_ipc1_full_port_reset_present.py
-          if ($LASTEXITCODE -ne 0) { throw "IPC1 surface stage failed" }
+          python scripts/prepare_ipc1_full_port_convergence.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 convergence stage failed" }
       - name: Prepare native compiler inputs
         shell: pwsh
         run: |
@@ -47,6 +53,9 @@ jobs:
             foreach ($file in @('_ipc1_x86/src/client/d3d9.dll','_ipc1_x64/src/server/L4D2Bridge64.exe')) {
               if (!(Test-Path $file)) { throw "missing $file" }
               Get-FileHash $file -Algorithm SHA256
+              $expected = "ipc1-full-port-$env:L4D2_BRIDGE_BUILD_ID"
+              $version = (Get-Item $file).VersionInfo.ProductVersion
+              if ($version -ne $expected) { throw "build identity mismatch: $file product=$version expected=$expected" }
             }
           } finally { Pop-Location }
       - name: Retain source receipt and compiler logs only, not a player package
