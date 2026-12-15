@@ -17,6 +17,7 @@ ROOT=prior.ROOT
 OUT=prior.OUT
 OUTPUT=prior.OUTPUT
 QUEUE=ROOT/".deps/dxvk-remix/bridge/src/util/ipc_full/message_queue.h"
+NATIVE_QUEUE=OUT/"ipc_full/message_queue.h"
 TRANSPORT=ROOT/"work/m105-original-pscs-transport-overlay.json"
 OUT_RECEIPT=OUT/"m105-p0-physical-original-header-handle.json"
 SCHEMA="ldb.m105.p0.actual-c53-original-head-phandle-to-full-host-switch-native.v1"
@@ -99,6 +100,15 @@ def main():
         receipt.get("gameplay_callsites_connected") or
         key not in receipt.get("source_sha",{})):
         raise RuntimeError("untrusted original C53 physical Queue source or non-default-off build")
+    # Prior physical FIFO fixture compiles a SECOND, explicit source-pinned
+    # extracted copy under work/ipc-full-native/ipc_full/. No verification
+    # is valid unless THAT compiled copy gets the same read-only accessor.
+    # Do not claim source-header provenance from .deps alone.
+    if not NATIVE_QUEUE.is_file():
+        raise RuntimeError("real native C53 compiled message_queue.h source missing")
+    nativeRaw=NATIVE_QUEUE.read_bytes()
+    if nativeRaw!=src:
+        raise RuntimeError("compiled original FIFO MessageQueue differs from prepared source; fail closed")
     # Later original overlay stages may add *unrelated* reader utilities, but
     # no duplicate m105CurrentOriginalOpcode is allowed. Bind the exact
     # recognizable queue method and the actual original physical source.
@@ -108,7 +118,10 @@ def main():
     adjusted_q=queue_patch(src.decode("utf-8"))
     adjusted_host=fixture_patch(prepared)
     QUEUE.write_text(adjusted_q,encoding="utf-8",newline="\n")
+    NATIVE_QUEUE.write_text(adjusted_q,encoding="utf-8",newline="\n")
     OUTPUT.write_text(adjusted_host,encoding="utf-8",newline="\n")
+    if QUEUE.read_bytes()!=NATIVE_QUEUE.read_bytes():
+        raise RuntimeError("actual native compile source/header pHandle mismatch")
     manifest=OUT/"m105-original-production-fixture.json"
     obj=json.loads(manifest.read_text(encoding="utf-8"))
     if obj.get("schema")!=prior.SCHEMA:
@@ -131,6 +144,8 @@ def main():
       "original_transport_receipt_sha256":sha(TRANSPORT.read_bytes()),
       "prepared_original_c53_message_queue_sha256_before":sha(src),
       "prepared_original_c53_message_queue_sha256_after":sha(QUEUE.read_bytes()),
+      "native_compiled_c53_message_queue_sha256_before":sha(nativeRaw),
+      "native_compiled_c53_message_queue_sha256_after":sha(NATIVE_QUEUE.read_bytes()),
       "complete_original_reset_switch_source_sha256":obj[
         "verbatim_full_original_game_host_reset_case_sha256"],
       "native_source_with_header_attestation_sha256":sha(OUTPUT.read_bytes()),
