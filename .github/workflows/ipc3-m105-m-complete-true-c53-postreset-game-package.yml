@@ -17,6 +17,8 @@ on:
       - 'tests/test_m105_m_s1_s3_joint_actual_host64.py'
       - 'scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py'
       - 'scripts/m105_m_stage_module_fifo_exit_witness.py'
+      - 'scripts/m105_m_stage_host_device_fifo_exit_witness.py'
+      - 'tests/test_m105_m_host_device_fifo_exit_witness.py'
       - 'scripts/m105_m_stage_index_lock_failure_witness.py'
       - 'tests/test_m105_m_index_lock_failure_witness.py'
       - 'tests/test_m105_m_module_fifo_exit_witness.py'
@@ -97,8 +99,9 @@ jobs:
           python3 -m unittest discover -s tests -p test_m105_m_s1_s3_joint_actual_host64.py -v
           python3 -m py_compile scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
           python3 -m unittest discover -s tests -p test_m105_m_module_fifo_exit_witness.py -v
+          python3 -m unittest discover -s tests -p test_m105_m_host_device_fifo_exit_witness.py -v
           python3 -m unittest discover -s tests -p test_m105_m_index_lock_failure_witness.py -v
-          python3 -m py_compile scripts/m105_m_stage_module_fifo_exit_witness.py scripts/m105_m_stage_index_lock_failure_witness.py
+          python3 -m py_compile scripts/m105_m_stage_module_fifo_exit_witness.py scripts/m105_m_stage_index_lock_failure_witness.py scripts/m105_m_stage_host_device_fifo_exit_witness.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_offer_owned_roots.py -v
           python3 -m py_compile scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
           python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/s1_actual_owned_map_fixture.h
@@ -445,8 +448,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Module FIFO source negative refused'}
           python -m unittest discover -s tests -p test_m105_m_index_lock_failure_witness.py -v
           if ($LASTEXITCODE -ne 0) {throw 'Client index-lock source negative refused'}
+          python -m unittest discover -s tests -p test_m105_m_host_device_fifo_exit_witness.py -v
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Device FIFO source negatives refused'}
           python scripts/m105_m_stage_module_fifo_exit_witness.py
           if ($LASTEXITCODE -ne 0) {throw 'Actual original Module FIFO terminal reason source stage refused'}
+          python scripts/m105_m_stage_host_device_fifo_exit_witness.py
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Device FIFO before Module stop source refused'}
           python scripts/m105_m_stage_index_lock_failure_witness.py
           if ($LASTEXITCODE -ne 0) {throw 'Actual original Client32 IndexLock HRESULT/stage source refused'}
           python -c "import pathlib,json,hashlib; w=pathlib.Path('work'); p=pathlib.Path('.deps/dxvk-remix/bridge/src'); a=json.loads((w/'m105-module-fifo-exit-witness.json').read_text());b=json.loads((w/'m105-index-lock-failure-witness.json').read_text()); sha=lambda x:hashlib.sha256(x.read_bytes()).hexdigest(); assert a['default_off'] and not a['crash_cause_proven'] and sha(p/'server/module_processing.cpp')==a['source_sha256_after'] and b['compiled_default_off'] and not b['real_failure_witness_observed'] and sha(p/'client/lockable_buffer.h')==b['source_sha256']['buffer_header_after'] and sha(p/'client/d3d9_indexbuffer.cpp')==b['source_sha256']['index_wrapper_after']; print('M105_FIELD_MODULE_AND_INDEX_CLIENT_SOURCE_PROVEN source_only=1')"
@@ -454,7 +461,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1 /DLDB_M105_DEVICE_QUEUE_EXIT_REASON_LAB=1'
           Push-Location '.deps/dxvk-remix/bridge'
           try {
             $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson setup _s1_m105_implicit_real_host_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _s1_m105_implicit_real_host_proof; & meson compile -C _s1_m105_implicit_real_host_proof; exit $LASTEXITCODE'
@@ -605,7 +612,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge'); c=(p/'_m105_same_source_client_x86/src/client/d3d9.dll').read_bytes(); h=(p/'_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe').read_bytes(); assert b'M105_M_CLIENT_INDEX_LOCK_FAIL' in c and b'M105_M_INDEX_LOCK_HRESULT' in c and b'M105_M_ORIGINAL_HOST_MODULE_FIFO_EXIT_WITNESS' in h; print('M105_FIELD_ACTUAL_X86_CLIENT_INDEX_AND_X64_HOST_MODULE_WITNESS_PE_PASS')"
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge'); c=(p/'_m105_same_source_client_x86/src/client/d3d9.dll').read_bytes(); h=(p/'_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe').read_bytes(); assert b'M105_M_CLIENT_INDEX_LOCK_FAIL' in c and b'M105_M_INDEX_LOCK_HRESULT' in c and b'M105_M_ORIGINAL_HOST_MODULE_FIFO_EXIT_WITNESS' in h and b'M105_M_HOST_DEVICE_FIFO_EXIT_WITNESS' in h and b'M105_M_HOST_MODULE_STOP_AFTER_DEVICE' in h; print('M105_FIELD_ACTUAL_X86_CLIENT_INDEX_AND_X64_HOST_MODULE_WITNESS_PE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'x86 Client or x64 Host diagnostic was optimized out or not compiled'}
       - name: Compile source-matched legacy-compatibility x86 Host32 with M105 fully disabled
         shell: pwsh
