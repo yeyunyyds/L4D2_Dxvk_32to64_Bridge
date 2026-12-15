@@ -1,0 +1,81 @@
+name: M105 P0 M-Host original Verified S3 atomic Registry preflight (S3 #134)
+on:
+  push:
+    branches: [research/ipc3-m105-m-p0-atomic-s3-wrapper-guard]
+    paths:
+      - '.github/workflows/ipc3-m105-m-p0-atomic-s3-wrapper-guard.yml'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'scripts/prepare_m105_original_s3_verified_host.py'
+      - 'tests/ipc-3.0/direct-span/test_m105_m_atomic_s3_original_preflight.cpp'
+      - 'tests/ipc-3.0/test_m105_m_atomic_s3_original_preflight.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m105-p0-s3-atomic-wrapper
+  cancel-in-progress: true
+jobs:
+  source-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict original game M S3 source SHA, atomic lock and default-off contract
+        run: |
+          python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_m_atomic_s3_original_preflight.py -v
+          python3 -m py_compile scripts/prepare_m105_original_s3_verified_host.py
+  actual-m-host-original-registry-gcc:
+    needs: source-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run REAL M original Verified S3 with registry inner lock and concurrent native AddRef/Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread \
+             -I "$p" "$p/m102_registry.cpp" \
+             tests/ipc-3.0/direct-span/test_m105_m_atomic_s3_original_preflight.cpp \
+             -o m105_m_atomic_s3_native
+          ./m105_m_atomic_s3_native | tee atomic-m-s3-linux.log
+          grep -q M105_M_ATOMIC_S3_STATIC_VERIFIER_OPERATION_FENCE_PASS atomic-m-s3-linux.log
+          grep -q M105_M_ATOMIC_S3_PENDING_COM_RELEASE_FRONTIER_PASS atomic-m-s3-linux.log
+          grep -q M105_M_ATOMIC_S3_WRAPPER_AND_ORIGINAL_REGISTRY_NATIVE_PASS atomic-m-s3-linux.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-M-ATOMIC-S3-LINUX-SOURCE-ONLY
+          path: atomic-m-s3-linux.log
+          if-no-files-found: warn
+  actual-m-host-original-registry-msvc:
+    needs: source-guard
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Real M original S3 native COM operation callback and pending Release race regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $p='experiments/ipc-3.0/direct-span'
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/test_m105_m_atomic_s3_original_preflight.cpp" /Fe:m105_m_atomic_s3_native.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Original actual Host S3 MSVC compilation failed' }
+          & ./m105_m_atomic_s3_native.exe | Tee-Object -FilePath atomic-m-s3-windows.log
+          if ($LASTEXITCODE -ne 0) { throw 'Original actual Host S3 registry callback and Reset preflight regression failed' }
+          $log=Get-Content atomic-m-s3-windows.log -Raw
+          foreach ($m in @('M105_M_ATOMIC_S3_STATIC_VERIFIER_OPERATION_FENCE_PASS',
+                           'M105_M_ATOMIC_S3_PENDING_COM_RELEASE_FRONTIER_PASS',
+                           'M105_M_ATOMIC_S3_WRAPPER_AND_ORIGINAL_REGISTRY_NATIVE_PASS')) {
+            if (($log.Split($m).Count - 1) -ne 1) { throw "M original atomic S3 source callback not proven: $m" }
+          }
+          Write-Host 'M105_M_ORIGINAL_S3_ATOMIC_HOST_PRECHECK_NATIVE_PASS game=0 reset_authority=0'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-M-ATOMIC-S3-WINDOWS-SOURCE-ONLY
+          path: atomic-m-s3-windows.log
+          if-no-files-found: warn
