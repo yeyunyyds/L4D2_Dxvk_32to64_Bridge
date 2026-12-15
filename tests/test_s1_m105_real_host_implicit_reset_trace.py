@@ -69,7 +69,7 @@ def original_host():
       {
         const auto hresult = D3D_OK;
 #endif
-        if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));
+        if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult))+" original_uid="+std::to_string(uint32_t(currentUID)));
 #endif
         break;
       }
