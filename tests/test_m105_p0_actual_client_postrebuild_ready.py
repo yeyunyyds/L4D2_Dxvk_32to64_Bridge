@@ -104,6 +104,7 @@ class ActualGameClientM105Ready(unittest.TestCase):
         self.assertEqual(changed.count("m105LocalImplicitRebuilt="),2)
         self.assertEqual(changed.count("m_pImplicitRenderTarget!=nullptr"),2)
         self.assertEqual(changed.count("m_pImplicitDepthStencil!=nullptr"),2)
+        self.assertEqual(changed.count("DeviceBridge::healthy()"),2)
         self.assertEqual(changed.count("m_resetState.failTransport();"),2)
         self.assertIn("backend_s_ok_not_host_link_ack=1 game_pixels=0",changed)
         with self.assertRaises(RuntimeError):stage.patch_device(changed)
