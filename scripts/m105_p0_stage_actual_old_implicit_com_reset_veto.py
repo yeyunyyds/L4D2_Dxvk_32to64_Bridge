@@ -59,9 +59,9 @@ def patch_host(src):
     # Header is visible ONLY when both lab macros compile. A default/off
     # original Host never needs the helper and retains S_FALSE.
     include=(
-      S1_ANCHOR+'\n'
+      S1_ANCHOR+'\n'+
       '#if defined(LDB_M105_P0_RESET_HOST_FINALIZER_CANARY) && LDB_M105_P0_RESET_HOST_FINALIZER_CANARY\n'
-      INCLUDE+'\n'
+      INCLUDE+'\n'+
       '#pragma message("M105_P0_ORIGINAL_HOST_IMPLICIT_COM_LAB_VETO_COMPILED")\n'
       '#endif')
     out=exactly(src,S1_ANCHOR,include)
@@ -82,7 +82,7 @@ def patch_host(src):
       '        // Missing observer MUST disable even the experimental canary.\n'
       '        const bool m105OldImplicitCOMClean=false;\n'
       '#endif\n'
-      '        Logger::info("'+PROOF_MARK+'"\n'
+      '        Logger::info("'+PROOF_MARK+'"\n'+
       '          " tracked_old_release_ok="+std::to_string(uint32_t(m105OldImplicitCOMClean))+\n'
       '          " production_reset_authorized=0 game_pixels=0");\n')
     modified=(guard+LAB_ANCHOR[:-1]+' &&\n'
