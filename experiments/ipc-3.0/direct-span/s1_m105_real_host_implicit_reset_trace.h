@@ -143,7 +143,15 @@ public:
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
       bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
-    if(badRelease_ ||
+    // A shadow already contains genuine postbackend production Links.
+    // Clearing its candidates after accepting a later x86 ACK would erase
+    // evidence of those live COM-owned links WITHOUT replaying them into
+    // the verified ledger. That could falsely pass the next Reset preflight.
+    // Until an independently audited promotion/reconciliation exists,
+    // verification is permitted only BEFORE any unverified Link is seen.
+    // A poisoned shadow is never cleared by a later "good" ACK.
+    if(badRelease_ || badCandidate_ || backendSucceededWithOldRefs_ ||
+       candidateCount_!=0 ||
        !ledger_.advanceAfterVerifiedBackendReset(source,actualBackendSuccess,
             actualHostOwnedComCleared,originalX86Ack))return false;
     for(auto& row:rows_)row.live=false;
