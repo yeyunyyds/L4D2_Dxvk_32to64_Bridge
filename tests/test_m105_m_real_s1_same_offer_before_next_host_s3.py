@@ -21,7 +21,7 @@ def owner_fixture():
       "m105ProbeOriginalNextEpochNoAttach(\n"
       "onGenuineOldHostResetAckBuilt(\n"
       "if(acknowledged) {\n"
-      "loanFence_.reset();\n"
+      "      loanFence_.reset();\n"
       "m105S3ReallyAlreadyLost\n"
       "m105S3ReallyAlreadyLost\n"
       "m105S3ReallyAlreadyLost\n"
@@ -31,13 +31,13 @@ def host_fixture():
     return (
       "      case static_cast<Commands::D3D9Command>(0xfffdu):\n"
       "m105Owner.m105InspectOriginalNextOffer(\n"
-      "m105Owner.m105ProbeOriginalNextEpochNoAttach(\n"
       "m105CurrentThreeOwnedRoots;\n"
       "m105OldGenuineAckUid\n"
       "m105OldGenuineAckUid\n"
       "m105OldGenuineAckUid\n"
       "m105Owner.receiveOriginalOffer(\n"
       "          // "+m.prev.MARK+"\n"
+      "m105Owner.m105ProbeOriginalNextEpochNoAttach(\n"
       "              m105ShadowMetadataValid && m105CurrentThreeOwnedRoots);\n"
       "      case static_cast<Commands::D3D9Command>(0xfffcu):\n"
     )
