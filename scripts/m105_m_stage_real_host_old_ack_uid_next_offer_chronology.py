@@ -75,7 +75,7 @@ def patch_host(s):
         chunk.count("copyUnverifiedAttestedLinksForSameOriginalOffer(")!=1):
         raise ValueError("not actual original M #171 next FIFO map-owned root preflight")
     chunk=one(chunk,"            bool m105OriginalLinkUidOrder=true;",
-       "            // The genuine prior 0xfffc 72B successful Host ACK UID\n"
+       "            // "+MARK+"\\n"\n       "            // The genuine prior 0xfffc 72B successful Host ACK UID\n"
        "            // is the lower bound, NOT any frame-local ordinal.\n"
        "            const uint32_t m105OldGenuineAckUid=\n"
        "              m105Owner.m105OriginalAuthenticatedOldAckUidForNextOffer();\n"
