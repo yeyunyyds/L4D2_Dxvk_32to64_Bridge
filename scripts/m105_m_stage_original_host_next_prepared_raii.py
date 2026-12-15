@@ -31,8 +31,8 @@ def one(s,a,b):
     return s.replace(a,b,1)
 
 def patch_owner(s,inl):
-    if "m105PrepareOriginalNextEpochNoAttach(" in s or
-       "m105ProbeOriginalNextEpochNoAttach(" in s:
+    if ("m105PrepareOriginalNextEpochNoAttach(" in s or
+        "m105ProbeOriginalNextEpochNoAttach(" in s):
         raise ValueError("original Host PREPARE already applied")
     if (s.count("m105OriginalAuthenticatedOldAckUidForNextOffer()")!=1 or
         s.count("onGenuineOldHostResetAckBuilt(")!=1 or
