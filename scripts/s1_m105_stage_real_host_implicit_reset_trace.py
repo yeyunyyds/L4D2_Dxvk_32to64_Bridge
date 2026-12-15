@@ -243,7 +243,7 @@ def patch(src):
         elif src.count(m)!=1:
             raise ValueError("original Host ref event missing/duplicate "+m)
     if (src.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=")!=3 or
-        src.count("client_ack_proven=0 new_epoch_verified=0")!=6):
+        src.count("client_ack_proven=0 new_epoch_verified=0")!=7):
         raise ValueError("new-epoch implicit shadow candidates missing or incorrectly certified")
     if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
         src.count("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=")!=2):
@@ -257,7 +257,7 @@ def patch(src):
         src.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=")!=1 or
         src.count("noteRealPostBackendSwapchainPresent(")!=1 or
         src.count("s1PostChainHandle,s1PostMapMatch)")!=1 or
-        src.count("s1PostTrace.postBackendSwapchainPresentSamples()<2u")!=1 or
+        src.count("beginPostBackendSwapchainPresentProbe()")!=1 or
         src.count("gpD3DSwapChains.find(s1PostChainHandle)")!=1):
         raise ValueError("real original Host postReset Present receipt/map/COM source drift")
     if src.count(ORIGINAL_RESET)!=1:
