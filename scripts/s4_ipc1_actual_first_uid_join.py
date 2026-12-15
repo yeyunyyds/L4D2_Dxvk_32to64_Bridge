@@ -66,12 +66,11 @@ def join(pair, logs, witness_path, capture_receipt_path):
             "witness event GUID not the original S2 native run")
     require(result["external_watchdog_observed"] is True,
             "original S2 run was watchdog-killed: witness did not record boundary")
-    # Refuse an unproven UID. Host log UIDs are only a positive subset; the first
-    # blocked UID may not have reached the Host, and must not be invented.
-    require(result["first_blocked_uid"] in physical["Host_seen_original_UIDs"] or
-            receipt.get("unconsumed_uid_from_original_client_source_trace") ==
-            result["first_blocked_uid"],
-            "UID absent from Host source events and unproven by Client original trace")
+    # Refuse an unproven UID. Host log UIDs are only a positive subset.
+    # A receipt self-assertion about an unconsumed Client UID is not evidence.
+    # Future S2/M instrumentation needs independently attested source logs.
+    require(result["first_blocked_uid"] in physical["Host_seen_original_UIDs"],
+            "UID not independently witnessed in original Host source logs")
     require(receipt.get("native_client_pid") == result["pid_client32"] and
             receipt.get("native_host_pid") == result["pid_host64"],
             "native PID receipt does not match first-UID records")
