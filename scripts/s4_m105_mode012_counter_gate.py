@@ -21,6 +21,15 @@ FIELDS = (
 )
 REASONS = ("unsupported_state", "resource_invalid", "sync_boundary", "capacity", "capability_mismatch", "other")
 SHA = re.compile(r"[a-f0-9]{64}\Z")
+RAW_FILES = {
+    "client.log":"client_log_sha256",
+    "host.log":"host_log_sha256",
+    "dxvk.log":"dxvk_log_sha256",
+    "client32.dll":"client_pe_sha256",
+    "host64.exe":"host_pe_sha256",
+    "dxvk-d3d9.dll":"dxvk_pe_sha256",
+}
+SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\\Z")
 GUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 
 def require(v, reason):
@@ -30,7 +39,20 @@ def require(v, reason):
 def integer(v):
     return type(v) is int and v >= 0
 
-def audit(doc):
+def check_original_files(raw_root, run_id, row):
+    require(SAFE_ID.fullmatch(run_id) is not None, "unsafe run path")
+    root = Path(raw_root).resolve()
+    base = (root / run_id).resolve()
+    require(base.parent == root and base.is_dir(), "missing original run directory")
+    for filename, field in RAW_FILES.items():
+        file = base / filename
+        require(file.is_file() and not file.is_symlink(), "missing/non-native raw: "+filename)
+        require(file.stat().st_size > 0, "empty raw: "+filename)
+        observed = hashlib.sha256(file.read_bytes()).hexdigest()
+        require(observed == row[field], "real original file SHA mismatch: "+field)
+    return True
+
+def audit(doc, raw_root=None):
     require(type(doc) is dict and doc.get("schema") == SCHEMA, "schema")
     runs = doc.get("runs")
     require(type(runs) is list and len(runs) > 0, "runs")
@@ -45,6 +67,7 @@ def audit(doc):
         require(type(run_id) is str and run_id and len(run_id) <= 128, "run_id")
         require((mode,run_id) not in identities, "duplicate run")
         identities[(mode,run_id)] = True
+        require(SAFE_ID.fullmatch(run_id) is not None, "unsafe run_id")
         require(type(row.get("session_guid")) is str and GUID.fullmatch(row["session_guid"].lower()), "GUID")
         for k in ("source_commit","client_pe_sha256","host_pe_sha256","dxvk_pe_sha256",
                   "client_log_sha256","host_log_sha256","dxvk_log_sha256"):
@@ -116,6 +139,7 @@ def audit(doc):
         require(row.get("snapshot_kind") in ("inflight","terminal"),"snapshot kind")
         require(type(row.get("counter_sampling_overhead_calibrated")) is bool,
                 "sampling overhead must be stated")
+        raw_sha_checked = check_original_files(raw_root,run_id,row) if raw_root is not None else False
         result.append({
             "run_id":run_id,"mode":mode, "session_guid":row["session_guid"].lower(),
             "fast_sent":fast,"fast_executed":executed,"unretired_fast":unretired,
@@ -128,7 +152,7 @@ def audit(doc):
             "mode1_one_hit_observed_in_counters":mode==1 and executed==1,
             "mode2_continuous_hits_observed_in_counters":mode==2 and executed>1,
             "displayed_pixels_independently_verified":False,
-            "raw_native_log_hashes_independently_verified":False,
+            "raw_native_log_hashes_independently_verified":raw_sha_checked,
         })
     return {"schema":REVIEW,"status":"SOURCE_DECLARED_COUNTER_REVIEW_ONLY",
             "runs":result,"new_draw_path_native_execution_proven":False,
@@ -140,9 +164,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--raw-dir",type=Path,default=None,
+                   help="Optional source raw files organized as RUN_ID/client.log etc; all six hashes required")
     a=p.parse_args()
     try:
-        r=audit(json.loads(a.input.read_text(encoding="utf-8")))
+        r=audit(json.loads(a.input.read_text(encoding="utf-8")), raw_root=a.raw_dir)
         rc=0
     except (OSError,ValueError,KeyError,TypeError,json.JSONDecodeError) as exc:
         r={"schema":REVIEW,"status":"FAIL_CLOSED","reason":str(exc),
