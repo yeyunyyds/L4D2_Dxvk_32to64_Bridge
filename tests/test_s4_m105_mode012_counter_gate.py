@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 import copy
+import tempfile
+import hashlib
 import pathlib
 import sys
 import unittest
@@ -33,6 +35,30 @@ def run(mode=2, fast=3, total=10):
 def audit(x):
     return m.audit({"schema":m.SCHEMA,"runs":[x]})
 class Gate(unittest.TestCase):
+    def test_actual_raw_sha_pair_binds_files_not_declared_hashes(self):
+        x=run(2,3)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=pathlib.Path(tmp)/x["run_id"]
+            folder.mkdir()
+            for index,(name,field) in enumerate(m.RAW_FILES.items()):
+                content=f"original-{index}".encode("utf8")
+                (folder/name).write_bytes(content)
+                x[field]=hashlib.sha256(content).hexdigest()
+            result=m.audit({"schema":m.SCHEMA,"runs":[x]},raw_root=tmp)
+            self.assertTrue(result["runs"][0]["raw_native_log_hashes_independently_verified"])
+            self.assertFalse(result["new_draw_path_native_execution_proven"])
+            (folder/"host.log").write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                m.audit({"schema":m.SCHEMA,"runs":[x]},raw_root=tmp)
+    def test_raw_missing_file_fail_closed(self):
+        x=run()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=pathlib.Path(tmp)/x["run_id"]; folder.mkdir()
+            with self.assertRaises(ValueError):
+                m.audit({"schema":m.SCHEMA,"runs":[x]},raw_root=tmp)
+    def test_unsafe_run_id_rejected(self):
+        x=run();x["run_id"]="../other"
+        with self.assertRaises(ValueError):audit(x)
     def test_mode0(self):
         x=run(0,0);self.assertEqual(audit(x)["runs"][0]["fast_sent"],0)
     def test_mode1(self):
