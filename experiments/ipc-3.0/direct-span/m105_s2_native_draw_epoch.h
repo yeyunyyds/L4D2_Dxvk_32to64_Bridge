@@ -25,16 +25,26 @@ public:
     cut_={};cut_.key=key;cut_.startUid=startUid;active_=true;
     return true;
   }
-  void note(uint64_t source,uint32_t uid,bool indexed,bool ok) noexcept {
-    if(!active_ || source!=cut_.key.source || invalid_)return;
+  // True requests one bounded live observation, including first invalidation.
+  bool note(uint64_t source,uint32_t uid,bool indexed,bool ok) noexcept {
+    if(!active_ || source!=cut_.key.source || invalid_)return false;
     if(!ok || uid<cut_.startUid ||
        ((cut_.indexed || cut_.nonindexed) && uid<=cut_.lastUid)) {
-      invalid_=true;return;
+      invalid_=true;return true;
     }
     auto& n=indexed?cut_.indexed:cut_.nonindexed;
-    if(n==std::numeric_limits<uint64_t>::max()) {invalid_=true;return;}
+    if(n==std::numeric_limits<uint64_t>::max()) {invalid_=true;return true;}
     if(!cut_.indexed && !cut_.nonindexed)cut_.firstUid=uid;
     cut_.lastUid=uid;++n;
+    // UID domain bounds total successful Native submissions to <= 2^32.
+    const auto total=cut_.indexed+cut_.nonindexed;
+    return total==1 || total==2 || total==64 || total==1024 ||
+           total==16384 || total==65536 || total==262144 || total==1048576;
+  }
+  bool readLive(NativeDrawCut& out) const noexcept {
+    if(!active_)return false;
+    out=cut_;
+    return !invalid_;
   }
   bool close(PublishedKey key,uint32_t drainUid,NativeDrawCut& out) noexcept {
     if(!active_ || invalid_ || !(cut_.key==key) || drainUid<cut_.startUid ||
