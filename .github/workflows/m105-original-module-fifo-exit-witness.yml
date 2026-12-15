@@ -1,0 +1,29 @@
+name: M105 pinned Host Module FIFO exit reason (opt-in source-only)
+on:
+  push:
+    branches: [research/ipc3-m105-map-entry-module-queue-exit-witness]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-negatives:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/m105_m_stage_module_fifo_exit_witness.py
+          python3 -m unittest discover -s tests -p test_m105_m_module_fifo_exit_witness.py -v
+  pinned-original-source:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: python scripts/prepare_bridge.py
+      - run: python -m unittest discover -s tests -p test_m105_m_module_fifo_exit_witness.py -v
+      - run: python scripts/m105_m_stage_module_fifo_exit_witness.py
+      - name: Validate exact source receipt (not a PE/game build)
+        shell: pwsh
+        run: |
+          python -c "import json,pathlib,hashlib; p=pathlib.Path('.deps/dxvk-remix/bridge/src/server/module_processing.cpp');r=json.loads(pathlib.Path('work/m105-module-fifo-exit-witness.json').read_text());s=p.read_text();assert s.count('M105_M_ORIGINAL_HOST_MODULE_FIFO_EXIT_WITNESS')==1 and r['default_off'] and not r['game_executed'] and not r['crash_cause_proven'] and hashlib.sha256(p.read_bytes()).hexdigest()==r['source_sha256_after'];print('M105_ORIGINAL_MODULE_FIFO_EXIT_SOURCE_SHA_PASS source_only=1 PE=0 game=0')"
