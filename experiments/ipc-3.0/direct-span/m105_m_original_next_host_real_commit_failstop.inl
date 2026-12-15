@@ -17,7 +17,14 @@
       const Owned& owned,OriginalAccept& originalAck) {
     using Outcome=M105NextOriginalHostOutcome;
     originalAck={};
-    if(m105NewOriginalHostTerminal_ || !actualS1SameOfferPrepared ||
+    // A prior S3/Endpoint COMMIT (successful or uncertain) is NEVER
+    // an untouched request. A repeated original 0xfffd must not turn an
+    // already-mutated Host into legacy S_FALSE, even on malformed input.
+    // The actual original FIFO owner responds with a poisoned 80B ACK and
+    // terminates instead. Existing owners stay alive for safe teardown.
+    if(m105NewOriginalHostTerminal_ || session_ || s3_ || loanFence_)
+      return Outcome::StopAfterMutation;
+    if(!actualS1SameOfferPrepared ||
        !exactSourceAndOwnedRoots || !realHostDevice ||
        !validOffer(offer,originalUid,originalX86Device) ||
        offer.expectedDeviceEpoch<=1u ||
@@ -26,8 +33,7 @@
          Result::CandidateOnlyNeedsS1ComPromotionAndNewS3 ||
        originalUid!=preflight.originalUid ||
        originalX86Device!=preflight.oldHostSource ||
-       offer.expectedDeviceEpoch!=preflight.nextEpoch ||
-       session_ || s3_ || loanFence_)
+       offer.expectedDeviceEpoch!=preflight.nextEpoch)
       return Outcome::RefusedBeforeMutation;
     PreparedOriginalNextEpoch fresh{};
     if(!m105PrepareOriginalNextEpochNoAttach(
