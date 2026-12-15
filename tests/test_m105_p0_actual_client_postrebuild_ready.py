@@ -72,6 +72,7 @@ def sample_method(name):
         '  bool m105ResetBackendExpected=false;\n'
         '  if(b) m105ResetBackendExpected=true;\n'
         '  if(m105ResetBackendExpected){};\n'
+        '  requestResetDrainOnOriginalQueue<DeviceBridge>(x);\n'
         '  m105CompleteOriginalBackendResetAfterReply(x);\n'
         '  return m_resetState.complete(result, [&]() {\n'
         '    initImplicitObjects(presParam);\n'
@@ -92,7 +93,7 @@ class ActualGameClientM105Ready(unittest.TestCase):
         self.assertIn(stage.HEADER_MARK,out)
         self.assertEqual(out.count("m_ready.store(true);"),1)
         self.assertIn("m_ready.load() && !m_transportFailed.load()",out)
-        self.assertEqual(out.count("if(transportFailed()) {"),3)
+        self.assertEqual(out.count("if(transportFailed()) {"),2)
         with self.assertRaises(RuntimeError):
             stage.patch_header(out)
     def test_both_actual_reset_and_resetex_local_implicit_gate(self):
