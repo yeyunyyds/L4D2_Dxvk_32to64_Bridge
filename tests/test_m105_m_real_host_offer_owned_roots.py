@@ -58,6 +58,22 @@ class GenuineOwnedMapAtNextOffer(unittest.TestCase):
         self.assertLess(s.index("l.originalFifoUid<=m105OldGenuineAckUid"),
                         s.index("m105RootLinkUidOrder=m105OriginalLinkUidOrder;"))
         self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+    def test_s1_scope_classifier_rejection_only_and_source_pinned(self):
+        import m105_m_stage_real_host_old_ack_uid_next_offer_chronology as chronology
+        s=chronology.patch_host(m.patch_host(fixture()))
+        self.assertEqual(s.count("s1_m105_root_detail::classify("),1)
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_ROOT_SCOPE"),1)
+        self.assertIn("if(!m105CurrentThreeOwnedRoots) {\n                const auto m105RootDetail",s)
+        self.assertLess(s.index("m105RootLinkUidOrder=m105OriginalLinkUidOrder;"),
+                        s.index("s1_m105_root_detail::classify("))
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+        for field in ("inventory_complete=", "root_matches=", "current_chain_child_matches=", "current_chain_child_wrong=", "extra_unscoped=", "extra_other_owner="):
+            self.assertIn(field,s)
+        _,strict=m.owned.original_and_staged()
+        pre,after=m.detail.original_and_staged()
+        self.assertEqual(pre,strict)
+        self.assertEqual(after.count("m105VisitOwnedForRejection("),1)
+        self.assertIn("m_entries.size()>256u",after)
     def test_no_extra_host_ipc_or_com_mutations(self):
         s=m.patch_host(fixture())
         self.assertNotIn("->AddRef(",s)

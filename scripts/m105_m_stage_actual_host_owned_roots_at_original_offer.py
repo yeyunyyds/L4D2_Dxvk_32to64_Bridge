@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import m105_m_stage_s1_s3_joint_actual_host64_source as prev
 import s1_m105_stage_current_implicit_owned_map_proof as owned
+import s1_m105_stage_owned_root_rejection_detail as detail
 
 ROOT=prev.ROOT
 HOST=prev.SOURCE
@@ -22,6 +23,8 @@ TRACE=prev.s1.TRACE
 PREV=prev.OUT
 HEADER=ROOT/"experiments/ipc-3.0/direct-span/s1_m105_current_implicit_owned_map_proof.h"
 DEST=ROOT/".deps/dxvk-remix/bridge/src/util/ipc_full"/HEADER.name
+DETAIL=HEADER.with_name("s1_m105_owned_root_rejection_detail.h")
+DETAIL_DEST=DEST.with_name(DETAIL.name)
 OUT=ROOT/"work/m105-m-actual-original-host64-owned-map-at-next-fffd.json"
 SCHEMA="ldb.m105.m.actual-original-host64-next-fffd-three-exact-owned-COM-roots-v1"
 MARK="M105_M_ORIGINAL_HOST_NEXT_FFFD_THREE_CURRENT_OWNED_ROOTS_RECHECK"
@@ -88,6 +91,23 @@ def patch_host(s):
        "              m105RootVerdict=static_cast<int>(m105OwnedResult);\n"
        "              m105CurrentThreeOwnedRoots=\n"
        "                m105OwnedResult==s1_m105_current_implicit::Result::Matched;\n"
+       "              if(!m105CurrentThreeOwnedRoots) {\n"
+       "                const auto m105RootDetail=s1_m105_root_detail::classify(\n"
+       "                  m105RootLinks,gpD3DSwapChains,gpD3DResources,gSwapchainReferences);\n"
+       "                Logger::info(\"M105_M_GAME_HOST_NEXT_FFFD_ROOT_SCOPE\"\n"
+       "                  \" uid=\"+std::to_string(uint32_t(currentUID))+\n"
+       "                  \" shape_valid=\"+std::to_string(uint32_t(m105RootDetail.shapeValid))+\n"
+       "                  \" inventory_complete=\"+std::to_string(uint32_t(m105RootDetail.inventoryComplete))+\n"
+       "                  \" root_matches=\"+std::to_string(m105RootDetail.rootMatches)+\n"
+       "                  \" root_map_missing=\"+std::to_string(m105RootDetail.rootMapMissing)+\n"
+       "                  \" root_map_changed=\"+std::to_string(m105RootDetail.rootMapChanged)+\n"
+       "                  \" root_owned_wrong=\"+std::to_string(m105RootDetail.rootOwnedWrong)+\n"
+       "                  \" current_chain_child_matches=\"+std::to_string(m105RootDetail.currentChainChildMatches)+\n"
+       "                  \" current_chain_child_wrong=\"+std::to_string(m105RootDetail.currentChainChildWrong)+\n"
+       "                  \" extra_unscoped=\"+std::to_string(m105RootDetail.extraUnscoped)+\n"
+       "                  \" extra_other_owner=\"+std::to_string(m105RootDetail.extraOtherOwner)+\n"
+       "                  \" no_gate_override=1\");\n"
+       "              }\n"
        "            }\n"
        "          }\n"
        "          if(!m105CurrentThreeOwnedRoots) {\n"
@@ -109,7 +129,8 @@ def patch_host(s):
     # Keep the existing initial-epoch Host Owner rejection path unchanged.
     s=s[:a]+block+s[b:]
     existing='#pragma message("S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED")'
-    s=one(s,existing,existing+'\n#include "ipc_full/s1_m105_current_implicit_owned_map_proof.h"')
+    s=one(s,existing,existing+'\n#include "ipc_full/s1_m105_current_implicit_owned_map_proof.h"'
+          +'\n#include "ipc_full/s1_m105_owned_root_rejection_detail.h"')
     if (s.count("m105CurrentThreeOwnedRoots;")!=1 or
         s.count("copyUnverifiedAttestedLinksForSameOriginalOffer(")!=1 or
         s.count("s1_m105_current_implicit::verify(")!=1 or
@@ -125,8 +146,12 @@ def main():
     trace=TRACE.read_bytes().replace(b"\r\n",b"\n")
     authoredTrace=prev.s1.SOURCE.read_bytes().replace(b"\r\n",b"\n")
     currentMap=MAP.read_bytes().replace(b"\r\n",b"\n")
-    preMap,afterMap=owned.original_and_staged()
+    preMap,strictMap=owned.original_and_staged()
+    detailPreMap,afterMap=detail.original_and_staged()
+    if detailPreMap!=strictMap:
+        raise RuntimeError("S1 rejection-only inventory preimage mismatch")
     header=HEADER.read_bytes().replace(b"\r\n",b"\n")
+    detailHeader=DETAIL.read_bytes().replace(b"\r\n",b"\n")
     p=w.get("source_sha256",{})
     if(w.get("schema")!=prev.SCHEMA or
        w.get("new_0xfffd_Host_ACK_sent") or
@@ -137,13 +162,14 @@ def main():
        trace!=authoredTrace or
        b"copyUnverifiedAttestedLinksForSameOriginalOffer(" not in trace or
        currentMap!=preMap.encode("utf-8") or
-       DEST.exists() or
+       DEST.exists() or DETAIL_DEST.exists() or
        b"m105OwnsExactRootReference" not in afterMap.encode("utf-8") or
        b"s1_m105_current_implicit::verify(" in host):
         raise RuntimeError("not exact joint #170 real C53 Host64 + pinned original owned map")
     newHost=patch_host(host.decode("utf-8")).encode("utf-8")
     # Validate BEFORE any changes in the disposable prepared Host tree.
     DEST.write_bytes(header)
+    DETAIL_DEST.write_bytes(detailHeader)
     MAP.write_bytes(afterMap.encode("utf-8"))
     HOST.write_bytes(newHost)
     OUT.write_text(json.dumps({
@@ -164,7 +190,8 @@ def main():
         "original_owned_map_after":sha(afterMap.encode("utf-8")),
         "S1_host_implicit_shadow_header":sha(trace),
         "S3_original_host_owner":sha(ownerSource),
-        "independent_owned_roots_verifier":sha(header)
+        "independent_owned_roots_verifier":sha(header),
+       "rejection_only_root_scope_classifier":sha(detailHeader)
       }
     },sort_keys=True,indent=2)+"\n",encoding="utf-8")
     print("M105_M_REAL_ORIGINAL_HOST64_S1_S3_OFFER_UID_OWNED_ROOTS_PASS"
