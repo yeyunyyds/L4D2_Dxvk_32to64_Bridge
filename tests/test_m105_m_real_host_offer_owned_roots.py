@@ -35,6 +35,45 @@ class GenuineOwnedMapAtNextOffer(unittest.TestCase):
         self.assertEqual(s.count("m105Owner.receiveOriginalOffer("),1)
         self.assertEqual(s.count("m105Owner.m105InspectOriginalNextOffer("),1)
         self.assertNotIn("onActualNewS3AndDxvkInstalled(",s)
+    def test_failed_root_diagnostic_preserves_original_verdict(self):
+        s=m.patch_host(fixture())
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"),1)
+        for field in ("snapshot_ready=", "link_uid_order=", "root_result=", "owned_count=", "no_gate_override=1"):
+            self.assertIn(field,s)
+        self.assertIn("int m105RootVerdict=-1",s)
+        self.assertIn("m105RootVerdict=static_cast<int>(m105OwnedResult)",s)
+        self.assertIn("if(!m105CurrentThreeOwnedRoots)",s)
+        self.assertIn("m105OwnedResult==s1_m105_current_implicit::Result::Matched",s)
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+        self.assertLess(s.index("M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"),
+                        s.index("m105Owner.m105InspectOriginalNextOffer("))
+    def test_composes_with_actual_old_ack_uid_chronology(self):
+        import m105_m_stage_real_host_old_ack_uid_next_offer_chronology as chronology
+        s=chronology.patch_host(m.patch_host(fixture()))
+        self.assertEqual(s.count(chronology.MARK),1)
+        self.assertIn("l.originalFifoUid<=m105OldGenuineAckUid",s)
+        self.assertIn("m105OldGenuineAckUid<uint32_t(currentUID)",s)
+        self.assertIn("m105RootLinkUidOrder=m105OriginalLinkUidOrder;",s)
+        self.assertIn("std::to_string(uint32_t(m105RootLinkUidOrder))",s)
+        self.assertLess(s.index("l.originalFifoUid<=m105OldGenuineAckUid"),
+                        s.index("m105RootLinkUidOrder=m105OriginalLinkUidOrder;"))
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+    def test_s1_scope_classifier_rejection_only_and_source_pinned(self):
+        import m105_m_stage_real_host_old_ack_uid_next_offer_chronology as chronology
+        s=chronology.patch_host(m.patch_host(fixture()))
+        self.assertEqual(s.count("s1_m105_root_detail::classify("),1)
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_ROOT_SCOPE"),1)
+        self.assertIn("if(!m105CurrentThreeOwnedRoots) {\n                const auto m105RootDetail",s)
+        self.assertLess(s.index("m105RootLinkUidOrder=m105OriginalLinkUidOrder;"),
+                        s.index("s1_m105_root_detail::classify("))
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+        for field in ("inventory_complete=", "root_matches=", "current_chain_child_matches=", "current_chain_child_wrong=", "extra_unscoped=", "extra_other_owner="):
+            self.assertIn(field,s)
+        _,strict=m.owned.original_and_staged()
+        pre,after=m.detail.original_and_staged()
+        self.assertEqual(pre,strict)
+        self.assertEqual(after.count("m105VisitOwnedForRejection("),1)
+        self.assertIn("m_entries.size()>256u",after)
     def test_no_extra_host_ipc_or_com_mutations(self):
         s=m.patch_host(fixture())
         self.assertNotIn("->AddRef(",s)

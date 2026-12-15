@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+#include <cassert>
+#include <cstdio>
+#include <unordered_map>
+#include "../../experiments/ipc-3.0/direct-span/s1_m105_owned_root_rejection_detail.h"
+struct IUnknown {
+  unsigned releases=0;
+  virtual ~IUnknown()=default;
+  virtual void Release(){++releases;}
+};
+struct OtherBase {virtual ~OtherBase()=default;unsigned marker=1;};
+struct Chain:OtherBase,IUnknown{};
+struct Surface:OtherBase,IUnknown{};
+#include "s1_actual_owned_map_fixture.h"
+using namespace s1_m105_current_implicit;
+using s1_m105_root_detail::Detail;
+struct F {
+  Chain chain,otherChain;
+  Surface bb,depth,child,other;
+  SwapchainReferences owned;
+  std::unordered_map<uint32_t,Chain*> chains;
+  std::unordered_map<uint32_t,Surface*> surfaces;
+  std::array<Link,3> links;
+  F(){
+    chains[71]=&chain;surfaces[81]=&bb;surfaces[82]=&depth;
+    owned.adopt(71,&chain);owned.adopt(81,&bb);owned.adopt(82,&depth);
+    links={{{71,Kind::Chain,reinterpret_cast<uintptr_t>(&chain)},
+            {81,Kind::Backbuffer,reinterpret_cast<uintptr_t>(&bb)},
+            {82,Kind::Depth,reinterpret_cast<uintptr_t>(&depth)}}};
+  }
+  Detail check()const{return s1_m105_root_detail::classify(links,chains,surfaces,owned);}
+  Result strict()const{return verify(links,chains,surfaces,owned);}
+};
+int main(){
+  { F f;const auto d=f.check();assert(d.shapeValid && d.inventoryComplete && d.rootMatches==3);assert(f.strict()==Result::Matched);}
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;
+    const auto d=f.check();assert(d.rootMatches==3 && d.currentChainChildMatches==1 && d.inventoryComplete);
+    assert(f.strict()==Result::UnexpectedOwnedCount);assert(!f.child.releases);}
+  { F f;f.owned.adopt(90,&f.child,71);const auto d=f.check();assert(d.currentChainChildWrong==1 && d.rootMatches==3);}
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.other;
+    const auto d=f.check();assert(d.currentChainChildWrong==1 && !d.currentChainChildMatches);}
+  { F f;f.owned.adopt(90,&f.child,99);f.surfaces[90]=&f.child;
+    const auto d=f.check();assert(d.extraOtherOwner==1 && !d.currentChainChildMatches);}
+  { F f;f.owned.adopt(99,&f.otherChain);f.chains[99]=&f.otherChain;
+    const auto d=f.check();assert(d.extraUnscoped==1 && d.rootMatches==3);}
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;
+    f.surfaces.erase(81);const auto d=f.check();assert(d.rootMapMissing==1 && d.rootMatches==2);}
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;
+    f.surfaces[82]=&f.other;const auto d=f.check();assert(d.rootMapChanged==1 && d.rootMatches==2);}
+  { F f;f.owned.adopt(81,&f.other);const auto d=f.check();assert(d.rootOwnedWrong==1 && d.rootMatches==2);}
+  { F f;f.owned.adopt(81,&f.bb,71);const auto d=f.check();assert(d.rootOwnedWrong==1 && !d.currentChainChildMatches);}
+  { F f;f.owned.release(81);f.owned.adopt(99,&f.other);
+    const auto d=f.check();assert(d.rootOwnedWrong==1 && d.extraUnscoped==1);}
+  { F f;f.links[2].handle=81;const auto d=f.check();assert(!d.shapeValid && !d.inventoryComplete);}
+  { F f;f.links[2].kind=Kind::Backbuffer;assert(!f.check().shapeValid);}
+  { F f;f.links[2].borrowedInterface=0;assert(!f.check().shapeValid);}
+  { F f;for(uint32_t i=1000;i<1254;++i)f.owned.adopt(i,&f.child,71);
+    const auto d=f.check();assert(d.shapeValid && d.rootMatches==3 && !d.inventoryComplete);
+    assert(!d.currentChainChildMatches && !d.currentChainChildWrong);}
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;
+    f.owned.adopt(91,&f.child,71);f.surfaces[91]=&f.child;
+    const auto d=f.check();assert(d.currentChainChildMatches==2 && f.strict()==Result::UnexpectedOwnedCount);
+    assert(!f.child.releases && !f.chain.releases);}
+  std::puts("S1_M105_OWNED_ROOT_REJECTION_DETAIL_PASS cases=16 gate_override=0 actual_class=1 real_com=0 game=0");
+}

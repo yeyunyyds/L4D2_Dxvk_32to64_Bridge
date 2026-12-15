@@ -48,6 +48,19 @@ class OriginalHostPreflight(unittest.TestCase):
         self.assertIn("m105Shadow.shadowCandidateBackbuffers()>=1u",s)
         self.assertIn("original_host_new_S3=0 fresh_0xfffd_ACK=0 pixels=0",s)
         self.assertIn("m105Offer.originalCommandUid==uint32_t(currentUID)",s)
+    def test_field_mode0_result5_prints_exact_readonly_predicates(self):
+        s=m.patch_host(host_fixture())
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_RESULT5_FINGERPRINT"),1)
+        self.assertIn("Result::MissingRealBackendOrMappedImplicit",s)
+        for field in ("backend_seen=", "shadow_unverified=",
+                      "chain=", "backbuffer=", "depth=", "shadow_poison=",
+                      "mapped_input=", "phase=", "ack=0 no_gate_override=1"):
+            self.assertIn(field,s)
+        self.assertLess(s.index("m105Owner.m105InspectOriginalNextOffer("),
+                        s.index("M105_M_GAME_HOST_NEXT_FFFD_RESULT5_FINGERPRINT"))
+        self.assertNotIn("m105HostPostresetAdmission_.onActualNewS3AndDxvkInstalled(",s)
+        self.assertNotIn("Result::MissingRealBackendOrMappedImplicit) {\\n"
+                         "            m105Owner.receiveOriginalOffer(",s)
     def test_host_does_not_install_new_offer(self):
         s=m.patch_host(host_fixture())
         self.assertNotIn("onActualNewS3AndDxvkInstalled(",s)
