@@ -180,6 +180,22 @@ public:
   uint32_t shadowCandidateChains() const noexcept{return candidateChainCount_;}
   uint32_t shadowCandidateBackbuffers() const noexcept{return candidateBackbufferCount_;}
   uint32_t shadowCandidateDepths() const noexcept{return candidateDepthCount_;}
+  // Read-only actual ORIGINAL Link-site COM identity and Host FIFO UID
+  // witness. Still NOT proof of live map ownership at the later 0xfffd
+  // offer head, S3 installation, or Client ACK consumption.
+  bool postBackendAllThreeLinkComAndUidObservedOnly() const noexcept {
+    if(!postBackendCandidateUnverified() || candidateCount_!=3 ||
+       candidateChainCount_!=1 || candidateBackbufferCount_!=1 ||
+       candidateDepthCount_!=1)return false;
+    uint32_t lastUid=0;
+    for(uint32_t i=0;i<candidateCount_;++i) {
+      const auto& c=postBackendCandidates_[i];
+      if(!c.identity || c.originalUid==UINT32_MAX ||
+         (i!=0 && c.originalUid<=lastUid))return false;
+      lastUid=c.originalUid;
+    }
+    return true;
+  }
   bool shadowCandidatePoisoned() const noexcept{return badCandidate_;}
   uint32_t failedBackendResults() const noexcept{return failedBackendCount_;}
   // Original gpD3DSwapChains lookup must have matched the actual COM ptr
