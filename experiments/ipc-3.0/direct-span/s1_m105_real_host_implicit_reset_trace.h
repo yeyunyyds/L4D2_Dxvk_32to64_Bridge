@@ -16,6 +16,31 @@ using s1_m105_implicit_reset::OriginalImplicitLifetime;
 using s1_m105_implicit_reset::Snapshot;
 using s1_m105_implicit_reset::State;
 
+// Local, borrowed identity values only: never dereferenced or sent across IPC.
+struct ShadowLinkIdentity {
+  uint32_t handle=0;
+  Kind kind=Kind::ImplicitChain;
+  uintptr_t originalComIdentity=0;
+  uint64_t originalFifoOrdinal=0;
+};
+template<class VerifiedKey>
+struct ShadowTransferProof {
+  VerifiedKey oldKey{}, nextKey{};
+  uint32_t oldDrainUid=UINT32_MAX, offerUid=UINT32_MAX;
+  uint64_t oldDrainOrdinal=0, offerOrdinal=0, offerChallenge=0;
+  bool authenticatedOldDrain=false, authenticatedOriginalNewOffer=false;
+  bool oldComAndLoansRetired=false, realBackendSOk=false;
+  bool newS3AndDxvkAttached=false;
+  // Exact original maps AND owned reference inventory, observed on the same
+  // original FIFO owner immediately before promotion. Not COM getters.
+  std::array<ShadowLinkIdentity,3> currentOwnedMaps{};
+};
+enum class ShadowTransferResult : uint8_t {
+  Promoted, NoPendingBackend, Poisoned, OldNotRetired, WrongEpochOrSource,
+  OfferNotAttested, PartialOrDuplicateShadow, IdentityMismatch, BusyProbe,
+  LedgerRejected
+};
+
 class ActualHostReaderTrace {
   struct Row {uint32_t device=0,handle=0;Kind kind=Kind::ImplicitChain;bool live=false;};
   std::array<Row,256> rows_{};
@@ -24,7 +49,7 @@ class ActualHostReaderTrace {
   // Backend S_OK alone is NOT an authenticated x86 Client32 72B ACK.
   // Quarantine subsequent implicit Links as an UNVERIFIED SHADOW instead of
   // poisoning the old ledger or advancing to a fictitious confirmed epoch.
-  struct Candidate {uint32_t handle=0;Kind kind=Kind::ImplicitChain;};
+  struct Candidate {uint32_t handle=0;Kind kind=Kind::ImplicitChain;uintptr_t identity=0;uint64_t ordinal=0;};
   std::array<Candidate,256> postBackendCandidates_{};
   bool backendSuccessSeen_=false, backendSucceededWithOldRefs_=false;
   bool badCandidate_=false;
@@ -70,6 +95,16 @@ class ActualHostReaderTrace {
   }
   void afterRelease(uint32_t handle,Kind kind,
                     bool realOwnedRelease,bool originalMapErased) noexcept {
+    // A quarantined candidate that is released before transfer cannot be
+    // resurrected merely because its sparse handle / COM address is reused.
+    if(backendSuccessSeen_) {
+      for(uint32_t i=0;i<candidateCount_;++i)
+        if(postBackendCandidates_[i].handle==handle &&
+           postBackendCandidates_[i].kind==kind) {
+          badCandidate_=true;
+          return;
+        }
+    }
     for(auto& row:rows_)if(row.live && row.handle==handle && row.kind==kind) {
       if(!realOwnedRelease || !originalMapErased ||
           !ledger_.observeActualOwnedReferenceReleased(row.device,handle,kind)){
@@ -110,7 +145,7 @@ public:
   // Called only after the actual original Reset/ResetEx backend result.
   // Neither success nor shadow links certify original Client ACK consumption.
   void noteRealBackendResetResult(uint32_t source,bool hresultSOk) noexcept {
-    if(!hresultSOk){++failedBackendCount_;return;}
+    if(!hresultSOk){++failedBackendCount_;if(backendSuccessSeen_)badCandidate_=true;return;}
     if(backendSuccessSeen_) {badCandidate_=true;return;}
     backendSuccessSeen_=true;
     backendSource_=source;
@@ -200,6 +235,114 @@ public:
            postBackendSwapPresentSamples_<2u &&
            !postBackendSwapPresentProbePending_;
   }
+  // Optional M-owned replacement for the post-backend Link observation:
+  // capture actual adopted COM identity and original physical FIFO ordinal at
+  // the same Link site. Existing unverified Link hooks still fail closed.
+  bool onOriginalAttestedShadowLink(uint32_t source,
+      ShadowLinkIdentity link) noexcept {
+    if(!backendSuccessSeen_ || !link.originalComIdentity ||
+       !link.originalFifoOrdinal ||
+       (link.kind!=Kind::ImplicitChain && link.kind!=Kind::Backbuffer &&
+        link.kind!=Kind::AutoDepth)) {
+      if(backendSuccessSeen_)badCandidate_=true;
+      return false;
+    }
+    for(uint32_t i=0;i<candidateCount_;++i)
+      if(!postBackendCandidates_[i].identity ||
+         postBackendCandidates_[i].identity==link.originalComIdentity ||
+         postBackendCandidates_[i].ordinal>=link.originalFifoOrdinal) {
+        badCandidate_=true;return false;
+      }
+    if(!shadowOnly(source,link.handle,link.kind))return false;
+    auto& c=postBackendCandidates_[candidateCount_-1];
+    c.identity=link.originalComIdentity;c.ordinal=link.originalFifoOrdinal;
+    return true;
+  }
+
+  // Called on the original Host FIFO owner only, BEFORE committing its new
+  // Offer ACK. M must independently authenticate the supplied proof and map
+  // inventory; this metadata seam does not create or authenticate IPC, COM,
+  // S3, DXVK or an x86 ACK. No ownership calls, allocation, or hot-path work.
+  // Initial scope deliberately requires one Chain, one Backbuffer, one Depth.
+  // Rejected transactions preserve all observed state (including poison).
+  template<class VerifiedKey,class HostGate>
+  ShadowTransferResult promoteAttestedShadow(
+      const ShadowTransferProof<VerifiedKey>& p,
+      const HostGate& gate) noexcept {
+    using R=ShadowTransferResult;
+    if(!backendSuccessSeen_)return R::NoPendingBackend;
+    if(badCandidate_ || badRelease_ || backendSucceededWithOldRefs_)
+      return R::Poisoned;
+    if(postBackendSwapPresentProbePending_)return R::BusyProbe;
+    const auto old=ledger_.inspect(backendSource_);
+    if(old.state!=State::AllObservedOldReferencesRetired)
+      return R::OldNotRetired;
+    if(!valid(p.oldKey) || !valid(p.nextKey) ||
+       p.oldKey.source!=backendSource_ || p.nextKey.source!=backendSource_ ||
+       p.oldKey.stream!=p.nextKey.stream || p.oldKey.epoch!=old.epoch ||
+       old.epoch==0 || old.epoch>=UINT32_MAX-1u ||
+       p.nextKey.epoch!=old.epoch+1u ||
+       p.oldKey.sessionNonce==p.nextKey.sessionNonce ||
+       p.oldKey.hostDeviceId==p.nextKey.hostDeviceId ||
+       !gate.nextOfferMayEnter(p.nextKey.source,p.nextKey.stream,p.nextKey.epoch))
+      return R::WrongEpochOrSource;
+    if(!p.authenticatedOldDrain || !p.authenticatedOriginalNewOffer ||
+       !p.oldComAndLoansRetired || !p.realBackendSOk ||
+       !p.newS3AndDxvkAttached || p.oldDrainUid==UINT32_MAX ||
+       p.offerUid==UINT32_MAX || p.oldDrainUid==p.offerUid ||
+       !p.offerChallenge || !p.oldDrainOrdinal ||
+       p.offerOrdinal<=p.oldDrainOrdinal)
+      return R::OfferNotAttested;
+    if(candidateCount_!=3 || candidateChainCount_!=1 ||
+       candidateBackbufferCount_!=1 || candidateDepthCount_!=1)
+      return R::PartialOrDuplicateShadow;
+    uint64_t last=p.oldDrainOrdinal;
+    for(uint32_t i=0;i<candidateCount_;++i) {
+      const auto& c=postBackendCandidates_[i];
+      if(!c.identity || c.ordinal<=last || c.ordinal>=p.offerOrdinal)
+        return R::IdentityMismatch;
+      last=c.ordinal;
+      uint32_t matches=0;
+      for(const auto& m:p.currentOwnedMaps)
+        if(m.handle==c.handle && m.kind==c.kind &&
+           m.originalComIdentity==c.identity &&
+           m.originalFifoOrdinal==c.ordinal)++matches;
+      if(matches!=1)return R::IdentityMismatch;
+    }
+    // Work on a bounded copy. Failure cannot clear quarantined live refs or
+    // partially publish the new epoch. The ledger remains metadata only.
+    auto next=ledger_;
+    if(!next.advanceAfterVerifiedBackendReset(backendSource_,true,true,true))
+      return R::LedgerRejected;
+    std::array<Row,256> nextRows{};
+    for(uint32_t i=0;i<candidateCount_;++i) {
+      const auto& c=postBackendCandidates_[i];
+      bool ok=false;
+      switch(c.kind) {
+        case Kind::ImplicitChain: ok=next.linkOriginalImplicit(backendSource_,c.handle);break;
+        case Kind::Backbuffer: ok=next.linkOriginalBackbuffer(backendSource_,c.handle);break;
+        case Kind::AutoDepth: ok=next.linkOriginalAutoDepth(backendSource_,c.handle);break;
+      }
+      if(!ok)return R::LedgerRejected;
+      nextRows[i]={backendSource_,c.handle,c.kind,true};
+    }
+    const auto after=next.inspect(backendSource_);
+    if(after.epoch!=p.nextKey.epoch ||
+       after.state!=State::LiveOldImplicitReferences ||
+       after.allObservedReferences!=candidateCount_ ||
+       after.liveChain!=1 || after.liveBackbuffer!=1 || after.liveDepth!=1 ||
+       links_>UINT32_MAX-candidateCount_)
+      return R::LedgerRejected;
+    ledger_=next;rows_=nextRows;links_+=candidateCount_;
+    backendSuccessSeen_=false;backendSucceededWithOldRefs_=false;
+    backendSource_=0;candidateCount_=0;
+    candidateChainCount_=candidateBackbufferCount_=candidateDepthCount_=0;
+    postBackendSwapPresentSamples_=0;postBackendSwapPresentAttempts_=0;
+    postBackendSwapPresentProbePending_=false;
+    for(auto& c:postBackendCandidates_)c={};
+    return R::Promoted;
+  }
+
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
       bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
