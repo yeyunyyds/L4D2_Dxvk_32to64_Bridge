@@ -11,6 +11,8 @@ struct Detail {
   uint32_t currentChainChildMatches=0,currentChainChildWrong=0;
   uint32_t extraUnscoped=0,extraOtherOwner=0;
   bool shapeValid=false,inventoryComplete=false;
+  uint32_t matchingChildHandle=0;
+  uintptr_t matchingChildIdentity=0;
 };
 // visit() is a read-only enumeration of the actual adopted entries:
 // handle, IUnknown* object, uint32_t swapchainParent. The parent is NOT
@@ -52,10 +54,45 @@ Detail classify(const std::array<Link,3>& roots,const Chains& chains,
     if(parent!=chainHandle){++d.extraOtherOwner;return;}
     const auto i=surfaces.find(handle);
     // Ordinary typed conversion for pointer comparison; no QueryInterface.
-    if(object && i!=surfaces.end() && i->second && i->second==object)
+    if(object && i!=surfaces.end() && i->second && i->second==object &&
+       chains.find(handle)==chains.end()) {
       ++d.currentChainChildMatches;
-    else ++d.currentChainChildWrong;
+      d.matchingChildHandle=handle;
+      d.matchingChildIdentity=reinterpret_cast<uintptr_t>(i->second);
+    }else ++d.currentChainChildWrong;
   });
   return d;
+}
+// Field UID 30365: only the observed one current-chain child is admitted.
+// Caller MUST already have authenticated old drain with empty global map,
+// successful backend Reset and genuine ordered three Link identities.
+// The original map retains ownership; no extra ledger row or Release.
+struct ChildWitness {
+  uint32_t handle=0;
+  uintptr_t identity=0;
+};
+inline bool sameChild(const ChildWitness& a,const ChildWitness& b) noexcept {
+  return a.handle==b.handle && a.identity==b.identity;
+}
+inline bool singleCurrentChainChild(const Detail& d,size_t count,
+                                   ChildWitness& out) noexcept {
+  if(count!=4 || !d.shapeValid || !d.inventoryComplete || d.rootMatches!=3 ||
+     d.rootMapMissing || d.rootMapChanged || d.rootOwnedWrong ||
+     d.currentChainChildMatches!=1 || d.currentChainChildWrong ||
+     d.extraUnscoped || d.extraOtherOwner || !d.matchingChildHandle ||
+     !d.matchingChildIdentity)return false;
+  out={d.matchingChildHandle,d.matchingChildIdentity};
+  return true;
+}
+template<class Chains,class Surfaces,class Owned>
+bool verifyFieldScope(const std::array<Link,3>& roots,const Chains& chains,
+                      const Surfaces& surfaces,const Owned& owned,ChildWitness& out) {
+  out={};
+  const auto strict=s1_m105_current_implicit::verify(roots,chains,surfaces,owned);
+  if(strict==s1_m105_current_implicit::Result::Matched)return true;
+  if(strict!=s1_m105_current_implicit::Result::UnexpectedOwnedCount ||
+     owned.m105P0OwnedReferences()!=4)return false;
+  return singleCurrentChainChild(classify(roots,chains,surfaces,owned),
+                                owned.m105P0OwnedReferences(),out);
 }
 } // namespace s1_m105_root_detail

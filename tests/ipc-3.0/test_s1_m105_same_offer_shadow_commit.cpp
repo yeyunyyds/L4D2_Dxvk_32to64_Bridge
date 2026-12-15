@@ -12,7 +12,15 @@ using S=s1_m105_actual_implicit::State;
 struct Object {int unused=0;};
 struct Owned {
   std::unordered_map<uint32_t,Object*> roots;
-  size_t m105P0OwnedReferences() const {return roots.size();}
+  struct Child {Object* object;uint32_t parent;};
+  std::unordered_map<uint32_t,Child> children;
+  size_t m105P0OwnedReferences() const {return roots.size()+children.size();}
+  template<class Visitor> bool m105VisitOwnedForRejection(Visitor visit) const {
+    if(m105P0OwnedReferences()>256)return false;
+    for(const auto& r:roots)visit(r.first,r.second,0u);
+    for(const auto& r:children)visit(r.first,r.second.object,r.second.parent);
+    return true;
+  }
   bool m105OwnsExactRootReference(uint32_t h,Object* p) const {
     const auto i=roots.find(h);return i!=roots.end() && p && i->second==p;
   }
@@ -50,6 +58,9 @@ struct F {
   }
   Result prepare(){return c.prepare(gate,trace,offer,120,7,obs,chains,surfaces,owned);}
   Result promote(bool attached=true){return c.promote(gate,trace,offer,120,7,next,attached,chains,surfaces,owned);}
+  void addChild(uint32_t parent=71){owned.children[90]={&other,parent};surfaces[90]=&other;}
+  Result prepareChild(){return c.prepare<true>(gate,trace,offer,120,7,obs,chains,surfaces,owned);}
+  Result promoteChild(){return c.promote<true>(gate,trace,offer,120,7,next,true,chains,surfaces,owned);}
   void unchanged()const {
     assert(trace.inspectSealedOldEpoch(7).epoch==1);
     assert(trace.originalLinks()==3 && trace.actualOwnedReleases()==3);
@@ -92,5 +103,16 @@ int main(){
     assert(f.promote()==Result::TransferRejected);f.unchanged(); }
   { F f;f.ready();f.gate.onActualNewS3AndDxvkInstalled(f.next,true,true,true);
     assert(f.promote()==Result::WrongOldKey);assert(f.trace.originalLinks()==3); }
-  std::puts("S1_M105_SAME_OFFER_SHADOW_COMMIT_NATIVE_PASS cases=22 actual_ipc=0 actual_com=0 ack_sent=0 game=0");
+  { F f;f.addChild();assert(f.prepare()==Result::RootsChanged); }
+  { F f;f.addChild();assert(f.prepareChild()==Result::Ready);assert(f.promoteChild()==Result::Promoted); }
+  { F f;f.addChild(99);assert(f.prepareChild()==Result::RootsChanged); }
+  { F f;f.addChild();f.surfaces.erase(90);assert(f.prepareChild()==Result::RootsChanged); }
+  { F f;f.addChild();assert(f.prepareChild()==Result::Ready);f.owned.children[90]={&f.bb,71};f.surfaces[90]=&f.bb;
+    assert(f.promoteChild()==Result::RootsChanged);f.unchanged(); }
+  { F f;f.addChild();assert(f.prepareChild()==Result::Ready);f.owned.children.clear();f.surfaces.erase(90);
+    assert(f.promoteChild()==Result::RootsChanged);f.unchanged(); }
+  { F f;assert(f.prepareChild()==Result::Ready);f.addChild();assert(f.promoteChild()==Result::RootsChanged); }
+  { F f;f.addChild();f.owned.children[91]={&f.bb,71};f.surfaces[91]=&f.bb;assert(f.prepareChild()==Result::RootsChanged); }
+  std::puts("S1_M105_SAME_OFFER_SHADOW_COMMIT_NATIVE_PASS cases=30 actual_ipc=0 actual_com=0 ack_sent=0 game=0");
+  return 0;
 }

@@ -1,7 +1,7 @@
 name: 'M105 M one complete verified original C53 Client32+Host64+Host32+DXVK261 postReset lab game ZIP (default off)'
 on:
   push:
-    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint]
+    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm]
     paths:
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
       - 'scripts/m105_m_stage_postreset_mode12_coverage.py'
@@ -37,6 +37,10 @@ on:
       - 'experiments/ipc-3.0/direct-span/m105_m_original_next_host_real_commit_failstop.inl'
       - 'experiments/ipc-3.0/direct-span/m105_m_original_s1_same_offer_before_fresh_s3.inl'
       - 'experiments/ipc-3.0/direct-span/s1_m105_same_offer_shadow_commit.h'
+      - 'tests/ipc-3.0/test_s1_m105_same_offer_shadow_commit.cpp'
+      - 'tests/ipc-3.0/test_s1_m105_current_child_double_reset.cpp'
+      - 'tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_owned_root_rejection_detail.h'
       - 'experiments/ipc-3.0/direct-span/m105_m_original_next_host_prepared_unattached.inl'
       - 'tests/ipc-3.0/test_m105_m_postreset_rearm_gate.cpp'
       - 'scripts/s1_m105_stage_current_implicit_owned_map_proof.py'
@@ -65,7 +69,7 @@ concurrency:
 jobs:
   joint-source-negative:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: M source exact trace-before-finalizer seven negative contracts
@@ -90,6 +94,14 @@ jobs:
           python3 -m py_compile scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_offer_owned_roots.py -v
           python3 -m py_compile scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
+          python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/s1_actual_owned_map_fixture.h
+          g++ -std=c++17 -Wall -Wextra -Werror -I/tmp tests/ipc-3.0/test_s1_m105_owned_root_rejection_detail.cpp -o /tmp/m105-field-child && /tmp/m105-field-child
+          g++ -std=c++17 -Wall -Wextra -Werror tests/ipc-3.0/test_s1_m105_same_offer_shadow_commit.cpp -o /tmp/m105-field-child-commit && /tmp/m105-field-child-commit
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_current_child_double_reset.cpp -o /tmp/m105-current-child-double-reset && /tmp/m105-current-child-double-reset
+          mkdir -p /tmp/m105-s3-child-joint
+          python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/m105-s3-child-joint/s1_actual_owned_map_fixture.h
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -pthread -I/tmp/m105-s3-child-joint -Iexperiments/ipc-3.0/direct-span experiments/ipc-3.0/direct-span/m102_registry.cpp tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp -o /tmp/m105-s3-child-joint.exe
+          /tmp/m105-s3-child-joint.exe | grep 'S3_M105_FIELD_CHILD_REAL_S3_SECOND_RESET_JOINT_PASS'
           python3 -m unittest discover -s tests -p test_m105_m_real_host_old_ack_uid_chronology.py -v
           python3 -m py_compile scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_fresh_s3_prepared_raii.py -v
