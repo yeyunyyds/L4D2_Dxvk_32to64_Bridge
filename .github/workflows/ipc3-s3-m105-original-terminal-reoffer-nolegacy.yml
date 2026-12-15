@@ -1,0 +1,70 @@
+name: S3 M105 actual original C53 post-COMMIT repeated 0xfffd fail-stop
+on:
+  push:
+    branches: [research/ipc3-s3-m105-next-host-terminal-reoffer-failclosed]
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_m_original_next_host_real_commit_failstop.inl'
+      - 'scripts/m105_m_stage_original_next_host_s3_commit_failstop.py'
+      - 'tests/test_m105_m_real_original_host_next_commit_failstop.py'
+      - 'tests/s3_m105_extract_real_terminal_reoffer_native.py'
+      - '.github/workflows/ipc3-s3-m105-original-terminal-reoffer-nolegacy.yml'
+      - 'docs/IPC-3.0-S3-M105-POSTCOMMIT-REOFFER-FAILSTOP.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-real-original-host-source-and-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual M original Host #177 source stage original 0xfffd negative/positive contracts
+        run: python3 -m unittest discover -s tests -p test_m105_m_real_original_host_next_commit_failstop.py -v
+      - name: Generate verbatim precommit terminal gate snippet from production Host fragment
+        run: python3 tests/s3_m105_extract_real_terminal_reoffer_native.py --out work/s3_m105_terminal_precommit.cpp
+      - name: Execute exact original Host COMMIT's terminal early-return on real GCC C++17
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic work/s3_m105_terminal_precommit.cpp -o s3_terminal
+          ./s3_terminal | tee s3_terminal.log
+          grep -q S3_M105_ACTUAL_HOST_TERMINAL_REOFFER_NATIVE_PASS s3_terminal.log
+          grep -q previous_partial_or_committed_S3_never_S_FALSE=1 s3_terminal.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-HOST-TERMINAL-REOFFER-LINUX
+          if-no-files-found: error
+          path: s3_terminal.log
+  windows-real-original-host-source-and-native:
+    runs-on: windows-2022
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Exact real original C53 Host source injector and precommit negative contracts
+        shell: pwsh
+        run: |
+          py -3 -m unittest discover -s tests -p test_m105_m_real_original_host_next_commit_failstop.py -v
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Exact original Host C++ precommit snippet is from current fragment
+        shell: pwsh
+        run: |
+          py -3 tests/s3_m105_extract_real_terminal_reoffer_native.py --out work/s3_m105_terminal_precommit.cpp
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Native original Host terminal reoffer never emits a pre-mutation outcome
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 "work/s3_m105_terminal_precommit.cpp" /Fe:s3_terminal.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_terminal.exe | Tee-Object -FilePath s3_terminal.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_terminal.log -Pattern 'S3_M105_ACTUAL_HOST_TERMINAL_REOFFER_NATIVE_PASS' -Quiet)) {
+            throw "original Host repeated-fffd terminal response regression"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-HOST-TERMINAL-REOFFER-WINDOWS
+          if-no-files-found: error
+          path: s3_terminal.log

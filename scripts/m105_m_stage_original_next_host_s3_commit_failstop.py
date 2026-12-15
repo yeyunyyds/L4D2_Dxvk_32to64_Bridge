@@ -93,6 +93,33 @@ def patch_host(s):
     }
     if any(block.count(k)!=v for k,v in expected.items()):
         raise ValueError("not true original #176 Host same-Offer-prepared before S3 case")
+    # First, protect the ENTIRE original 0xfffd case, even if subsequent
+    # S1/COM preflight would skip the global COMMIT call. A previous terminal
+    # or already-installed S3 owner MUST NEVER reach the old legacy S_FALSE.
+    # Emit one invalid fixed-size 80B original ACK and stop the reader.
+    # This branch adds no packet, COM call, or success-path IPC; LAB only.
+    owner_anchor=(
+      "        auto& m105Owner=ldb_m105_create_device::"
+      "originalGameOwner<DeviceBridge>();\n"
+    )
+    repeat_guard=(
+      "#if defined("+LAB+") && "+LAB+"\n"
+      "        if(m105Owner.m105NewOriginalHostTerminal() ||\n"
+      "           m105Owner.installed()) {\n"
+      "          ServerMessage response(Commands::Bridge_Response,currentUID);\n"
+      "          response.send_data(HRESULT(S_OK));\n"
+      "          ldb_m105_create_device::OriginalAccept invalid{};\n"
+      "          invalid.magic=0;invalid.hostSessionNonce=0;\n"
+      "          response.send_data(uint32_t(sizeof(invalid)),&invalid);\n"
+      "          Logger::info(\"M105_S3_REPEAT_OR_TERMINAL_OFFER_FAILSTOP\"\n"
+      "            \" original_fifo_uid=\"+std::to_string(uint32_t(currentUID))+\n"
+      "            \" poison_x86=1 no_legacy=1 no_new_S3=1\");\n"
+      "          done=true; // never re-enter installed original Host owner\n"
+      "          break;\n"
+      "        }\n"
+      "#endif\n"
+    )
+    block=one(block,owner_anchor,owner_anchor+repeat_guard)
     # The exact second Offer has already passed independent original UID
     # source, COM/owner map, S1 ticket, and transient verified Host COM check.
     # One *separate compile-time* switch enables irreversible commit work:
@@ -141,8 +168,9 @@ def patch_host(s):
     block=one(block,anchor,insert+anchor)
     s=s[:a]+block+s[b:]
     if (s.count(MARK)!=1 or
+        s.count("M105_S3_REPEAT_OR_TERMINAL_OFFER_FAILSTOP")!=1 or
         s.count("m105Owner.m105CommitOriginalNextEpochAtSameOffer(")!=1 or
-        s.count("invalid.magic=0;invalid.hostSessionNonce=0;")!=1 or
+        s.count("invalid.magic=0;invalid.hostSessionNonce=0;")!=2 or
         s.count("m105Owner.receiveOriginalOffer(")!=1 or
         s.count("ServerMessage response(Commands::Bridge_Response,currentUID)")<1 or
         s.count("case static_cast<Commands::D3D9Command>(0xfffdu):")!=1):
