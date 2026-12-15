@@ -35,6 +35,7 @@ def host_fixture():
       "m105Owner.m105PrepareS1SameOriginalOffer(\n"
       "m105Owner.m105ProbeOriginalNextEpochNoAttach(\n"
       "m105Owner.receiveOriginalOffer(\n"
+      "ServerMessage response(Commands::Bridge_Response,currentUID)\n"
       "m105CurrentThreeOwnedRoots;\n"
       "const bool m105NextS3PrecommitOnly=\n"
       "if(m105NextS3PrecommitOnly)Logger::info(\n"
