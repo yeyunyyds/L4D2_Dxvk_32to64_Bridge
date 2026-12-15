@@ -97,8 +97,8 @@ def patch_header(h):
         h.count("commit();")!=1):
         raise RuntimeError("original Client state mutex-free postbuild failure guard incorrect")
     # Marker only in a comment: compiler emitted code is the two checks.
-    h=h.replace("    // A backend Reset\n",
-                "    // "+HEADER_MARK+": a backend Reset\n",1)
+    h=replace_once(h,"    // Bridge error while emitting new Link commands. A backend Reset\n",
+      "    // "+HEADER_MARK+": Bridge error while emitting new Link commands. A backend Reset\n")
     return h
 
 def patch_device(src):
@@ -115,7 +115,6 @@ def patch_device(src):
         for text in (
            CLIENT_SOURCE,
            '  return m_resetState.complete(result, [&]() {',
-           'm105ResetBackendExpected',
            'm105CompleteOriginalBackendResetAfterReply('
         ):
             if section.count(text)!=1:
@@ -137,13 +136,15 @@ def patch_device(src):
           "        m_resetState.failTransport();\n"
           "        ldb_m105_client_lifecycle::poison();\n"
           "      }\n"
-          "      Logger::info(\""+CLIENT_MARK+" method="+method
+          "      Logger::info(\""+CLIENT_MARK+" method="+method+
           " local_implicit_built=\"+\n"
           "         std::to_string(uint32_t(m105LocalImplicitRebuilt))+\n"
           "         \" source_alive=\"+std::to_string(uint32_t(m105SourceStillLive))+\n"
           "         \" backend_s_ok_not_host_link_ack=1 game_pixels=0\");\n"
           "    }\n"
           "#endif")
+        if section.count("m105ResetBackendExpected")<3:
+            raise RuntimeError("actual original Client %s M105 writer-before-rebuild source missing"%method)
         section=replace_once(section,CLIENT_SOURCE,source)
         src=src[:first]+section+src[end:]
     if (src.count(CLIENT_MARK)!=2 or
