@@ -39,7 +39,7 @@ def stage(source):
     while (gbBridgeRunning) {
       const ULONGLONG elapsed = GetTickCount64() - start;
       if (elapsed >= createDeviceTimeout) { return false; }
-      const DWORD slice = (std::min)(100u, static_cast<DWORD>(createDeviceTimeout - elapsed));
+      const DWORD slice = (std::min)(static_cast<DWORD>(100), static_cast<DWORD>(createDeviceTimeout - elapsed));
       Result result;
       const Header header = DeviceBridge::getReaderChannel().commands->peek(result, slice);
       if (result == Result::Success) {
