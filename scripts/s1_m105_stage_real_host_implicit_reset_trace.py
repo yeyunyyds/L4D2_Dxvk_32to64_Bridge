@@ -198,7 +198,7 @@ def patch(src):
         src.count("client_ack_proven=0 new_epoch_verified=0")!=5):
         raise ValueError("new-epoch implicit shadow candidates missing or incorrectly certified")
     if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
-        src.count("client_ack_proven=0 new_epoch_verified=0")!=2):
+        src.count("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=")!=2):
         raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
     if src.count(ORIGINAL_RESET)!=1:
         raise ValueError("M owned original Reset positive safety gate was modified")
