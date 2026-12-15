@@ -1,0 +1,39 @@
+{
+  "schema": "s3.m105.disposable.original.lost-ledger.source-edit.v1",
+  "source_base": "9005e94cb857a4cdab035cd5fe53b33c48a73874",
+  "files": {
+    "m102_registry.h": {
+      "before_gitblob": "29bf2853bbdc6b390b2131d4b6a6c36c8ececcb5",
+      "after_gitblob": "3e60aa01b23cb6d9ee6029de49b237d949151f24",
+      "edits": [
+        {
+          "at": 3182,
+          "old": "",
+          "new": "  // Read-only proof for this exact verified old Host Registry's REAL\n  // deviceLost: no live native COM slots, CPU Pins, or pending native COM\n  // Release callbacks. Original Source STOP/Host LoanFence remains separate.\n  Status preflightLostHostEpochOwnershipDrained(\n      uint32_t expectedOldEpoch) const noexcept;\n"
+        }
+      ]
+    },
+    "m102_registry.cpp": {
+      "before_gitblob": "b28e6c0443dbd2af2f6ebf3da824535336d51cff",
+      "after_gitblob": "d47e080a8168cee34ed57d2bd0fa44f96e2c2fe5",
+      "edits": [
+        {
+          "at": 7954,
+          "old": "",
+          "new": "Status Registry::preflightLostHostEpochOwnershipDrained(\n    uint32_t expectedOldEpoch) const noexcept {\n  auto s=state_;\n  std::lock_guard<std::mutex> lock(s->mutex);\n  if(s->closed)return Status::Closed;\n  if(!expectedOldEpoch || expectedOldEpoch!=s->epoch)return Status::WrongEpoch;\n  // An empty-but-NOT-lost Registry cannot authorize dropping Host Ledger\n  // records. A DeviceLost observed only on x86 or inferred from HRESULT\n  // is NOT this authoritative x64 S3 loss.\n  if(!s->lost || !s->lossEvents)return Status::Refusal;\n  // Public liveSlots/outstandingPins alone omit native pendingDrops.\n  if(s->resetting || s->counts.outstandingPins || s->pendingDrops ||\n     !s->slots.empty() || s->counts.liveSlots)return Status::Busy;\n  return Status::Ok;\n}\n"
+        }
+      ]
+    },
+    "m102_verified_device.h": {
+      "before_gitblob": "1eff9f0b1ea60f26dfd8557aef805d7ab54099e8",
+      "after_gitblob": "3df92407f1d2652edc9b4be3fd55e96142445746",
+      "edits": [
+        {
+          "at": 7025,
+          "old": "",
+          "new": "  // Only the installed exact old VerifiedDeviceRegistry may certify that\n  // its OWN real deviceLost dropped every additional COM AddRef. Keep the\n  // wrapper mutex held through the private Registry preflight to exclude\n  // races with any registration/retire/Pin operation. No user COM callback\n  // is executed under this lock; original Host must separately prove STOP.\n  Status preflightOriginalHostLostOwnershipDrained(\n      const HostDeviceIdentity& expectedOld) const noexcept {\n    std::lock_guard<std::mutex> lock(mutex_);\n    if(closed_)return Status::Closed;\n    if(resetting_ || activeOperations_)return Status::Busy;\n    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;\n    return registry_.preflightLostHostEpochOwnershipDrained(\n        expectedOld.deviceEpoch);\n  }\n"
+        }
+      ]
+    }
+  }
+}
