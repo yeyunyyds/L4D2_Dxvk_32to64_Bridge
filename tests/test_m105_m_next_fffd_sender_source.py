@@ -50,7 +50,7 @@ class SourceExactNextOffer(unittest.TestCase):
         self.assertIn("GlobalOptions::getAckTimeout()",TEXT)
         self.assertIn("m105CommitSourceArmAtOriginalWriterFence(",TEXT)
         self.assertIn("onAuthenticatedNewHostAccept(",TEXT)
-        self.assertIn("source.receipts",TEXT.replace("source.receipts","source.receipts") if "source.receipts" in TEXT else "source.receipts")
+        self.assertIn("ldb_m105_client_lifecycle::arm(id,true,trusted.hostDeviceId)",TEXT)
     def test_refusal_has_no_legacy_fallback(self):
         i=TEXT.index("const HRESULT status=")
         j=TEXT.index("OriginalAccept response",i)
