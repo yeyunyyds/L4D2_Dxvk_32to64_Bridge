@@ -64,6 +64,14 @@ class Gate(unittest.TestCase):
     def test_wrong_dxvk_version(self):
         x=run();x["dxvk_version"]="3.2.1"
         with self.assertRaises(ValueError):audit(x)
+    def test_same_zip_mode0_mode1_mode2(self):
+        rows=[run(0,0),run(1,1),run(2,3)]
+        for i,row in enumerate(rows):row["run_id"]=f"mode{i}"
+        self.assertEqual(len(m.audit({"schema":m.SCHEMA,"runs":rows})["runs"]),3)
+    def test_cross_mode_binary_drift_refused(self):
+        rows=[run(0,0),run(1,1)]
+        rows[1]["host_pe_sha256"]="1"*64
+        with self.assertRaises(ValueError):m.audit({"schema":m.SCHEMA,"runs":rows})
     def test_duplicate_run(self):
         x=run()
         with self.assertRaises(ValueError):m.audit({"schema":m.SCHEMA,"runs":[x,x]})
