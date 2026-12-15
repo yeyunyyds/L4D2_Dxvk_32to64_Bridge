@@ -30,6 +30,13 @@ def generate(raw):
   static ldb_m105_s2::RouteCounters counters{};
   return counters;
 }
+inline void noteOriginalIndexedRoute(ldb_m105_s2::Outcome outcome) noexcept {
+#if defined(LDB_M105_S2_DRAW_COUNTERS) && LDB_M105_S2_DRAW_COUNTERS
+  originalIndexedRouteCounters().note(outcome);
+#else
+  (void)outcome;
+#endif
+}
 """+anchor)
     begin = source.index("IndexedDrawRoute originalIndexedDraw(")
     end = source.index("inline bool originalResetMustStop", begin)
@@ -40,7 +47,7 @@ def generate(raw):
         raise ValueError("route return coverage drift")
     for match, (_, outcome) in reversed(list(zip(matches, MAPPING))):
         old = match.group()
-        new = "{ originalIndexedRouteCounters().note(ldb_m105_s2::Outcome::" + outcome + "); " + old + " }"
+        new = "{ noteOriginalIndexedRoute(ldb_m105_s2::Outcome::" + outcome + "); " + old + " }"
         section = section[:match.start()] + new + section[match.end():]
     return (source[:begin] + section + source[end:]).encode("utf-8")
 def main():
