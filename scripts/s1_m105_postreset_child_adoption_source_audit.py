@@ -12,8 +12,8 @@ def audit():
     # The GetBackBuffer call is upstream context, not a newly added + line.
     marker="gSwapchainReferences.adopt(pSurfaceHandle, pBackbuffer, pSwapChainHandle);"
     if server.count(marker)!=1:raise ValueError("real child adopted reference anchor drift")
-    i=server.index(marker)
-    block=server[i-410:i+420]
+    i=patch.index(marker)
+    block=patch[i-500:i+420]
     for k in ("pSwapChain->GetBackBuffer(iBackBuffer, Type, &pBackbuffer)",
               "if (SUCCEEDED(hresult))",
               "gpD3DResources[pSurfaceHandle] = pBackbuffer;"):
