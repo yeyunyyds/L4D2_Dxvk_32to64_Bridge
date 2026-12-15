@@ -34,6 +34,7 @@ class ActualHostReaderTrace {
   uint32_t links_=0,releases_=0;
   bool shadowOnly(uint32_t source,uint32_t handle,Kind kind) noexcept {
     if(source!=backendSource_ || !handle || badCandidate_ ||
+       backendSucceededWithOldRefs_ ||
        candidateCount_>=postBackendCandidates_.size()) {
       badCandidate_=true;return false;
     }
