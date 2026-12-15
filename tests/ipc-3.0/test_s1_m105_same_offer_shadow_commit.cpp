@@ -46,10 +46,10 @@ struct F {
     if(record)assert(c.recordCompletedDrain(old,drain));
     trace.noteRealBackendResetResult(7,true);
     assert(gate.onBackendResetReturned(7,true));
-    chains[71]=&chain;surfaces[81]=&bb;surfaces[82]=&depth;
-    owned.roots={{71,&chain},{81,&bb},{82,&depth}};
+    chains[71]=&chain;surfaces[81]=&f.bb;surfaces[82]=&depth;
+    owned.roots={{71,&chain},{81,&f.bb},{82,&depth}};
     assert(trace.onOriginalAttestedShadowLink(7,{71,K::ImplicitChain,reinterpret_cast<uintptr_t>(&chain),110}));
-    assert(trace.onOriginalAttestedShadowLink(7,{81,K::Backbuffer,reinterpret_cast<uintptr_t>(&bb),111}));
+    assert(trace.onOriginalAttestedShadowLink(7,{81,K::Backbuffer,reinterpret_cast<uintptr_t>(&f.bb),111}));
     assert(trace.onOriginalAttestedShadowLink(7,{82,K::AutoDepth,reinterpret_cast<uintptr_t>(&depth),112}));
     assert(gate.onRealNewImplicitLinks(7,true,true,true));
     assert(makeOffer(7,120,0,12345,2,2,true,offer));
@@ -107,11 +107,11 @@ int main(){
   { F f;f.addChild();assert(f.prepareChild()==Result::Ready);assert(f.promoteChild()==Result::Promoted); }
   { F f;f.addChild(99);assert(f.prepareChild()==Result::RootsChanged); }
   { F f;f.addChild();f.surfaces.erase(90);assert(f.prepareChild()==Result::RootsChanged); }
-  { F f;f.addChild();assert(f.prepareChild()==Result::Ready);f.owned.children[90]={&bb,71};f.surfaces[90]=&bb;
+  { F f;f.addChild();assert(f.prepareChild()==Result::Ready);f.owned.children[90]={&f.bb,71};f.surfaces[90]=&f.bb;
     assert(f.promoteChild()==Result::RootsChanged);f.unchanged(); }
   { F f;f.addChild();assert(f.prepareChild()==Result::Ready);f.owned.children.clear();f.surfaces.erase(90);
     assert(f.promoteChild()==Result::RootsChanged);f.unchanged(); }
   { F f;assert(f.prepareChild()==Result::Ready);f.addChild();assert(f.promoteChild()==Result::RootsChanged); }
-  { F f;f.addChild();f.owned.children[91]={&bb,71};f.surfaces[91]=&bb;assert(f.prepareChild()==Result::RootsChanged); }
+  { F f;f.addChild();f.owned.children[91]={&f.bb,71};f.surfaces[91]=&f.bb;assert(f.prepareChild()==Result::RootsChanged); }
   std::puts("S1_M105_SAME_OFFER_SHADOW_COMMIT_NATIVE_PASS cases=30 actual_ipc=0 actual_com=0 ack_sent=0 game=0");
 }
