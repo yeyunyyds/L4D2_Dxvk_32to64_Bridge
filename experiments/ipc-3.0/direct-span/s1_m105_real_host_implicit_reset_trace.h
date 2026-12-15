@@ -120,7 +120,9 @@ public:
     auto s=inspectSealedOldEpoch(source);
     if(!backendSuccessSeen_)return s;
     // A second Reset may NOT reuse the old-epoch successful ledger.
-    s.state=(badCandidate_ || backendSucceededWithOldRefs_ ||
+    s.state=(badCandidate_ || badRelease_ ||
+             backendSucceededWithOldRefs_ ||
+             s.state==State::PoisonedOrOverflow ||
              source!=backendSource_) ? State::PoisonedOrOverflow :
                                       State::NoVerifiedImplicitLink;
     s.sawOriginalLink=false;
@@ -131,7 +133,7 @@ public:
   bool backendResetSuccessObservedOnly() const noexcept {return backendSuccessSeen_;}
   bool postBackendCandidateUnverified() const noexcept {
     return backendSuccessSeen_ && candidateChainCount_==1 &&
-           !badCandidate_ && !backendSucceededWithOldRefs_;
+           !badCandidate_ && !badRelease_ && !backendSucceededWithOldRefs_;
   }
   uint32_t shadowCandidateChains() const noexcept{return candidateChainCount_;}
   uint32_t shadowCandidateBackbuffers() const noexcept{return candidateBackbufferCount_;}
