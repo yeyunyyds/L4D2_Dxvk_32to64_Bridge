@@ -143,9 +143,11 @@ public:
         for(size_t n=0;n<count_;++n){
           const auto& c=children_[n];
           if(c.handle!=handle)continue;
+          const auto live=surfaces.find(handle);
           if(found[n] || parent!=chainHandle || !object ||
-             reinterpret_cast<uintptr_t>(surfaces.at(handle))!=c.interfaceAddress ||
-             static_cast<IUnknown*>(surfaces.at(handle))!=object)
+             live==surfaces.end() || !live->second ||
+             reinterpret_cast<uintptr_t>(live->second)!=c.interfaceAddress ||
+             static_cast<decltype(object)>(live->second)!=object)
             extra=true;
           else found[n]=true;
           matched=true;break;
