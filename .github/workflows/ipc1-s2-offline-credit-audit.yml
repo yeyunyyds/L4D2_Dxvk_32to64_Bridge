@@ -1,0 +1,33 @@
+name: IPC1 S2 Offline Native Credit Exhaustion Audit
+on:
+  push:
+    branches:
+      - research/ipc1-s2-pristine-nvidia-native
+    paths:
+      - 'scripts/ipc1_s2_audit_default_credit_exhaustion.py'
+      - '.github/workflows/ipc1-s2-offline-credit-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit-pinned-native-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact already-produced native evidence (no Windows rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/actions/artifacts/16815210652/zip > evidence.zip
+      - name: Verify ZIP SHA, native source-bound receipts, UID30, credit wait and post-timeout FNV
+        run: |
+          mkdir -p work/ipc1-native
+          python3 scripts/ipc1_s2_audit_default_credit_exhaustion.py evidence.zip | tee work/ipc1-native/offline-credit-exhaustion-audit.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc1-s2-offline-default-credit-exhaustion-audit
+          path: work/ipc1-native/offline-credit-exhaustion-audit.json
+          if-no-files-found: error
