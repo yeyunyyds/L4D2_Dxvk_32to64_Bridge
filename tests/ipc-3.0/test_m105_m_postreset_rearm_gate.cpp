@@ -117,6 +117,30 @@ int main() {
    assert(!h.onActualNewS3AndDxvkInstalled(next,true,false,true));}
   {HostRearmGate h;hostToRebuilt(h);
    assert(!h.onActualNewS3AndDxvkInstalled(next,true,true,false));}
+  { // Prior original StreamKey is intentionally unreadable before local
+    // implicit readiness, and no postreset Offer is allowed before backend.
+    ClientRearmGate c;
+    assert(c.previousVerifiedKeyForReoffer().source==0);
+    assert(c.initialArmed(old));
+    assert(c.previousVerifiedKeyForReoffer().source==0);
+    assert(c.onAuthenticatedOldDrain(old,2,true));
+    assert(c.previousVerifiedKeyForReoffer().source==0);
+    assert(c.onOriginalBackendResult(true,true,true));
+    assert(c.previousVerifiedKeyForReoffer().source==0);
+    assert(c.onRealClientImplicitRebuild(true,true,true));
+    const Key oldActual=c.previousVerifiedKeyForReoffer();
+    assert(same(oldActual,old));
+    assert(c.onActualOriginalOffer(old.source,old.stream,2,944,0xabcdef));
+    assert(c.previousVerifiedKeyForReoffer().source==0);
+  }
+  { // oldEpoch MAX-1 cannot issue terminal MAX epoch: fail closed.
+    constexpr Key nearMax{77u,77u,UINT32_MAX-1,9u,10u};
+    ClientRearmGate c;
+    // After the initial real epoch, test a prior authenticated ledger state
+    // at a large epoch using genuine monotonic advance only. Here the
+    // initial epoch requirement rejects any invented jump to MAX-1.
+    assert(!c.initialArmed(nearMax));
+  }
   std::puts("M105_M_AUTHENTICATED_POSTRESET_EPOCH_ADMISSION_NATIVE_PASS"
     " cross_epoch=1 no_replay=1 original_fifo_witness_required=1"
     " true_game_hook=0 no_fps_claim=1");
