@@ -1,7 +1,7 @@
 name: 'M105 M real original Host64 next 0xfffd S3/DXVK261 + S1 COMMIT 80B ACK fail-stop (LAB compiled)'
 on:
   push:
-    branches: [research/ipc3-m-m105-original-next-host-s3-commit-failstop]
+    branches: [research/ipc3-m-m105-original-next-host-s3-commit-failstop, research/ipc3-s3-m105-next-host-terminal-reoffer-failclosed]
     paths:
       - '.github/workflows/ipc3-m105-m-real-host-next-s3-commit-failstop.yml'
       - 'scripts/m105_m_stage_postreset_mode12_coverage.py'
