@@ -130,21 +130,26 @@ def patch(src):
        'std::to_string(uint32_t(currentUID)));'
        '\n#endif')
     post_present=guarded(
-       '        const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
-       '        const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\n'
-       '        const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\n'
-       '          s1PostActualMap->second==pSwapChain;\n'
-       '        const uint32_t s1PostPresentSample=\n'
-       '          s1_m105_actual_implicit::originalReaderTrace()\n'
-       '          .noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch);\n'
-       '        if(s1PostPresentSample)Logger::info(\n'
-       '          "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\n'
-       '          std::to_string(s1PostPresentSample)+\n'
-       '          " original_uid="+std::to_string(uint32_t(currentUID))+\n'
-       '          " original_map_match=1 backend_s_ok="+\n'
-       '          std::to_string(uint32_t(hresult==D3D_OK))+\n'
-       '          " hr="+std::to_string(uint32_t(hresult))+\n'
-       '          " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");')
+       '        auto& s1PostTrace=s1_m105_actual_implicit::originalReaderTrace();\n'
+       '        // After two sampled outcomes: zero extra COM-map lookups.\n'
+       '        if(s1PostTrace.backendResetSuccessObservedOnly() &&\n'
+       '           s1PostTrace.postBackendSwapchainPresentSamples()<2u) {\n'
+       '          const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
+       '          const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\n'
+       '          const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\n'
+       '            s1PostActualMap->second==pSwapChain;\n'
+       '          const uint32_t s1PostPresentSample=\n'
+       '            s1PostTrace.noteRealPostBackendSwapchainPresent(\n'
+       '              s1PostChainHandle,s1PostMapMatch);\n'
+       '          if(s1PostPresentSample)Logger::info(\n'
+       '            "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\n'
+       '            std::to_string(s1PostPresentSample)+\n'
+       '            " original_uid="+std::to_string(uint32_t(currentUID))+\n'
+       '            " original_map_match=1 backend_s_ok="+\n'
+       '            std::to_string(uint32_t(hresult==D3D_OK))+\n'
+       '            " hr="+std::to_string(uint32_t(hresult))+\n'
+       '            " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");\n'
+       '        }')
     src=edit_case(src,
       "      case IDirect3DSwapChain9_Present:\n",
       "      case IDirect3DSwapChain9_GetFrontBufferData:\n",
