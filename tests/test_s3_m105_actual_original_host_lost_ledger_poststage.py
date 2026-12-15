@@ -56,7 +56,7 @@ class ActualOriginalLostLedgerPoststage(unittest.TestCase):
 
     def test_raw_canonical_owner_must_not_be_patched_before_M_stages(self):
         original=(s3.SRC/s3.OWNER).read_bytes()
-        with self.assertRaisesRegex(ValueError,"prepared M Host owner finalizer changed"):
+        with self.assertRaisesRegex(ValueError,"S3_LOST_LEDGER_STAGE_FAIL_CLOSED"):
             s3.apply_owner(original,self.owner)
 
     def test_old_recovery_never_activates_new_offer(self):
