@@ -59,7 +59,7 @@ def patch_owner(s):
     # S_OK + deliberately empty ACK makes Client fail strict verification,
     # preserving the Host-fatal "uncertain" rule instead of legacy replay.
     s=once(s,
-           "    loanFence_=std::move(verifiedLoans);\n    return true;",
+           "    loanFence_=std::move(verifiedLoans);",
            "    loanFence_=std::move(verifiedLoans);\n"
            "    const ldb_m105_postreset::Key m105OriginalInstalled{\n"
            "        x86DeviceHandle,key.streamId,key.deviceEpoch,\n"
@@ -67,8 +67,7 @@ def patch_owner(s):
            "    if(!m105HostPostresetAdmission_.initialInstalled(\n"
            "         m105OriginalInstalled)) {\n"
            "      reply={};return true; // S_OK + bad proof => Client stop\n"
-           "    }\n"
-           "    return true;")
+           "    }")
     # This point is reached ONLY if real HostLoanFence::tryOneFinalDrain
     # classified Completed and actual S3+Ledger detach succeeded. Host
     # does NOT assert x86 ACK consumed; it cannot know that yet.
