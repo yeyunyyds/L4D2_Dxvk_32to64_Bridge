@@ -5,6 +5,7 @@ on:
     paths:
       - experiments/ipc-3.0/direct-span/m105_s2_draw_route_counters.h
       - tests/m105_s2_draw_route_counters_test.cpp
+      - scripts/prepare_m105_s2_draw_route_counter_header.py
       - .github/workflows/s2-m105-draw-route-counters.yml
   workflow_dispatch:
 permissions:
@@ -14,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Exact original route header candidate
+        run: python3 scripts/prepare_m105_s2_draw_route_counter_header.py --input experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h --output /tmp/s2-route-candidate.h
       - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Iexperiments/ipc-3.0/direct-span tests/m105_s2_draw_route_counters_test.cpp -o /tmp/s2-counter-test && /tmp/s2-counter-test
   win32:
     runs-on: windows-latest
@@ -22,7 +25,7 @@ jobs:
       - name: Compile and run x86 counter test
         shell: cmd
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars32.bat"
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars32.bat"
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /W4 /Iexperiments\ipc-3.0\direct-span tests\m105_s2_draw_route_counters_test.cpp /Fe:s2-counter-test.exe
           if errorlevel 1 exit /b 1
