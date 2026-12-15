@@ -1,0 +1,47 @@
+name: S1 M105 pinned actual Host to DXVK261 public COM Draw path source classification
+on:
+  push:
+    branches: [research/ipc3-s1-m105-v2-real-draw-consumption-audit]
+    paths:
+      - '.github/workflows/s1-m105-real-v2-draw-callpath-audit.yml'
+      - 'scripts/s1_m105_real_dxvk_draw_consumption_source_audit.py'
+      - 'tests/test_s1_m105_real_dxvk_draw_consumption_source_audit.py'
+      - 'docs/IPC-3.0-S1-M105-REAL-HOST-TO-DXVK-V2-DRAW-CALLPATH.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu-source-locked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact original C53 Client + Host and official261 V2 receiver strict source cases
+        run: |
+          python3 -m py_compile scripts/s1_m105_real_dxvk_draw_consumption_source_audit.py
+          python3 -m unittest discover -s tests -p test_s1_m105_real_dxvk_draw_consumption_source_audit.py -v
+      - name: Independent source-callpath evidence artifact
+        run: |
+          python3 scripts/s1_m105_real_dxvk_draw_consumption_source_audit.py --out S1-M105-PINNED-DRAW-CALLPATH.json
+          python3 -c "import json;d=json.load(open('S1-M105-PINNED-DRAW-CALLPATH.json'));assert d['dxvk261']['public_d3d9_setters_and_drawindexed_reentry'] and not d['proof_limits']['real_player_session_draw_v2'];print('S1_M105_DRAW_SOURCE_RECEIPT_NOT_GAMEPLAY_PASS')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S1-M105-SOURCE-ONLY-ACTUAL-HOST-TO-DXVK-DRAW-CLASSIFICATION
+          path: S1-M105-PINNED-DRAW-CALLPATH.json
+          if-no-files-found: error
+  windows-source-locked:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source-only same original pinned six Git blobs on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_s1_m105_real_dxvk_draw_consumption_source_audit.py -v
+          if ($LASTEXITCODE -ne 0) {throw 'source path audit drift'}
+          python scripts/s1_m105_real_dxvk_draw_consumption_source_audit.py --out S1-M105-PINNED-DRAW-CALLPATH-WIN.json
+          if ($LASTEXITCODE -ne 0) {throw 'source classification failed'}
