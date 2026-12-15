@@ -52,10 +52,17 @@ template<size_t N=4096> class Ledger {
   Negotiated agreement_{};
   bool installed_=false;
   bool faulted_=false;
-  bool scope(const DeviceKey& d) const noexcept {
+  bool lostEpochReconciled_=false; // Once true, ALL old resource mutations forbidden.
+  // Host Endpoint::ready() still needs this exact identity to complete
+  // final Detach AFTER lost-state reconciliation. Resource operations use
+  // the stricter scope() and may never resume in that old device epoch.
+  bool sameInstalledIdentity(const DeviceKey& d) const noexcept {
     return installed_ && !faulted_ &&
       key_.sessionNonce==d.sessionNonce && key_.streamId==d.streamId &&
       key_.deviceEpoch==d.deviceEpoch && key_.hostDeviceId==d.hostDeviceId;
+  }
+  bool scope(const DeviceKey& d) const noexcept {
+    return sameInstalledIdentity(d) && !lostEpochReconciled_;
   }
   static bool kindOk(Kind k) noexcept {
     return k==Kind::VertexBuffer||k==Kind::IndexBuffer||k==Kind::Texture2D;
@@ -98,7 +105,7 @@ public:
     return true;
   }
   bool matches(const DeviceKey& d,const ResourceApi& api)const noexcept {
-    return scope(d) && api.context==api_.context &&
+    return sameInstalledIdentity(d) && api.context==api_.context &&
       api.onRegister==api_.onRegister && api.onRetire==api_.onRetire &&
       api.resolveAndPin==api_.resolveAndPin &&
       api.releasePin==api_.releasePin &&
@@ -216,12 +223,48 @@ EpochRevocation revokeLiveForAuthenticatedReset(
   // MUST STILL wait for outstanding Pins / pending COM Release / callbacks.
   return EpochRevocation::AllRetired;
 }
+  // Under the *same* original 0xfffc ordered FIFO Head, genuine source
+  // Writer STOP and original Host LoanFence/UploadPool drain, the installed
+  // S3 owner may attest its real Registry::deviceLost() has ALREADY dropped
+  // all its additional Host COM AddRefs. Ordinary onRetire then returns
+  // DeviceLost and is not a legitimate second Release or Destroy receipt.
+  //
+  // These booleans alone are never proof of a source STOP or of a lost S3
+  // owner. The actual Host Owner passes the third fact ONLY after calling
+  // its own S3 VerifiedRegistry's private, exact-key lost COM preflight.
+  EpochRevocation reconcileAlreadyLostHostRegistrationsForReset(
+      const DeviceKey& d,
+      bool genuineOriginalWriterStopped,
+      bool actualOriginalHeadPoolAndLoansDrained,
+      bool sameInstalledS3LostOwnershipDrained) noexcept {
+    if(!scope(d) || !genuineOriginalWriterStopped ||
+       !actualOriginalHeadPoolAndLoansDrained ||
+       !sameInstalledS3LostOwnershipDrained)
+      return EpochRevocation::Denied;
+    bool live=false;
+    for(const auto& s:slots_) {
+      if(s.poisoned)return EpochRevocation::Indeterminate;
+      if(s.active && (s.token.deviceEpoch!=d.deviceEpoch ||
+                      !s.token.slot || !s.token.generation))
+        return EpochRevocation::Indeterminate;
+      live=live || s.active;
+    }
+    // No D3D9 game-owned COM release, Source Destroy UID, or fabricated
+    // retired reply: ONLY stale bookkeeping was left in this Ledger.
+    for(auto& s:slots_)if(s.active)s.active=false;
+    lostEpochReconciled_=true;
+    // Critical: matches() must continue to recognize the old Host Endpoint
+    // until its actual Detach. scope() now rejects every subsequent old
+    // Create/Retire/Current operation and can never be reopened.
+    return live?EpochRevocation::AllRetired:
+                EpochRevocation::NoLiveResources;
+  }
   // Only after Client publication is disabled, original queue is drained
   // and all verified S3 refs are retired. NEVER forcibly clear live state.
   bool clearAfterDrain() noexcept {
     if(!quiescent())return false;
     slots_={};key_={};api_={};reply_={};agreement_={};
-    installed_=false;faulted_=false;return true;
+    installed_=false;faulted_=false;lostEpochReconciled_=false;return true;
   }
 };
 } // namespace ldb_m105_host_lifecycle
