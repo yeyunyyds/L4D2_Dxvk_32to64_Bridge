@@ -1,0 +1,29 @@
+name: S2 M105 indexed route counters
+on:
+  push:
+    branches: [research/ipc3-s2-m105-draw-route-counters]
+    paths:
+      - experiments/ipc-3.0/direct-span/m105_s2_draw_route_counters.h
+      - tests/m105_s2_draw_route_counters_test.cpp
+      - .github/workflows/s2-m105-draw-route-counters.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Iexperiments/ipc-3.0/direct-span tests/m105_s2_draw_route_counters_test.cpp -o /tmp/s2-counter-test && /tmp/s2-counter-test
+  win32:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run x86 counter test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars32.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /Iexperiments\ipc-3.0\direct-span tests\m105_s2_draw_route_counters_test.cpp /Fe:s2-counter-test.exe
+          if errorlevel 1 exit /b 1
+          s2-counter-test.exe
