@@ -141,7 +141,7 @@ def patch_device(s):
        s.count("m_resetState.failTransport();")<4 or
        s.count("m105NextOriginalRearmOk=false;")!=2 or
        s.count("M105_M_REAL_CLIENT32_NEXT_FFFD_REARM method=")!=2):
-        raise ValueError("real original Client32 Reset and ResetEx both one next Offer+Mode rearm not staged")
+        raise ValueError("real original Client32 Reset and ResetEx next Offer or Mode source drift counts="+str({k:s.count(k) for k in (MARK,"requestNextEpochOnOriginalQueue<DeviceBridge>(", "configureOriginalDrawMode(", "m_resetState.failTransport();", "m105NextOriginalRearmOk=false;", "M105_M_REAL_CLIENT32_NEXT_FFFD_REARM method=")}))
     return s
 
 def main():
