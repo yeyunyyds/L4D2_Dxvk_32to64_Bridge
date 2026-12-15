@@ -14,7 +14,7 @@ struct Snapshot {
   uint32_t abi=Abi;
   uint32_t fingerprint=Fingerprint;
   uint32_t overflow=0;
-  uint64_t authorizedV2SubmitCalls=0;
+  uint64_t registryAdmittedV2SubmitCalls=0;
   uint64_t v2DrawCallsReturned=0;
   uint64_t v2DrawD3DOk=0;
   uint64_t v2DrawOtherResult=0;
@@ -33,8 +33,8 @@ struct ThreadCounter {
     if(item==std::numeric_limits<uint64_t>::max())value.overflow=1;
     else ++item;
   }
-  void onAuthorizedV2Submit() noexcept {
-    advance(value.authorizedV2SubmitCalls);
+  void onRegistryAdmittedV2Submit() noexcept {
+    advance(value.registryAdmittedV2SubmitCalls);
   }
   void onVerifiedDrawReturned(uint64_t ordinal,uint32_t uid,
                              uint32_t hr,uint32_t d3dOk,
