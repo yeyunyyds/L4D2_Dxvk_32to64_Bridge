@@ -1,0 +1,24 @@
+name: S4 M105 mode012 counter conservation source gate
+on:
+  push:
+    branches: [research/ipc3-s4-m105-mode012-coverage-gate]
+    paths:
+      - scripts/s4_m105_mode012_counter_gate.py
+      - tests/test_s4_m105_mode012_counter_gate.py
+      - .github/workflows/s4-m105-mode012-coverage.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mode-coverage-source-contract:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Strict source-declared three-end mode0/1/2 counter consistency negatives
+        run: python -m unittest discover -s tests -p test_s4_m105_mode012_counter_gate.py -v
