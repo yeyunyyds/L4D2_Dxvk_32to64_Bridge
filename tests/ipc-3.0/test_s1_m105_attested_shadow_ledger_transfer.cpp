@@ -111,7 +111,7 @@ int main(){
   {Fixture f;HostRearmGate empty;
    require(f.t.promoteAttestedShadow(f.p,empty)==R::WrongEpochOrSource,"no real gate");}
   {
-    ActualHostReaderTrace t;HostRearmGate gate;ShadowTransferProof p;
+    ActualHostReaderTrace t;HostRearmGate gate;ShadowTransferProof<Key> p{};
     require(t.onOriginalChainLinked(7,71),"old link");
     t.noteRealBackendResetResult(7,true);
     require(t.promoteAttestedShadow(p,gate)==R::Poisoned &&
