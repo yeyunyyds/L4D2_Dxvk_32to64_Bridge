@@ -174,6 +174,22 @@ public:
         endpoint_.trusted,independentlyAuthenticatedWriterStopped,
         actualOriginalPoolAndReaderDrained);
   }
+  // Special one-way cleanup for true Registry::deviceLost on the SAME old
+  // installed S3 owner. The original FIFO STOP/Pool and Endpoint identity
+  // checks still apply; never invent a Destroy UID, Host Reply, or ACK.
+  ResetRevocation reconcileAlreadyLostOriginalHostRegistrations(
+      bool independentlyAuthenticatedWriterStopped,
+      bool actualOriginalPoolAndReaderDrained,
+      bool sameVerifiedS3LostOwnershipDrained) noexcept {
+    if(!sameVerifiedS3LostOwnershipDrained ||
+       !canRevokeHostRegistrationsAtOriginalReset(
+         independentlyAuthenticatedWriterStopped,
+         actualOriginalPoolAndReaderDrained))
+      return ResetRevocation::Denied;
+    return ledger_.reconcileAlreadyLostHostRegistrationsForReset(
+      endpoint_.trusted,independentlyAuthenticatedWriterStopped,
+      actualOriginalPoolAndReaderDrained,sameVerifiedS3LostOwnershipDrained);
+  }
   // A read-only preflight BEFORE S3 advances its registry deviceEpoch.
   // If any Host ingress pointer is foreign/stale, the owner must not mutate
   // VerifiedRegistry or remove an active original queue endpoint.
