@@ -81,6 +81,7 @@ def verify(texts):
     # Real owner callback: its independent S3 Pin/COM revocation preflight
     # must precede any irreversible Host Ledger and native COM mutation;
     # the next 72B response is only constructed *after* detach succeeds.
+    require(owner, "s3_->canBeginOriginalHostEpochRevocation()", "S3 old/new owner preflight sites", 2)
     original_reset = owner[owner.index("bool receiveOriginalResetDrain("):]
     ordered(original_reset, [
         "bool receiveOriginalResetDrain(",
