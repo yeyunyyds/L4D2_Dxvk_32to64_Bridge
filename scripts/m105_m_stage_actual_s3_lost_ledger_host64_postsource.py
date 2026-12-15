@@ -44,7 +44,7 @@ NEW=(
   "             session_->revokeOriginalHostRegistrations(true,true);")
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
-def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\\0"+raw).hexdigest()
+def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
 def once(s,old,new):
     n=s.count(old)
     if n!=1:raise ValueError("actual poststage Host S3 old COM finalizer anchor drift n=%d"%(n,))
