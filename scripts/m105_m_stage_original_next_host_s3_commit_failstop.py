@@ -88,7 +88,7 @@ def patch_host(s):
       "m105Owner.m105ProbeOriginalNextEpochNoAttach(":1,
       "m105Owner.receiveOriginalOffer(":1,
       "m105CurrentThreeOwnedRoots;":1,
-      "m105NextS3PrecommitOnly":3,
+      "m105NextS3PrecommitOnly":2,
       "m105S1SameOfferReady":2,
     }
     if any(block.count(k)!=v for k,v in expected.items()):
