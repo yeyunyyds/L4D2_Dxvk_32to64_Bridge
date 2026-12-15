@@ -1,0 +1,148 @@
+name: IPC1 S2 Historical Host Credit Omission A Control
+on:
+  push:
+    branches:
+      - research/ipc1-s2-pristine-nvidia-native
+    paths:
+      - 'scripts/ipc1_s2_stage_original_host_credit.py'
+      - '.github/workflows/ipc1-s2-credit-closure.yml'
+  workflow_dispatch:
+concurrency:
+  group: ipc1-s2-credit-closure-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  original-ipc-source-and-native-compile:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Meson and Ninja
+        shell: pwsh
+        run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Prepare exact NVIDIA IPC and LDB non-IPC adaptation
+        shell: pwsh
+        run: |
+          python scripts/prepare_ipc1_nvidia_original.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 source preparation failed" }
+      - name: Stage minimal outer ABI compatibility (transport SHA locked)
+        shell: pwsh
+        run: |
+          python scripts/stage_ipc1_s2_outer_abi.py --source .deps/ipc1-nvidia-original
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 outer ABI adapter failed" }
+      - name: Prepare original required Detours submodule
+        shell: pwsh
+        run: |
+          git -C .deps/ipc1-nvidia-original submodule update --init --depth=1 submodules/Detours
+          if ($LASTEXITCODE -ne 0) { throw "Detours fetch failed" }
+      - name: Compile original IPC Client32 AND Host64 (retain first real errors)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path (Get-Location) '.deps/ipc1-nvidia-original/bridge'
+          New-Item -ItemType Directory -Force work/ipc1-native | Out-Null
+          $failures = @()
+          Push-Location $source
+          try {
+            foreach ($role in @('x86','x64')) {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _ipc1_{0} --buildtype release --backend ninja; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _ipc1_{0}; & meson compile -C _ipc1_{0}; exit $LASTEXITCODE' -f $role
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path (Get-Location) "../../..//work/ipc1-native/$role-build.log")
+              if ($LASTEXITCODE -ne 0) {
+                $failures += $role
+                Write-Host "IPC1_S2_NATIVE_COMPILE_FAIL role=$role"
+              } else {
+                Write-Host "IPC1_S2_NATIVE_COMPILE_PASS role=$role"
+              }
+            }
+          } finally { Pop-Location }
+          if ($failures.Count -gt 0) { throw "IPC1 native roles failed: $($failures -join ',')" }
+      - name: Verify original matched binaries
+        shell: pwsh
+        run: |
+          $src = '.deps/ipc1-nvidia-original/bridge'
+          $files = @("$src/_ipc1_x86/src/client/d3d9.dll","$src/_ipc1_x64/src/server/L4D2Bridge64.exe")
+          foreach ($f in $files) {
+            if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
+            Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
+          }
+      - name: Original PE proof and exact source closure selftest
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_pair_proof.py
+          if ($LASTEXITCODE -ne 0) { throw 'PE provenance failed' }
+          python scripts/ipc1_s2_stage_original_host_credit.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Source closure oracle failed' }
+      - name: Compile identical current S2 x86 progress fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_real_d3d9_resource.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_real_d3d9_resource.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw 'x86 progress fixture compile failed' }
+          } finally { Pop-Location }
+      - name: Compile historical A with only original credit omitted and shared S2 observation enabled
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $hostFile=Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $work=Join-Path $root 'work/ipc1-native'
+          $pristine=Join-Path $work 'pristine-restored-host.exe'
+          $omitted=Join-Path $work 'ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe'
+          Copy-Item $hostFile $pristine -Force
+          $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
+          try {
+            python scripts/ipc1_s2_stage_host_resource_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Shared S2 PRE POST observer failed' }
+            python scripts/ipc1_s2_stage_original_host_credit.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Historical exact block omission staging failed' }
+            python scripts/ipc1_s2_stage_host_stall.py --source .deps/ipc1-nvidia-original --stall-ms 1500
+            if ($LASTEXITCODE -ne 0) { throw 'Historical Host pause stage failed' }
+            Push-Location $src
+            try {
+              $cmd='. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $work 'historical-A-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Historical observed Host compile failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $omitted -Force
+            if ((Get-FileHash $omitted -Algorithm SHA256).Hash -eq $hash) { throw 'Historical A accidentally identical to restored B' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Restored B Host PE was not restored' }
+      - name: A only same delayed-host 105s historical experiment with current shared native progress runner
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 105
+          $rc=$LASTEXITCODE
+          $receipt='work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json'
+          if (!(Test-Path $receipt)) { throw 'Historical A receipt missing' }
+          $result=Get-Content $receipt -Raw | ConvertFrom-Json
+          Write-Host ('IPC1_S2_HISTORICAL_A_RESULT runner_exit='+$rc+' classification='+$result.unpaced_failure_class+' player_ready=0')
+          if ($result.unpaced_failure_class -in @('unclassified','MISSING_OR_MISMATCHED_PHYSICAL_NATIVE_EVIDENCE')) { throw 'Historical A physical evidence invalid' }
+          if (!$result.session_guid_sha256 -or !$result.actual_x86_Client_log_sha256 -or !$result.actual_x64_Host_log_sha256) { throw 'Historical A same-session log identity absent' }
+          $global:LASTEXITCODE=0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc1-s2-historical-A-credit-omission-evidence
+          path: |
+            work/ipc1-s2-source-receipt.json
+            work/ipc1-s2-outer-abi.json
+            work/ipc1-native/paired-binary-receipt.json
+            work/ipc1-native/credit-source-omitted.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json
+            work/ipc1-native/*-build.log
+            work/ipc1-native/real-resource-unpaced-delayed-*/**/*.log
+            work/ipc1-native/real-resource-unpaced-delayed-*/**/session-info.txt
+          if-no-files-found: error

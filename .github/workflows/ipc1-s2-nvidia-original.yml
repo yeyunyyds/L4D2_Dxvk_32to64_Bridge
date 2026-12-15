@@ -1,0 +1,378 @@
+name: IPC1 S2 Original NVIDIA Client32 Host64
+on:
+  push:
+    branches:
+      - research/ipc1-s2-pristine-nvidia-native
+    paths:
+      - 'scripts/prepare_ipc1_nvidia_original.py'
+      - 'scripts/stage_ipc1_s2_outer_abi.py'
+      - 'scripts/ipc1_s2_pair_proof.py'
+      - 'scripts/ipc1_s2_runtime_smoke.py'
+      - 'scripts/ipc1_s2_real_handshake.py'
+      - 'scripts/ipc1_s2_real_d3d9_resource.py'
+      - 'scripts/ipc1_s2_default_unpaced.py'
+      - 'scripts/ipc1_s2_stage_host_resource_trace.py'
+      - 'scripts/ipc1_s2_stage_client_credit_trace.py'
+      - 'scripts/ipc1_s2_stage_host_stall.py'
+      - 'scripts/ipc1_s2_stage_wrong_uid_host.py'
+      - 'scripts/ipc1_s2_wrong_uid_negative.py'
+      - 'scripts/ipc1_s2_stall_negative.py'
+      - 'tests/ipc1_s2_native_client_loader.cpp'
+      - 'tests/ipc1_s2_real_client_entry.cpp'
+      - 'tests/ipc1_s2_real_d3d9_resource.cpp'
+      - '.github/workflows/ipc1-s2-nvidia-original.yml'
+      - 'patches/l4d2-bridge.patch'
+  workflow_dispatch:
+concurrency:
+  group: ipc1-s2-original-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  original-ipc-source-and-native-compile:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Meson and Ninja
+        shell: pwsh
+        run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Prepare exact NVIDIA IPC and LDB non-IPC adaptation
+        shell: pwsh
+        run: |
+          python scripts/prepare_ipc1_nvidia_original.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 source preparation failed" }
+      - name: Stage minimal outer ABI compatibility (transport SHA locked)
+        shell: pwsh
+        run: |
+          python scripts/stage_ipc1_s2_outer_abi.py --source .deps/ipc1-nvidia-original
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 outer ABI adapter failed" }
+      - name: Prepare original required Detours submodule
+        shell: pwsh
+        run: |
+          git -C .deps/ipc1-nvidia-original submodule update --init --depth=1 submodules/Detours
+          if ($LASTEXITCODE -ne 0) { throw "Detours fetch failed" }
+      - name: Compile original IPC Client32 AND Host64 (retain first real errors)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path (Get-Location) '.deps/ipc1-nvidia-original/bridge'
+          New-Item -ItemType Directory -Force work/ipc1-native | Out-Null
+          $failures = @()
+          Push-Location $source
+          try {
+            foreach ($role in @('x86','x64')) {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _ipc1_{0} --buildtype release --backend ninja; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _ipc1_{0}; & meson compile -C _ipc1_{0}; exit $LASTEXITCODE' -f $role
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path (Get-Location) "../../..//work/ipc1-native/$role-build.log")
+              if ($LASTEXITCODE -ne 0) {
+                $failures += $role
+                Write-Host "IPC1_S2_NATIVE_COMPILE_FAIL role=$role"
+              } else {
+                Write-Host "IPC1_S2_NATIVE_COMPILE_PASS role=$role"
+              }
+            }
+          } finally { Pop-Location }
+          if ($failures.Count -gt 0) { throw "IPC1 native roles failed: $($failures -join ',')" }
+      - name: Verify original matched binaries
+        shell: pwsh
+        run: |
+          $src = '.deps/ipc1-nvidia-original/bridge'
+          $files = @("$src/_ipc1_x86/src/client/d3d9.dll","$src/_ipc1_x64/src/server/L4D2Bridge64.exe")
+          foreach ($f in $files) {
+            if (!(Test-Path $f)) { throw "Missing actual IPC1 binary $f" }
+            Write-Host "IPC1_S2_NATIVE_BINARY_PASS $f"
+          }
+      - name: Fail-closed original handshake parser self-test
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_handshake.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 handshake verification selftest failed" }
+      - name: Compile real x86 client DLL loader probe (independent process)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_native_client_loader.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_native_client_loader.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw "Real x86 LoadLibrary probe MSVC compilation failed" }
+          } finally { Pop-Location }
+      - name: Compile genuine x86 Client32 Direct3DCreate9 native entry probe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_real_client_entry.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_real_client_entry.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 genuine x86 entry probe compile failed" }
+          } finally { Pop-Location }
+      - name: Compile genuine x86 D3D9 VB IB Texture native probe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $probe = Join-Path $root 'tests/ipc1_s2_real_d3d9_resource.cpp'
+          $output = Join-Path $root 'work/ipc1-native/ipc1_s2_real_d3d9_resource.exe'
+          Push-Location '.deps/ipc1-nvidia-original/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /nologo /EHsc /W4 /DUNICODE /D_UNICODE "/Fe:{0}" "{1}"; exit $LASTEXITCODE' -f $output, $probe
+            & powershell.exe -NoProfile -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 D3D9 resource probe MSVC compilation failed" }
+          } finally { Pop-Location }
+      - name: Static adversarial D3D9 resource receipt oracle
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 resource oracle negative test failed" }
+      - name: Runtime probe real x86 Client DLL and x64 Host rejection (not handshake)
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_runtime_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 physical process smoke failed" }
+      - name: Verify real PE32 / PE32+ identity and upstream source receipts
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_pair_proof.py
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 native PE/provenance proof failed" }
+      - name: Genuine original Client32 and Host64 same-GUID SYN ACK CONTINUE (no game)
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_handshake.py --timeout 35
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 full native SYN ACK CONTINUE NOT PROVEN; inspect evidence" }
+      - name: Actual original Client32 and Host64 D3D9 VB IB Texture resource trial
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --timeout 65
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 S2 real x86 -> x64 D3D9 resource path NOT PROVEN; inspect receipt" }
+      - name: Separate LAB-only Host64 source memcpy observer and recompilation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path (Get-Location).Path '.deps/ipc1-nvidia-original/bridge'
+          $hostFile = Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $pristine = Join-Path (Get-Location).Path 'work/ipc1-native/ipc1_s2_pristine_host64.exe'
+          $observer = Join-Path (Get-Location).Path 'work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe'
+          Copy-Item $hostFile $pristine -Force
+          $original = (Get-FileHash $pristine -Algorithm SHA256).Hash
+          try {
+            python scripts/ipc1_s2_stage_host_resource_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Test-only Host source observer staging failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path (Get-Location) '../../../work/ipc1-native/x64-host-resource-trace-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Test-only observed Host compilation failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $observer -Force
+            if ((Get-FileHash $observer -Algorithm SHA256).Hash -eq $original) { throw 'Observer did not affect Host binary' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $original) { throw 'Original Host DLL/EXE pair was not restored' }
+          Write-Host 'IPC1_S2_PRISTINE_HOST_RESTORED_AFTER_TEST_OBSERVER_PASS original_binary_unmodified=1'
+      - name: Real native instrumented Host64 independently hash-check original VB IB Surface uploads
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 65
+          if ($LASTEXITCODE -ne 0) { throw 'Original real Client32 to observed Host64 byte parity / UID not proved' }
+      - name: Real original DLL+EXE 1MiB ring 12x256KiB Host cursor wrap and byte parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --stress --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 90
+          if ($LASTEXITCODE -ne 0) { throw 'Genuine Client32 Host64 small-ring wrap / full byte parity not proven' }
+      - name: Source-original DEFAULT 96MiB Client32 Host64 27x8MiB two-wrap resource parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_host64.exe --timeout 120
+          if ($LASTEXITCODE -ne 0) { throw 'Genuine original default 96MiB Client channel >2 wraps and 226MiB byte parity NOT PROVEN' }
+      - name: TRUE original DEFAULT 96MiB unpaced 27x8MiB full native backpressure (NO per-upload Host ACK)
+        id: healthy_unpaced
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Original 96MiB unpaced output-oracle negative checks failed' }
+          python scripts/ipc1_s2_default_unpaced.py --timeout 105
+          if ($LASTEXITCODE -ne 0) { throw 'Original 96MiB true unpaced native backpressure NOT PROVEN; study receipt and raw Host+Client logs; NEVER package player binaries' }
+      - name: Test-only stalled original Host64 producer-consumer negative rebuild
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $src = Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $hostFile = Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $pristine = Join-Path $root 'work/ipc1-native/ipc1_s2_pristine_host64.exe'
+          $stalled = Join-Path $root 'work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe'
+          $sha = (Get-FileHash $pristine -Algorithm SHA256).Hash
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $sha) { throw 'Host not restored after healthy observer test' }
+          try {
+            python scripts/ipc1_s2_stage_host_stall.py --source .deps/ipc1-nvidia-original --stall-ms 1500
+            if ($LASTEXITCODE -ne 0) { throw 'Original Host bounded stall source staging failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $root 'work/ipc1-native/x64-host-stall-negative-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Test-only stalled Host64 build failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $stalled -Force
+            if ((Get-FileHash $stalled -Algorithm SHA256).Hash -eq $sha) { throw 'Stalled Host64 must differ from pristine' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $sha) { throw 'Pristine Host not SHA-restored after stalled Host build' }
+          Write-Host 'IPC1_S2_PRISTINE_HOST_RESTORED_AFTER_STALLED_NEGATIVE_BUILD_PASS'
+      - name: Actual original Client32 DLL vs stalled Host64 bounded finite-retry EXPECTED negative
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_stall_negative.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'No-reader negative parser self-test failed' }
+          python scripts/ipc1_s2_stall_negative.py --timeout 25
+          if ($LASTEXITCODE -ne 0) { throw 'Physical original Client32 / stalled Host64 original retry exhaustion not proven' }
+      - name: Source-default 96MiB true two-PID Host pause then recover and 226MiB parity
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_real_d3d9_resource.py --default-ring --delayed-recovery --trace-host work/ipc1-native/ipc1_s2_INSTRUMENTED_STALLED_NOT_PLAYER_READY_host64.exe --timeout 120
+          if ($LASTEXITCODE -ne 0) { throw 'Original default 96MiB Host 1500ms delayed-reader recovery or full byte+UID+wrap proof failed' }
+      - name: TRUE default 96MiB UNPACED original Client32 vs 1500ms delayed Host64 real backpressure
+        id: delayed_native
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Unpaced native full-stack adverse oracle selftest failed' }
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --timeout 380
+          if ($LASTEXITCODE -ne 0) { throw 'Unpaced ORIGINAL 96MiB Client32 vs 1500ms late Host64 did NOT meet full source-byte/UID/wrap and final ACK gate; inspect raw logs + bounded watchdog receipt, no player package' }
+      - name: Conditional separate x86 Client credit trace (only if delayed original trial fails)
+        if: steps.delayed_native.outcome == 'failure'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root=(Get-Location).Path
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $clientFile=Join-Path $src '_ipc1_x86/src/client/d3d9.dll'
+          $pristine=Join-Path $root 'work/ipc1-native/ipc1_s2_pristine_client32.dll'
+          $observed=Join-Path $root 'work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_client32.dll'
+          Copy-Item $clientFile $pristine -Force
+          $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
+          try {
+            python scripts/ipc1_s2_stage_client_credit_trace.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Client trace staging failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson compile -C _ipc1_x86; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $root 'work/ipc1-native/x86-client-credit-trace-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'Client credit observer compile failed' }
+            } finally { Pop-Location }
+            Copy-Item $clientFile $observed -Force
+            if ((Get-FileHash $observed -Algorithm SHA256).Hash -eq $hash) { throw 'Observed Client is identical to original' }
+          } finally {
+            Copy-Item $pristine $clientFile -Force
+          }
+          if ((Get-FileHash $clientFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Client binary not restored' }
+          Write-Host 'IPC1_S2_PRISTINE_CLIENT_RESTORED_AFTER_CREDIT_OBSERVER_PASS'
+      - name: Same default delayed-reader configuration with both outer UID/credit observations
+        if: steps.delayed_native.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_default_unpaced.py --delayed-host --trace-client work/ipc1-native/ipc1_s2_INSTRUMENTED_NOT_PLAYER_READY_client32.dll --timeout 380
+          if ($LASTEXITCODE -ne 0) { throw 'Observed delayed trial remained negative; retain actual last Client UID and Host header/credit timeline' }
+      - name: Recompile TEST-ONLY wrong-UID original x64 Host (do not alter pinned transport)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Get-Location).Path
+          $src=Join-Path $root '.deps/ipc1-nvidia-original/bridge'
+          $hostFile=Join-Path $src '_ipc1_x64/src/server/L4D2Bridge64.exe'
+          $pristine=Join-Path $root 'work/ipc1-native/ipc1_s2_pristine_host64.exe'
+          $wrong=Join-Path $root 'work/ipc1-native/ipc1_s2_INSTRUMENTED_WRONG_UID_NOT_PLAYER_READY_host64.exe'
+          $hash=(Get-FileHash $pristine -Algorithm SHA256).Hash
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Host not restored before UID-adverse build' }
+          try {
+            python scripts/ipc1_s2_stage_wrong_uid_host.py --source .deps/ipc1-nvidia-original
+            if ($LASTEXITCODE -ne 0) { throw 'Wrong UID Host source stage failed' }
+            Push-Location $src
+            try {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson compile -C _ipc1_x64; exit $LASTEXITCODE'
+              & powershell.exe -NoProfile -Command $cmd *>&1 | Tee-Object -FilePath (Join-Path $root 'work/ipc1-native/x64-host-wrong-uid-build.log')
+              if ($LASTEXITCODE -ne 0) { throw 'TEST-only wrong UID Host64 compiler failed' }
+            } finally { Pop-Location }
+            Copy-Item $hostFile $wrong -Force
+            if ((Get-FileHash $wrong -Algorithm SHA256).Hash -eq $hash) { throw 'Wrong-UID test host is accidentally identical to pristine' }
+          } finally {
+            Copy-Item $pristine $hostFile -Force
+          }
+          if ((Get-FileHash $hostFile -Algorithm SHA256).Hash -ne $hash) { throw 'Original Host SHA not restored after wrong UID test build' }
+          Write-Host 'IPC1_S2_PRISTINE_HOST_RESTORED_AFTER_WRONG_UID_TEST_PASS'
+      - name: Real original Client32 rejects wrong-UID Host64 CreateVB reply EXPECTED negative
+        shell: pwsh
+        run: |
+          python scripts/ipc1_s2_wrong_uid_negative.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong-UID strict negative oracle failed' }
+          python scripts/ipc1_s2_wrong_uid_negative.py --timeout 20
+          if ($LASTEXITCODE -ne 0) { throw 'Actual physical original Client32 strict UID response rejection NOT PROVEN' }
+      - name: Preserve original healthy and delayed admission as separate outcomes
+        if: always()
+        shell: pwsh
+        run: |
+          if ('${{ steps.healthy_unpaced.outcome }}' -ne 'success' -or '${{ steps.delayed_native.outcome }}' -ne 'success') {
+            throw 'Original restored source default unpaced gate failed or not executed; diagnostics cannot override the original baseline, no player package'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc1-s2-NOT-PLAYER-READY-native-pair-${{ github.run_id }}
+          path: |
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x86/src/client/d3d9.dll
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x64/src/server/L4D2Bridge64.exe
+            work/ipc1-s2-source-receipt.json
+            work/ipc1-s2-outer-abi.json
+            work/ipc1-native/paired-binary-receipt.json
+            work/ipc1-native/runtime-smoke-receipt.json
+            work/ipc1-native/real-session-handshake-receipt.json
+            work/ipc1-native/real-resource-roundtrip-receipt.json
+            work/ipc1-native/real-resource-host-byte-trace-receipt.json
+            work/ipc1-native/real-resource-ring-wrap-receipt.json
+            work/ipc1-native/real-resource-original-default-96MiB-receipt.json
+            work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
+            work/ipc1-native/real-host-stall-expected-negative-receipt.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc1-s2-original-native-evidence-${{ github.run_id }}
+          path: |
+            work/ipc1-s2-source-receipt.json
+            work/ipc1-s2-outer-abi.json
+            work/ipc1-native/*.log
+            work/ipc1-native/real-entry-*/**/*.log
+            work/ipc1-native/real-resource-*/**/*.log
+            work/ipc1-native/real-resource-unpaced-*/**/session-info.txt
+            work/ipc1-native/real-host-stall-*/**/*.log
+            work/ipc1-native/real-wrong-uid-*/**/*.log
+            work/ipc1-native/runtime-smoke-receipt.json
+            work/ipc1-native/real-session-handshake-receipt.json
+            work/ipc1-native/real-resource-roundtrip-receipt.json
+            work/ipc1-native/real-resource-host-byte-trace-receipt.json
+            work/ipc1-native/real-resource-ring-wrap-receipt.json
+            work/ipc1-native/real-resource-original-default-96MiB-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-receipt.json
+            work/ipc1-native/real-original-default-96MiB-unpaced-delayed-client-credit-receipt.json
+            work/ipc1-native/real-resource-original-default-reader-recovery-receipt.json
+            work/ipc1-native/real-host-stall-expected-negative-receipt.json
+            work/ipc1-native/real-wrong-uid-response-expected-negative-receipt.json
+            work/ipc1-native/paired-binary-receipt.json
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x86/meson-logs/meson-log.txt
+            .deps/ipc1-nvidia-original/bridge/_ipc1_x64/meson-logs/meson-log.txt
+          if-no-files-found: warn
