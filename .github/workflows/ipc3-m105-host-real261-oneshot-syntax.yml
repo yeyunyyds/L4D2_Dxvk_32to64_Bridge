@@ -1,0 +1,30 @@
+name: M105 real Host DXVK261 live S3 one-shot code syntax gate
+on:
+  push:
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    paths:
+      - '.github/workflows/ipc3-m105-host-real261-oneshot-syntax.yml'
+      - 'tests/ipc-3.0/direct-span/m105_original_real_dxvk_host_one_shot_reset.inl'
+      - 'tests/ipc-3.0/direct-span/s1_m105_host261_module_pixel_reset.cpp'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_host.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h'
+      - 'experiments/ipc-3.0/direct-span/m102_registry.h'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-source-native-syntax:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile real S1 official261 renderer with imported Host Owner/S3 positive one-shot TEST SOURCE only
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /wd4456 /Zs /I experiments\ipc-3.0\direct-span tests\ipc-3.0\direct-span\s1_m105_host261_module_pixel_reset.cpp
+          if errorlevel 1 exit /b 1
+          echo M105_REAL261_HOST_S3_ONESHOT_MSCV_SYNTAX_ONLY_PASS no_game_reset=1 no_renderer_run=1

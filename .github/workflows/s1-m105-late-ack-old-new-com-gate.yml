@@ -1,0 +1,70 @@
+name: S1 M105 late ACK must not erase new COM shadow
+on:
+  push:
+    branches: [research/ipc3-s1-m105-postbackend-late-ack-failclosed]
+    paths:
+      - '.github/workflows/s1-m105-late-ack-old-new-com-gate.yml'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_real_host_implicit_reset_trace.h'
+      - 'tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp'
+      - 'tests/ipc-3.0/test_m105_m_s1_postbackend_old_com_reset_join.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Original source guard and 14-case native postbackend lifetime contract
+        run: |
+          python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
+          python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp -o /tmp/s1_late_ack_guard
+          /tmp/s1_late_ack_guard
+  source-locked-windows-real-ldb:
+    needs: source-guard
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Extract exact real LDB adopted COM class and read-only map count
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory work/native-m105-s1-lateack -Force | Out-Null
+          python scripts/s1_m105_extract_real_swapchain_ref_source.py --out work/native-m105-s1-lateack/swapchain_references.h
+          if ($LASTEXITCODE -ne 0) {throw 'source-locked LDB real COM map extraction failed'}
+          $env:PYTHONPATH='scripts'
+          python -c "from pathlib import Path;from m105_p0_stage_actual_old_implicit_com_reset_veto import patch_map;p=Path('work/native-m105-s1-lateack/swapchain_references.h');p.write_text(patch_map(p.read_text('utf-8')),encoding='utf-8',newline='\n')"
+          if ($LASTEXITCODE -ne 0) {throw 'LDB original read-only map count failed'}
+      - name: MSVC native original trace + genuine adopted COM class + M Reset veto
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I work/native-m105-s1-lateack /I experiments/ipc-3.0/direct-span tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp /Fe:s1_late_ack_native.exe
+          if ($LASTEXITCODE -ne 0) {throw 'S1 native lifecycle compile failed'}
+          & ./s1_late_ack_native.exe | Tee-Object -FilePath work/native-m105-s1-lateack/trace.log
+          if ($LASTEXITCODE -ne 0) {throw 'S1 late ACK lifecycle failed'}
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I work/native-m105-s1-lateack /I experiments/ipc-3.0/direct-span tests/ipc-3.0/test_m105_m_s1_postbackend_old_com_reset_join.cpp /Fe:m105_s1_late_ack_com.exe
+          if ($LASTEXITCODE -ne 0) {throw 'M actual COM + S1 late ACK source compile failed'}
+          & ./m105_s1_late_ack_com.exe | Tee-Object -FilePath work/native-m105-s1-lateack/actual-com.log
+          if ($LASTEXITCODE -ne 0) {throw 'late ACK washed new COM shadow or bypassed M veto'}
+          $log=Get-Content work/native-m105-s1-lateack/actual-com.log -Raw
+          if (($log.Split('M105_M_S1_OLD_COM_NEW_SHADOW_SINGLE_SOURCE_NATIVE_PASS').Count - 1) -ne 1) {
+            throw 'real original LDB COM old/new native proof absent'
+          }
+          Write-Host 'S1_M105_LATE_ACK_REAL_LDB_NEW_COM_SHADOW_CANNOT_BE_WIPED_MSVC_PASS actual_game=0'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S1-M105-LATE-ACK-ONLY
+          path: |
+            work/native-m105-s1-lateack/trace.log
+            work/native-m105-s1-lateack/actual-com.log
+          if-no-files-found: warn

@@ -18,7 +18,7 @@ def main():
     if(manifest.get("runtime_hook_compiled_by_default") is not False or
        manifest.get("gameplay_callsites_connected") is not False or
        not manifest.get("original_source_uid_issuance_connected") or
-       len(manifest.get("source_sha",{}))!=6):
+       len(manifest.get("source_sha",{}))!=7):
         raise RuntimeError("M105 original Bridge source and default-off evidence missing")
     subprocess.run([sys.executable,str(ROOT/"scripts/generate_ipc_full_test.py")],
                    cwd=ROOT,check=True)

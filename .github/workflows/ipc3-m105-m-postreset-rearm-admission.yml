@@ -1,0 +1,55 @@
+name: 'M105 M post-Reset new epoch admission kernel, native only'
+on:
+  push:
+    branches:
+      - research/ipc3-m-m105-authenticated-postreset-rearm
+    paths:
+      - 'experiments/ipc-3.0/direct-span/m105_m_postreset_rearm_gate.h'
+      - 'tests/ipc-3.0/test_m105_m_postreset_rearm_gate.cpp'
+      - '.github/workflows/ipc3-m105-m-postreset-rearm-admission.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reuse real original M105 0xfffc 0xfffd and source fences (no new mocks)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('experiments/ipc-3.0/direct-span')
+          client=(root/'m105_original_create_device_client.h').read_text()
+          host=(root/'m105_original_create_device_host.h').read_text()
+          stage=Path('scripts/prepare_m105_original_create_device_runtime.py').read_text()
+          life=(root/'m105_original_client_resource_callsites.h').read_text()
+          assert 'ldb_m105_reset::verifyAccept(' in client
+          assert 'ldb_m105_client_lifecycle::arm(' in client
+          assert 'receiveOriginalOffer(' in host and 'detachAfterRealDrain(' in host
+          assert 'originalBackendResetFinishSource()' in life
+          assert 's.drawMode.store(0,std::memory_order_release);' in life
+          assert 'originalGameCreateAttempted().exchange(' in stage
+          assert stage.count('requestResetDrainOnOriginalQueue<DeviceBridge>')==2
+          assert 'requestOnOriginalQueue<DeviceBridge>' in stage
+          print('M105_M_EXISTING_ORIGINAL_RESET_OFFER_NOT_REPLACED_PASS')
+          PY
+      - name: Native C++ admission kernel full negative matrix (no game)
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic tests/ipc-3.0/test_m105_m_postreset_rearm_gate.cpp -o /tmp/m105_postreset_rearm
+          /tmp/m105_postreset_rearm
+  windows-native:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Native MSVC x64 strict admission kernel (no fake GPU)
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /WX /I. /Fe:m105_postreset_rearm.exe tests/ipc-3.0/test_m105_m_postreset_rearm_gate.cpp
+          if ($LASTEXITCODE -ne 0) { throw 'Native MSVC contract compilation failed' }
+          .\m105_postreset_rearm.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Native MSVC contract failed' }

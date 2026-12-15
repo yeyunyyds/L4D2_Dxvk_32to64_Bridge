@@ -1,0 +1,35 @@
+name: M105 S1 original Host Presenter read-only source import
+on:
+  push:
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    paths:
+      - '.github/workflows/ipc3-m105-s1-present-source-only.yml'
+      - 'scripts/s1_m105_stage_original_host_present_owner.py'
+      - 'tests/test_s1_m105_p0_original_host_present_stage.py'
+      - 'experiments/ipc-3.0/direct-span/m105_p0_owner_present_attestation.h'
+      - 'experiments/ipc-3.0/direct-span/m105_p0_present_surface_probe.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_host.h'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  present-source-additive:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact current M Owner source with S1 synthetic fail-closed patch tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_s1_m105_p0_original_host_present_stage.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'S1 Owner Presenter exact M original source overlay regression' }
+          python -c "from pathlib import Path; p=Path('scripts/s1_m105_stage_original_host_present_owner.py').read_text(); assert 'LDB_M105_P0_OWNER_PRESENT_AUDIT' in p and 'source_blobs' in p and 'tracked_m_host_client_sources_modified' in p and 'backend_present_changed' in p; print('M105_S1_READONLY_PRESENTER_SOURCE_IMPORTED_NOT_GAME_ENABLED_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'S1 attribution must remain source-locked and default-off' }

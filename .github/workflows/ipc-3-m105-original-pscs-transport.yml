@@ -1,7 +1,7 @@
 name: M105 original PSCS UploadPool M100 direct transport source gate
 on:
   push:
-    branches: [research/ipc3-m105-all-node-native-integration]
+    branches: [research/ipc3-m105-all-node-native-integration, research/ipc3-m105-s2-mapper-compat-handoff]
     paths:
       - 'experiments/ipc-3.0/direct-span/m105_pscs_original_uid_receipt.h'
       - 'experiments/ipc-3.0/direct-span/m105_pscs_uid_receipt_fixture.cpp'
@@ -92,7 +92,7 @@ jobs:
         run: |
           python scripts/prepare_pscs_m105_original_upload_transport.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
-          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==6 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==7 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
           if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
       - name: ACTUAL x86 DeviceBridge UID -> original shared UploadPool/FIFO -> x64 DeviceBridge reader
         shell: pwsh
@@ -109,6 +109,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'M105 original cross-arch Client/Host PE mismatch' }
           python scripts/run_m105_original_pscs_process_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'M105 actual original DeviceBridge producer/Host original FIFO failed' }
+          python -c "import json,pathlib; r=json.loads(pathlib.Path('work/ipc-full-native/m105-original-real-queue-result.json').read_text()); assert all(m['physical_producer_stop_witness_host64'] and m['physical_stop_negative_authentication'] for m in r['tested_modes']); print('M105_REAL_ORIGINAL_X86_HOST64_STOP_WITNESS_TWO_MODE_CI_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original 0xfffc shared ProducerState witness not proven in both original FIFO modes' }
       - name: Compile original prepared C53 Bridge with experimental M105 source ON, no game package
         shell: pwsh
         run: |

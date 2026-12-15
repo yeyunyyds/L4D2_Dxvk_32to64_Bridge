@@ -21,6 +21,14 @@ struct M105Float {
   float v[4];
 };
 static_assert(sizeof(M105Float)==20,"M105 original FloatRange ABI");
+// Source/Host witness uses real prepared original Channel and ProducerState,
+// not synthetic queue primitives or an invented second UID.
+struct M105StopProbe {
+  uint32_t uid=0,device=0;
+  uint64_t ordinal=0,session=0,challenge=0;
+  uint32_t epoch=0,reserved=0;
+};
+static_assert(sizeof(M105StopProbe)==40,"original-stop fixture payload");
 int wmain(int argc,wchar_t** argv) {
   try {
     m105Check(argc==2 || (argc==3 && std::wstring(argv[2])==L"first"),
@@ -73,6 +81,27 @@ int wmain(int argc,wchar_t** argv) {
          bridge_util::Result::Success &&
          first==(firstOriginalBlock?0u:1u),
          "actual original DeviceBridge s_cmdUID/M101 original queue publication");
+    // New source-stop transport proof ONLY: this standalone fixture has
+    // no M105 resource Session/COM and does not authorize game Reset.
+    // The real game uses the gated DeviceBridge helper instead.
+    constexpr uint64_t Challenge=0x9182736455463728ULL;
+    M105StopProbe stop{};
+    {
+      M105Device::Command c(
+        static_cast<Commands::D3D9Command>(0xfffcu),42u);
+      stop.uid=uint32_t(c.get_uid());
+      stop.device=42u;
+      stop.ordinal=uint64_t(c.get_counter());
+      stop.session=Session;
+      stop.challenge=Challenge;
+      stop.epoch=Epoch;
+      c.send_data(uint32_t(sizeof(stop)),&stop);
+      m105Check(dw.commands->m105StampOriginalResetStop(
+          stop.uid,stop.device,stop.ordinal,stop.session,
+          stop.epoch,stop.challenge),
+          "physical original ProducerState stamp under same Command mutex");
+    }
+    m105Check(dw.commands->flush(),"source original STOP fixture flush");
     m105Check(WaitForSingleObject(completed,30000)==WAIT_OBJECT_0,
               "x64 host original FIFO completion timeout");
     m105Check(dw.commands->healthy(),"original x86 queue healthy");
@@ -124,6 +153,58 @@ int wmain(int argc,wchar_t** argv) {
       });
     m105Check(state==bridge_util::Result::Success && verified,
               "original x64 queue lease/UID+one-decoder/credit");
+    // Host reads the exact existing original 0xfffc FIFO record. The
+    // observer must reject absent/wrong UID/device/nonce/epoch/challenge,
+    // even though the shared ProducerState witness was independently set.
+    m105Check(M105Device::waitForCommand(
+        Commands::Bridge_Any,30000)==bridge_util::Result::Success,
+        "x64 Host original 0xfffc FIFO stop head");
+    // Actual LDB ProcessDeviceCommandQueue consumes PULL_U(currentUID)
+    // BEFORE dispatching the original opcode handler. This source
+    // fixture intentionally bypasses the game switch, so it must consume
+    // the SAME original scalar UID before the size-prefixed stop body.
+    const uint32_t dispatchedUid=M105Device::get_data();
+    M105StopProbe seen{};
+    void* bytes=nullptr;
+    const auto size=M105Device::get_data(&bytes);
+    m105Check(bytes && size==sizeof(seen),"Host stop fixture body");
+    std::memcpy(&seen,bytes,sizeof(seen));
+    m105Check(seen.uid==dispatchedUid,
+              "Host STOP original scalar UID must match size-prefixed body");
+    auto& channel=M105Device::getReaderChannel();
+    m105Check(channel.commands &&
+        channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge),
+        "Host actual ProducerState cross-process stop witness");
+    m105Check(channel.commands->m105OriginalResetStopAndLoansStable(
+          seen.uid,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge),
+          "Host real same-head physical STOP twice around original UploadPool");
+    m105Check(!channel.commands->m105OriginalResetStopAndLoansStable(
+          seen.uid+1,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge),
+          "host double-source check rejects wrong original UID");
+    m105Check(!channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device,seen.ordinal,seen.session+1,
+          seen.epoch,seen.challenge) &&
+        !channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid+1,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge) &&
+        !channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device+1,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge) &&
+        !channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device,seen.ordinal,seen.session,
+          seen.epoch,seen.challenge+1) &&
+        !channel.commands->m105HostSeesOriginalResetStop(
+          seen.uid,seen.device,seen.ordinal,seen.session,
+          seen.epoch+1,seen.challenge),
+        "wrong UID/device/challenge/epoch cannot forge real stop witness");
+    M105Device::pop_front();
+    std::printf("M105_PHYSICAL_ORIGINAL_X86_TO_HOST64_STOP_WITNESS_PASS"
+                " owned_head=1 shared_cacheline=1 original_fifo=1"
+                " wrong_uid_device_nonce_epoch_rejected=1 double_snapshot_pool=1 reset_game=0\n");
     m105Check(SetEvent(completed)!=FALSE,"Host original credit done");
     std::printf("M105_ACTUAL_HOST64_ORIGINAL_QUEUE_M101_UID_PROOF_PASS"
               " records=6 ordered=1 credits=original decode=1"

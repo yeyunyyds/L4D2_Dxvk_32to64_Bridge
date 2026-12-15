@@ -1,0 +1,48 @@
+name: S1 P0 original implicit SwapChain Backbuffer Reset preflight (OFFLINE ONLY)
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-implicit-swapchain-reset-preflight]
+    paths:
+      - '.github/workflows/s1-m105-p0-implicit-reset-lifetime.yml'
+      - 'scripts/s1_m105_audit_implicit_reset_lifetime.py'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_original_implicit_reset_lifetime.h'
+      - 'tests/ipc-3.0/test_s1_m105_implicit_reset_lifetime.cpp'
+      - 'tests/test_s1_m105_implicit_reset_source_audit.py'
+      - 'patches/l4d2-bridge.patch'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+  workflow_dispatch:
+concurrency:
+  group: s1-p0-implicit-old-refs-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  real-ldb-patched-source-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source-lock original LDB Host COM ownership and Client Reset order
+        run: |
+          python3 -m py_compile scripts/s1_m105_audit_implicit_reset_lifetime.py
+          python3 scripts/s1_m105_audit_implicit_reset_lifetime.py
+          python3 -m unittest discover -s tests -p test_s1_m105_implicit_reset_source_audit.py -v
+      - name: Native C++ old implicit references must be retired before Reset
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_implicit_reset_lifetime.cpp -o /tmp/s1-implicit-reset
+          /tmp/s1-implicit-reset
+  windows-cxx-native-reset-reference-preflight:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: MSVC x64 native COM-reference metadata model without original game DLLs
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_implicit_reset_lifetime.cpp /Fe:s1_implicit_reset_lifetime.exe
+          if errorlevel 1 exit /b 1
+          s1_implicit_reset_lifetime.exe
+          if errorlevel 1 exit /b 1

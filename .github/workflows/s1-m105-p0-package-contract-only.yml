@@ -1,0 +1,32 @@
+name: S1 M105 P0 isolated original M archive and Present UID packager negative contracts
+on:
+  push:
+    branches: [research/ipc3-s1-m105-p0-present-uid-unified-archive]
+    paths:
+      - '.github/workflows/s1-m105-p0-package-contract-only.yml'
+      - 'scripts/s1_m105_package_present_uid_overlay.py'
+      - 'tests/ipc-3.0/test_s1_m105_p0_package_present_uid_overlay.py'
+      - 'scripts/package_m105_p0_unified_diagnostic.py'
+      - 'scripts/package_m105_original_game.py'
+      - 'scripts/s1_m105_p0_original_present_uid_join.py'
+  workflow_dispatch:
+concurrency:
+  group: s1-m105-p0-small-package-negative-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  s1-original-m-single-zip-safe-append:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile strict parser, source-stage and one-package postprocessor
+        run: |
+          python3 -m py_compile scripts/s1_m105_stage_original_present_uid.py scripts/s1_m105_p0_original_present_uid_join.py scripts/s1_m105_package_present_uid_overlay.py scripts/package_m105_original_game.py scripts/package_m105_p0_unified_diagnostic.py
+      - name: Original M packager eight immutable negative contracts
+        run: python3 -m unittest discover -s tests/ipc-3.0 -p test_m105_p0_unified_game_packager.py -v
+      - name: New S1 Present UID matched archive ten adversarial contracts
+        run: python3 -m unittest discover -s tests/ipc-3.0 -p test_s1_m105_p0_package_present_uid_overlay.py -v
+      - name: Original Client Host Present UID source and log 16 source-neutral contracts
+        run: python3 -m unittest discover -s tests -p test_s1_m105_p0_original_present_uid.py -v

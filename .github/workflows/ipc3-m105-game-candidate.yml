@@ -1,0 +1,596 @@
+name: M105 original-game Client32 Host64 official261 matched CI bundle
+on:
+  push:
+    branches: [research/ipc3-m105-s2-mapper-compat-handoff]
+    paths:
+      - '.github/workflows/ipc3-m105-game-candidate.yml'
+      - 'scripts/package_m105_original_game.py'
+      - 'scripts/s1_m105_host261_source_lock.py'
+      - 'scripts/s1_m103_review_s3_public_v2_ab.py'
+      - 'tests/ipc-3.0/direct-span/s1_m105_host261_module_pixel_reset.cpp'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_*.h'
+      - 'scripts/prepare_m105_original_create_device_runtime.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_resource_callsites.h'
+      - 'scripts/prepare_m105_original_client_resource_callsites.py'
+      - 'scripts/prepare_m105_original_typed_bridge.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_client_receipt_bridge_methods.inl'
+      - 'experiments/ipc-3.0/direct-span/m105_original_typed_bridge_methods.inl'
+      - 'experiments/ipc-3.0/direct-span/m105_original_reset_source_barrier.h'
+      - 'tests/ipc-3.0/direct-span/test_m105_reset_source_barrier.cpp'
+      - 'scripts/prepare_m105_original_host_v2_dispatch.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_s3_device_binding.h'
+      - 'experiments/ipc-3.0/direct-span/m105_original_host_session_bundle.h'
+      - 'config/bridge.conf'
+      - 'scripts/prepare_m105_original_reply_process_fixture.py'
+      - 'scripts/prepare_pscs_m105_original_upload_transport.py'
+      - 'tests/ipc-3.0/m105_original_reply_x86_x64_queue.h'
+      - 'experiments/ipc-3.0/direct-span/m102_m105_original_host_loan_fence.h'
+      - 'tests/ipc-3.0/direct-span/test_m105_original_host_loan_fence_owner.cpp'
+  workflow_dispatch:
+concurrency:
+  group: ipc3-m105-matched-game-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  host-v2-default-closed:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile M-owned V2/S3 actual Host type seam and test unbound rejection
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_host_ordered_v2_compile.cpp /Fe:m105_host_v2_noendpoint.exe
+          if errorlevel 1 exit /b 1
+          m105_host_v2_noendpoint.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_session_bundle_compile.cpp /Fe:m105_original_session_unbound.exe
+          if errorlevel 1 exit /b 1
+          m105_original_session_unbound.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_host_real_s3_link.cpp experiments\\ipc-3.0\\direct-span\\m102_registry.cpp /Fe:m105_real_s3_source_link.exe /link d3d9.lib ole32.lib user32.lib
+          if errorlevel 1 exit /b 1
+          m105_real_s3_source_link.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\\test_m105_original_create_device_protocol.cpp /Fe:m105_original_create_device_protocol.exe
+          if errorlevel 1 exit /b 1
+          m105_original_create_device_protocol.exe
+          if errorlevel 1 exit /b 1
+  prepared-actual-queue-compile:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Source lock original Native C53 Client and Host before separate M105 opt-in
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Bridge missing' }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original PSCS base missing' }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE -ne 0) { throw 'M105 Native source drift' }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C46 source drift' }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C50 source drift' }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C51 source drift' }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 C53 source drift' }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Native fingerprint invalid' }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original C53 source receipt invalid' }
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-pretransport-original-audit.json
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source check failed' }
+      - name: Inject only default-off original UploadPool and original ordered FIFO transport
+        shell: pwsh
+        run: |
+          python scripts/prepare_pscs_m105_original_upload_transport.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original queue overlay failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-pscs-transport-overlay.json').read_text()); assert m['uses_original_upload_pool'] and m['uses_original_stream_writer_fifo'] and not m['runtime_hook_compiled_by_default'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and len(m['source_sha'])==7 and m['m101_staged_original_queue_zero_safe_gate'] and m['m101_original_import_git_sha']=='7f19b983a0332e611199b60f849703bcc5d275d2'; print('M105_ORIGINAL_QUEUE_TRANSPORT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 overlay source identity failed' }
+      - name: Stage exact S2 mapper and typed method in original Bridge source
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_typed_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked genuine Bridge typed overlay failure' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-source-typed-bridge-overlay.json').read_text()); assert m['original_writer_mutex_and_uid'] and not m['gameplay_callsites_connected'] and not m['host_dispatch_connected'] and not m['runtime_default_enabled'] and m['new_or_modified_ipc_queues']==0; print('M105_TYPED_PREPARED_SOURCE_IDENTITY_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 typed source contract invalid' }
+      - name: Install original Host queue-head to official DXVK261 V2 attach point
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_host_v2_dispatch.py
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/ipc_full'); source=(p/'m105_source_resource_receipts.h').read_text(); host=(p/'m105_host_source_lifecycle_receipts.h').read_text(); assert 'freezeForHostEpochRevocation(' in source and 'acknowledgeHostEpochRevocation(' in source and 'finishAfterBackendReset(' in source; assert 'revokeLiveForAuthenticatedReset(' in host and 'UnknownOrPartiallyCommitted' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m102_m105_original_host_loan_fence.h').read_text() if (p/'m102_m105_original_host_loan_fence.h').exists() else 'revokeLiveForAuthenticatedReset(' in host; print('M105_S2_S3_LIVE_RESET_AUTHORITY_API_IMPORTED_DEFAULT_OFF_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 S2/S3 live resource Reset API source import missing' }
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original Host V2 runtime source injection failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-host-original-head-v2-overlay.json').read_text()); assert m['original_queued_reader'] and m['new_queue_count']==0 and m['host_opcode_body_scans']==0 and not m['host_scalar_fallback_after_publish'] and m['host_v2_binding_required_before_publication'] and not m['host_v2_binding_in_game'] and not m['runtime_compiled_by_default'];print('M105_REAL_HOST_QUEUE_HEAD_V2_SOURCE_GUARD_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 Host V2 source-lock/disabled-default regression' }
+      - name: Inject actual original Host VB IB Texture Create Retire and Reset default-off callsites
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_host_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 source-locked actual game Host resource callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-resource-callsites-overlay.json').read_text()); assert m['real_original_host_vb_ib_tex_create_hook_count']==3 and m['real_original_host_vb_ib_tex_retire_hook_count']==3 and m['real_reset_epoch_guards']==2 and m['real_original_host_create_failure_forced_uid_replies']==3 and m['original_resource_hint_is_scoped_per_device'] and m['original_retire_hint_requires_registered_resource'] and m['unrelated_legacy_device_reset_unblocked'] and m['original_create_ordinal_hint_readers']==3 and m['original_retire_ordinal_hint_readers']==3 and m['same_original_fifo_uid_witness'] and m['authenticated_client_reply_required'] and m['authenticated_host_v2_session_bundle_staged'] and not m['authenticated_host_v2_session_installed_in_game'] and not m['real_game_endpoint_installed'] and m['runtime_default_off'];print('M105_ACTUAL_HOST_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 game Host resource source manifest invalid' }
+      - name: Inject real original Client VB IB Texture Create Retire and Reset source callbacks
+        shell: pwsh
+        run: |
+          python scripts/prepare_m105_original_client_resource_callsites.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual original Client source callbacks failed' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-client-create-destroy-overlay.json').read_text()); assert m['original_client_source_create_hooks']==3 and m['original_client_source_retire_hooks']==3 and m['original_client_reset_epoch_barriers']==2 and m['original_create_ordinal_hint_senders']==3 and m['original_retire_ordinal_hint_senders']==3 and m['same_original_Command_sizeprefixed_hint'] and m['original_draw_indexed_mup1_smoke_callsite']==1 and not m['original_draw_indexed_mup1_runtime_autostart'] and m['original_texture_failure_cleanup_preserved'] and m['original_client_create_scoped_to_exact_device'] and m['original_client_destroy_hint_only_for_receipted_resources'] and m['original_client_reset_does_not_block_other_devices'] and m['same_original_writer_lock_for_source_cache'] and not m['original_full_game_handshake_installed'] and not m['original_host_reply_delivery_installed'] and m['runtime_default_off'];print('M105_ACTUAL_CLIENT_VBIB_TEX_CREATE_RETIRE_RESET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual Client lifecycle source contract drift' }
+      - name: Link real S3 PR67 VerifiedRegistry and COM ownership into original Host Meson source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_m105_original_s3_verified_host.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 Host source import/build glue drift' }
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-s3-verified-host-overlay.json').read_text()); assert m['imported_s3_commit']=='ea414c12676fdad4f74f5933ad98fdb1c8cac751' and m['original_host_d3d9_static_com_attestation'] and m['actual_s3_verified_registry_cpp_in_original_host_meson'] and m['original_host_verified_uid_from_same_witness'] and m['original_host_s3_pin_cookie_owner'] and m['original_host_s3_release_linearization'] and not m['original_game_session_autoactivated'] and not m['original_source_client_auto_armed'] and m['runtime_default_off']; print('M105_REAL_S3_SOURCE_IN_ORIGINAL_HOST_BUILD_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'M105 real S3 verified Host game-off contract' }
+      - name: Stage opt-in real original Client CreateDevice -> Host verified S3/DXVK261 negotiation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/prepare_m105_original_create_device_runtime.py
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice source/Host response staging drift'}
+          python -c "import json,pathlib; m=json.loads(pathlib.Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_client_create_device_success_hook_count']==1 and m['original_host_create_device_offer_case_count']==1 and m['original_host_reject_has_explicit_uid_correlated_S_FALSE'] and m['original_host_accept_requires_real_dxvk261_v2_export_and_s3_verified_com'] and m['original_source_accept_requires_matching_original_uid_and_challenge'] and m['source_ambiguous_reply_forces_device_lost_without_legacy_fallback'] and m['no_new_queue'] and m['no_m100_abi_change'] and not m['game_session_auto_enabled'] and m['explicit_one_shot_opt_in_required'] and m['default_legacy']; print('M105_ORIGINAL_CREATEDEVICE_EXPLICIT_OPTIN_ONLY_SOURCE_GATE_PASS')"
+          python -c "from pathlib import Path; import json; m=json.loads(Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['original_host_persistent_s3_ticket_before_global_endpoint'] and m['original_host_s3_ticket_close_before_epoch_retire']; root=Path('.deps/dxvk-remix/bridge/src'); host=(root/'server/main.cpp').read_text(); owner=(root/'util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'originalGameOwner<DeviceBridge>().consumeOriginalHeadWithLoanFence()' in host; assert 'acquireBeforeEndpoint(installedKey_)' in owner and 'tryOneFinalDrainClassified' in owner and 'UnknownOrPartiallyCommitted' in owner and 'closeToNewBorrows' in owner; print('M105_ACTUAL_ORIGINAL_HOST_PERSISTENT_S3_TICKET_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 S3 original Host loan admission and monotonic close source not fully wired'}
+          python -c "from pathlib import Path; import json; p=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device.cpp').read_text(); m=json.loads(Path('work/m105-original-create-device-activation-overlay.json').read_text()); assert m['real_original_producer_stop_witness_readonly'] and m['host_real_original_reset_double_frontier_scan'] and not m['host_stop_witness_positive_gate_enabled'] and m['real_client_reset_drain_callsites']==2 and m['real_client_live_receipt_freeze_under_original_writer_lock'] and m['real_client_frozen_backend_reset_finalizer_callsites']==2 and m['backend_reset_ack_window_sealed'] and m['reset_hooks_after_original_implicit_release'] and not m['host_reset_source_stop_authenticated'] and not m['reset_protocol_runtime_gameplay_enabled']; assert p.count('requestResetDrainOnOriginalQueue<DeviceBridge>')==2 and p.count('m105CompleteOriginalBackendResetAfterReply(')==2 and p.count('originalBackendResetFinishSource();')==2 and p.count('M105_GAME_CLIENT_RESET_OLD_EPOCH_DRAINED method=')==2 and p.count('M105_GAME_CLIENT_RESET_BLOCKED method=')==2; assert 'm105OriginalResetWriterBarrier' in Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'commandDevice==sourceDevice_' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_reset_source_barrier.h').read_text() and 'if(command==0xfffcu)' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_reset_source_barrier.h').read_text(); print('M105_REAL_CLIENT_RESET_CALLSITE_NEW_CI_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 true Client32 Reset/ResetEx callsites absent or Host claim unsafe'}
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original CreateDevice strict opt-in manifest invalid'}
+          python -c "from pathlib import Path; c=Path('.deps/dxvk-remix/bridge/src/client/d3d9_device_base.cpp').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_host.h').read_text(); assert 'client.m105OriginalGameSession' in c and 'originalGameCreateAttempted' in c and 'M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED' in c and 'M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED' in Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert 'offer.originalCommandUid+1' not in h and 'offer.originalCommandOrdinal+1' not in h and 'armAfterObservedOriginalFence' in Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_control_uid_witness.h').read_text(); print('M105_GAME_EXPLICIT_OPTIN_TRUE_FIFO_FENCE_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 actual game source missing opt-in or still guessing Host frontier'}
+          python -c "from pathlib import Path; h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'if(s.enabled && s.faulted && originalDeviceSourceId!=0' in h and 's.faulted=true;' in h and 'return IndexedDrawRoute::StopNoReplay;' in h; print('M105_GAME_RESET_FAULT_TERMINAL_NO_NATIVE_REPLAY_SOURCE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game source allowed Native Draw replay after poisoned Reset'}
+          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED')==1; print('M105_GAME_FIRST_ORIGINAL_V2_ACCEPT_SOURCE_PROOF_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game first verified Host V2 block observation missing'}
+          python -c "from pathlib import Path; util=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); h=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_client.h').read_text(); src=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_client_resource_callsites.h').read_text(); assert 'm105CommitSourceArmAtOriginalWriterFence' in util and 'm105CommitSourceArmAtOriginalWriterFence' in h and 'mustStopOriginalDevice(originalParentDevice)' in src and 'originalParentDevice' in src; assert 'if(hr!=S_OK)' in src; print('M105_GAME_ONE_WRITER_LOCK_ARM_AND_EXACT_SOK_TERMINAL_RETIRE_SOURCE_PASS')"
+          python -c "from pathlib import Path; root=Path('.deps/dxvk-remix/bridge/src'); b=(root/'util/util_bridgecommand.h').read_text(); ctor=(root/'util/util_bridgecommand.cpp').read_text(); assert 'm105SealOriginalWriterForReset' in b and 'm105FinishOriginalResetAfterAck' in b and 'm105AdmitOriginalCommandUnderWriterLock' in b; assert 'admitTypedPublicationUnderWriterLock' in b and 'LDB_M105_RESET_WRITER_GATE_STAGED' in b; assert 'm105AdmitOriginalCommandUnderWriterLock(command,m_handle)' in ctor and 'M105_GAME_CLIENT_RESET_WRITER_POST_SEAL_COMMAND_DENIED' in ctor; assert 'ipc_full/m105_original_reset_source_barrier.h' in b; print('M105_REAL_ORIGINAL_WRITER_STOP_CONSTRUCTOR_TYPED_CI_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original Client command constructor/typed Reset seal integration absent'}
+          if ($LASTEXITCODE -ne 0) {throw 'M105 original Client arm/retire source barrier incomplete'}
+          python -c "from pathlib import Path; root=Path('.deps/dxvk-remix/bridge/src'); client=(root/'client/d3d9_device.cpp').read_text(); swap=(root/'client/d3d9_swapchain.cpp').read_text(); host=(root/'server/main.cpp').read_text(); assert client.count('M105_GAME_CLIENT_RESET_BLOCKED method=')==2; assert 'M105_GAME_CLIENT_SWAP_PRESENT_ENTER' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_ENQUEUED' in swap and 'M105_GAME_CLIENT_SWAP_PRESENT_RETURN' in swap; assert host.count('M105_GAME_HOST_PRESENT_ENTER path=')==2 and host.count('M105_GAME_HOST_PRESENT_RETURN path=')==2; print('M105_REAL_GAME_FREEZE_FIRST3_SWAP_FIFO_RESET_HOST_PRESENT_SOURCE_GATE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'M105 game freeze diagnosis markers missing from real original Win32/x64 sources'}
+      - name: Verify real prepared C53 Native publishes no UID after M105 Reset seal
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge/src/util/util_bridgecommand.h').read_text(); assert 'm105-reset-native-publisher-sealed' in p and 'm105OriginalResetWriterBarrier()' in p and 'admitTypedPublicationUnderWriterLock()' in p"
+          Write-Host 'M105_C53_REAL_NATIVE_SHORTCUT_RESET_GATE_SOURCE_PASS' 
+      - name: ACTUAL x86 typed DeviceBridge writer to original PSCS FIFO and x64 original reader
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:CL='/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1'
+          python scripts/prepare_m105_original_reply_process_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'M105 extracted actual source fixture drift' }
+          foreach ($role in @('client32','host64')) {
+            & powershell.exe -NoProfile -File ./scripts/test_ipc_full.ps1 -CompileRole $role
+            if ($LASTEXITCODE -ne 0) { throw "M105 original $role actual source compile failed" }
+          }
+          python scripts/check_pscs_test_roles.py client32 host64
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original cross-arch Client/Host PE mismatch' }
+          python scripts/run_m105_original_pscs_process_fixture.py | Tee-Object -FilePath work/m105-typed-original-process.log
+          if ($LASTEXITCODE -ne 0) { throw 'M105 actual original typed DeviceBridge producer/Host FIFO failed' }
+          $l=Get-Content work/m105-typed-original-process.log -Raw
+          if (($l.Split('M105_ACTUAL_TYPED_CLIENT32_WRITER_MAPPING_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ACTUAL_TYPED_HOST64_ORIGINAL_POOL_FIFO_PASS').Count - 1) -ne 2) {
+            throw 'M105 typed original process evidence absent or missing Reset/first-seq0'
+          }
+          if (($l.Split('M105_REAL_ORIGINAL_CREATE_REPLY_CLIENT32_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_REAL_ORIGINAL_CREATE_REPLY_HOST64_PASS').Count - 1) -ne 2) {
+            throw 'M105 original Bridge_Response UID/HRESULT+64byte receipt roundtrip missing'
+          }
+          if (($l.Split('original_source_uid_ordinal_witness=1').Count - 1) -ne 2) {
+            throw 'M105 authenticated real original Create Command UID/ordinal witness absent'
+          }
+          if (($l.Split('M105_ACTUAL_SOURCE_NEXT_UID_ORDINAL_CURSOR_PASS').Count - 1) -ne 2) {
+            throw 'M105 real original x86 source UID/ordinal cursor cannot be inferred'
+          }
+          if (($l.Split('M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_CLIENT32_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ORIGINAL_FRAME_RESET_SECOND_BLOCK_HOST64_PASS').Count - 1) -ne 2) {
+            throw 'M105 same original session second MUP1 after Present counter reset failed'
+          }
+          if (($l.Split('M105_ORIGINAL_CREATEDEVICE_INBAND_CLIENT32_DECLINE_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ORIGINAL_CREATEDEVICE_INBAND_HOST64_DECLINE_PASS').Count - 1) -ne 2) {
+            throw 'M105 original CreateDevice offer UID and Host 56B negative S_FALSE contract absent'
+          }
+          if (($l.Split('M105_ORIGINAL_RESET_HEAD_CLIENT32_FAILCLOSED_PASS').Count - 1) -ne 2 -or
+              ($l.Split('M105_ORIGINAL_RESET_HEAD_HOST64_POOL_PASS').Count - 1) -ne 2) {
+            throw 'M105 real same-FIFO 0xfffc source seal/Host whole-Pool positive head & failclosed ACK absent'
+          }
+          if (($l.Split('M105_ORIGINAL_RESET_POSTSEAL_NATIVE_DENIED_CLIENT32_PASS').Count - 1) -ne 2) {
+            throw 'M105 C53 native PSCS bypass still publishes after original Reset writer seal'
+          }
+          Write-Host 'M105_C53_NATIVE_PSCS_POSTSEAL_SOURCE_STOP_PASS'
+          Write-Host 'M105_REAL_RESET_0XFFFC_SOURCE_STOP_HOST_POOL_POSITIVE_PROOF_PASS'
+          Write-Host 'M105_REAL_ORIGINAL_UID_REPLY_CLIENT32_HOST64_DUAL_MODE_PASS'
+      - name: Compile actual prepared C53 Bridge with experimental typed M105 ON, no game package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            foreach ($arch in @('x86','x64')) {
+              $cmd = '. .\build_common.ps1; SetupVS -Platform {0} -VcVarsVer 14.29; & meson setup _m105_{0}_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; Copy-Item Directory.Build.Props _m105_{0}_proof; & meson compile -C _m105_{0}_proof; exit $LASTEXITCODE' -f $arch
+              & powershell.exe -NoProfile -Command $cmd
+              if ($LASTEXITCODE -ne 0) { throw "M105 actual source compile failed: $arch" }
+            }
+            # The normal game distribution includes this x86 compatibility
+            # Host. It is built from exactly the same pinned C53 source,
+            # with experimental M105 disabled: only x64 Host may attach V2.
+            $host32Cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson setup _m105_x86_server_proof --buildtype release --backend ninja -Dexperimental_x86_server=true -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=0; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_x86_server_proof; & meson compile -C _m105_x86_server_proof; exit $LASTEXITCODE'
+            & powershell.exe -NoProfile -Command $host32Cmd
+            if ($LASTEXITCODE -ne 0) { throw 'M105 source-matched legacy Host32 compile failed' }
+          } finally { Pop-Location }
+          Write-Host 'M105_REAL_PREPARED_CLIENT_X86_TYPED_HOST_X64_ORIGINAL_V2_GATE_COMPILE_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M105-HOST-ORIGINAL-V2-SOURCE-ONLY-NO-GAME-DLL
+          path: |
+            work/m105-original-pscs-transport-overlay.json
+            work/m105-source-typed-bridge-overlay.json
+            work/m105-host-original-head-v2-overlay.json
+            work/m105-original-resource-callsites-overlay.json
+            work/m105-original-client-create-destroy-overlay.json
+            work/m105-original-s3-verified-host-overlay.json
+            work/m105-original-create-device-activation-overlay.json
+            work/m105-typed-original-process.log
+            work/m105-pretransport-original-audit.json
+            work/ipc-full-native/m105-original-production-fixture.json
+            work/ipc-full-native/m105-original-real-queue-result.json
+            .deps/dxvk-remix/bridge/_m105_*/meson-logs/
+          if-no-files-found: warn
+      - name: Stage matched original-game x86/x64 Bridge binaries (no install)
+        if: success()
+        shell: pwsh
+        run: |
+          $client = '.deps/dxvk-remix/bridge/_m105_x86_proof/src/client/d3d9.dll'
+          $hostBinary = '.deps/dxvk-remix/bridge/_m105_x64_proof/src/server/L4D2Bridge64.exe'
+          $host32Binary = '.deps/dxvk-remix/bridge/_m105_x86_server_proof/src/server/L4D2Bridge32.exe'
+          if (!(Test-Path $client) -or !(Test-Path $hostBinary) -or !(Test-Path $host32Binary)) { throw 'M105 real source-matched PE outputs absent' }
+          New-Item -ItemType Directory -Force -Path 'm105-compiled-bridge/bin/.l4d2bridge' | Out-Null
+          Copy-Item $client 'm105-compiled-bridge/bin/dxvk_d3d9.dll'
+          Copy-Item $hostBinary 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge64.exe'
+          Copy-Item $host32Binary 'm105-compiled-bridge/bin/.l4d2bridge/L4D2Bridge32.exe'
+          Write-Host "M105_REAL_MATCHED_CLIENT_X86_HOST_X64_AND_COMPAT_X86_HOST32_BINARY_STAGE_PASS"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: M105-ORIGINAL-GAME-BRIDGE-BINARIES
+          path: m105-compiled-bridge/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  s1-official-261-real-x64-dxvk:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: ce8da1f35bc0b606bb85de0743aa9414d4783a4c
+          path: ldb-s1
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          path: dxvk-s1
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S1 verify latest M-owned Host verified COM and S3 Release/Reset race SOURCE
+        shell: pwsh
+        run: |
+          python ldb/scripts/s1_m105_host261_source_lock.py --repo ldb --dxvk dxvk-s1 --out s1-m105-real-host-module-s3-source.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 3.0.1 Host or S3 new COM-release race SOURCE SHA changed' }
+      - name: Native x86 original M101 source writes final bytes for real DXVK x64 pixels
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'Original MSVC x86 toolchain missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'M105 native x86 source bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_x86_writer.exe ldb/experiments/ipc-3.0/direct-span/m105_original_m101_writer_sample.cpp /I ldb/experiments/ipc-3.0/direct-span
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 source x86 compile failed' }
+          & ./m105_x86_writer.exe m105-original-x86-source.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 native x86 writer failed' }
+          $hash=(Get-FileHash -Algorithm SHA256 m105-original-x86-source.bin).Hash.ToLowerInvariant()
+          if ($hash -ne 'fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a') {
+            throw 'Original M101 x86 writer not identical to canonical M100 304B'
+          }
+          Write-Host 'M105_REAL_M101_X86_SOURCE_TO_M103_DXVK261_IDENTICAL_BYTES_PASS'
+      - name: Install pinned build tools and public command enum
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson install failed' }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Compose pinned C45 C48 C50 C51 and independent S1 v4/v5
+        shell: pwsh
+        run: |
+          python ldb-s1/scripts/s1_verify_official_dxvk261.py --dxvk dxvk-s1 --out s1-upstream261-source.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 pinned v2.6.1 pristine source identity validation failed' }
+          python ldb-s1/scripts/s1_261_c45.py --dxvk dxvk-s1 --bridge-commands bridge_commands_c45.h --manifest s1-c45.json
+          if ($LASTEXITCODE -ne 0) { throw 'C45 failed' }
+          python ldb-s1/scripts/s1_261_c48.py --dxvk dxvk-s1 --manifest s1-c48.json
+          if ($LASTEXITCODE -ne 0) { throw 'C48 failed' }
+          python ldb-s1/scripts/s1_261_c50.py --dxvk dxvk-s1 --manifest s1-c50.json
+          if ($LASTEXITCODE -ne 0) { throw 'C50 failed' }
+          python ldb-s1/scripts/s1_261_c51.py --dxvk dxvk-s1 --manifest s1-c51.json
+          if ($LASTEXITCODE -ne 0) { throw 'C51 failed' }
+          python ldb-s1/scripts/s1_261_texture_v4.py --dxvk dxvk-s1 --manifest s1-v4.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v4 extraction/assembly failed' }
+          $m = Get-Content s1-v4.json -Raw | ConvertFrom-Json
+          if ($m.abi -ne 4 -or $m.v3_abi_modified -or $m.runtime_enabled) {
+            throw 'S1 isolation/ABI guard failed'
+          }
+          python ldb-s1/scripts/s1_261_shader_v5.py --dxvk dxvk-s1 --bridge-commands bridge_commands_c45.h --manifest s1-v5.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 source-locked shader constants overlay failed' }
+          $v5 = Get-Content s1-v5.json -Raw | ConvertFrom-Json
+          if ($v5.abi -ne 5 -or $v5.v3_changed -or $v5.v4_changed -or $v5.runtime_enabled) {
+            throw 'S1 v5 source isolation contract failure'
+          }
+      - name: Add official 2.6.1 C62 Buffer Upload v5 and M79 OOM guard after complete v3/v4/shader v5
+        shell: pwsh
+        run: |
+          python ldb-s1/scripts/s1_261_c62_upload_v5.py --dxvk dxvk-s1 --manifest s1-c62.json
+          if ($LASTEXITCODE -ne 0) { throw 'C62 official 2.6.1 source drift' }
+          python ldb-s1/scripts/s1_261_m79_oom_guard.py --dxvk dxvk-s1 --manifest s1-m79.json
+          if ($LASTEXITCODE -ne 0) { throw 'M79 official 2.6.1 source drift' }
+          $c62=Get-Content s1-c62.json -Raw | ConvertFrom-Json
+          $m79=Get-Content s1-m79.json -Raw | ConvertFrom-Json
+          if ($c62.abi -ne 5 -or !$c62.v3_unchanged -or !$c62.v4_unchanged) { throw 'C62 ABI regression' }
+          if ($m79.upstream -ne '2b1a284f8453baa2bd193709b67e5183074c74ba') { throw 'M79 source identity regression' }
+      - name: M103 compose ONLY original M100 unique header into S1 official DXVK261
+        shell: pwsh
+        run: |
+          python ldb/scripts/s1_261_m103_direct_span.py --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 M103 original M100 byte-contract source lock failed' }
+          $m103 = Get-Content s1-m103-source.json -Raw | ConvertFrom-Json
+          if ($m103.m100_header_sha256 -ne '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff' -or
+              $m103.runtime_default_enabled -or $m103.host_client_modified) {
+            throw 'M103 unauthorized ABI or runtime modification'
+          }
+      - name: Prepare legacy D3D8 headers used by pinned public DXVK
+        shell: pwsh
+        working-directory: dxvk-s1
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build actual x64 DXVK DLL and v3/v4/v5 probes using MSVC
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          meson setup dxvk-s1/build-s1 dxvk-s1 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson setup failed' }
+          # Meson on Windows records the relative ".\\glslangValidator.EXE".
+          # Ninja executes from build-s1, not the original checkout root.
+          Copy-Item ./glslangValidator.exe ./dxvk-s1/build-s1/glslangValidator.exe -Force
+          meson compile -C dxvk-s1/build-s1 -j 2 d3d9
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m100_native_fixture.exe ldb/experiments/ipc-3.0/direct-span/m100_fixture.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M100 original 304B native fixture MSVC compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_real.exe ldb/tests/ipc-3.0/direct-span/s1_m103_real_dxvk.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 M103 real DXVK261 golden pixel fixture MSVC compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m103_s3_v2_ab.exe ldb/tests/ipc-3.0/direct-span/s1_m105_host261_module_pixel_reset.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 strict same DXVK261 Public V2 real S3 checked-vs-original raster fixture compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_m102_m103_real.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M105 original S3 M102 plus real S1 M103 pixel fixture link failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_exports.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_c61_v4_exports.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 export probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_pixels.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_c61_real_texture_draw.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 pixel probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_stateblock.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v4_texture_stateblock.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v4_multitexture.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v4_multitexture_stage.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v4 multi-stage texture probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_shader_constants.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_shader_constant_pixels.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 shader constants probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_exports.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v5_exports.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 export probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_direct.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v5_shader_direct_pixels.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 direct shader constant probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_stateblock_reset.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v5_shader_stateblock_reset.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 StateBlock/Reset probe compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_v5_texture_shader.exe ldb-s1/tests/ipc-3.0/dxvk-direct/s1_v5_texture_shader_combo.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v5 textured shader combination compile failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_c62_export.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_c62_v5_exports.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C62 export test compilation failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_c62_upload.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_c62_real_buffer_upload.cpp /I ldb-s1/experiments/ipc-3.0/dxvk-direct /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'C62 live upload test compilation failed' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:s1_m79_oom.exe ldb-s1/tests/ipc-3.0/dxvk-direct/test_m79_dxvk_oom_recovery.cpp /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'M79 fault recovery test compilation failed' }
+      - name: Install real software Vulkan ICD for exact DXVK fixture
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          # Lavapipe release metadata is retrieved from GitHub API. Without
+          # authentication, shared Windows runner egress hits a 60/h limit.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          vulkan_version: 1.4.328.1
+          install_runtime: true
+          install_runtime_only: false
+          install_lavapipe: true
+          install_swiftshader: false
+          cache: true
+      - name: Execute actual v3/v4/v5 ABI and full raster shader texture tests
+        shell: pwsh
+        run: |
+          $icd = 'C:\lavapipe\share\vulkan\icd.d\lvp_icd.x86_64.json'
+          if (!(Test-Path $icd)) { throw 'S1 Lavapipe missing' }
+          $env:VK_DRIVER_FILES = $icd
+          $env:VK_ICD_FILENAMES = $icd
+          $loader = Join-Path $env:VULKAN_SDK 'runtime\x64'
+          if (!(Test-Path (Join-Path $loader 'vulkan-1.dll'))) { throw 'S1 Vulkan loader missing' }
+          $env:PATH = $loader + [IO.Path]::PathSeparator + $env:PATH
+          $dll = Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse | Select-Object -First 1
+          if (!$dll) { throw 'S1 built DLL absent' }
+          & ./m100_native_fixture.exe m100-native-golden.bin
+          if ($LASTEXITCODE -ne 0) { throw 'M100 exact native golden generator failed' }
+          $golden=(Get-FileHash -Algorithm SHA256 m100-native-golden.bin).Hash.ToLowerInvariant()
+          if ($golden -ne 'fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a') {
+            throw 'S1 M103 golden byte SHA mismatch'
+          }
+          & ./s1_m103_real.exe $dll.FullName m100-native-golden.bin | Tee-Object -FilePath s1-m103-real-dxvk.log
+          if ($LASTEXITCODE -ne 0) { throw 'M103 direct real textured DXVK261 golden / fail-closed test failed' }
+          $dllHash=(Get-FileHash -Algorithm SHA256 $dll.FullName).Hash.ToLowerInvariant()
+          [ordered]@{ schema='ldb.s1.m105.host261.actual-compiled-pe.sha256.v1'; module_path=$dll.FullName; sha256=$dllHash; host_game_arm=$false; original_game_first_frame=$null; actual_game_present_p99_ms=$null } | ConvertTo-Json | Set-Content -Encoding utf8 s1-m105-host261-actual-dll.json
+          & ./s1_m103_s3_v2_ab.exe $dll.FullName m105-original-x86-source.bin | Tee-Object -FilePath s1-m103-s3-v2-ab-real.log
+          if ($LASTEXITCODE -ne 0) { throw 'S1 same public V2 verified S3 vs original M102 SAME real DXVK device Reset / COM pin busy / epoch/gen replacement failed' }
+          $resetContent=Get-Content s1-m103-s3-v2-ab-real.log -Raw
+          if (!$resetContent.Contains('S1_M105_HOST261_ACTUAL_MODULE_OWNERSHIP_PASS') -or
+              !$resetContent.Contains('S1_M105_HOST261_ORIGINAL_S3_RACE_SOURCE_FULL_PIXEL_RESET_PASS') -or
+              !$resetContent.Contains('S1_M103_S3_PUBLIC_V2_SAME_DEVICE_RESET_REPLACE_PASS') -or
+              !$resetContent.Contains('S1_M103_S3_PUBLIC_V2_24_AB_RASTER_PASS')) {
+            throw 'S1 checked-vs-original V2 Reset/raster success receipts absent'
+          }
+          python ldb/scripts/s1_m103_review_s3_public_v2_ab.py --input s1-m103-s3-v2-ab-real.log --output s1-m103-s3-v2-ab-real.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 incomplete or malformed 24 S3 actual paired evidence' }
+          & ./m105_m102_m103_real.exe $dll.FullName m105-original-x86-source.bin | Tee-Object -FilePath m105-m102-m103-native-raster.log
+          if ($LASTEXITCODE -ne 0) { throw 'M105 M101 x86 source -> original S3 registry -> real DXVK261 complete raster failed' }
+          & ./s1_v4_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 v3/v4 ABI separation failed' }
+          & ./s1_v4_pixels.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK texture-to-Draw parity failed' }
+          & ./s1_stateblock.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 StateBlock barrier, null rebind or malformed preflight failed' }
+          & ./s1_v4_multitexture.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v4 two-stage texture pixels or StateBlock lifetime failed' }
+          & ./s1_shader_constants.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 actual VS/PS constant pixel sensitivity failed' }
+          & ./s1_v5_exports.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 independent export failure' }
+          & ./s1_v5_direct.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 direct VS/PS float constant pixels failure' }
+          & ./s1_v5_stateblock_reset.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK v5 StateBlock Capture/Apply or same-device Reset failed' }
+          & ./s1_c62_export.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C62 typed Upload v5 export missing or ABI collision' }
+          & ./s1_c62_upload.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'C62 VB/IB DISCARD and NOOVERWRITE parity failed' }
+          & ./s1_m79_oom.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'M79 real buffer/image one-shot OOM, recovery or DXT1 gate failed' }
+          & ./s1_v5_texture_shader.exe $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'S1 actual DXVK v5 combined texture + nonnull VS/PS + float shader constants failed' }
+          $costOutput = & ./s1_v5_texture_shader.exe $dll.FullName --local-cost 2>&1
+          $costExit = $LASTEXITCODE
+          $costOutput | Tee-Object -FilePath s1-real-dxvk-local-cost.log
+          if ($costExit -ne 0) { throw 'S1 isolated local DXVK scalar versus native14/native112 matched-pixel cost probe failed' }
+          python ldb-s1/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-local-cost.log --output s1-real-dxvk-local-cost.json
+          if ($LASTEXITCODE -ne 0) { throw 'S1 strict 18-sample local DXVK cost/ABBA evidence classification failed' }
+          $churnOutput = & ./s1_v5_texture_shader.exe $dll.FullName --local-cost-churn 2>&1
+          $churnExit = $LASTEXITCODE
+          $churnOutput | Tee-Object -FilePath s1-real-dxvk-churn-cost.log
+          if ($churnExit -ne 0) { throw 'S1 independently matched per-Draw texture and VS/PS churn real DXVK pixel/cost run failed' }
+          python ldb-s1/scripts/s1_review_local_dxvk_cost.py --input s1-real-dxvk-churn-cost.log --output s1-real-dxvk-churn-cost.json --workload churn
+          if ($LASTEXITCODE -ne 0) { throw 'S1 strict churn/static disjoint ABBA receipt failed' }
+          Write-Host "S1_REAL_DXVK_V5_SHADER_AND_TEXTURE_DRAW_GREEN"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S1-M105-NEW-S3-RACE-HOST-DXVK261-MODULE-IDENTITY-PIXEL-RESET-PROOF
+          path: |
+            s1-*.json
+            s1-real-dxvk-local-cost.log
+            s1-real-dxvk-churn-cost.log
+            s1-m103-source.json
+            s1-m103-real-dxvk.log
+            m105-m102-m103-native-raster.log
+            s1-m103-s3-v2-ab-real.log
+            s1-m103-s3-v2-ab-real.json
+            m105-original-x86-source.bin
+            m100-native-golden.bin
+            dxvk-s1/build-s1/meson-logs/
+          if-no-files-found: warn
+      - name: Stage same-build official DXVK261 Public UID-V2 DLL (no install)
+        if: success()
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse)
+          if ($dlls.Count -ne 1) { throw 'M105 expected one exact official261 d3d9.dll build' }
+          New-Item -ItemType Directory -Force -Path 'm105-compiled-dxvk/bin/.l4d2bridge' | Out-Null
+          Copy-Item $dlls[0].FullName 'm105-compiled-dxvk/bin/.l4d2bridge/d3d9vk_x64.dll'
+          Write-Host "M105_REAL_OFFICIAL261_SAME_SHA_V2_DLL_STAGE_PASS"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: M105-OFFICIAL261-MATCHED-DXVK-BINARY
+          path: m105-compiled-dxvk/
+          include-hidden-files: true
+          if-no-files-found: error
+
+
+  package:
+    name: One matched source-locked original-game trial ZIP (default off)
+    needs: [prepared-actual-queue-compile, s1-official-261-real-x64-dxvk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-ORIGINAL-GAME-BRIDGE-BINARIES
+          path: staged-bridge
+      - uses: actions/download-artifact@v4
+        with:
+          name: M105-OFFICIAL261-MATCHED-DXVK-BINARY
+          path: staged-dxvk
+      - name: Require exact x86/x64 PE and official261 exported receiver; zip only after both full gates
+        run: |
+          python -m py_compile scripts/package_m105_original_game.py
+          python scripts/package_m105_original_game.py \
+            --client staged-bridge/bin/dxvk_d3d9.dll \
+            --host staged-bridge/bin/.l4d2bridge/L4D2Bridge64.exe \
+            --host32 staged-bridge/bin/.l4d2bridge/L4D2Bridge32.exe \
+            --dxvk staged-dxvk/bin/.l4d2bridge/d3d9vk_x64.dll \
+            --config config/bridge.conf \
+            --out M105-ORIGINAL-GAME-EXPERIMENT.zip \
+            --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M105-ORIGINAL-GAME-EXPERIMENT-MATCHED-DEFAULT-OFF
+          path: M105-ORIGINAL-GAME-EXPERIMENT.zip
+          if-no-files-found: error

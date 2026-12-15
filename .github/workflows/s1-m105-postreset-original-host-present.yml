@@ -1,0 +1,41 @@
+name: S1 M105 real original Host postReset implicit map matched backend Present witness
+on:
+  push:
+    branches: [research/ipc3-s1-m105-postreset-host-present-observer]
+    paths:
+      - '.github/workflows/s1-m105-postreset-original-host-present.yml'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_real_host_implicit_reset_trace.h'
+      - 'scripts/s1_m105_stage_real_host_implicit_reset_trace.py'
+      - 'tests/test_s1_m105_real_host_implicit_reset_trace.py'
+      - 'tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-linux-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact genuine original Host Reset and postReset Present read-only source contracts
+        run: |
+          python3 -m py_compile scripts/s1_m105_stage_real_host_implicit_reset_trace.py
+          python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
+      - name: Execute source-neutral original implicit COM and backend Present native C++17 regressions
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_real_host_implicit_ref_events.cpp -o /tmp/s1_postreset_present
+          /tmp/s1_postreset_present
+  windows-original-host-source-neutral:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Execute same original Host in-memory source-neutral C++17 COM/Present lifecycle
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_real_host_implicit_ref_events.cpp /Fe:s1_postreset_present.exe
+          if errorlevel 1 exit /b 1
+          s1_postreset_present.exe
+          if errorlevel 1 exit /b 1

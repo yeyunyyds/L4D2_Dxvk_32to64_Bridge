@@ -1,0 +1,31 @@
+name: S2 M105 writer epoch publication witness
+on:
+  push:
+    branches: [research/ipc3-s2-m105-writer-epoch-published]
+    paths:
+      - experiments/ipc-3.0/direct-span/m105_s2_writer_epoch_publications.h
+      - tests/m105_s2_writer_epoch_publications_test.cpp
+      - scripts/m105_s2_generate_writer_epoch_publication_candidate.py
+      - .github/workflows/s2-m105-writer-epoch-published.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/m105_s2_generate_writer_epoch_publication_candidate.py --input experiments/ipc-3.0/direct-span/m105_original_typed_bridge_methods.inl --output /tmp/s2-writer-candidate.inl
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -O2 -Iexperiments/ipc-3.0/direct-span tests/m105_s2_writer_epoch_publications_test.cpp -o /tmp/s2-writer-test && /tmp/s2-writer-test
+  win32:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run native x86 writer ledger test
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars32.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /Iexperiments\ipc-3.0\direct-span tests\m105_s2_writer_epoch_publications_test.cpp /Fe:s2-writer-test.exe
+          if errorlevel 1 exit /b 1
+          s2-writer-test.exe
