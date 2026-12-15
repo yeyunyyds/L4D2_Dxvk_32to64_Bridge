@@ -129,7 +129,7 @@ def patch_host(s):
       "              }\n"
       "            }\n"
       "            if(uncertain) {\n"
-      "              Logger::info(\"M105_M_NEXT_HOST_COMMIT_TERMINAL\"
+      "              Logger::info(\"M105_M_NEXT_HOST_COMMIT_TERMINAL\"\n"
       "               \" original_fifo_uid=\"+std::to_string(uint32_t(currentUID))+\n"
       "               \" poison_x86=1 no_legacy=1 pixels=0\");\n"
       "              done=true; // retain static Host COM/S3 owner until shutdown\n"
