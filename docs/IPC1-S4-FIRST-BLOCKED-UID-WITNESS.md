@@ -27,3 +27,13 @@ Use existing actual S2 native 96MiB late-reader source pair and append a **singl
 ## Event-set completeness versus source attestation (S4 hard gate)
 
 `required_event_set_complete=true` means only that all six named event records were present with no detected local ordering fault. A later event's presence cannot prove that its prior process action really happened: the cross-process clocks have no calibrated common origin, and a JSONL file can be synthetic or partially exported. The classifier **always** reports `native_binary_log_sha_attested=false` and `transport_recovery_proven=false` until an independent actual-artifact join exists. A complete event set accompanied by an external watchdog is `BOUNDED_WATCHDOG_EVENT_SET_COMPLETE_NOT_RECOVERY`, never success. Even a complete event set without a watchdog is `EVENT_SET_COMPLETE_NOT_TRANSPORT_PROOF`. Any player/benchmark promotion must rely on separate real Windows matched PE, raw logs, source and game evidence; these witness statuses are not promotion gates.
+
+## Original S2 artifact identity join (unit-tested, no fresh capture)
+
+`scripts/s4_ipc1_actual_first_uid_join.py` first runs the *actual* source-locked late-Host audit on the original S2 #49270501108 paired PE and raw logs, then requires a contemporaneous `--witness-jsonl` and `--capture-receipt` with exact SHA256, same GUID, PIDs, source run and original binary/log hashes. This is a **retrospective join contract only**: the archived #49270501108 evidence **did not include** six-stage UID event JSONL, so a real positive native join cannot currently be executed for that historical run. An after-the-fact hand-written JSONL or one copied from a new run is not acceptable native evidence. A new instrumented S2/M physical trial must have its own run-specific audit and capture receipt, not reuse this old run ID. The unit CI mocks the original artifact auditor and tests rejection behavior; it is not an actual-artifact green result.
+
+Invocation when contemporaneous native evidence genuinely exists:
+
+`python scripts/s4_ipc1_actual_first_uid_join.py --pair-dir ACTUAL_S2_PAIR --logs-dir ACTUAL_S2_LOGS --witness-jsonl REAL_SAME_RUN.jsonl --capture-receipt REAL_SAME_RUN_RECEIPT.json --out S4-join.json`
+
+Even a structurally matching receipt only yields `SOURCE_IDENTITY_JOINED_EVENT_CONTENT_UNATTESTED`, because hashes supplied by the collector do not independently establish that the actual Client/Host binaries emitted those event lines. Native emission and causality need separate original source instrumentation provenance. Do not promote this interface as a resolved P0 or player ZIP.
