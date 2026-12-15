@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
+      - name: Preserve current M true original C53 Host postreset source staging anchors
+        run: python3 -m unittest discover -s tests -p test_m105_m_actual_host64_next_epoch.py -v
       - name: Actual M S3 COM Registry and Host Ledger native loss
         shell: bash
         run: |
