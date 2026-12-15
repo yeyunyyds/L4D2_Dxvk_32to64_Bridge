@@ -137,12 +137,17 @@ public:
   // Source STOP must still prevent new operations; Reset rechecks everything.
   Status preflightOriginalHostRevocation(
       const HostDeviceIdentity& expectedOld) const noexcept {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if(closed_)return Status::Closed;
-      if(resetting_||activeOperations_)return Status::Busy;
-      if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
-    }
+    // Keep the wrapper lock held THROUGH the Registry's private Pin and
+    // native COM Release frontier. Dropping it between activeOperations_
+    // and pendingDrops allows a fresh Host verification callback to
+    // invalidate what appeared to be a successful Reset preflight.
+    // Both lower Registry and any finished Operation guard take locks
+    // only after leaving their own callbacks, so no driver/user COM
+    // callback runs under either lock. This is read-only, never Reset ACK.
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(closed_)return Status::Closed;
+    if(resetting_||activeOperations_)return Status::Busy;
+    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
     return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
   }
   void deviceLost() noexcept {

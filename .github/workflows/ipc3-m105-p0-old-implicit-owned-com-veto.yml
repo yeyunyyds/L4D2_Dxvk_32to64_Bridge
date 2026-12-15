@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/ipc3-m105-p0-old-implicit-owned-com-veto.yml'
       - 'scripts/m105_p0_stage_actual_old_implicit_com_reset_veto.py'
+      - 'experiments/ipc-3.0/direct-span/m102_verified_device.h'
+      - 'scripts/prepare_m105_original_s3_verified_host.py'
       - 'experiments/ipc-3.0/direct-span/m105_p0_old_implicit_com_reset_gate.h'
       - 'tests/test_m105_p0_actual_old_implicit_com_reset_veto.py'
       - 'tests/ipc-3.0/test_m105_p0_old_implicit_com_veto_real_ldb.cpp'
