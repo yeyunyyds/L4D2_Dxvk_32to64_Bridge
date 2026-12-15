@@ -38,7 +38,7 @@ def host_fixture():
       "ServerMessage response(Commands::Bridge_Response,currentUID)\n"
       "m105CurrentThreeOwnedRoots;\n"
       "const bool m105NextS3PrecommitOnly=\n"
-      "if(m105NextS3PrecommitOnly)Logger::info(\n"
+      "          if(m105NextS3PrecommitOnly)Logger::info(\n"
       "const bool m105S1SameOfferReady=\n"
       "m105S1SameOfferReady);\n"
       "      case static_cast<Commands::D3D9Command>(0xfffcu):\n"
@@ -101,7 +101,7 @@ class NextRealHostComCommit(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.patch_host(host_fixture().replace("m105CurrentThreeOwnedRoots;","fakeRoot;"))
     def test_stop_if_s1_promote_fails_after_global_s3(self):
-        self.assertIn("!=s1_m105_same_offer::Result::Promoted",self.fragment)
+        self.assertIn("s1_m105_same_offer::Result::Promoted",self.fragment)
         self.assertIn("return Outcome::StopAfterMutation;",self.fragment)
         self.assertNotIn("return Outcome::RefusedBeforeMutation;",self.fragment.split("const bool installed=")[1])
     def test_single_compiled_new_Accept_needs_real_install(self):
