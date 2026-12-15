@@ -35,6 +35,18 @@ class GenuineOwnedMapAtNextOffer(unittest.TestCase):
         self.assertEqual(s.count("m105Owner.receiveOriginalOffer("),1)
         self.assertEqual(s.count("m105Owner.m105InspectOriginalNextOffer("),1)
         self.assertNotIn("onActualNewS3AndDxvkInstalled(",s)
+    def test_failed_root_diagnostic_preserves_original_verdict(self):
+        s=m.patch_host(fixture())
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"),1)
+        for field in ("snapshot_ready=", "link_uid_order=", "root_result=", "owned_count=", "no_gate_override=1"):
+            self.assertIn(field,s)
+        self.assertIn("int m105RootVerdict=-1",s)
+        self.assertIn("m105RootVerdict=static_cast<int>(m105OwnedResult)",s)
+        self.assertIn("if(!m105CurrentThreeOwnedRoots)",s)
+        self.assertIn("m105OwnedResult==s1_m105_current_implicit::Result::Matched",s)
+        self.assertEqual(s.count("s1_m105_current_implicit::verify("),1)
+        self.assertLess(s.index("M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION"),
+                        s.index("m105Owner.m105InspectOriginalNextOffer("))
     def test_no_extra_host_ipc_or_com_mutations(self):
         s=m.patch_host(fixture())
         self.assertNotIn("->AddRef(",s)
