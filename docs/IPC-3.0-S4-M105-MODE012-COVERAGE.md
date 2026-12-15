@@ -23,3 +23,13 @@ The real M source now confirms that original Reset/ResetEx revokes the old V2 se
 Every counter row now explicitly declares `draw_phase` (`no_reset`, `before_reset`, `after_reset`), `reset_boundary_observed` and three **boolean source-scope claims**: `new_original_offer_verified`, `new_host_owner_epoch_verified`, `postreset_client_ready_verified`. For a complete captured session that includes Reset, split it into before/after counter windows; do not concatenate both sides into one falsely recovered Mode2 run. If any fast Draw is claimed after Reset, **all three new-epoch witnesses are mandatory**. One stale Offer/ACK, Host old Owner or Client local Ready alone is insufficient. The current M #150 only adds a one-shot pre-Ready local diagnostic with `new_original_offer_verified=0`, so post-Reset fast Draw must be zero until M delivers genuine reauthentication. True positive booleans are still unauthenticated assertions until original same-session logs and actual binary hashes independently join. No new user test is requested.
 
 This is independent S4 scope: M owns the actual production second Offer/rearm; S1 proves actual DXVK261 receiver route and postreset Host Present; S2 captures client routing without per-Draw instrumentation; S3 verifies old epoch retirement and no stale resource; S4 rejects misattributed progress and later compares genuine displayed-frame A/B.
+
+## Optional byte-level original evidence join (new)
+
+The `--raw-dir` option independently recomputes SHA256 of the actual six files for **each** run: `RUN_ID/client.log`, `host.log`, `dxvk.log`, `client32.dll`, `host64.exe`, `dxvk-d3d9.dll`. Nonexistent, empty, symlinked, path-traversal, or mismatched bytes fail closed. This identifies captured bytes against the declared source manifest; it does **not** independently prove real game execution, native emitter origin, a linked three-end UID, or display changes. Without this option the review explicitly reports `raw_native_log_hashes_independently_verified=false`. With it, the field means only that raw log/PE byte digests match, not that logs are unforgeable. Exact file names are staging-side S4 labels, not an instruction to rename production installed DLLs.
+
+Example:
+
+`python scripts/s4_m105_mode012_counter_gate.py --input mode012-evidence.json --raw-dir AUTHENTIC_CAPTURE_ROOT --out mode012-review.json`
+
+Separate Reset epochs must be represented by distinct run IDs even when they share a process session GUID. For separate mode cold starts, each run has a distinct GUID but uses the same package PE hashes; the physical A/B/P99 gate remains downstream of on-screen continuity verification. Do not invent a per-Draw trace or construct evidence for a mode with no run.
