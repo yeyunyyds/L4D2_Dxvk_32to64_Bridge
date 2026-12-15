@@ -19,6 +19,12 @@ HOOK = r'''    firstUidOut=first;
            authenticatedStream,authenticatedEpoch},first,sample);
       // At most four live samples per tracked epoch; never a terminal cut.
       // Diagnostics cannot alter the already successful result.
+      static bool incompleteReported=false;
+      if(note==ldb_m105_s2::PublicationNote::Unattributed && !incompleteReported) {
+        incompleteReported=true;
+        try { Logger::info("M105_S2_WRITER_PUBLISHED_INCOMPLETE terminal=0"); }
+        catch (...) { /* diagnostic only */ }
+      }
       if(note==ldb_m105_s2::PublicationNote::Sample) {
         try {
           Logger::info("M105_S2_WRITER_PUBLISHED_LIVE session="+
