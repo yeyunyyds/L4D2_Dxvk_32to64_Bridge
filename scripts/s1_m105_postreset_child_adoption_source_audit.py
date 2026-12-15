@@ -8,7 +8,7 @@ import s1_m105_audit_implicit_reset_lifetime as a
 def audit():
     a.analyze()  # exact Git blob/real Reset and Link source locks
     patch=a.PATCH.read_text("utf-8")
-    server=a.added_file(patch,"bridge/src/server/main.cpp")
+    server=a.added_file(patch,"bridge/src/server/main.cpp")\n    # The GetBackBuffer call is upstream context, not a newly added + line.
     marker="gSwapchainReferences.adopt(pSurfaceHandle, pBackbuffer, pSwapChainHandle);"
     if server.count(marker)!=1:raise ValueError("real child adopted reference anchor drift")
     i=server.index(marker)
