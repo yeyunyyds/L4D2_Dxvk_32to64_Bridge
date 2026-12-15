@@ -79,6 +79,30 @@ def patch(src):
              old+"\n"+guarded("          (void)s1_m105_actual_implicit::originalReaderTrace()."
                               +method+"(uint32_t(pD3DDeviceHandle),uint32_t("
                               +handle+"));"))
+    # Actual LDB-host original Reset and ResetEx return *separate mandatory*
+    # backend HRESULTs. A real D3D_OK is observable; it is NOT proof the
+    # x86 Client validated/consumed the prior 72-byte original Reset ACK.
+    # Record ONLY read-only shadow transition; never advance the ledger.
+    for label,following,reset_mode in (
+       ("      case IDirect3DDevice9Ex_Reset:\n",
+        "      case IDirect3DDevice9Ex_ResetEx:\n",0),
+       ("      case IDirect3DDevice9Ex_ResetEx:\n",
+        "      case IDirect3DDevice9Ex_Present:\n",1),
+    ):
+        call=("        l4d2_color::observe(pD3DDeviceHandle, "
+              "l4d2_color::State::Reset, "+str(reset_mode)+
+              ", currentUID, hresult);")
+        observation=call+"\n"+guarded(
+          "        s1_m105_actual_implicit::originalReaderTrace()."
+          "noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),"
+          "hresult==D3D_OK);\n"
+          "        if(hresult==D3D_OK)Logger::info(\n"
+          '          "S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api='+
+          ("Reset" if reset_mode==0 else "ResetEx")+
+          ' backend_s_ok=1 client_ack_proven=0 new_epoch_verified=0'
+          ' reset_authorized=0");')
+        src=edit_case(src,label,following,call,observation)
+
     # In the REAL swapchain Destroy, the legacy patch releases owner-tagged
     # children then the single adopted COM chain ref, and erases map.
     # Record only an ACTUAL owned Release AND actual map erase.
@@ -145,6 +169,8 @@ def patch(src):
       'S1_M105_GAME_HOST_IMPLICIT_RESET_OWNED_RELEASES state=',
       'S1_M105_P0_REAL_HOST64_IMPLICIT_RESET_TRACE_COMPILED',
       'onOriginalChainLinked(uint32_t(pD3DDeviceHandle)',
+      'S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1',
+      'S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1',
       'onOriginalBackbufferLinked(uint32_t(pD3DDeviceHandle)',
       'onOriginalDepthLinked(uint32_t(pD3DDeviceHandle)',
       'onRealSurfaceReleased(uint32_t(pHandle)',
@@ -155,6 +181,9 @@ def patch(src):
             if src.count(m)!=2:raise ValueError("original Host real surface Destroy AND Unlink hooks missing")
         elif src.count(m)!=1:
             raise ValueError("original Host ref event missing/duplicate "+m)
+    if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
+        src.count("client_ack_proven=0 new_epoch_verified=0")!=2):
+        raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
     if src.count(ORIGINAL_RESET)!=1:
         raise ValueError("M owned original Reset positive safety gate was modified")
     return src
