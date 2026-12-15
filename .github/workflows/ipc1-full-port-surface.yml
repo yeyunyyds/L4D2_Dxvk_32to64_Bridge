@@ -1,4 +1,4 @@
-name: IPC1 full port F06 convergence compile
+name: IPC1 full port F06 convergence and negative gate
 on:
   push:
     branches: [research/ipc1-full-port-surface-parity]
@@ -8,6 +8,7 @@ on:
       - scripts/prepare_ipc1_full_port_query_state.py
       - scripts/prepare_ipc1_full_port_reset_present.py
       - scripts/prepare_ipc1_full_port_convergence.py
+      - scripts/check_ipc1_full_port_contract.py
       - scripts/stage_ipc1_s2_outer_abi.py
       - scripts/prepare_ipc1_nvidia_original.py
       - patches/l4d2-bridge.patch
@@ -58,6 +59,11 @@ jobs:
               if ($version -ne $expected) { throw "build identity mismatch: $file product=$version expected=$expected" }
             }
           } finally { Pop-Location }
+      - name: Check source safety gates, actual PE roles and negative mutations
+        shell: pwsh
+        run: |
+          python scripts/check_ipc1_full_port_contract.py --source .deps/ipc1-full-port-surface --client .deps/ipc1-full-port-surface/bridge/_ipc1_x86/src/client/d3d9.dll --host .deps/ipc1-full-port-surface/bridge/_ipc1_x64/src/server/L4D2Bridge64.exe
+          if ($LASTEXITCODE -ne 0) { throw "IPC1 F06 negative source/PE gate failed" }
       - name: Retain source receipt and compiler logs only, not a player package
         if: always()
         uses: actions/upload-artifact@v4
