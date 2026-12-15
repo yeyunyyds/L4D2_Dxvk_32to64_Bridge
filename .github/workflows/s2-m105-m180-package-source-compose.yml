@@ -1,9 +1,13 @@
-name: S2 M180 real Client32 diagnostic package source composition
+name: S2 M180 real Client32 FULL live diagnostic combined source proof
 on:
   push:
-    branches: [research/ipc3-s2-m105-package-source-compose]
+    branches: [research/ipc3-s2-m180-full-live-proof]
     paths:
       - scripts/m105_s2_compose_package_source.py
+      - scripts/m105_s2_stage_live_draw_coverage.py
+      - experiments/ipc-3.0/direct-span/m105_s2_live_draw_coverage.h
+      - experiments/ipc-3.0/direct-span/m105_s2_native_draw_epoch.h
+      - experiments/ipc-3.0/direct-span/m105_s2_writer_epoch_publications.h
       - .github/workflows/s2-m105-m180-package-source-compose.yml
   workflow_dispatch:
 permissions:
@@ -162,12 +166,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          if (Test-Path scripts/m105_s2_stage_live_draw_coverage.py) {
-            python scripts/m105_s2_compose_package_source.py --live
-          } else {
-            python scripts/m105_s2_compose_package_source.py
-          }
-          if ($LASTEXITCODE -ne 0) { throw 'S2 source chain refused' }
+          python scripts/m105_s2_compose_package_source.py --live
+          if ($LASTEXITCODE -ne 0) { throw 'S2 full live source chain refused' }
+          python -c "import json,pathlib;p=json.loads(pathlib.Path('work/m105-s2-package-source-composition.json').read_text());assert p['live_coverage_staged'] is True and 'LDB_M105_S2_LIVE_COVERAGE=1' in p['required_client_compile_defines'] and p['m_reoffer_cpp_unchanged'] is True and not p['game_run'];print('S2_M180_ACTUAL_FULL_LIVE_SOURCE_COMPOSE_PASS')"
+          if ($LASTEXITCODE -ne 0) { throw 'S2 full live coverage source not installed' }
       - name: Compile exact real x86 M180 with staged S2 flags
         shell: pwsh
         run: |
@@ -193,7 +195,8 @@ jobs:
           b=Path('.deps/dxvk-remix/bridge/_s2_m180_compose_client32/src/client/d3d9.dll').read_bytes()
           assert b[:2]==b'MZ' and struct.unpack_from('<H',b,struct.unpack_from('<I',b,0x3c)[0]+4)[0]==0x14c
           markers=['M105_M_REAL_CLIENT32_NEXT_FFFD_REARM','M105_S2_WRITER_PUBLISHED_OLD_DRAIN','M105_S2_NATIVE_DRAW_OLD_DRAIN']
-          if r['live_coverage_staged']: markers.append('M105_S2_DRAW_LIVE_SOURCE')
+          assert r['live_coverage_staged'] is True, 'Missing active epoch live sampling'
+          markers.append('M105_S2_DRAW_LIVE_SOURCE')
           for m in markers:
               assert m.encode('ascii') in b or m.encode('utf-16le') in b,m
           Path('work/m105-s2-m180-compose-pe.json').write_text(json.dumps(dict(machine='0x14c',sha256=hashlib.sha256(b).hexdigest(),compiled_markers=markers,live_coverage_staged=r['live_coverage_staged'],game_run=False)))
