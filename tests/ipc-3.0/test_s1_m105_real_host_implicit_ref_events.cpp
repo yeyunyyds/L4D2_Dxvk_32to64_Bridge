@@ -217,8 +217,60 @@ int main(){
            t.inspect(7).state==State::PoisonedOrOverflow,
            "bad candidate cannot be cleared by external bool flags");
  }
+ // No postbackend real Host Present can be claimed from the old chain
+ // before a genuine backend S_OK and newly Linked actual implicit chain.
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old linked");
+   require(!t.postBackendUnverifiedChain(71) &&
+           !t.noteRealPostBackendSwapchainPresent(71,true),
+           "old Present cannot masquerade as new post-Reset present");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(!t.noteRealPostBackendSwapchainPresent(71,true),
+           "backend S_OK without new Host Link cannot make a frame");
+   require(t.onOriginalChainLinked(7,72),"true new candidate chain");
+   require(t.postBackendUnverifiedChain(72) &&
+           !t.postBackendUnverifiedChain(71),
+           "only new actual Link candidate may be observed");
+   require(!t.noteRealPostBackendSwapchainPresent(72,false),
+           "original Host map identity MUST match real COM chain");
+   require(!t.noteRealPostBackendSwapchainPresent(71,true),
+           "stale original handle MUST NOT pass");
+   require(t.noteRealPostBackendSwapchainPresent(72,true)==1 &&
+           t.noteRealPostBackendSwapchainPresent(72,true)==2 &&
+           t.noteRealPostBackendSwapchainPresent(72,true)==0 &&
+           t.postBackendSwapchainPresentSamples()==2,
+           "only two actual backend-return sampled post-reset Host Present outcomes");
+   require(!t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
+           "Present return CANNOT certify Client x86 ACK");
+   require(t.inspectSealedOldEpoch(7).state==State::AllObservedOldReferencesRetired,
+           "new Host Present receipt cannot erase old COM reference evidence");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old linked");
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,true);
+   require(t.onOriginalChainLinked(7,72),"new candidate");
+   require(!t.onOriginalChainLinked(8,73),"foreign device forbidden");
+   require(!t.postBackendUnverifiedChain(72) &&
+           !t.noteRealPostBackendSwapchainPresent(72,true),
+           "poisoned new shadow cannot certify post-reset Present");
+ }
+ {
+   ActualHostReaderTrace t;
+   require(t.onOriginalChainLinked(7,71),"old linked");
+   // Original backend failure must not permit later new chain testimony.
+   t.onRealChainReleased(71,true,true);
+   t.noteRealBackendResetResult(7,false);
+   require(!t.postBackendUnverifiedChain(71) &&
+           !t.noteRealPostBackendSwapchainPresent(71,true) &&
+           t.failedBackendResults()==1,
+           "failed backend cannot mint a post-reset Host Presented frame");
+ }
  std::puts("S1_M105_REAL_ORIGINAL_HOST_IMPLICIT_REF_EVENTS_NATIVE_PASS"
-           " test_cases=14 real_COM_calls=0 reset_authorized=0"
+           " test_cases=17 real_COM_calls=0 reset_authorized=0"
            " physical_original_game=0 compositor_pixels=0");
  return 0;
 }
