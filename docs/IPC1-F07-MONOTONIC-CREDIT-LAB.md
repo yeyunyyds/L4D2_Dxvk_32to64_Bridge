@@ -43,3 +43,62 @@ These are **standalone model tests**, not the original NVIDIA C++ queue and not 
 - A future actual algorithm change must use a separately named experimental branch and obtain central permission before integration or gameplay. It must pass new safety/liveness native and data-integrity tests; green unit tests do not authorize player installation.
 
 **Acceptance:** This lab advances a candidate design and its negative safety tests. It does not establish game readiness, runtime equivalence, FPS improvement, or a fix to the original credit implementation.
+
+
+## F07.2–F07.3: native mixed-bitness data ring (F07LAB02)
+
+CI #49512643504 at 7f9f222 completed 3/3 SUCCESS. Actual PE32 Writer and
+PE32+ Reader communicated through a new named Windows mapping: 64 KiB data
+ring and 16 descriptor slots. A full scalar/two-blob command is assembled
+privately, then copied into reserved space before interlocked Header
+publication. Reader makes an owned copy and validates size, padding and
+digest before credit. Positive healthy and 1500ms reader delay each yielded
+80 frames, 1,153,476 serialized bytes, 19 wraps, independent FNV64
+1175980581819438533 and end 325139 words. Malformed length, damaged bytes and
+no consumption correctly closed without credit. No original IPC exercised.
+
+## F07.4–F07.5: separate duplex/lifecycle lab (F07LAB03)
+
+New files: experiments/ipc1/f07/duplex_lifecycle_lab.cpp and
+scripts/ipc1_f07_duplex_lifecycle_lab.py. Native Windows CI #49513646233 at
+f7ffb4a is staged, not yet claimed green at this writing.
+
+- Two independent fixed-slot channels, four slots each, with separate
+  published and consumed sequence witnesses. Payloads are small fixed records;
+  this lab does NOT yet combine duplex control with the variable-size
+  F07LAB02 data ring.
+- Nonblocking send and receive pump with deterministic request and response
+  full-slot probes. Neither side waits within a send while its incoming
+  channel needs service.
+- Generation and UID checks; transport consumption is distinct from RPC
+  completion. S_FALSE-like replies carry zero payload words. These are mock
+  protocol values, not actual D3D9 Query calls.
+- Both endpoints retain the real peer process handle, matching its PID and
+  process creation time. After the handshake, an exit injection must be
+  detected even if the departed peer never sets the shared closed flag.
+- Independent Python digest checks 64 requests and 64 replies, including
+  21 zero-payload results. Negative tests inject wrong UID, exit of Client
+  before the first request is consumed, and exit of Host after consumption
+  but before a reply. Bad replies must not be credited.
+- Fresh named mappings and distinct generation per scenario; current tests
+  do not attempt to reconnect into an old mapping, inject actual crash
+  exceptions, or demonstrate process restart after a real game failure.
+
+### Remaining integration checkpoints
+
+1. Unify F07LAB02 variable-size ring and F07LAB03 duplex lifecycle under one
+   tested wire format; ensure response capacity cannot deadlock a caller
+   holding the original device lock. Include independent descriptors/credits
+   and total progress deadlines for each direction.
+2. Replace per-field direct sends with a bounded staging adapter that owns
+   all bytes until complete publication. Identify all original reserved
+   blob/optimized Lock/shared heap cases; do not replace a borrowed pointer
+   with a fake successful copy or silently drop memory ownership.
+3. For actual Host commands, audit how long DXVK consumes every borrowed
+   pointer; credit only when all consumers are done or data is independently
+   owned. The CPU private-copy lab is not a GPU fence.
+4. Map original mandatory/optional response contracts, HRESULT-only and
+   S_OK-only blob responses; disallow cross-UID or cross-generation completion.
+5. Before integration, central review must authorize a NEW incompatible
+   transport branch. Preserve F06 source and original 96 MiB negative control.
+   No player package or FPS claim from either standalone lab.
