@@ -95,3 +95,18 @@
     // promoteAttestedShadow or onActualNewS3AndDxvkInstalled here.
     return true;
   }
+  // Compile AND exercise the genuine original next 0xfffd precommit on
+  // its single Host FIFO reader, but RAII-discard every temporary before
+  // the existing old initial-Offer S_FALSE is published. NO global attach.
+  bool m105ProbeOriginalNextEpochNoAttach(
+      const OriginalOffer& offer,uint32_t actualOwnedOriginalUid,
+      uint32_t actualOriginalX86Device,
+      IDirect3DDevice9* actualOriginalHostDevice,
+      const ldb_m105_next_host_offer::Observation& originalPreflight,
+      bool allThreeCurrentOwnedRootComAndLinkUidVerified) {
+    PreparedOriginalNextEpoch transient{};
+    return m105PrepareOriginalNextEpochNoAttach(
+        offer,actualOwnedOriginalUid,actualOriginalX86Device,
+        actualOriginalHostDevice,originalPreflight,
+        allThreeCurrentOwnedRootComAndLinkUidVerified,transient);
+  }
