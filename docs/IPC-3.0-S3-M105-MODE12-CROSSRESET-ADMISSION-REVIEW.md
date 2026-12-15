@@ -1,0 +1,25 @@
+# S3 current M105 Mode1/2: cross-Reset lifecycle, order, and backpressure admission
+
+**Source-only S3 handoff, no runtime edits.** Original active M integration exact commit `7d1bd1c31ed45804b54a6e9529e5e1e8f1e4f6fa`, after first successful Mode0 gameplay original `Reset` reported in [central #29](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/29#issuecomment-7721233313) and revised Mode1/2 node scheduling [#29/7721413058](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues/29#issuecomment-7721413058). No game Mode1/2 source/renderer performance run was made here.
+
+## Precise current behavior after a valid original Reset
+
+1. Initial game `CreateDevice` offers authentication **once** via original `prepare_m105_original_create_device_runtime.py`, `originalGameCreateAttempted().exchange(true)`; its success configures `client.m105OriginalDrawMode` 0/1/2. This is a one-time true x86 UID/authenticated S3 Host epoch, NOT arbitrary config-as-auth.
+2. At real Reset/ResetEx, x86 original authenticated ACK calls `originalResetHostEpochRevokedAfterAck`. Empty Client receipts disarm immediately; nonempty receipts enter old HostRevoked quarantine. On successful backend Reset, `originalBackendResetFinishSource` drops remaining old identity and sets `enabled=false`, `drawMode=0`, `oneShotDrawClaimed=0`. A failure leaves old writer stopped/poisoned.
+3. Original M Host Reset finalizer atomically closes its old ticket frontier and calls `detachAfterRealDrain`: destroys the old `session_` and its S3 `s3_`, clears the installed DeviceKey/old x86 handle. The genuine lower Registry rejects old `deviceEpoch` in registration and Pin acquisition.
+4. The real `originalIndexedDraw` checks `ready()` and source ID **before** typed publication. After a successful Reset, with `enabled=false`, it therefore chooses **LegacyBeforePublish**, never a stale old M100 marker. Mode1/Mode2 are not silently carried across the reset. This is correct safety behavior, **but is a coverage limitation**, not evidence that Mode2 remains active through an entire game session.
+5. The current production staging reauthorizes original CreateDevice **only in the one initial CreateDevice gate**, not on Reset. `new_epoch_original_create_device_handshake_after_reset_wired=false`. Therefore a future Mode2 or Mode1 benchmark containing a Reset must report *postreset typed fast-path coverage zero until a separately authenticated new session is actually wired*, not assume Mode2 active from the config string alone. Do not remove the disarm/epoch gates to inflate hit counts.
+
+## Existing ordered original-queue / backpressure / one-way guarantee
+
+`ClientIngress::begin` demands the actual original Writer lock, `previousControlCompleted`, head-of-queue proof, `!resetPending`, exact session/epoch and original block/record sequence. `publish` submits to **the existing original PSCS credit slot** and wakes the same Host original reader only after success; there is no new channel or extra synchronization step per Draw here.
+
+`OriginalD3D9S3Device` strict Reset and the Host LoanFence complete only after original UploadPool credit returns, CPU Pins and native COM callback releases finish. Host `consumeOriginalHead` treats *every* non-`Delivery::Accepted` as terminal, **no scalar replay**; x86 `originalIndexedDraw` may choose legacy only when `sourceProvedNoPublish` comes from the genuine original writer and `OriginalBridge::healthy()` is still true. Mode1's `oneShotDrawClaimed.exchange(1)` precedes reserving any PSCS credit. None of these contracts shows real throughput or physical image correctness on Mode1/2.
+
+## Minimal next M/S2/S3 acceptance handoff
+
+Before a Mode2 performance claim, **separate pre-Reset and post-Reset ranges**. The single unified candidate should record per-mode aggregated counts, not an extra fence or log for every Draw: intended Mode0/1/2, eligible indexed draws, actual original V2 publications, Host original V2 Accepted/Rejected, DXVK actual record consumption, legacy fallbacks by reason, and Reset/ResetEx boundary/new authenticated DeviceKey/epoch. S3 must fail closed if a post-Reset fast record reports an old `deviceEpoch` or any typed publication without a new actual original CreateDevice/UID/Host S3 authority. An expected absence of postreset V2 hits is *not* a performance regression: it is **incomplete re-arm coverage**.
+
+M owns building and authenticating a new game session, if desired. S2 owns mode route counters without per-Draw synchronous waits, S1 owns DXVK actual execution and S4 owns user-visible frame proof. S3 code here changes **nothing** on the hot path and makes **no request** for a new player trial; central reviews one package. Stable v1.3.8, M100 ABI and actual original official261 stay unchanged.
+
+Run `python scripts/s3_m105_mode12_crossreset_source_admission.py --self-test`. Seven current-M exact Git source blobs are pinned; eight source-mutation negatives fail closed. This is a source contract proof, **not an independent real game, MSVC native adapter, or benchmark**.
