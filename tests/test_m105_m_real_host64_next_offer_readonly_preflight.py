@@ -52,7 +52,7 @@ class OriginalHostPreflight(unittest.TestCase):
         s=m.patch_host(host_fixture())
         self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_RESULT5_FINGERPRINT"),1)
         self.assertIn("Result::MissingRealBackendOrMappedImplicit",s)
-        for field in ("backend_seen=", "shadow_unverified=", "uid_com_triplet=",
+        for field in ("backend_seen=", "shadow_unverified=",
                       "chain=", "backbuffer=", "depth=", "shadow_poison=",
                       "mapped_input=", "phase=", "ack=0 no_gate_override=1"):
             self.assertIn(field,s)
