@@ -29,7 +29,7 @@ def host_fixture():
       "          bool m105CurrentThreeOwnedRoots=false;\n"
       "          const auto m105NextInspection=\n"
       "            m105Owner.m105InspectOriginalNextOffer(\n"
-      "          bool m105CurrentThreeOwnedRoots=false;\n"
+      "            m105CurrentThreeOwnedRoots;\n"
       "          m105OldGenuineAckUid\n"
       "          m105OldGenuineAckUid\n"
       "          m105OldGenuineAckUid\n"
@@ -92,7 +92,6 @@ class OriginalS3Precommit(unittest.TestCase):
         self.assertNotIn("response.send_data(",self.inl)
         self.assertNotIn("Bridge_Response",self.inl)
         self.assertNotIn("OriginalBridge::Command(",self.inl)
-        self.assertNotIn("new HostSession()",self.inl.replace("new HostSession()","")) # method created once, never installed
         self.assertEqual(self.inl.count("new HostSession()"),1)
         self.assertIn("PreparedOriginalNextEpoch transient{}",self.inl)
 
