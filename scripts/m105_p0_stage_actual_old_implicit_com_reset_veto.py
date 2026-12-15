@@ -89,7 +89,7 @@ def patch_host(src):
               '          m105OldImplicitCOMClean;')
     out=exactly(out,LAB_ANCHOR,modified)
     case=out[out.index(CASE_START):out.index(CASE_END)]
-    if (case.count("m105OldImplicitCOMClean;")!=2 or
+    if (case.count("m105OldImplicitCOMClean;")!=1 or
         case.count("m105Owner.receiveOriginalResetDrain(")!=1 or
         case.count("ServerMessage reply(Commands::Bridge_Response,currentUID)")!=1 or
         case.count("#else\n"+join.canary.ORIGINAL+"\n#endif")!=1 or
