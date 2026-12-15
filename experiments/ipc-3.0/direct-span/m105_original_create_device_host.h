@@ -241,8 +241,18 @@ public:
          // The Client still owns its game D3D9 COM objects. This only
          // retires the Host registry's additional AddRef registrations
          // after the SAME original FIFO Reset head and Pool are drained.
-         const auto revoke=session_->revokeOriginalHostRegistrations(
-             true,true);
+         // When this EXACT installed S3 Registry had real deviceLost(),
+         // it has ALREADY destroyed its additional Host COM owner refs.
+         // Normal retire would return DeviceLost and falsely poison an
+         // otherwise recoverable original Reset. Only after the same
+         // original FIFO 0xfffc/STOP/LoanFence frontier may the installed
+         // S3 owner certify that stronger lost COM fact.
+         const bool authenticS3AlreadyLost=
+             s3_->canReconcileOriginalHostLostLedger();
+         const auto revoke=authenticS3AlreadyLost ?
+             session_->reconcileAlreadyLostOriginalHostRegistrations(
+                 true,true,authenticS3AlreadyLost) :
+             session_->revokeOriginalHostRegistrations(true,true);
          using Revoke=typename HostSession::ResetRevocation;
          if(revoke==Revoke::Denied)
            return Outcome::BusyBeforeMutation; // strictly no mutation
