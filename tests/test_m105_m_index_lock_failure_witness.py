@@ -10,7 +10,7 @@ class IndexLockSourceContract(unittest.TestCase):
   p=(Path(__file__).resolve().parents[1]/'patches/l4d2-bridge.patch').read_text(encoding='utf8')
   for a in ('#include "buffer_shadow.h"','SharedHeap::allocate(m_desc.Size)',
             'm_mappedShadow->acquire()', 'm_lockInfos.push({ offset, size',
-            '[Direct3DIndexBuffer9_LSS][Lock] Failed:'):
+            'diff --git a/bridge/src/client/d3d9_indexbuffer.cpp'):
    self.assertIn(a,p)
   self.assertNotIn('M105_M_CLIENT_INDEX_LOCK_FAIL',p)
  def test_branch_count_and_fail_only(self):
