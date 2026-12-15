@@ -1,0 +1,11 @@
+{
+  "schema": "s3.m105.disposable.original.owner-after-m164-edit.v1",
+  "canonical_owner_before_gitblob": "66ebc030f48f375610c2d2e33a403c40b9174b40",
+  "canonical_owner_after_gitblob": "f79d390c95f043612c86d985bffef965a5c8d4e9",
+  "edit": {
+    "old": "         const auto revoke=session_->revokeOriginalHostRegistrations(\n             true,true);\n",
+    "new": "         // When this EXACT installed S3 Registry had real deviceLost(),\n         // it has ALREADY destroyed its additional Host COM owner refs.\n         // Normal retire would return DeviceLost and falsely poison an\n         // otherwise recoverable original Reset. Only after the same\n         // original FIFO 0xfffc/STOP/LoanFence frontier may the installed\n         // S3 owner certify that stronger lost COM fact.\n         const bool authenticS3AlreadyLost=\n             s3_->canReconcileOriginalHostLostLedger();\n         const auto revoke=authenticS3AlreadyLost ?\n             session_->reconcileAlreadyLostOriginalHostRegistrations(\n                 true,true,authenticS3AlreadyLost) :\n             session_->revokeOriginalHostRegistrations(true,true);\n"
+  },
+  "source_base": "9005e94cb857a4cdab035cd5fe53b33c48a73874",
+  "prepared_owner_prior_receipt": "work/m105-m-original-host64-next-offer-readonly-preflight.json"
+}
