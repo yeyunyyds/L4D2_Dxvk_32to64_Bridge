@@ -50,7 +50,7 @@ struct Observation {
      ldb_m105_next_host_offer::Result::CandidateOnlyNeedsS1ComPromotionAndNewS3;
  uint32_t originalUid=11,oldHostSource=4,nextEpoch=2;
 };
-struct OriginalAccept {uint64_t magic=19;};
+struct OriginalAccept {uint64_t magic=0;};
 bool validOffer(const OriginalOffer& offer,uint32_t,uint32_t) {
  return offer.expectedDeviceEpoch!=0;
 }
