@@ -1,0 +1,59 @@
+{
+  "schema": "s3.m105.disposable.original.lost-ledger.source-edit.v1",
+  "source_base": "9005e94cb857a4cdab035cd5fe53b33c48a73874",
+  "files": {
+    "m105_host_source_lifecycle_receipts.h": {
+      "before_gitblob": "5df4c923e2d6b3e59ec518b7f3bd7a060cb29f6b",
+      "after_gitblob": "2a9f951b5724d3bb32e5fb38c2f4a4b3a2386f0b",
+      "edits": [
+        {
+          "at": 2039,
+          "old": "  bool scope(const DeviceKey& d) const noexcept {\n",
+          "new": "  bool lostEpochReconciled_=false; // Once true, ALL old resource mutations forbidden.\n  // Host Endpoint::ready() still needs this exact identity to complete\n  // final Detach AFTER lost-state reconciliation. Resource operations use\n  // the stricter scope() and may never resume in that old device epoch.\n  bool sameInstalledIdentity(const DeviceKey& d) const noexcept {\n"
+        },
+        {
+          "at": 2279,
+          "old": "",
+          "new": "  bool scope(const DeviceKey& d) const noexcept {\n    return sameInstalledIdentity(d) && !lostEpochReconciled_;\n  }\n"
+        },
+        {
+          "at": 4031,
+          "old": "    return scope(d) && api.context==api_.context &&\n",
+          "new": "    return sameInstalledIdentity(d) && api.context==api_.context &&\n"
+        },
+        {
+          "at": 9773,
+          "old": "",
+          "new": "  // Under the *same* original 0xfffc ordered FIFO Head, genuine source\n  // Writer STOP and original Host LoanFence/UploadPool drain, the installed\n  // S3 owner may attest its real Registry::deviceLost() has ALREADY dropped\n  // all its additional Host COM AddRefs. Ordinary onRetire then returns\n  // DeviceLost and is not a legitimate second Release or Destroy receipt.\n  //\n  // These booleans alone are never proof of a source STOP or of a lost S3\n  // owner. The actual Host Owner passes the third fact ONLY after calling\n  // its own S3 VerifiedRegistry's private, exact-key lost COM preflight.\n  EpochRevocation reconcileAlreadyLostHostRegistrationsForReset(\n      const DeviceKey& d,\n      bool genuineOriginalWriterStopped,\n      bool actualOriginalHeadPoolAndLoansDrained,\n      bool sameInstalledS3LostOwnershipDrained) noexcept {\n    if(!scope(d) || !genuineOriginalWriterStopped ||\n       !actualOriginalHeadPoolAndLoansDrained ||\n       !sameInstalledS3LostOwnershipDrained)\n      return EpochRevocation::Denied;\n    bool live=false;\n    for(const auto& s:slots_) {\n      if(s.poisoned)return EpochRevocation::Indeterminate;\n      if(s.active && (s.token.deviceEpoch!=d.deviceEpoch ||\n                      !s.token.slot || !s.token.generation))\n        return EpochRevocation::Indeterminate;\n      live=live || s.active;\n    }\n    // No D3D9 game-owned COM release, Source Destroy UID, or fabricated\n    // retired reply: ONLY stale bookkeeping was left in this Ledger.\n    for(auto& s:slots_)if(s.active)s.active=false;\n    lostEpochReconciled_=true;\n    // Critical: matches() must continue to recognize the old Host Endpoint\n    // until its actual Detach. scope() now rejects every subsequent old\n    // Create/Retire/Current operation and can never be reopened.\n    return live?EpochRevocation::AllRetired:\n                EpochRevocation::NoLiveResources;\n  }\n"
+        },
+        {
+          "at": 10048,
+          "old": "    installed_=false;faulted_=false;return true;\n",
+          "new": "    installed_=false;faulted_=false;lostEpochReconciled_=false;return true;\n"
+        }
+      ]
+    },
+    "m105_original_s3_device_binding.h": {
+      "before_gitblob": "e66a0be61944ede4fd5f07baa2b1bc91b9eef4ef",
+      "after_gitblob": "08490fa860661da4718f7ac183121c3cb018fde0",
+      "edits": [
+        {
+          "at": 5159,
+          "old": "",
+          "new": "  // Exact already-lost original Host S3 owner proof only. This calls the\n  // ACTUAL installed VerifiedRegistry lost+Pin+pending COM Release frontier,\n  // not a wire flag or user-provided D3DERR_DEVICELOST HRESULT.\n  // Original FIFO Writer STOP and Host LoanFence are independent gates.\n  bool canReconcileOriginalHostLostLedger() const noexcept {\n    return device_.value && !retiredEpoch_ && binding_.quiescent() &&\n      verified_.preflightOriginalHostLostOwnershipDrained(identity_)==\n        ldb_m102::Status::Ok;\n  }\n"
+        }
+      ]
+    },
+    "m105_original_host_session_bundle.h": {
+      "before_gitblob": "1fa6f43bb9019b3ef99087b47d88591694ce8d53",
+      "after_gitblob": "8f4dd5ae1a594c7dae248dfdcfd2abf39866983f",
+      "edits": [
+        {
+          "at": 8575,
+          "old": "",
+          "new": "  // Special one-way cleanup for true Registry::deviceLost on the SAME old\n  // installed S3 owner. The original FIFO STOP/Pool and Endpoint identity\n  // checks still apply; never invent a Destroy UID, Host Reply, or ACK.\n  ResetRevocation reconcileAlreadyLostOriginalHostRegistrations(\n      bool independentlyAuthenticatedWriterStopped,\n      bool actualOriginalPoolAndReaderDrained,\n      bool sameVerifiedS3LostOwnershipDrained) noexcept {\n    if(!sameVerifiedS3LostOwnershipDrained ||\n       !canRevokeHostRegistrationsAtOriginalReset(\n         independentlyAuthenticatedWriterStopped,\n         actualOriginalPoolAndReaderDrained))\n      return ResetRevocation::Denied;\n    return ledger_.reconcileAlreadyLostHostRegistrationsForReset(\n      endpoint_.trusted,independentlyAuthenticatedWriterStopped,\n      actualOriginalPoolAndReaderDrained,sameVerifiedS3LostOwnershipDrained);\n  }\n"
+        }
+      ]
+    }
+  }
+}
