@@ -17,7 +17,7 @@ UPSTREAM_DXVK="2b1a284f8453baa2bd193709b67e5183074c74ba"
 EXPECTED_BLOBS={
  "m102_registry.cpp":"b28e6c0443dbd2af2f6ebf3da824535336d51cff",
  "m102_registry.h":"29bf2853bbdc6b390b2131d4b6a6c36c8ececcb5",
- "m102_verified_device.h":"2f6fd0c0b7fcfd9612f306780064f6e518baefd4",
+ "m102_verified_device.h":"1eff9f0b1ea60f26dfd8557aef805d7ab54099e8",
  "m102_d3d9_attestation.h":"6764731dc1c0487854be05a2e31b80b07eed2dab",
  "m102_m105_verified_adapter.h":"6191aac946b32e1373ab39f7301ebf0620ed5146",
  "m105_original_s3_device_binding.h":"e66a0be61944ede4fd5f07baa2b1bc91b9eef4ef",
