@@ -1,0 +1,21 @@
+# S4 M105 original Mode0 frozen second-Offer independent negative admission
+
+Central #29 newest observed user game session (2026-12-15 UTC), after M #181 unified C53 x86 Client32 + Host64 + official DXVK261 candidate: original backend Reset returned S_OK; original Client old epoch drained; real next `0xfffd` UID **30290** (expected epoch 2) returned Host preflight result **5**, `MissingRealBackendOrMappedImplicit`. Original Client next rearm `verified=0`; the user **observed a frozen screen**. Host earlier Present S_OK cannot establish changed DWM pixels. No Mode1/Mode2 or performance evidence; the observed late game-exit AV is not assigned causality from this sequence.
+
+## This module's scope
+
+`scripts/s4_m105_real_game_result5_evidence.py` is a **private local offline evidence-admission helper**. It never installs a player DLL, logs per Draw, touches Host lifecycle, opens a network connection, creates new GPU work, or asks for a duplicate game test. It only parses the already archived *original* same-run Client and Host logs supplied by the user **locally**. Do not upload private full logs, local paths, or exception stacks to public GitHub issues.
+
+To review existing raw evidence, create a separate local receipt with schema `ldb.s4.m105.real-postreset-result5-input.v1`, and original raw Client/Host SHA256 digests plus `field_session_kind=actual_original_game_Mode0`, `mode=0`, `next_offer_uid=30290`, `reset_api=Reset`, `backend_reset_succeeded=true`, `present_s_ok_before_reset=true`, `user_observed_frozen=true`, `user_observed_motion_after_reset=false`. **All asserted fields outside parsed marker text remain reporter assertions until independently checked against other original source witnesses.**
+
+`python scripts/s4_m105_real_game_result5_evidence.py --receipt field.json --client-log bridge-client.log --host-log bridge-host-x64.log --out local-S4-result5.json`
+
+The exact native Host `M105_M_GAME_HOST_NEXT_ORIGINAL_FFFD_PREFLIGHT_CANDIDATE_ONLY` log must contain result=5, real_original_uid and expected_epoch=2, original_host_new_S3=0, fresh_0xfffd_ACK=0, pixels=0. The exact native Client `M105_M_REAL_CLIENT32_NEXT_FFFD_REARM` marker must have verified=0. Duplicate markers, wrong UID, fake Host ACK, accepted Client rearm, mismatch of original raw bytes vs receipt SHA and contradictory visible-motion declarations all fail closed. Do not use S4-only synthetic tests as physical field evidence.
+
+## Next M #184 forensic diagnostic (only if it actually exists in a later source build)
+
+Two new *bounded* Host markers `M105_M_GAME_HOST_NEXT_FFFD_RESULT5_FINGERPRINT` and `M105_M_GAME_HOST_NEXT_FFFD_ROOT_REJECTION` subdivide result=5. Earlier field ZIP **predates the later #184 diagnostics**, so both must remain `null`/`NOT_OBSERVED`, not invented from a future source. The root result source map is -1 not reached, 0 matched, 1 BadShape, 2 UnexpectedOwnedCount, 3 MissingMap, 4 MapIdentityChanged, 5 MissingOrWrongOwnedReference. An observed extra global owned count may support a concrete M/S1/S3 hypothesis but is not a proven causal root without actual same-source evidence; never weaken the Host veto based on guessed counts.
+
+The output hard-codes `specific_subpredicate_root_cause_proven=false`, `visual_content_independently_captured=false`, `api_present_s_ok_proves_displayed_pixels=false`, `mode1_allowed=false`, `mode2_allowed=false` and `fps_comparison_allowed=false`. Once M provides new differentiated evidence and true full C53 dual-PE lab CI for a substantive fix, S4 can independently re-assess, avoiding another blind local trial.
+
+New S4 branch is separated from previously merged PR #148 Mode0/2 ABBA performance review. That machinery is intentionally **not** run until actual Mode2 correctness and changed displayed pixels have been accepted by the central dispatcher.
