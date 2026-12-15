@@ -73,3 +73,27 @@ subsequent Host Present → independent S4 moving displayed frames.
 One centralized default-off Mode0 run, if authorized, should cover
 this in the same session. No FPS or Mode1/2/M106 trials before display
 correctness; stable v1.3.8 and M100 protocol remain untouched.
+
+
+## Hard offline boundary verified against actual NVIDIA original Host entrypoint
+
+The original production C53 `server/main.cpp::wWinMain` is not a
+standalone test RPC server. Before `ProcessDeviceCommandQueue()`, it
+requires the real client-invoked unique GUID and matching bridge version,
+initializes the original shared reader/writer channels and resources, waits
+for the client-originated `Bridge_Syn`, gets the client process handle,
+initializes the D3D9 backend, sends `Bridge_Ack`, and waits for genuine
+`Bridge_Continue` before entering the original command switch.
+Running its PE file with invented command-line arguments or just observing
+an executable exit would NOT execute its original `0xfffc` Reset path.
+
+Thus the source+full PE32/PE64 compilation here is the correct final
+offline check for the Client readiness fix. The **first missing proof**
+remains an actual original client/game process completing that handshake,
+issuing the original Reset/ResetEx within one session, and then producing
+new authentic implicit Link and Host Present events. Recreating all this
+with another ad-hoc native adapter is explicitly outside central #29's
+priority. After a centrally reviewed one-shot default-off Mode0 package,
+the same game run should capture the joined source/Host S1 old COM release
+and fresh shadow, original UID72/Writer ACK result, S2 Client readiness
+markers, and S4 independently verified moving displayed pixels.
