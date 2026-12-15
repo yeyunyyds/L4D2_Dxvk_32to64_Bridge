@@ -75,10 +75,23 @@ def patch(src):
        "onOriginalDepthLinked", "pSurfaceHandle"),
     )
     for start,end,old,method,handle in links:
-        src=edit_case(src,start,end,old,
-             old+"\n"+guarded("          (void)s1_m105_actual_implicit::originalReaderTrace()."
-                              +method+"(uint32_t(pD3DDeviceHandle),uint32_t("
-                              +handle+"));"))
+        label=({"onOriginalChainLinked":"chain",
+                "onOriginalBackbufferLinked":"backbuffer",
+                "onOriginalDepthLinked":"depth"})[method]
+        read_only=("          (void)s1_m105_actual_implicit::originalReaderTrace()."
+                   +method+"(uint32_t(pD3DDeviceHandle),uint32_t("+handle+"));\n"
+                   "          if(s1_m105_actual_implicit::originalReaderTrace()."
+                   "backendResetSuccessObservedOnly())Logger::info(\n"
+                   '            "S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind='+
+                   label+
+                   ' backend_s_ok_seen=1 client_ack_proven=0 new_epoch_verified=0'+
+                   ' reset_authorized=0 accepted_candidate="+\n'
+                   "            std::to_string(uint32_t(s1_m105_actual_implicit::"
+                   "originalReaderTrace().postBackendCandidateUnverified()))+\n"
+                   '            " shadow_poison="+std::to_string(uint32_t('
+                   's1_m105_actual_implicit::originalReaderTrace().'
+                   'shadowCandidatePoisoned())));')
+        src=edit_case(src,start,end,old,old+"\n"+guarded(read_only))
     # Actual LDB-host original Reset and ResetEx return *separate mandatory*
     # backend HRESULTs. A real D3D_OK is observable; it is NOT proof the
     # x86 Client validated/consumed the prior 72-byte original Reset ACK.
@@ -181,6 +194,9 @@ def patch(src):
             if src.count(m)!=2:raise ValueError("original Host real surface Destroy AND Unlink hooks missing")
         elif src.count(m)!=1:
             raise ValueError("original Host ref event missing/duplicate "+m)
+    if (src.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=")!=3 or
+        src.count("client_ack_proven=0 new_epoch_verified=0")!=5):
+        raise ValueError("new-epoch implicit shadow candidates missing or incorrectly certified")
     if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
         src.count("client_ack_proven=0 new_epoch_verified=0")!=2):
         raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
