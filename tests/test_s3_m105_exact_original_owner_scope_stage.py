@@ -20,7 +20,7 @@ class OriginalOwnedScope(unittest.TestCase):
         self.assertEqual(after.count("m105OwnsExactRootReference("),1)
         self.assertEqual(before.count("object->Release();"),
                          after.count("object->Release();"))
-        self.assertIn("entry.second.owner==0",after)
+        self.assertIn("entry->second.owner==0",after)
         self.assertNotIn("return true; // next 0xfffd",after)
         self.assertIn("extraOwnerZero",after)
         self.assertIn("extraOwnerTagged",after)
