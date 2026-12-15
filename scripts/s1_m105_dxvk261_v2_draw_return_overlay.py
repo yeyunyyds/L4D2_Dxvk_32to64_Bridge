@@ -24,8 +24,8 @@ def once(text,old,new,tag):
     return text.replace(old,new,1)
 
 def patch(src):
-    if "LdbDxvkM105ReadThreadDrawResultV1" in src or
-        's1_m105_dxvk_v2_draw_return_receipt.h' in src:
+    if ("LdbDxvkM105ReadThreadDrawResultV1" in src or
+        's1_m105_dxvk_v2_draw_return_receipt.h' in src):
         raise ValueError("source exact S1 DXVK receipt double-instrumentation")
     src=once(src,'#include "m105_dxvk_uid_v2.h"',
                  '#include "m105_dxvk_uid_v2.h"\n'
@@ -60,7 +60,7 @@ def patch(src):
          '    return Delivery::PreflightRejectedNoEffects;\n'
          '  // Count valid-original-UID-oracle V2 entry, not completed Draws.\n'
          '  // submitImpl UID/decode/preflight can still reject with zero draw.\n'
-         '  s1M105DrawReturnedOnCurrentThread.onAuthorizedV2Submit();\n'
+         '  s1M105DrawReturnedOnCurrentThread.onRegistryAdmittedV2Submit();\n'
          '  return submitImpl(')
     src=once(src,pre,aft,"original V2 UID registry admission")
     terminal=('  return abi==ldb_m105uid::NativeAbi &&\n'
@@ -78,7 +78,7 @@ def patch(src):
       '  return s1M105DrawReturnedOnCurrentThread.read(\n'
       '      abi,fingerprint,result,size);\n'
       '}\n')
-    if (src.count('s1M105DrawReturnedOnCurrentThread.onAuthorizedV2Submit()')!=1 or
+    if (src.count('s1M105DrawReturnedOnCurrentThread.onRegistryAdmittedV2Submit()')!=1 or
         src.count('s1M105DrawReturnedOnCurrentThread.onVerifiedDrawReturned(')!=1 or
         src.count('LdbDxvkM105ReadThreadDrawResultV1(')!=1 or
         src.count('hr=device->DrawIndexedPrimitive(')!=1 or
