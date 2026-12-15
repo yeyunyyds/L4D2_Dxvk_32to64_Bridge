@@ -2,6 +2,9 @@
 // Source-exact S1 real LDB COM release ledger + LDB real owned map class
 // (extracted from original patch and given ONE lab-only read-only size getter).
 // Fake IUnknown allows deterministic COM reference accounting; game=NO.
+#ifndef NOMINMAX
+#define NOMINMAX 1
+#endif
 #include <windows.h>
 #include <d3d9.h>
 #include <cstdio>
