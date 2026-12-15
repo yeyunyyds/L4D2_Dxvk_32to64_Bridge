@@ -117,6 +117,11 @@ class HostRearmGate {
 public:
   Phase phase()const noexcept{return phase_;}
   uint32_t expectedNextEpoch()const noexcept{return nextEpoch_;}
+  // Read-only prior original FIFO/S3 identity. Not a new trusted HostKey;
+  // the old installed Endpoint was already detached by genuine 0xfffc.
+  Key previousVerifiedKeyForNextOffer()const noexcept {
+    return phase_==Phase::ImplicitReady ? current_ : Key{};
+  }
   bool initialInstalled(Key actualHostKey)noexcept {
     if(phase_!=Phase::Empty || !valid(actualHostKey) ||
        actualHostKey.epoch!=1)return fail();
