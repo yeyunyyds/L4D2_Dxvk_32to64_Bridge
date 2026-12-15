@@ -196,6 +196,21 @@ public:
     }
     return true;
   }
+  // Borrowed *metadata snapshot* available only on the serial original
+  // Host FIFO owner, immediately at the next real 0xfffd Offer head.
+  // This is NOT a COM ownership proof: the caller must independently
+  // re-read original maps and owned root references under the same head.
+  bool copyUnverifiedAttestedLinksForSameOriginalOffer(
+      std::array<ShadowLinkIdentity,3>& out) const noexcept {
+    if(!postBackendAllThreeLinkComAndUidObservedOnly())return false;
+    std::array<ShadowLinkIdentity,3> copy{};
+    for(uint32_t i=0;i<3;++i) {
+      const auto& c=postBackendCandidates_[i];
+      copy[i]={c.handle,c.kind,c.identity,c.originalUid};
+    }
+    out=copy;
+    return true;
+  }
   bool shadowCandidatePoisoned() const noexcept{return badCandidate_;}
   uint32_t failedBackendResults() const noexcept{return failedBackendCount_;}
   // Original gpD3DSwapChains lookup must have matched the actual COM ptr
