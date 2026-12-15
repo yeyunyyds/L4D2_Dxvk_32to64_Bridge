@@ -31,6 +31,10 @@ class ActualHostReaderTrace {
   uint32_t backendSource_=0, candidateCount_=0;
   uint32_t candidateChainCount_=0,candidateBackbufferCount_=0,candidateDepthCount_=0;
   uint32_t failedBackendCount_=0;
+  // Only two bounded AFTER-backend real original Host SwapChain::Present
+  // observations per recovered candidate. Not a DWM/displayed-pixel proof.
+  // Original FIFO Host reader has one owner; no extra locks or retained COM.
+  uint32_t postBackendSwapPresentSamples_=0;
   uint32_t links_=0,releases_=0;
   bool shadowOnly(uint32_t source,uint32_t handle,Kind kind) noexcept {
     if(source!=backendSource_ || !handle || badCandidate_ ||
@@ -140,6 +144,30 @@ public:
   uint32_t shadowCandidateDepths() const noexcept{return candidateDepthCount_;}
   bool shadowCandidatePoisoned() const noexcept{return badCandidate_;}
   uint32_t failedBackendResults() const noexcept{return failedBackendCount_;}
+  // Original gpD3DSwapChains lookup must have matched the actual COM ptr
+  // independently at the genuine original Host Present call site.
+  // An unverified shadow chain is NOT an authenticated new x86 ACK/epoch.
+  bool postBackendUnverifiedChain(uint32_t handle) const noexcept {
+    if(!backendSuccessSeen_ || backendSucceededWithOldRefs_ ||
+       badCandidate_ || !handle)return false;
+    for(uint32_t i=0;i<candidateCount_;++i)
+      if(postBackendCandidates_[i].handle==handle &&
+         postBackendCandidates_[i].kind==Kind::ImplicitChain)return true;
+    return false;
+  }
+  // Called ONLY after original Host's real backend SwapChain::Present
+  // returned. 1 and 2 are sampled receipts, 0 is never a verified frame.
+  // The result can be logged even if backend returned an error (separate
+  // Boolean in caller). No graphics Readback/Set*/Draw or extra Present.
+  uint32_t noteRealPostBackendSwapchainPresent(
+      uint32_t handle,bool actualOriginalMapMatches) noexcept {
+    if(!actualOriginalMapMatches || !postBackendUnverifiedChain(handle) ||
+       postBackendSwapPresentSamples_>=2)return 0;
+    return ++postBackendSwapPresentSamples_;
+  }
+  uint32_t postBackendSwapchainPresentSamples() const noexcept {
+    return postBackendSwapPresentSamples_;
+  }
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
       bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
@@ -157,6 +185,7 @@ public:
     backendSuccessSeen_=false;backendSucceededWithOldRefs_=false;
     badCandidate_=false;backendSource_=0;candidateCount_=0;
     candidateChainCount_=candidateBackbufferCount_=candidateDepthCount_=0;
+    postBackendSwapPresentSamples_=0;
     for(auto& c:postBackendCandidates_)c={};
     return true;
   }

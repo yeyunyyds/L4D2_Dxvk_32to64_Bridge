@@ -116,6 +116,45 @@ def patch(src):
           ' reset_authorized=0");')
         src=edit_case(src,label,following,call,observation)
 
+    # Real old Host S1 trace was previously sampled ONLY while the M105
+    # HostOwner Endpoint was attached. A successful original game Reset
+    # DETACHES that Endpoint; this read-only source hook still witnesses the
+    # next two actual Host backend SwapChain Present calls from a genuine
+    # new implicit Link in the same original FIFO. Client UID72 ACK and
+    # compositor-pixel change remain UNPROVEN by this Host-only event.
+    present_sample=(
+       '        if(m105PresentSample)Logger::info('
+       '"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+'
+       'std::to_string(m105PresentNum)+" hr="+'
+       'std::to_string(uint32_t(hresult))+" original_uid="+'
+       'std::to_string(uint32_t(currentUID)));'
+       '\n#endif')
+    post_present=guarded(
+       '        auto& s1PostTrace=s1_m105_actual_implicit::originalReaderTrace();\n'
+       '        // After two sampled outcomes: zero extra COM-map lookups.\n'
+       '        if(s1PostTrace.backendResetSuccessObservedOnly() &&\n'
+       '           s1PostTrace.postBackendSwapchainPresentSamples()<2u) {\n'
+       '          const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
+       '          const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\n'
+       '          const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\n'
+       '            s1PostActualMap->second==pSwapChain;\n'
+       '          const uint32_t s1PostPresentSample=\n'
+       '            s1PostTrace.noteRealPostBackendSwapchainPresent(\n'
+       '              s1PostChainHandle,s1PostMapMatch);\n'
+       '          if(s1PostPresentSample)Logger::info(\n'
+       '            "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="+\n'
+       '            std::to_string(s1PostPresentSample)+\n'
+       '            " original_uid="+std::to_string(uint32_t(currentUID))+\n'
+       '            " original_map_match=1 backend_s_ok="+\n'
+       '            std::to_string(uint32_t(hresult==D3D_OK))+\n'
+       '            " hr="+std::to_string(uint32_t(hresult))+\n'
+       '            " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");\n'
+       '        }')
+    src=edit_case(src,
+      "      case IDirect3DSwapChain9_Present:\n",
+      "      case IDirect3DSwapChain9_GetFrontBufferData:\n",
+      present_sample,present_sample+"\n"+post_present)
+
     # In the REAL swapchain Destroy, the legacy patch releases owner-tagged
     # children then the single adopted COM chain ref, and erases map.
     # Record only an ACTUAL owned Release AND actual map erase.
@@ -195,11 +234,18 @@ def patch(src):
         elif src.count(m)!=1:
             raise ValueError("original Host ref event missing/duplicate "+m)
     if (src.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=")!=3 or
-        src.count("client_ack_proven=0 new_epoch_verified=0")!=5):
+        src.count("client_ack_proven=0 new_epoch_verified=0")!=6):
         raise ValueError("new-epoch implicit shadow candidates missing or incorrectly certified")
     if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
         src.count("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=")!=2):
         raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
+    if (src.count("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=")!=1 or
+        src.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=")!=1 or
+        src.count("noteRealPostBackendSwapchainPresent(")!=1 or
+        src.count("s1PostChainHandle,s1PostMapMatch)")!=1 or
+        src.count("s1PostTrace.postBackendSwapchainPresentSamples()<2u")!=1 or
+        src.count("gpD3DSwapChains.find(s1PostChainHandle)")!=1):
+        raise ValueError("real original Host postReset Present receipt/map/COM source drift")
     if src.count(ORIGINAL_RESET)!=1:
         raise ValueError("M owned original Reset positive safety gate was modified")
     return src
