@@ -153,6 +153,8 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertIn("gpD3DSwapChains.find(s1PostChainHandle)",output)
         self.assertIn("s1PostActualMap->second==pSwapChain",output)
         self.assertIn("std::to_string(uint32_t(hresult==D3D_OK))",output)
+        self.assertIn('" original_uid="+std::to_string(uint32_t(currentUID))',output)
+        self.assertIn('" hr="+std::to_string(uint32_t(hresult))',output)
         self.assertIn("client_ack_proven=0 new_epoch_verified=0 game_pixels=0",output)
         self.assertEqual(output.count("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="),1)
         self.assertEqual(output.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="),1)
