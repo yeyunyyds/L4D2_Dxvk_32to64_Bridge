@@ -131,9 +131,10 @@ def patch(src):
        '\n#endif')
     post_present=guarded(
        '        auto& s1PostTrace=s1_m105_actual_implicit::originalReaderTrace();\n'
-       '        // After two sampled outcomes: zero extra COM-map lookups.\n'
-       '        if(s1PostTrace.backendResetSuccessObservedOnly() &&\n'
-       '           s1PostTrace.postBackendSwapchainPresentSamples()<2u) {\n'
+       '        // One original FIFO reader; BOTH matching receipts and total\n'
+       '        // sampled attempts are bounded. Failed map identity cannot\n'
+       '        // cause unbounded gpD3DSwapChains lookups.\n'
+       '        if(s1PostTrace.beginPostBackendSwapchainPresentProbe()) {\n'
        '          const uint32_t s1PostChainHandle=uint32_t(rpcHeader.pHandle);\n'
        '          const auto s1PostActualMap=gpD3DSwapChains.find(s1PostChainHandle);\n'
        '          const bool s1PostMapMatch=s1PostActualMap!=gpD3DSwapChains.end() &&\n'
@@ -149,6 +150,14 @@ def patch(src):
        '            std::to_string(uint32_t(hresult==D3D_OK))+\n'
        '            " hr="+std::to_string(uint32_t(hresult))+\n'
        '            " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");\n'
+       '          if(s1PostTrace.postBackendSwapchainPresentProbeExhausted())\n'
+       '            Logger::info(\n'
+       '              "S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED"+\n'
+       '              std::string(" attempts=")+\n'
+       '              std::to_string(s1PostTrace.postBackendSwapchainPresentAttempts())+\n'
+       '              " matched_samples="+\n'
+       '              std::to_string(s1PostTrace.postBackendSwapchainPresentSamples())+\n'
+       '              " client_ack_proven=0 new_epoch_verified=0 game_pixels=0");\n'
        '        }')
     src=edit_case(src,
       "      case IDirect3DSwapChain9_Present:\n",
@@ -234,16 +243,21 @@ def patch(src):
         elif src.count(m)!=1:
             raise ValueError("original Host ref event missing/duplicate "+m)
     if (src.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=")!=3 or
-        src.count("client_ack_proven=0 new_epoch_verified=0")!=6):
+        src.count("client_ack_proven=0 new_epoch_verified=0")!=7):
         raise ValueError("new-epoch implicit shadow candidates missing or incorrectly certified")
     if (src.count("noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),")!=2 or
         src.count("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=")!=2):
         raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
+    if (src.count("S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED")!=1 or
+        src.count("beginPostBackendSwapchainPresentProbe()")!=1 or
+        src.count("postBackendSwapchainPresentProbeExhausted()")!=1 or
+        src.count("gpD3DSwapChains.find(s1PostChainHandle)")!=1):
+        raise ValueError("bounded real Host Present probe limit/order drift")
     if (src.count("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=")!=1 or
         src.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=")!=1 or
         src.count("noteRealPostBackendSwapchainPresent(")!=1 or
         src.count("s1PostChainHandle,s1PostMapMatch)")!=1 or
-        src.count("s1PostTrace.postBackendSwapchainPresentSamples()<2u")!=1 or
+        src.count("beginPostBackendSwapchainPresentProbe()")!=1 or
         src.count("gpD3DSwapChains.find(s1PostChainHandle)")!=1):
         raise ValueError("real original Host postReset Present receipt/map/COM source drift")
     if src.count(ORIGINAL_RESET)!=1:

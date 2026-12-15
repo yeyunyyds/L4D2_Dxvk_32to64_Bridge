@@ -119,7 +119,7 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertEqual(output.count("hresult==D3D_OK"),5)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=Reset backend_s_ok=1",output)
         self.assertIn("S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=ResetEx backend_s_ok=1",output)
-        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),6)
+        self.assertEqual(output.count("client_ack_proven=0 new_epoch_verified=0"),7)
         self.assertEqual(output.count("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind="),3)
         self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=chain",output)
         self.assertIn("S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=backbuffer",output)
@@ -151,7 +151,20 @@ class RealHostImplicitTrace(unittest.TestCase):
         self.assertIn("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=",output)
         self.assertIn("noteRealPostBackendSwapchainPresent(",output)
         self.assertIn("s1PostChainHandle,s1PostMapMatch)",output)
-        self.assertIn("s1PostTrace.postBackendSwapchainPresentSamples()<2u",output)
+        self.assertIn("s1PostTrace.beginPostBackendSwapchainPresentProbe()",output)
+        self.assertIn("s1PostTrace.postBackendSwapchainPresentProbeExhausted()",output)
+        self.assertIn("S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED",output)
+        self.assertIn("s1PostTrace.postBackendSwapchainPresentAttempts()",output)
+        self.assertLess(
+            output.index("s1PostTrace.beginPostBackendSwapchainPresentProbe()"),
+            output.index("gpD3DSwapChains.find(s1PostChainHandle)"))
+        self.assertLess(
+            output.index("gpD3DSwapChains.find(s1PostChainHandle)"),
+            output.index("noteRealPostBackendSwapchainPresent("))
+        self.assertLess(
+            output.index("noteRealPostBackendSwapchainPresent("),
+            output.index("postBackendSwapchainPresentProbeExhausted()"))
+        self.assertEqual(output.count("S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED"),1)
         self.assertIn("gpD3DSwapChains.find(s1PostChainHandle)",output)
         self.assertIn("s1PostActualMap->second==pSwapChain",output)
         self.assertIn("std::to_string(uint32_t(hresult==D3D_OK))",output)
@@ -174,6 +187,36 @@ class RealHostImplicitTrace(unittest.TestCase):
             '\\n        if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN')
         with self.assertRaises(ValueError):
             stage.patch(altered)
+    def test_total_probe_limit_happens_before_original_host_map_lookup(self):
+        output=stage.patch(original_host())
+        a=output.index("case IDirect3DSwapChain9_Present:")
+        b=output.index("case IDirect3DSwapChain9_GetFrontBufferData:",a)
+        original_present=output[a:b]
+        self.assertEqual(original_present.count(
+            "beginPostBackendSwapchainPresentProbe()"),1)
+        self.assertEqual(original_present.count(
+            "gpD3DSwapChains.find(s1PostChainHandle)"),1)
+        self.assertEqual(original_present.count(
+            "postBackendSwapchainPresentProbeExhausted()"),1)
+        self.assertLess(original_present.index(
+            "beginPostBackendSwapchainPresentProbe()"),
+            original_present.index("gpD3DSwapChains.find(s1PostChainHandle)"))
+        self.assertIn("client_ack_proven=0 new_epoch_verified=0 game_pixels=0",original_present)
+        self.assertNotIn("pSwapChain->Present(",original_present[original_present.index(
+            "S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT"):])
+    def test_original_host_stale_uid_present_anchor_not_accepted(self):
+        malformed=original_host().replace(
+           '" original_uid="+std::to_string(uint32_t(currentUID))',
+           '" old_uid="+std::to_string(uint32_t(currentUID))')
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(malformed)
+    def test_terminal_exhaustion_never_labels_pixels_or_epoch_verified(self):
+        output=stage.patch(original_host())
+        k=output.index("S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED")
+        self.assertIn("client_ack_proven=0 new_epoch_verified=0 game_pixels=0",
+                      output[k:k+500])
+        self.assertEqual(output.count(
+            "S1_M105_GAME_HOST_POSTRESET_SWAP_PRESENT_PROBE_EXHAUSTED"),1)
     def test_duplicate_stage_denied(self):
         with self.assertRaisesRegex(ValueError,"duplicate"):
             stage.patch(stage.patch(original_host()))

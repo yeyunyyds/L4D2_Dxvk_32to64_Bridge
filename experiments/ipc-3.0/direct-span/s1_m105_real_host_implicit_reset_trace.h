@@ -31,10 +31,13 @@ class ActualHostReaderTrace {
   uint32_t backendSource_=0, candidateCount_=0;
   uint32_t candidateChainCount_=0,candidateBackbufferCount_=0,candidateDepthCount_=0;
   uint32_t failedBackendCount_=0;
-  // Only two bounded AFTER-backend real original Host SwapChain::Present
-  // observations per recovered candidate. Not a DWM/displayed-pixel proof.
-  // Original FIFO Host reader has one owner; no extra locks or retained COM.
+  // A permanent map mismatch must NOT turn this experiment into an
+  // unbounded per-frame gpD3DSwapChains lookup. Both successes AND attempts
+  // are capped. Actual original Host FIFO reader is single-owner.
+  static constexpr uint32_t MaxPostBackendSwapPresentAttempts=64u;
   uint32_t postBackendSwapPresentSamples_=0;
+  uint32_t postBackendSwapPresentAttempts_=0;
+  bool postBackendSwapPresentProbePending_=false;
   uint32_t links_=0,releases_=0;
   bool shadowOnly(uint32_t source,uint32_t handle,Kind kind) noexcept {
     if(source!=backendSource_ || !handle || badCandidate_ ||
@@ -155,18 +158,47 @@ public:
          postBackendCandidates_[i].kind==Kind::ImplicitChain)return true;
     return false;
   }
-  // Called ONLY after original Host's real backend SwapChain::Present
-  // returned. 1 and 2 are sampled receipts, 0 is never a verified frame.
-  // The result can be logged even if backend returned an error (separate
-  // Boolean in caller). No graphics Readback/Set*/Draw or extra Present.
+  // Called once AFTER the original Host backend SwapChain::Present returns,
+  // BEFORE any additional map find / COM identity check. Do not consume the
+  // bounded budget until a source-matched postbackend Link candidate exists.
+  // False means there is NO extra Host map read on this Present.
+  bool beginPostBackendSwapchainPresentProbe() noexcept {
+    if(postBackendSwapPresentProbePending_ ||
+       !postBackendCandidateUnverified() ||
+       postBackendSwapPresentSamples_>=2u ||
+       postBackendSwapPresentAttempts_>=MaxPostBackendSwapPresentAttempts)
+      return false;
+    ++postBackendSwapPresentAttempts_;
+    postBackendSwapPresentProbePending_=true;
+    return true;
+  }
+  // End exactly ONE previously authorized bounded attempt. This API cannot
+  // turn a direct call without a begin into a fake confirmed Present.
+  // Return 1 or 2 for successfully matched backend-return samples, 0 for
+  // mismatch/invalid shadow, NEVER proof of x86 ACK or displayed pixels.
   uint32_t noteRealPostBackendSwapchainPresent(
       uint32_t handle,bool actualOriginalMapMatches) noexcept {
+    if(!postBackendSwapPresentProbePending_)return 0;
+    postBackendSwapPresentProbePending_=false;
     if(!actualOriginalMapMatches || !postBackendUnverifiedChain(handle) ||
-       postBackendSwapPresentSamples_>=2)return 0;
+       postBackendSwapPresentSamples_>=2u)return 0;
     return ++postBackendSwapPresentSamples_;
   }
   uint32_t postBackendSwapchainPresentSamples() const noexcept {
     return postBackendSwapPresentSamples_;
+  }
+  uint32_t postBackendSwapchainPresentAttempts() const noexcept {
+    return postBackendSwapPresentAttempts_;
+  }
+  uint32_t postBackendSwapchainPresentAttemptLimit() const noexcept {
+    return MaxPostBackendSwapPresentAttempts;
+  }
+  // Check ONLY after completing an actually begun attempt: this becomes true
+  // once at the 64th attempt unless both successes have been collected.
+  bool postBackendSwapchainPresentProbeExhausted() const noexcept {
+    return postBackendSwapPresentAttempts_==MaxPostBackendSwapPresentAttempts &&
+           postBackendSwapPresentSamples_<2u &&
+           !postBackendSwapPresentProbePending_;
   }
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
@@ -185,7 +217,8 @@ public:
     backendSuccessSeen_=false;backendSucceededWithOldRefs_=false;
     badCandidate_=false;backendSource_=0;candidateCount_=0;
     candidateChainCount_=candidateBackbufferCount_=candidateDepthCount_=0;
-    postBackendSwapPresentSamples_=0;
+    postBackendSwapPresentSamples_=0;postBackendSwapPresentAttempts_=0;
+    postBackendSwapPresentProbePending_=false;
     for(auto& c:postBackendCandidates_)c={};
     return true;
   }
