@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Source-neutral metadata transfer proof; no real COM/IPC/Reset/ACK invoked.
 #include "../../experiments/ipc-3.0/direct-span/s1_m105_real_host_implicit_reset_trace.h"
+#include "../../experiments/ipc-3.0/direct-span/m105_m_postreset_rearm_gate.h"
 #include <cstdio>
 #include <cstdlib>
 using namespace s1_m105_actual_implicit;
@@ -12,7 +13,7 @@ static void require(bool ok,const char* msg){
 struct Fixture {
   ActualHostReaderTrace t;
   HostRearmGate gate;
-  ShadowTransferProof p;
+  ShadowTransferProof<Key> p;
   Fixture(bool all=true,bool attested=true) {
     p.oldKey={7,2,1,100,200};p.nextKey={7,2,2,101,201};
     p.oldDrainUid=50;p.offerUid=70;p.oldDrainOrdinal=100;p.offerOrdinal=120;
