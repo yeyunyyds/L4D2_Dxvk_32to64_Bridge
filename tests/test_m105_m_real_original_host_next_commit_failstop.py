@@ -31,6 +31,7 @@ def owner_fixture():
 def host_fixture():
     return (
       "      case static_cast<Commands::D3D9Command>(0xfffdu):\n"
+      "        auto& m105Owner=ldb_m105_create_device::originalGameOwner<DeviceBridge>();\n"
       "m105Owner.m105InspectOriginalNextOffer(\n"
       "m105Owner.m105PrepareS1SameOriginalOffer(\n"
       "m105Owner.m105ProbeOriginalNextEpochNoAttach(\n"
@@ -75,6 +76,37 @@ class NextRealHostComCommit(unittest.TestCase):
         self.assertEqual(s.count("case static_cast<Commands::D3D9Command>(0xfffdu):"),1)
         self.assertTrue(s.index("m105Owner.m105PrepareS1SameOriginalOffer(")<
                         s.index("m105Owner.m105CommitOriginalNextEpochAtSameOffer("))
+    def test_repeated_original_offer_with_installed_or_poisoned_host_is_not_legacy(self):
+        s=m.patch_host(host_fixture())
+        original_owner=s.index("auto& m105Owner=ldb_m105_create_device::originalGameOwner")
+        terminal=s.index("if(m105Owner.m105NewOriginalHostTerminal() ||")
+        next_preflight=s.index("m105Owner.m105InspectOriginalNextOffer(")
+        initial_offer=s.index("m105Owner.receiveOriginalOffer(")
+        actual_commit=s.index("m105Owner.m105CommitOriginalNextEpochAtSameOffer(")
+        self.assertTrue(original_owner<terminal<next_preflight<actual_commit)
+        self.assertTrue(terminal<initial_offer)
+        self.assertIn("m105Owner.installed())",s)
+        self.assertIn("M105_S3_REPEAT_OR_TERMINAL_OFFER_FAILSTOP",s)
+        self.assertIn("response.send_data(HRESULT(S_OK));",s)
+        self.assertIn("done=true; // never re-enter installed original Host owner",s)
+        self.assertEqual(s.count("invalid.magic=0;invalid.hostSessionNonce=0;"),2)
+        self.assertEqual(s.count("case static_cast<Commands::D3D9Command>(0xfffdu):"),1)
+    def test_prior_terminal_or_prior_installed_is_irreversible_precondition(self):
+        fragment=self.fragment
+        first=fragment.index("if(m105NewOriginalHostTerminal_ || session_ || s3_ || loanFence_)")
+        stopped=fragment.index("return Outcome::StopAfterMutation;",first)
+        ordinary=fragment.index("if(!actualS1SameOfferPrepared ||",stopped)
+        refused=fragment.index("return Outcome::RefusedBeforeMutation;",ordinary)
+        prepared=fragment.index("PreparedOriginalNextEpoch fresh{};",refused)
+        self.assertTrue(first<stopped<ordinary<refused<prepared)
+        self.assertNotIn("m105NewOriginalHostTerminal_ || !actualS1SameOfferPrepared",fragment)
+    def test_no_unguarded_legacy_after_aborted_owner(self):
+        host=host_fixture()
+        missing=host.replace(
+            "        auto& m105Owner=ldb_m105_create_device::originalGameOwner<DeviceBridge>();\n",
+            "")
+        with self.assertRaises(ValueError):
+            m.patch_host(missing)
     def test_no_new_ipc_lane_or_wiring_client_reset(self):
         s=m.patch_host(host_fixture())
         self.assertNotIn("new OriginalBridge",s)
