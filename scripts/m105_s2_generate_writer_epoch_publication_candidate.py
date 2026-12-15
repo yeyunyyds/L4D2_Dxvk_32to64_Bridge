@@ -12,7 +12,7 @@ HOOK = r'''    firstUidOut=first;
     // The original writer lock is still held. All fields below are the
     // authenticated values used by this successful publication.
     if(count==1 && calls[0].kind==ldb_m101_callsite::CallKind::DrawIndexed) {
-      static ldb_m105_s2::WriterEpochPublications publishedEpochs{};
+      auto& publishedEpochs=ldb_m105_s2::originalWriterEpochPublications();
       ldb_m105_s2::PublishedWindow sample{};
       const auto note=publishedEpochs.note(
           {authenticatedSession,identity.sourceDeviceIdentity,
