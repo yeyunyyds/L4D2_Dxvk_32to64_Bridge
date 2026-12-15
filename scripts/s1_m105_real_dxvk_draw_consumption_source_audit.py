@@ -93,8 +93,8 @@ def audit(texts):
              "real DLL receiver submit invoked")
     contains(host,"host->deliveredBlocks;host->decodedRecords+=executed;",
              "Host accepted block counts, not independently counted Draws")
-    if "device->DrawIndexedPrimitive(" in host or
-        "actualDevice->DrawIndexedPrimitive(" in host:
+    if ("device->DrawIndexedPrimitive(" in host or
+        "actualDevice->DrawIndexedPrimitive(" in host):
         raise ValueError("Host adapter has unexpectedly added a COM Draw replay")
     contains(endpoint,"consumeOriginalHead()","original Host ordered FIFO head")
     contains(endpoint,"result!=ldb_m100::Delivery::Accepted",
@@ -124,8 +124,8 @@ def audit(texts):
              "DXVK PUBLIC D3D9 PS constants")
     exactly(dxvk,"hr=device->DrawIndexedPrimitive(",1,
             "DXVK PUBLIC D3D9 DrawIndexedPrimitive re-entry")
-    if "C50DrawIndexedPrimitiveUnlocked(" in dxvk or
-        "EmitCsCmd(" in dxvk or "C50ApplyNativeDrawBatch" in dxvk:
+    if ("C50DrawIndexedPrimitiveUnlocked(" in dxvk or
+        "EmitCsCmd(" in dxvk or "C50ApplyNativeDrawBatch" in dxvk):
         raise ValueError("DXVK internal fast-path now exists; classification obsolete")
     return {
       "schema":SCHEMA,
