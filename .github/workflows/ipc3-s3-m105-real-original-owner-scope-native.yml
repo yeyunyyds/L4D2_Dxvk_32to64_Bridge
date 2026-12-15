@@ -1,0 +1,73 @@
+name: S3 M105 source-locked original C53 COM root ownership scope diagnosis
+on:
+  push:
+    branches: [research/ipc3-s3-m105-actual-swapchain-owner-scope]
+    paths:
+      - 'scripts/s3_m105_stage_exact_owned_root_scope_diagnostic.py'
+      - 'tests/test_s3_m105_exact_original_owner_scope_stage.py'
+      - 'tests/ipc-3.0/direct-span/s3_m105_original_owned_root_scope_native.cpp'
+      - 'docs/IPC-3.0-S3-M105-ORIGINAL-OWNER-SCOPE-RESULT5.md'
+      - '.github/workflows/ipc3-s3-m105-real-original-owner-scope-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-exact-original-owned-class:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact tracked LDB original COM class and S1 accessor, fail-closed staged S3 footprint
+        run: python3 -m unittest discover -s tests -p test_s3_m105_exact_original_owner_scope_stage.py -v
+      - name: Extract actual source-locked original SwapchainReferences into disposable native class
+        run: |
+          python3 scripts/s3_m105_stage_exact_owned_root_scope_diagnostic.py --native-fixture work/s3_root_scope/s3_original_owned_root_scope_fixture.h
+      - name: GCC native original COM owned map + actual S1 strict verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+            -Iwork/s3_root_scope -Iexperiments/ipc-3.0/direct-span \
+            tests/ipc-3.0/direct-span/s3_m105_original_owned_root_scope_native.cpp \
+            -o s3_scope
+          ./s3_scope | tee s3_scope.log
+          grep -q 'S3_M105_REAL_ORIGINAL_OWNER_SCOPE_DIAGNOSTIC_NATIVE_PASS' s3_scope.log
+          grep -q 'zero_diagnostic_com_calls=1 no_gate_change=1' s3_scope.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-ORIGINAL-ROOT-SCOPE-LINUX
+          if-no-files-found: error
+          path: s3_scope.log
+  windows-exact-original-owned-class:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Exact original owner source lock / stale mutation checks
+        shell: pwsh
+        run: |
+          py -3 -m unittest discover -s tests -p test_s3_m105_exact_original_owner_scope_stage.py -v
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Source-locked actual original class fixture without modifying prepared C53 source
+        shell: pwsh
+        run: |
+          py -3 scripts/s3_m105_stage_exact_owned_root_scope_diagnostic.py --native-fixture work/s3_root_scope/s3_original_owned_root_scope_fixture.h
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: MSVC native original COM ownership scope and S1 hard veto
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /I "work/s3_root_scope" /I "experiments/ipc-3.0/direct-span" "tests/ipc-3.0/direct-span/s3_m105_original_owned_root_scope_native.cpp" /Fe:s3_scope.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_scope.exe | Tee-Object -FilePath s3_scope.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_scope.log -Pattern 'S3_M105_REAL_ORIGINAL_OWNER_SCOPE_DIAGNOSTIC_NATIVE_PASS' -Quiet)) {
+            throw 'Original source-exact owned scope native S3 classification missing'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-ORIGINAL-ROOT-SCOPE-WINDOWS
+          if-no-files-found: error
+          path: s3_scope.log
