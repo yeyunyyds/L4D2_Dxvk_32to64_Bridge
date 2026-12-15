@@ -128,6 +128,20 @@ static void test_receiver_interleaving() {
   Frame f3;REQUIRE(w.publish(p,f3,true));host.join();
   REQUIRE(r.consume(f2,true));REQUIRE(r.consume(f3,true));
 }
+static void test_mutated_plan() {
+  for (int mode=0;mode<3;++mode) {
+    Shared c(901);Writer w(c,16);
+    auto p=w.preflight(4);
+    REQUIRE(p.status==Status::Ready);
+    if (mode==0) { p.begin=1;p.end=5; }
+    if (mode==1) { p.words=20;p.end=20; }
+    if (mode==2) { p.padding=2; }
+    Frame f;
+    REQUIRE(!w.publish(p,f,true));
+    REQUIRE(c.published_sequence.load()==0);
+    REQUIRE(c.closed.load());
+  }
+}
 int main() {
   try {
     test_uid30_wait_before_header();test_future_credit_poison();
@@ -135,8 +149,8 @@ int main() {
     test_oversized_abort_and_double_publish();test_fake_unpublished_and_duplicate_frame();
     test_wrap_identity_no_aba();test_empty_ring_wrap_large_payload();
     test_overflow_and_packet_budget();test_stale_credit_isolated_by_generation();
-    test_receiver_interleaving();
-    std::cout<<"IPC1_F07_MONOTONIC_CREDIT_LAB_PASS tests=11 original_transport_modified=0 player_ready=0 runtime_ipc=0\n";
+    test_receiver_interleaving();test_mutated_plan();
+    std::cout<<"IPC1_F07_MONOTONIC_CREDIT_LAB_PASS tests=12 original_transport_modified=0 player_ready=0 runtime_ipc=0\n";
   } catch(const std::exception& ex) {
     std::cerr<<"IPC1_F07_LAB_FAIL "<<ex.what()<<"\n";return 1;
   }
