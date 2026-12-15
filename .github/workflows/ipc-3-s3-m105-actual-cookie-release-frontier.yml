@@ -1,0 +1,60 @@
+name: S3 current M105 native COM cookie Reset frontier
+on:
+  push:
+    branches: [research/ipc3-s3-m105-m-cookie-release-frontier]
+    paths:
+      - 'tests/ipc-3.0/direct-span/s3_m105_actual_cookie_release_frontier.cpp'
+      - 'scripts/s3_m105_actual_cookie_release_source_guard.py'
+      - '.github/workflows/ipc-3-s3-m105-actual-cookie-release-frontier.yml'
+      - 'docs/IPC-3.0-S3-M105-CURRENT-M-COOKIE-PIN-RELEASE-RESET.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail-closed original M code source authority
+        run: python3 scripts/s3_m105_actual_cookie_release_source_guard.py
+      - name: Native release vs Reset test
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=experiments/ipc-3.0/direct-span
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread -I"$p" "$p/m102_registry.cpp" tests/ipc-3.0/direct-span/s3_m105_actual_cookie_release_frontier.cpp -o s3_m105_release
+          ./s3_m105_release | tee s3_m105_release.log
+          grep -q S3_M105_ACTUAL_M_COOKIE_RELEASE_FRONTIER_PASS s3_m105_release.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-COM-RELEASE-LINUX
+          if-no-files-found: error
+          path: s3_m105_release.log
+  windows-msvc-native:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Source authority
+        shell: pwsh
+        run: |
+          py -3 scripts/s3_m105_actual_cookie_release_source_guard.py
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Native release vs Reset test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference="Stop"
+          $p="experiments/ipc-3.0/direct-span"
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /WX /I "$p" "$p/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_actual_cookie_release_frontier.cpp" /Fe:s3_m105_release.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_m105_release.exe | Tee-Object -FilePath s3_m105_release.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_m105_release.log -Pattern "S3_M105_ACTUAL_M_COOKIE_RELEASE_FRONTIER_PASS" -Quiet)) {throw "native source test missing"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-ACTUAL-M-COM-RELEASE-WINDOWS
+          if-no-files-found: error
+          path: s3_m105_release.log
