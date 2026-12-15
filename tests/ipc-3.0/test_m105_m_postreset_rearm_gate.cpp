@@ -140,6 +140,11 @@ int main() {
     // at a large epoch using genuine monotonic advance only. Here the
     // initial epoch requirement rejects any invented jump to MAX-1.
     assert(!c.initialArmed(nearMax));
+    assert(!validNextEpoch(nearMax.epoch,UINT32_MAX));
+    assert(!validNextEpoch(UINT32_MAX,0));
+    assert(!validNextEpoch(1,3));
+    assert(validNextEpoch(1,2));
+    assert(validNextEpoch(UINT32_MAX-2,UINT32_MAX-1));
   }
   std::puts("M105_M_AUTHENTICATED_POSTRESET_EPOCH_ADMISSION_NATIVE_PASS"
     " cross_epoch=1 no_replay=1 original_fifo_witness_required=1"
