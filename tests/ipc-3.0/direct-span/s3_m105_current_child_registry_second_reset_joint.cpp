@@ -212,7 +212,8 @@ int main() {
        "only authenticated new Host epoch can return its S3 Pin");
   need(loan.tryOneFinalDrainClassified(finalize) &&
        mutationCalls==1 && loan.snapshot().committed &&
-       registry.epoch()==3 && vb.refs.load()==1 &&
+       registry.preflightOriginalHostRevocation(S::fromM105(New))==S::Status::Refusal &&
+       vb.refs.load()==1 &&
        ledger.quiescent() && !loan.tryOneFinalDrainClassified(finalize) &&
        mutationCalls==1,
        "one-way original Host finalizer retires the real S3 AddRef ONCE");
