@@ -66,6 +66,14 @@ def original_host():
         break;
       }
       case IDirect3DSwapChain9_Present:
+      {
+        const auto hresult = D3D_OK;
+#endif
+        if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));
+#endif
+        break;
+      }
+      case IDirect3DSwapChain9_GetFrontBufferData:
         break;
       case IDirect3DSurface9_Destroy:
       {
@@ -137,6 +145,30 @@ class RealHostImplicitTrace(unittest.TestCase):
             "State::Reset, 1, currentUID, hresult);",
             "State::Reset, 1, currentUID, S_OK);")
         with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_actual_original_host_postreset_swapchain_present_is_independent_of_endpoint(self):
+        output=stage.patch(original_host())
+        self.assertIn("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=",output)
+        self.assertIn("noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch)",output)
+        self.assertIn("gpD3DSwapChains.find(s1PostChainHandle)",output)
+        self.assertIn("s1PostActualMap->second==pSwapChain",output)
+        self.assertIn("std::to_string(uint32_t(hresult==D3D_OK))",output)
+        self.assertIn("client_ack_proven=0 new_epoch_verified=0 game_pixels=0",output)
+        self.assertEqual(output.count("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count="),1)
+        self.assertEqual(output.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count="),1)
+    def test_absent_real_backend_present_and_map_route_denied(self):
+        altered=original_host().replace(
+            "M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=",
+            "M105_GAME_HOST_PRESENT_RETURN path=DEVICE count=")
+        with self.assertRaisesRegex(ValueError,"anchor drift"):
+            stage.patch(altered)
+    def test_duplicate_original_present_receipt_denied(self):
+        altered=original_host().replace(
+            'if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN',
+            'if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN'
+            ' path=SWAPCHAIN count="+std::to_string(m105PresentNum)+" hr="+std::to_string(uint32_t(hresult)));'
+            '\\n        if(m105PresentSample)Logger::info("M105_GAME_HOST_PRESENT_RETURN')
+        with self.assertRaises(ValueError):
             stage.patch(altered)
     def test_duplicate_stage_denied(self):
         with self.assertRaisesRegex(ValueError,"duplicate"):
