@@ -25,13 +25,23 @@ HELPER=r'''  // Only called on terminal post-reset reoffer failure, outside the
   // original Command and reply lifetimes. No Host wait or new IPC.
   static bool m105StopOriginalWriterAfterReofferFailure() {
     if(!std::is_same<BridgeId,::BridgeId::Device>::value ||
-       !s_pWriterChannel || s_commandOwned)return false;
+       !s_pWriterChannel)return false;
+    // Never fail a terminal fence merely because ANOTHER thread currently
+    // owns a Command. Taking the original mutex waits until its publication
+    // completes, then irrevocably closes all new original admissions.
+    // The Reset callback is outside any Command/response ownership.
     std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
     // The old backend success reopened this gate for implicit Link/Offer.
     // Source Runtime may already be disarmed and identity cleared.
     // Poison the whole original Device FIFO, including ordinary handles.
     m105OriginalResetWriterBarrier().poison();
-    return m105OriginalResetWriterBarrier().isBlocked();
+    // A Command ownership anomaly is separately a failure. Still keep the
+    // barrier poisoned; never reopen on this diagnostic failure.
+    const bool unexpectedOwner=s_commandOwned ||
+      s_pWriterChannel->pbCmdInProgress->load(std::memory_order_acquire);
+    return !unexpectedOwner &&
+      m105OriginalResetWriterBarrier().state()==
+        ldb_m105_reset::OriginalSourceWriterBarrier::State::Poisoned;
   }
 '''
 def sha(b): return hashlib.sha256(b).hexdigest()
