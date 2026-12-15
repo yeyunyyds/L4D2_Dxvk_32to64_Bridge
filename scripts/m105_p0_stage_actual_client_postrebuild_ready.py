@@ -131,6 +131,7 @@ def patch_device(src):
           "        (!presParam.EnableAutoDepthStencil || m_pImplicitDepthStencil!=nullptr);\n"
           "      const bool m105SourceStillLive=\n"
           "        gbBridgeRunning.load(std::memory_order_acquire) &&\n"
+          "        DeviceBridge::healthy() &&\n"
           "        !m_resetState.transportFailed();\n"
           "      if(!m105LocalImplicitRebuilt || !m105SourceStillLive) {\n"
           "        m_resetState.failTransport();\n"
@@ -152,7 +153,8 @@ def patch_device(src):
         src.count("requestResetDrainOnOriginalQueue<DeviceBridge>")!=2 or
         src.count("m105LocalImplicitRebuilt=")!=2 or
         src.count("m_resetState.failTransport();")<2 or
-        src.count("m_pImplicitDepthStencil!=nullptr")!=2):
+        src.count("m_pImplicitDepthStencil!=nullptr")!=2 or
+        src.count("DeviceBridge::healthy()")<2):
         raise RuntimeError("actual original Client32 both Reset and ResetEx guard integrity failed")
     return src
 
