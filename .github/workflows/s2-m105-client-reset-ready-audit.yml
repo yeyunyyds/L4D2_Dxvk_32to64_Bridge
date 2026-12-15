@@ -1,0 +1,19 @@
+name: S2 M105 Client Reset Ready Boundary Audit
+on:
+  push:
+    branches:
+      - research/ipc3-m105-s2-reset-client-ready-audit
+    paths:
+      - 'scripts/s2_m105_audit_client_reset_ready_boundary.py'
+      - '.github/workflows/s2-m105-client-reset-ready-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-exact-negative:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract pinned actual ClientState and run source-only expected negative
+        run: python3 scripts/s2_m105_audit_client_reset_ready_boundary.py
