@@ -107,9 +107,13 @@ public:
     if (p.status != Status::Ready || p.previous_end != m_end ||
         p.sequence != m_sequence+1 || p.generation != m_shared.generation ||
         !p.words || p.end < p.begin || p.end - p.begin != p.words) return false;
-    const auto credit = m_shared.consumed.load(std::memory_order_acquire);
-    if (credit < m_credit || credit > m_end ||
-        (credit != m_end && p.end - credit > m_capacity-1)) {
+    // Plan is a public value. Recompute canonical geometry; do not trust a
+    // caller-edited begin/end/padding or an oversized payload on an empty ring.
+    const auto canonical = preflight(p.words);
+    if (canonical.status != Status::Ready ||
+        p.previous_end != canonical.previous_end || p.sequence != canonical.sequence ||
+        p.generation != canonical.generation || p.begin != canonical.begin ||
+        p.end != canonical.end || p.padding != canonical.padding) {
       close(); return false;
     }
     m_end=p.end; m_sequence=p.sequence;
