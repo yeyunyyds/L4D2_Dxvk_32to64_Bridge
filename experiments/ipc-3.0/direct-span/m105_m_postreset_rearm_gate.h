@@ -19,6 +19,12 @@ inline bool same(const Key& a,const Key& b) noexcept {
     a.epoch==b.epoch && a.sessionNonce==b.sessionNonce &&
     a.hostDeviceId==b.hostDeviceId;
 }
+// A reset cannot advance into UINT32_MAX, since the wire DeviceKey
+// explicitly reserves UINT32_MAX as invalid. Reject BEFORE old COM teardown.
+inline bool validNextEpoch(uint32_t oldEpoch,uint32_t candidate) noexcept {
+  return oldEpoch!=0 && oldEpoch<UINT32_MAX-1u &&
+    candidate==oldEpoch+1u;
+}
 enum class Phase : uint8_t {
   Empty=0, Live=1, OldAck=2, BackendOk=3, ImplicitReady=4,
   NewOfferPending=5, Poisoned=6
@@ -54,8 +60,7 @@ public:
        bool originalUidChallengeReplyVerified) noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalUidChallengeReplyVerified ||
-       verifiedNextEpoch==UINT32_MAX ||
-       verifiedNextEpoch!=current_.epoch+1)return fail();
+       !validNextEpoch(current_.epoch,verifiedNextEpoch))return fail();
     nextEpoch_=verifiedNextEpoch;
     phase_=Phase::OldAck;return true;
   }
@@ -121,7 +126,7 @@ public:
        bool originalHeadAndStopVerified,bool loansPinsComEmpty)noexcept {
     if(phase_!=Phase::Live || !same(current_,old) ||
        !originalHeadAndStopVerified || !loansPinsComEmpty ||
-       nextEpoch==UINT32_MAX || nextEpoch!=old.epoch+1)return fail();
+       !validNextEpoch(old.epoch,nextEpoch))return fail();
     nextEpoch_=nextEpoch;phase_=Phase::OldAck;return true;
   }
   bool onBackendResetReturned(uint32_t exactSource,
