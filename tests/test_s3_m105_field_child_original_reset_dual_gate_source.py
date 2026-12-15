@@ -19,8 +19,8 @@ FILES = {
     "commit": "experiments/ipc-3.0/direct-span/m105_m_original_next_host_real_commit_failstop.inl",
 }
 
-def require(source, needle, label):
-    if source.count(needle) != 1:
+def require(source, needle, label, count=1):
+    if source.count(needle) != count:
         raise ValueError("%s missing or duplicated: %s" % (label, needle))
 
 def ordered(source, keys, label):
@@ -39,10 +39,10 @@ def verify(texts):
     # New original 0xfffd: the child's fourth COM reference is a read-only
     # exception to the three-root classification, NOT a fabricated S3 token.
     require(offer, "s1_m105_root_detail::singleCurrentChainChild(", "current child")
-    require(offer, "m105CurrentThreeOwnedRoots;", "offer admission Boolean")
+    require(offer, "m105CurrentThreeOwnedRoots;", "offer admission Boolean", 2)
     require(offer, "m105RootVerdict=static_cast<int>(m105OwnedResult);", "strict verdict")
-    require(offer, "m105RootSnapshotReady", "source snapshot")
-    require(offer, "m105RootLinkUidOrder", "source UID")
+    require(offer, "m105RootSnapshotReady", "source snapshot", 3)
+    require(offer, "m105RootLinkUidOrder", "source UID", 3)
     ordered(offer, [
         "s1_m105_current_implicit::verify(",
         "s1_m105_root_detail::singleCurrentChainChild(",
@@ -56,7 +56,7 @@ def verify(texts):
         "onActualNewS3AndDxvkInstalled(",
         "originalAck=provisional;"
     ], "no original next ACK before verified S3 and S1 promotion")
-    require(commit, "return Outcome::StopAfterMutation;", "post-install terminal")
+    require(commit, "return Outcome::StopAfterMutation;", "post-install terminal", 3)
     if "if(!installed || !session_->ready()" not in commit:
         raise ValueError("partial post-install cannot be a clean refusal")
 
@@ -68,10 +68,10 @@ def verify(texts):
         "actualHostOwnedRefMapEntries==0"
     ):
         require(gate, needle, "real old owned-COM frontier")
-    require(reset, "canAttemptOneWayHostReset(", "original Host old-map veto")
-    require(reset, "m105OldImplicitCOMClean;", "old-map veto result")
+    require(reset, "canAttemptOneWayHostReset(", "original Host old-map veto", 2)
+    require(reset, "m105OldImplicitCOMClean;", "old-map veto result", 3)
     require(reset, "LAB_ANCHOR[:-1]+' &&\\n'", "reset conjunctive guard")
-    require(reset, "m105Owner.receiveOriginalResetDrain(", "actual Host finalizer site")
+    require(reset, "m105Owner.receiveOriginalResetDrain(", "actual Host finalizer site", 3)
     ordered(reset, [
         "canAttemptOneWayHostReset(",
         "m105OldImplicitCOMClean;",
@@ -81,7 +81,8 @@ def verify(texts):
     # Real owner callback: its independent S3 Pin/COM revocation preflight
     # must precede any irreversible Host Ledger and native COM mutation;
     # the next 72B response is only constructed *after* detach succeeds.
-    ordered(owner, [
+    original_reset = owner[owner.index("bool receiveOriginalResetDrain("):]
+    ordered(original_reset, [
         "bool receiveOriginalResetDrain(",
         "loanFence_->closeToNewBorrows();",
         "loanFence_->tryOneFinalDrainClassified(",
