@@ -4,12 +4,23 @@ on:
     branches: [research/ipc3-s2-m105-reoffer-failed-writer-stop]
     paths:
       - scripts/m105_s2_stage_reoffer_failure_writer_stop.py
+      - tests/test_m105_s2_reoffer_writer_failstop_source.py
+      - tests/ipc-3.0/direct-span/test_m105_s2_failed_reoffer_writer_barrier.cpp
       - .github/workflows/s2-m105-reoffer-failure-writer-stop.yml
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  native-negative:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source-stage failure-only negatives
+        run: python3 -m unittest discover -s tests -p test_m105_s2_reoffer_writer_failstop_source.py -v
+      - name: Real source barrier backend-reopen-to-failed-reoffer regression
+        run: g++ -std=c++17 -Wall -Wextra -Werror -O2 -pthread tests/ipc-3.0/direct-span/test_m105_s2_failed_reoffer_writer_barrier.cpp -o /tmp/m105_s2_terminal && /tmp/m105_s2_terminal
   actual-client32:
+    needs: native-negative
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
