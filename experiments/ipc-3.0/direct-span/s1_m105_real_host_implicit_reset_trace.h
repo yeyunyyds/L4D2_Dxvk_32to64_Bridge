@@ -21,7 +21,38 @@ class ActualHostReaderTrace {
   std::array<Row,256> rows_{};
   OriginalImplicitLifetime<256> ledger_{};
   bool badRelease_=false;
+  // Backend S_OK alone is NOT an authenticated x86 Client32 72B ACK.
+  // Quarantine subsequent implicit Links as an UNVERIFIED SHADOW instead of
+  // poisoning the old ledger or advancing to a fictitious confirmed epoch.
+  struct Candidate {uint32_t handle=0;Kind kind=Kind::ImplicitChain;};
+  std::array<Candidate,256> postBackendCandidates_{};
+  bool backendSuccessSeen_=false, backendSucceededWithOldRefs_=false;
+  bool badCandidate_=false;
+  uint32_t backendSource_=0, candidateCount_=0;
+  uint32_t candidateChainCount_=0,candidateBackbufferCount_=0,candidateDepthCount_=0;
+  uint32_t failedBackendCount_=0;
   uint32_t links_=0,releases_=0;
+  bool shadowOnly(uint32_t source,uint32_t handle,Kind kind) noexcept {
+    if(source!=backendSource_ || !handle || badCandidate_ ||
+       backendSucceededWithOldRefs_ ||
+       candidateCount_>=postBackendCandidates_.size()) {
+      badCandidate_=true;return false;
+    }
+    if(kind==Kind::ImplicitChain) {
+      if(candidateChainCount_!=0){badCandidate_=true;return false;}
+    } else if(candidateChainCount_!=1) {
+      badCandidate_=true;return false;
+    }
+    for(uint32_t i=0;i<candidateCount_;++i)
+      if(postBackendCandidates_[i].handle==handle) {
+        badCandidate_=true;return false;
+      }
+    postBackendCandidates_[candidateCount_++]={handle,kind};
+    if(kind==Kind::ImplicitChain)++candidateChainCount_;
+    else if(kind==Kind::Backbuffer)++candidateBackbufferCount_;
+    else ++candidateDepthCount_;
+    return true; // metadata-only; never counted as authenticated links
+  }
   bool addRow(uint32_t source,uint32_t h,Kind kind,bool accepted) noexcept {
     if(!accepted) return false;
     for(auto& row:rows_)if(!row.live) {
@@ -46,14 +77,17 @@ class ActualHostReaderTrace {
   }
 public:
   bool onOriginalChainLinked(uint32_t source,uint32_t handle) noexcept {
+    if(backendSuccessSeen_)return shadowOnly(source,handle,Kind::ImplicitChain);
     return addRow(source,handle,Kind::ImplicitChain,
                   ledger_.linkOriginalImplicit(source,handle));
   }
   bool onOriginalBackbufferLinked(uint32_t source,uint32_t handle) noexcept {
+    if(backendSuccessSeen_)return shadowOnly(source,handle,Kind::Backbuffer);
     return addRow(source,handle,Kind::Backbuffer,
                   ledger_.linkOriginalBackbuffer(source,handle));
   }
   bool onOriginalDepthLinked(uint32_t source,uint32_t handle) noexcept {
+    if(backendSuccessSeen_)return shadowOnly(source,handle,Kind::AutoDepth);
     return addRow(source,handle,Kind::AutoDepth,
                   ledger_.linkOriginalAutoDepth(source,handle));
   }
@@ -66,11 +100,46 @@ public:
     afterRelease(handle,Kind::Backbuffer,releaseReturnedOwned,mapErased);
     afterRelease(handle,Kind::AutoDepth,releaseReturnedOwned,mapErased);
   }
-  Snapshot inspect(uint32_t source) const noexcept {
+  // Called only after the actual original Reset/ResetEx backend result.
+  // Neither success nor shadow links certify original Client ACK consumption.
+  void noteRealBackendResetResult(uint32_t source,bool hresultSOk) noexcept {
+    if(!hresultSOk){++failedBackendCount_;return;}
+    if(backendSuccessSeen_) {badCandidate_=true;return;}
+    backendSuccessSeen_=true;
+    backendSource_=source;
+    const auto old=ledger_.inspect(source);
+    backendSucceededWithOldRefs_=
+      badRelease_ || old.state!=State::AllObservedOldReferencesRetired;
+  }
+  Snapshot inspectSealedOldEpoch(uint32_t source) const noexcept {
     auto s=ledger_.inspect(source);
     if(badRelease_)s.state=State::PoisonedOrOverflow;
     return s;
   }
+  Snapshot inspect(uint32_t source) const noexcept {
+    auto s=inspectSealedOldEpoch(source);
+    if(!backendSuccessSeen_)return s;
+    // A second Reset may NOT reuse the old-epoch successful ledger.
+    s.state=(badCandidate_ || badRelease_ ||
+             backendSucceededWithOldRefs_ ||
+             s.state==State::PoisonedOrOverflow ||
+             source!=backendSource_) ? State::PoisonedOrOverflow :
+                                      State::NoVerifiedImplicitLink;
+    s.sawOriginalLink=false;
+    s.liveChain=0;s.liveBackbuffer=0;s.liveDepth=0;
+    s.allObservedReferences=0;
+    return s;
+  }
+  bool backendResetSuccessObservedOnly() const noexcept {return backendSuccessSeen_;}
+  bool postBackendCandidateUnverified() const noexcept {
+    return backendSuccessSeen_ && candidateChainCount_==1 &&
+           !badCandidate_ && !badRelease_ && !backendSucceededWithOldRefs_;
+  }
+  uint32_t shadowCandidateChains() const noexcept{return candidateChainCount_;}
+  uint32_t shadowCandidateBackbuffers() const noexcept{return candidateBackbufferCount_;}
+  uint32_t shadowCandidateDepths() const noexcept{return candidateDepthCount_;}
+  bool shadowCandidatePoisoned() const noexcept{return badCandidate_;}
+  uint32_t failedBackendResults() const noexcept{return failedBackendCount_;}
   bool advanceAfterIndependentlyVerifiedBackendReset(
       uint32_t source,bool actualBackendSuccess,
       bool actualHostOwnedComCleared,bool originalX86Ack) noexcept {
@@ -78,6 +147,10 @@ public:
        !ledger_.advanceAfterVerifiedBackendReset(source,actualBackendSuccess,
             actualHostOwnedComCleared,originalX86Ack))return false;
     for(auto& row:rows_)row.live=false;
+    backendSuccessSeen_=false;backendSucceededWithOldRefs_=false;
+    badCandidate_=false;backendSource_=0;candidateCount_=0;
+    candidateChainCount_=candidateBackbufferCount_=candidateDepthCount_=0;
+    for(auto& c:postBackendCandidates_)c={};
     return true;
   }
   uint32_t originalLinks() const noexcept{return links_;}
