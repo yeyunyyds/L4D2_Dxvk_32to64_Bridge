@@ -36,8 +36,19 @@ class Witness(unittest.TestCase):
         self.assertFalse(result["player_ready"])
     def test_full_sequence_not_fps_proof(self):
         result=m.classify(sample(6))
-        self.assertEqual(result["status"],"COMPLETE_WITNESS")
+        self.assertEqual(result["status"],"BOUNDED_WATCHDOG_EVENT_SET_COMPLETE_NOT_RECOVERY")
+        self.assertFalse(result["transport_recovery_proven"])
+        self.assertFalse(result["native_binary_log_sha_attested"])
         self.assertFalse(result["fps_eligible"])
+    def test_complete_without_watchdog_not_transport_proof(self):
+        result=m.classify(sample(6,watchdog=False))
+        self.assertEqual(result["status"],"EVENT_SET_COMPLETE_NOT_TRANSPORT_PROOF")
+        self.assertTrue(result["required_event_set_complete"])
+        self.assertFalse(result["transport_recovery_proven"])
+    def test_partial_watchdog_remains_bounded_negative(self):
+        result=m.classify(sample(4))
+        self.assertEqual(result["status"],"BOUNDED_WATCHDOG_PARTIAL_NOT_CAUSAL_ROOT")
+        self.assertFalse(result["required_event_set_complete"])
     def test_missing_predecessor_fails(self):
         rows=sample(4)
         rows=[row for row in rows if row["event"]!="CLIENT_HEADER_PUBLISHED"]
