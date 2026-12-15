@@ -1,0 +1,44 @@
+name: S1 real official261 original UID V2 Draw returned HRESULT source and native proof
+on:
+  push:
+    branches: [research/ipc3-s1-m105-dxvk261-uid-v2-draw-return-receipt]
+    paths:
+      - '.github/workflows/s1-m105-dxvk-v2-draw-result-source.yml'
+      - 'scripts/s1_m105_dxvk261_v2_draw_return_overlay.py'
+      - 'scripts/s1_m105_dxvk_v2_draw_return_raster_fixture.py'
+      - 'experiments/ipc-3.0/direct-span/s1_m105_dxvk_v2_draw_return_receipt.h'
+      - 'tests/test_s1_m105_dxvk261_v2_draw_return_overlay.py'
+      - 'tests/ipc-3.0/test_s1_m105_dxvk_v2_draw_return_receipt.cpp'
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: s1-m105-v2-draw-result-source-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-and-linux-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact original official261 receiver, one real Draw return and original S3 raster source mutation negatives
+        run: |
+          python3 -m py_compile scripts/s1_m105_dxvk261_v2_draw_return_overlay.py scripts/s1_m105_dxvk_v2_draw_return_raster_fixture.py
+          python3 -m unittest discover -s tests -p 'test_s1_m105_dxvk261_v2_draw_return_overlay.py' -v
+      - name: Native independent per-thread V2 Draw success/failure / UID/HRESULT / overflow
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 tests/ipc-3.0/test_s1_m105_dxvk_v2_draw_return_receipt.cpp -o /tmp/s1_v2_draw_result
+          /tmp/s1_v2_draw_result
+  windows-native:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Execute same native Draw outcome ABI/overflow tests on MSVC x64
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /std:c++17 /W4 /WX /O2 tests\ipc-3.0\test_s1_m105_dxvk_v2_draw_return_receipt.cpp /Fe:s1_v2_draw_result.exe
+          if errorlevel 1 exit /b 1
+          s1_v2_draw_result.exe
+          if errorlevel 1 exit /b 1
