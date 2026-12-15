@@ -1,4 +1,4 @@
-name: M105 P0 same prepared ORIGINAL game Client32 + Host64 source: S2 postbuild Ready + S1 old/new implicit + M COM veto (NO GAME)
+name: 'M105 P0 same prepared original Client32 and Host64 source with S2 Ready, S1 shadow and M COM veto (NO GAME)'
 on:
   push:
     branches: [research/ipc3-m105-m-p0-one-source-full-original-client-host]
