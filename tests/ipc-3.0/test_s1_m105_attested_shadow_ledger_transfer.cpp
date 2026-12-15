@@ -56,9 +56,21 @@ struct Fixture {
 int main(){
   {
     Fixture f;
+    std::array<ShadowLinkIdentity,3> sameFifoShadow{};
+    require(f.t.copyUnverifiedAttestedLinksForSameOriginalOffer(sameFifoShadow),
+            "unverified three-Link same original FIFO identity snapshot");
+    require(sameFifoShadow[0].originalFifoUid==60 &&
+            sameFifoShadow[1].originalFifoUid==61 &&
+            sameFifoShadow[2].originalFifoUid==62 &&
+            sameFifoShadow[0].originalComIdentity==0x1111 &&
+            sameFifoShadow[1].originalComIdentity==0x2222 &&
+            sameFifoShadow[2].originalComIdentity==0x3333,
+            "exact three borrowed source Link identities");
     require(!f.t.advanceAfterIndependentlyVerifiedBackendReset(7,true,true,true),
             "old bool API still refuses live shadow");
     require(f.t.promoteAttestedShadow(f.p,f.gate)==R::Promoted,"new attested transfer");
+    require(!f.t.copyUnverifiedAttestedLinksForSameOriginalOffer(sameFifoShadow),
+            "cannot snapshot after acknowledged metadata promotion");
     const auto x=f.t.inspect(7);
     require(x.epoch==2 && x.state==State::LiveOldImplicitReferences &&
             x.liveChain==1 && x.liveBackbuffer==1 && x.liveDepth==1 &&
