@@ -1,0 +1,33 @@
+name: S3 M105 original field-child old COM / new S3 dual-gate source audit
+on:
+  push:
+    branches: [research/ipc3-s3-m105-current-child-original-reset-dual-gate-audit]
+    paths:
+      - '.github/workflows/ipc3-s3-m105-field-child-original-dual-gate-source-audit.yml'
+      - 'tests/test_s3_m105_field_child_original_reset_dual_gate_source.py'
+      - 'scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py'
+      - 'scripts/m105_p0_stage_actual_old_implicit_com_reset_veto.py'
+      - 'experiments/ipc-3.0/direct-span/m105_original_create_device_host.h'
+      - 'experiments/ipc-3.0/direct-span/m105_m_original_next_host_real_commit_failstop.inl'
+      - 'experiments/ipc-3.0/direct-span/m105_m_original_s1_same_offer_before_fresh_s3.inl'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-source-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact original Host dual-gate source and negative mutation cases
+        run: python3 tests/test_s3_m105_field_child_original_reset_dual_gate_source.py
+  windows-source-contract:
+    runs-on: windows-2022
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Same source contract under Windows Python
+        shell: pwsh
+        run: |
+          py -3 tests/test_s3_m105_field_child_original_reset_dual_gate_source.py
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
