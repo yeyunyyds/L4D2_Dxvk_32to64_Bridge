@@ -100,11 +100,22 @@ def classify(rows):
     last = ordered[-1] if ordered else "NONE"
     return {
         "schema": SCHEMA,
-        "status": "COMPLETE_WITNESS" if last == STAGES[-1] else "PARTIAL_WITNESS_NOT_CAUSAL_ROOT",
+        "status": (
+            "BOUNDED_WATCHDOG_EVENT_SET_COMPLETE_NOT_RECOVERY"
+            if watchdog and last == STAGES[-1] else
+            "BOUNDED_WATCHDOG_PARTIAL_NOT_CAUSAL_ROOT"
+            if watchdog else
+            "EVENT_SET_COMPLETE_NOT_TRANSPORT_PROOF"
+            if last == STAGES[-1] else
+            "PARTIAL_EVENT_SET_NOT_CAUSAL_ROOT"
+        ),
         "session_guid": session, "first_blocked_uid": uid,
         "pid_client32": pids["client32"], "pid_host64": pids["host64"],
         "data_pos": cursor[uid], "last_proven_stage": last,
         "external_watchdog_observed": watchdog,
+        "required_event_set_complete": last == STAGES[-1],
+        "native_binary_log_sha_attested": False,
+        "transport_recovery_proven": False,
         "permanent_deadlock_proven": False, "original_retry_exhaustion_proven": False,
         "header_publication_failure_proven": False,
         "fps_eligible": False, "player_ready": False,
