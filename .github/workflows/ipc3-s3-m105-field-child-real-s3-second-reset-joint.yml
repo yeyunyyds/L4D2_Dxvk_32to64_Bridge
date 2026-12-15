@@ -1,0 +1,71 @@
+name: S3 M105 field child vs real verified Registry second Reset original C53
+on:
+  push:
+    branches: [research/ipc3-s3-m105-current-chain-child-second-reset-joint]
+    paths:
+      - '.github/workflows/ipc3-s3-m105-field-child-real-s3-second-reset-joint.yml'
+      - 'tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp'
+      - 'docs/IPC-3.0-S3-M105-FIELD-CHILD-S3-SECOND-RESET-JOINT.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu-original-owned-com-with-real-s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source-lock the real LDB owned COM class and M189 exact child classifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/s3_field_child_joint
+          python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture work/s3_field_child_joint/s1_actual_owned_map_fixture.h
+          grep -q 'class SwapchainReferences' work/s3_field_child_joint/s1_actual_owned_map_fixture.h
+          grep -q 'releaseChildren' work/s3_field_child_joint/s1_actual_owned_map_fixture.h
+      - name: Compile + RUN M189 real original owned child class plus actual S3 verified Registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -pthread \
+            -Iwork/s3_field_child_joint -Iexperiments/ipc-3.0/direct-span \
+            experiments/ipc-3.0/direct-span/m102_registry.cpp \
+            tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp \
+            -o s3_field_child_joint
+          ./s3_field_child_joint | tee s3_field_child_joint.log
+          grep -q 'S3_M105_FIELD_CHILD_REAL_S3_SECOND_RESET_JOINT_PASS' s3_field_child_joint.log
+          grep -q 'original_global_empty_and_s3_pin_independent=1' s3_field_child_joint.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-FIELD-CHILD-C53-REAL-REGISTRY-LINUX
+          if-no-files-found: error
+          path: s3_field_child_joint.log
+  windows-original-owned-com-with-real-s3:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64}
+      - name: Extract exact source-locked original LDB owned references and scoped child
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path work/s3_field_child_joint -Force | Out-Null
+          py -3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture work/s3_field_child_joint/s1_actual_owned_map_fixture.h
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: MSVC x64 real Registry/HostLedger/LoanFence with genuine owned child map
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cl /nologo /EHsc /std:c++17 /O2 /W4 /I "work/s3_field_child_joint" /I "experiments/ipc-3.0/direct-span" "experiments/ipc-3.0/direct-span/m102_registry.cpp" "tests/ipc-3.0/direct-span/s3_m105_current_child_registry_second_reset_joint.cpp" /Fe:s3_field_child_joint.exe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          ./s3_field_child_joint.exe | Tee-Object -FilePath s3_field_child_joint.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if (-not (Select-String -Path s3_field_child_joint.log -Pattern 'S3_M105_FIELD_CHILD_REAL_S3_SECOND_RESET_JOINT_PASS' -Quiet)) {
+            throw 'missing real S3 + original current-chain child second Reset proof'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-FIELD-CHILD-C53-REAL-REGISTRY-WINDOWS
+          if-no-files-found: error
+          path: s3_field_child_joint.log
