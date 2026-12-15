@@ -44,14 +44,14 @@ class Commit {
   static bool roots(const std::array<ShadowLinkIdentity,3>& a,
                     const ChainMap& chains,const SurfaceMap& surfaces,
                     const Owned& owned) {
-    using K=s1_m105_current_implicit::Kind;
+    using OwnedRootKind=s1_m105_current_implicit::Kind;
     std::array<s1_m105_current_implicit::Link,3> root{};
     for(size_t i=0;i<a.size();++i){
-      K k=K::Chain;
+      OwnedRootKind k=OwnedRootKind::Chain;
       switch(a[i].kind) {
-        case s1_m105_actual_implicit::Kind::ImplicitChain:k=K::Chain;break;
-        case s1_m105_actual_implicit::Kind::Backbuffer:k=K::Backbuffer;break;
-        case s1_m105_actual_implicit::Kind::AutoDepth:k=K::Depth;break;
+        case s1_m105_actual_implicit::Kind::ImplicitChain:k=OwnedRootKind::Chain;break;
+        case s1_m105_actual_implicit::Kind::Backbuffer:k=OwnedRootKind::Backbuffer;break;
+        case s1_m105_actual_implicit::Kind::AutoDepth:k=OwnedRootKind::Depth;break;
         default:return false;
       }
       root[i]={a[i].handle,k,a[i].originalComIdentity};
