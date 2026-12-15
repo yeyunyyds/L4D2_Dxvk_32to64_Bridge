@@ -68,6 +68,15 @@ class Witness(unittest.TestCase):
     def test_missing_field_fails(self):
         rows=sample(4);del rows[2]["data_pos"]
         with self.assertRaises(ValueError):m.classify(rows)
+    def test_client_event_after_watchdog_refused(self):
+        rows=sample(4)
+        rows.append(dict(rows[1],event="CLIENT_CREDIT_RECEIVED",mono_ns=10000))
+        with self.assertRaises(ValueError):m.classify(rows)
+    def test_reversed_client_semantics_refused(self):
+        rows=sample(4)
+        rows[0]["event"]="CLIENT_HEADER_PUBLISHED"
+        rows[1]["event"]="CLIENT_DATA_WRITTEN"
+        with self.assertRaises(ValueError):m.classify(rows)
     def test_no_fake_retry_exhaustion(self):
         result=m.classify(sample(4))
         self.assertFalse(result["original_retry_exhaustion_proven"])
