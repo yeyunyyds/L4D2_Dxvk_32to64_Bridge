@@ -241,7 +241,9 @@ def patch(src):
         raise ValueError("real original Reset/ResetEx backend-only telemetry missing")
     if (src.count("M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=")!=1 or
         src.count("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=")!=1 or
-        src.count("noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch)")!=1 or
+        src.count("noteRealPostBackendSwapchainPresent(")!=1 or
+        src.count("s1PostChainHandle,s1PostMapMatch)")!=1 or
+        src.count("s1PostTrace.postBackendSwapchainPresentSamples()<2u")!=1 or
         src.count("gpD3DSwapChains.find(s1PostChainHandle)")!=1):
         raise ValueError("real original Host postReset Present receipt/map/COM source drift")
     if src.count(ORIGINAL_RESET)!=1:
