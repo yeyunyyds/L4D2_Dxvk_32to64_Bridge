@@ -161,7 +161,7 @@ int writer(Shared& s,uint64_t gen,const std::string& mode) {
       if(observed<ack || observed>=seq)
         return fail(s,"F07_WRITER_BAD_CREDIT",13);
       if(observed!=ack) {
-        const auto& old=sent[(observed-1)%kSlots];
+        const auto& old=sent[static_cast<size_t>((observed-1)%kSlots)];
         if(old.seq!=observed || old.gen!=gen || old.end<credited || old.end>end)
           return fail(s,"F07_WRITER_BAD_CREDIT_WITNESS",13);
         ack=observed;credited=old.end;
@@ -180,9 +180,9 @@ int writer(Shared& s,uint64_t gen,const std::string& mode) {
     const auto digest=hash_bytes(kOffset,p.data(),p.size()*4);
     if(mode=="corrupt" && seq==1)p[4]^=1u;
     const Frame frame{seq,gen,begin,next,words,digest};
-    std::memcpy(s.data+begin%kCapacity,p.data(),p.size()*4);
-    s.frames[(seq-1)%kSlots]=frame;
-    sent[(seq-1)%kSlots]=frame;
+    std::memcpy(s.data+static_cast<size_t>(begin%kCapacity),p.data(),p.size()*4);
+    s.frames[static_cast<size_t>((seq-1)%kSlots)]=frame;
+    sent[static_cast<size_t>((seq-1)%kSlots)]=frame;
     aggregate=hash_bytes(aggregate,p.data(),p.size()*4);
     bytes+=words*4;
     // Last operation: actual cross-process Header availability witness.
@@ -237,7 +237,7 @@ int reader(Shared& s,uint64_t gen,const std::string& mode) {
     if(load(s.closed)||published-seq>=kSlots)
       return fail(s,"F07_READER_SLOT_OVERRUN",25);
     // Header has been release-published, slot cannot be reused until ACK.
-    const Frame f=s.frames[(seq-1)%kSlots];
+    const Frame f=s.frames[static_cast<size_t>((seq-1)%kSlots)];
     if(f.seq!=seq||f.gen!=gen||!f.words||f.words>=kCapacity ||
        f.begin<end||f.end<f.begin||f.end-f.begin!=f.words||
        f.begin%kCapacity+f.words>=kCapacity)
@@ -247,7 +247,7 @@ int reader(Shared& s,uint64_t gen,const std::string& mode) {
       return fail(s,"F07_READER_BAD_GEOMETRY",26);
     // Own a private copy; credit does not precede copying or validation.
     std::vector<uint32_t> own(static_cast<size_t>(f.words));
-    std::memcpy(own.data(),s.data+f.begin%kCapacity,own.size()*4);
+    std::memcpy(own.data(),s.data+static_cast<size_t>(f.begin%kCapacity),own.size()*4);
     if(hash_bytes(kOffset,own.data(),own.size()*4)!=f.digest)
       return fail(s,"F07_READER_BAD_DIGEST",27);
     if(!decode(own,seq))
