@@ -1,0 +1,24 @@
+name: S4 M105 actual current-child next-Offer admission review
+on:
+  push:
+    branches: [research/ipc3-s4-m105-real-freeze-result5-admission]
+    paths:
+      - scripts/s4_m105_current_child_admission_review.py
+      - tests/test_s4_m105_current_child_admission_review.py
+      - .github/workflows/s4-m105-current-child-admission.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-only-same-uid-admission:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Refuse foreign child, false new ACK and fake display success
+        run: python -m unittest discover -s tests -p test_s4_m105_current_child_admission_review.py -v
