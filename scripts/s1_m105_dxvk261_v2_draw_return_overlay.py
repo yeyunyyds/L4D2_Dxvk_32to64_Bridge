@@ -107,8 +107,11 @@ def main(argv=None):
     old=dest.read_bytes().replace(b"\r\n",b"\n")
     if gitblob(orig)!=RECEIVER_BLOB or old!=orig or target.exists():
         raise ValueError("real official261 original M103 source drift/duplicate")
-    if sha(old)!=manifest["files"]["m103_dxvk_receiver.cpp"]:
-        raise ValueError("M103 overlay staged hash changed")
+    # M103 staging records the RAW checkout bytes; Git-for-Windows can
+    # checkout CRLF. Compare that raw SHA with its authoritative manifest,
+    # while the independent Git-blob equality above verifies canonical LF.
+    if sha(dest.read_bytes())!=manifest["files"]["m103_dxvk_receiver.cpp"]:
+        raise ValueError("M103 raw overlay staged hash changed")
     meson=(args.dxvk/"src/d3d9/meson.build").read_text("utf-8")
     if meson.count("'m103_dxvk_receiver.cpp'")!=1:
         raise ValueError("actual DXVK Meson receiver TU not included")
