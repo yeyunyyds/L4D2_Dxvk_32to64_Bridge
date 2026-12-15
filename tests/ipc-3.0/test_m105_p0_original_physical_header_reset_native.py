@@ -11,11 +11,23 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import prepare_m105_p0_original_physical_header_reset_native as stage
 
+# Minimal switch used ONLY for Linux source adapter wiring tests. Windows
+# separately extracts/executes the entire true production Host C53 case.
+SAMPLE=r'''      case static_cast<Commands::D3D9Command>(0xfffcu):
+      {
+        const bool m105ResetAccepted=m105Owner.receiveOriginalResetDrain(
+          m105ResetOffer,uint32_t(currentUID),m105ResetSource,true,true,true,m105ResetAck);
+        ServerMessage reply(Commands::Bridge_Response,currentUID);
+        reply.send_data(HRESULT(m105ResetAccepted?S_OK:S_FALSE));
+        break;
+      }
+'''
+
 class OriginalHeadPhysicalHandle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        src=stage.SOURCE.read_bytes().replace(b"\r\n",b"\n").decode("utf-8")
-        cls.native=stage.prior.patch(stage.prior.base.patch(src))
+        src=stage.prior.SOURCE.read_bytes().replace(b"\r\n",b"\n").decode("utf-8")
+        cls.native=stage.prior.patch(stage.prior.base.patch(src),SAMPLE)
         cls.realq=(ROOT/"scripts/prepare_pscs_m105_original_upload_transport.py").read_text()
 
     def test_exact_genuine_queue_head_pHandle_readonly_source(self):
