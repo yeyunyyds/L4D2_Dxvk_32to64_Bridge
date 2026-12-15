@@ -11,18 +11,21 @@ import m105_m_stage_actual_client32_next_fffd_sender as s
 TEXT=(ROOT/"experiments/ipc-3.0/direct-span/m105_m_original_client_next_fffd_sender.h").read_text("utf-8")
 
 def fixture():
-    return (
-      '#include "ipc_full/m105_original_create_device_client.h"\n'
-      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=Reset\n'
-      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=ResetEx\n'
-      'requestResetDrainOnOriginalQueue<DeviceBridge>\n'
-      'requestResetDrainOnOriginalQueue<DeviceBridge>\n'
-      'originalClientPostResetRearmGate()\n'*4+
-      'template<bool EnableSync>\n'
-      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Reset() {}\n'
-      'template<bool EnableSync>\n'
-      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetEx() {}\n'
+    prefix=(
+      '#include "ipc_full/m105_original_create_device_client.h"\\n'
+      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=Reset\\n'
+      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=ResetEx\\n'
+      'requestResetDrainOnOriginalQueue<DeviceBridge>\\n'
+      'requestResetDrainOnOriginalQueue<DeviceBridge>\\n'
     )
+    tail=(
+      'template<bool EnableSync>\\n'
+      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Reset() {}\\n'
+      'template<bool EnableSync>\\n'
+      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetEx() {}\\n'
+    )
+    return prefix+('originalClientPostResetRearmGate()\\n'*4)+tail
+
 class SourceExactNextOffer(unittest.TestCase):
     def test_genuine_client32_source_compile_anchor(self):
         o=s.patch_device(fixture())
