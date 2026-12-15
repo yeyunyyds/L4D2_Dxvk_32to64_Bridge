@@ -42,13 +42,24 @@ def main() -> None:
         "if(!sameHostDevice(key_,expectedOld))return Status::Refusal;",
         "return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);",
     ]
+    start=source.index("  Status preflightOriginalHostRevocation(")
+    finish=source.index("  void deviceLost() noexcept {", start)
+    section=source[start:finish]
     for token in needles:
-        mutant=source.replace(token,token+"\n    }",1)
+        # Mutate ONLY the audited preflight: an earlier occurrence in the
+        # class would otherwise leave the target source unchanged.
+        mutant=source[:start]+section.replace(token,"",1)+source[finish:]
         try: validate(mutant)
         except ValueError: pass
         else: raise AssertionError("preflight source mutant passed "+token)
+    split=section.replace(
+        "return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);",
+        "}\n    return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);",1)
+    try: validate(source[:start]+split+source[finish:])
+    except ValueError: pass
+    else: raise AssertionError("split-lock old M source regression passed")
     print("S3_M105_CURRENT_M_ATOMIC_PREFLIGHT_SOURCE_PASS"
           " actual_m_header=1 read_only=1 split_lock_gap=closed"
-          " adversarial_mutants=5 player_game=0")
+          " adversarial_mutants=6 player_game=0")
 
 if __name__=="__main__": main()
