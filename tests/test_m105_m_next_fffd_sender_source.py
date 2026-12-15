@@ -12,19 +12,19 @@ TEXT=(ROOT/"experiments/ipc-3.0/direct-span/m105_m_original_client_next_fffd_sen
 
 def fixture():
     prefix=(
-      '#include "ipc_full/m105_original_create_device_client.h"\\n'
-      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=Reset\\n'
-      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=ResetEx\\n'
-      'requestResetDrainOnOriginalQueue<DeviceBridge>\\n'
-      'requestResetDrainOnOriginalQueue<DeviceBridge>\\n'
+      '#include "ipc_full/m105_original_create_device_client.h"\n'
+      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=Reset\n'
+      'M105_M_CLIENT_NEXT_EPOCH_LOCAL_READY method=ResetEx\n'
+      'requestResetDrainOnOriginalQueue<DeviceBridge>\n'
+      'requestResetDrainOnOriginalQueue<DeviceBridge>\n'
     )
     tail=(
-      'template<bool EnableSync>\\n'
-      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Reset() {}\\n'
-      'template<bool EnableSync>\\n'
-      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetEx() {}\\n'
+      'template<bool EnableSync>\n'
+      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::Reset() {}\n'
+      'template<bool EnableSync>\n'
+      'HRESULT Direct3DDevice9Ex_LSS<EnableSync>::ResetEx() {}\n'
     )
-    return prefix+('originalClientPostResetRearmGate()\\n'*4)+tail
+    return prefix+('originalClientPostResetRearmGate()\n'*4)+tail
 
 class SourceExactNextOffer(unittest.TestCase):
     def test_genuine_client32_source_compile_anchor(self):
