@@ -18,6 +18,10 @@ def run(mode=2, fast=3, total=10):
         "dxvk_version":"2.6.1","client_bits":32,"host_bits":64,
         "source_path_observed":True,
         "snapshot_kind":"terminal","counter_sampling_overhead_calibrated":False,
+        "draw_phase":"no_reset","reset_boundary_observed":False,
+        "new_original_offer_verified":False,
+        "new_host_owner_epoch_verified":False,
+        "postreset_client_ready_verified":False,
         "counters":{
             "client_draw_total":total,"client_eligible":fast,
             "client_fast_sent":fast,"client_legacy_sent":total-fast,
@@ -42,6 +46,41 @@ class Gate(unittest.TestCase):
         x=run(2,3)
         x["source_path_observed"]=False
         with self.assertRaises(ValueError):audit(x)
+    def test_real_postreset_mode2_current_source_fails_closed(self):
+        x=run(2,3)
+        x["draw_phase"]="after_reset"
+        x["reset_boundary_observed"]=True
+        with self.assertRaises(ValueError):audit(x)
+    def test_postreset_stale_offer_only_fails(self):
+        x=run(1,1)
+        x["draw_phase"]="after_reset"
+        x["reset_boundary_observed"]=True
+        x["new_original_offer_verified"]=True
+        with self.assertRaises(ValueError):audit(x)
+    def test_postreset_new_epoch_declared_not_native_proven(self):
+        x=run(2,3)
+        x["draw_phase"]="after_reset"
+        x["reset_boundary_observed"]=True
+        x["new_original_offer_verified"]=True
+        x["new_host_owner_epoch_verified"]=True
+        x["postreset_client_ready_verified"]=True
+        r=audit(x)
+        self.assertTrue(r["runs"][0]["new_authenticated_epoch_declared"])
+        self.assertFalse(r["new_draw_path_native_execution_proven"])
+    def test_postreset_mode0_legacy_expected(self):
+        x=run(0,0)
+        x["draw_phase"]="after_reset"
+        x["reset_boundary_observed"]=True
+        self.assertEqual(audit(x)["runs"][0]["fast_sent"],0)
+    def test_phase_boundary_mismatch_rejected(self):
+        x=run(2,3)
+        x["draw_phase"]="after_reset"
+        with self.assertRaises(ValueError):audit(x)
+    def test_pre_reset_partition_permitted(self):
+        x=run(1,1)
+        x["draw_phase"]="before_reset"
+        x["reset_boundary_observed"]=True
+        self.assertEqual(audit(x)["runs"][0]["draw_phase"],"before_reset")
     def test_mode0_unauthorized_fast(self):
         with self.assertRaises(ValueError):audit(run(0,1))
     def test_mode1_multi_hit(self):
