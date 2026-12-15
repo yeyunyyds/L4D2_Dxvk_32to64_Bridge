@@ -150,20 +150,6 @@ public:
     if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
     return registry_.preflightHostEpochRevocation(expectedOld.deviceEpoch);
   }
-  // Only the installed exact old VerifiedDeviceRegistry may certify that
-  // its OWN real deviceLost dropped every additional COM AddRef. Keep the
-  // wrapper mutex held through the private Registry preflight to exclude
-  // races with any registration/retire/Pin operation. No user COM callback
-  // is executed under this lock; original Host must separately prove STOP.
-  Status preflightOriginalHostLostOwnershipDrained(
-      const HostDeviceIdentity& expectedOld) const noexcept {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(closed_)return Status::Closed;
-    if(resetting_ || activeOperations_)return Status::Busy;
-    if(!sameHostDevice(key_,expectedOld))return Status::Refusal;
-    return registry_.preflightLostHostEpochOwnershipDrained(
-        expectedOld.deviceEpoch);
-  }
   void deviceLost() noexcept {
     // Device-loss must be able to race an ongoing Reset and win as a NEW loss.
     // Never hold mutex_ while the Registry destroys native COM owners.
