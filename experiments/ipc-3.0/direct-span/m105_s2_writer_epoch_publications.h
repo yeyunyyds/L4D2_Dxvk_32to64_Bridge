@@ -16,7 +16,8 @@ struct PublishedWindow {
   PublishedKey key{};
   uint64_t count=0;
   uint32_t firstUid=0, lastUid=0;
-  bool complete=false; // live samples never establish a terminal cut
+  bool complete=false; // authenticated source publication cut only
+  uint32_t drainUid=0;
 };
 enum class PublicationNote { Counted, Sample, Unattributed };
 // All calls require the existing original DeviceBridge writer mutex.
@@ -43,7 +44,7 @@ public:
       w->key=key;
       w->firstUid=uid;
     }
-    if(w->count && uid<=w->lastUid) {
+    if(w->complete || (w->count && uid<=w->lastUid)) {
       incomplete_=true; return PublicationNote::Unattributed;
     }
     if(w->count==std::numeric_limits<uint64_t>::max()) {
@@ -57,6 +58,33 @@ public:
     }
     return PublicationNote::Counted;
   }
+  // Called only inside authenticated original old-drain ACK callback under
+  // the same writer mutex, after source receipt revocation succeeds.
+  // No new publisher can enter until real backend Reset completion.
+  bool closeAtVerifiedDrain(PublishedKey key,uint32_t drainUid,
+                            PublishedWindow& out) noexcept {
+    if(!key.valid() || incomplete_) { incomplete_=true; return false; }
+    PublishedWindow* w=nullptr;
+    if(used_ && windows_[used_-1].key==key) w=&windows_[used_-1];
+    else {
+      for(unsigned i=0;i<used_;++i) if(windows_[i].key==key) {
+        incomplete_=true; return false;
+      }
+      if(used_==Capacity || (used_ && !windows_[used_-1].complete)) {
+        incomplete_=true; return false;
+      }
+      // A genuinely authenticated zero-publication epoch still has a cut.
+      w=&windows_[used_++];
+      w->key=key;
+    }
+    if(w->complete || (w->count && drainUid<=w->lastUid)) {
+      incomplete_=true; return false;
+    }
+    w->complete=true;
+    w->drainUid=drainUid;
+    out=*w;
+    return true;
+  }
   bool incomplete() const noexcept { return incomplete_; }
   unsigned windows() const noexcept { return used_; }
   bool read(unsigned i, PublishedWindow& out) const noexcept {
@@ -65,4 +93,10 @@ public:
     return true;
   }
 };
+// Shared by the actual typed writer and old-drain callback. This is an
+// observer of the one original DeviceBridge writer, not a second queue.
+inline WriterEpochPublications& originalWriterEpochPublications() noexcept {
+  static WriterEpochPublications ledger{};
+  return ledger;
+}
 } // namespace ldb_m105_s2
