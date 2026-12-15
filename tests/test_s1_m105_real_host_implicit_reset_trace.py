@@ -149,7 +149,9 @@ class RealHostImplicitTrace(unittest.TestCase):
     def test_actual_original_host_postreset_swapchain_present_is_independent_of_endpoint(self):
         output=stage.patch(original_host())
         self.assertIn("S1_M105_GAME_HOST_POSTRESET_REAL_SWAP_PRESENT count=",output)
-        self.assertIn("noteRealPostBackendSwapchainPresent(s1PostChainHandle,s1PostMapMatch)",output)
+        self.assertIn("noteRealPostBackendSwapchainPresent(",output)
+        self.assertIn("s1PostChainHandle,s1PostMapMatch)",output)
+        self.assertIn("s1PostTrace.postBackendSwapchainPresentSamples()<2u",output)
         self.assertIn("gpD3DSwapChains.find(s1PostChainHandle)",output)
         self.assertIn("s1PostActualMap->second==pSwapChain",output)
         self.assertIn("std::to_string(uint32_t(hresult==D3D_OK))",output)
