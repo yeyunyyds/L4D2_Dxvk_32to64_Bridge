@@ -4,6 +4,7 @@
 #pragma once
 #include "s1_m105_real_host_implicit_reset_trace.h"
 #include "s1_m105_current_implicit_owned_map_proof.h"
+#include "s1_m105_owned_root_rejection_detail.h"
 #include "m105_m_original_host_next_offer_preflight.h"
 namespace s1_m105_same_offer {
 using namespace ldb_m105_postreset;
@@ -21,6 +22,7 @@ class Commit {
   bool pending_=false, prepared_=false, poisoned_=false;
   OriginalOffer offer_{};
   std::array<ShadowLinkIdentity,3> links_{};
+  s1_m105_root_detail::ChildWitness child_{};
   static bool sameOffer(const OriginalOffer& a,const OriginalOffer& b) noexcept {
     return a.magic==b.magic && a.version==b.version && a.bytes==b.bytes &&
       a.originalX86DeviceHandle==b.originalX86DeviceHandle &&
@@ -40,10 +42,10 @@ class Commit {
          a[i].originalFifoUid!=b[i].originalFifoUid)return false;
     return true;
   }
-  template<class ChainMap,class SurfaceMap,class Owned>
+  template<bool allowCurrentChainChild,class ChainMap,class SurfaceMap,class Owned>
   static bool roots(const std::array<ShadowLinkIdentity,3>& a,
                     const ChainMap& chains,const SurfaceMap& surfaces,
-                    const Owned& owned) {
+                    const Owned& owned,s1_m105_root_detail::ChildWitness& child) {
     using OwnedRootKind=s1_m105_current_implicit::Kind;
     std::array<s1_m105_current_implicit::Link,3> root{};
     for(size_t i=0;i<a.size();++i){
@@ -56,8 +58,12 @@ class Commit {
       }
       root[i]={a[i].handle,k,a[i].originalComIdentity};
     }
-    return s1_m105_current_implicit::verify(root,chains,surfaces,owned)==
-           s1_m105_current_implicit::Result::Matched;
+    child={};
+    if constexpr(allowCurrentChainChild)
+      return s1_m105_root_detail::verifyFieldScope(root,chains,surfaces,owned,child);
+    else
+      return s1_m105_current_implicit::verify(root,chains,surfaces,owned)==
+             s1_m105_current_implicit::Result::Matched;
   }
   Result fail(Result r) noexcept {poisoned_=true;return r;}
 public:
@@ -72,7 +78,7 @@ public:
   // Called after M's real read-only new Offer inspect, BEFORE new S3 attach.
   // On this owner all candidate Link UIDs must be between the original
   // old Drain UID and the exact new Offer UID; frame-local ordinal is not used.
-  template<class ChainMap,class SurfaceMap,class Owned>
+  template<bool allowCurrentChainChild=false,class ChainMap,class SurfaceMap,class Owned>
   Result prepare(const HostRearmGate& gate,const ActualHostReaderTrace& trace,
       const OriginalOffer& offer,uint32_t currentUid,uint32_t source,
       const ldb_m105_next_host_offer::Observation& observed,
@@ -99,13 +105,14 @@ public:
         return fail(Result::WrongLinks);
       last=l.originalFifoUid;
     }
-    if(!roots(snapshot,chains,surfaces,owned))return fail(Result::RootsChanged);
+    if(!roots<allowCurrentChainChild>(snapshot,chains,surfaces,owned,child_))
+      return fail(Result::RootsChanged);
     offer_=offer;links_=snapshot;prepared_=true;return Result::Ready;
   }
   // Only after actual new S3/DXVK verified installation, BEFORE ACK and
   // BEFORE HostRearmGate becomes Live. Same exact FIFO head still owned.
   // If any check fails after attachment, M MUST fail closed; no legacy replay.
-  template<class ChainMap,class SurfaceMap,class Owned>
+  template<bool allowCurrentChainChild=false,class ChainMap,class SurfaceMap,class Owned>
   Result promote(const HostRearmGate& gate,ActualHostReaderTrace& trace,
       const OriginalOffer& offer,uint32_t currentUid,uint32_t source,
       Key installedNewKey,bool actualNewS3AndDxvkVerified,
@@ -126,7 +133,10 @@ public:
     std::array<ShadowLinkIdentity,3> now{};
     if(!trace.copyUnverifiedAttestedLinksForSameOriginalOffer(now) ||
        !sameLinks(links_,now))return fail(Result::WrongLinks);
-    if(!roots(now,chains,surfaces,owned))return fail(Result::RootsChanged);
+    s1_m105_root_detail::ChildWitness currentChild{};
+    if(!roots<allowCurrentChainChild>(now,chains,surfaces,owned,currentChild) ||
+       !s1_m105_root_detail::sameChild(child_,currentChild))
+      return fail(Result::RootsChanged);
     s1_m105_actual_implicit::ShadowTransferProof<Key> p{};
     p.oldKey=old_;p.nextKey=installedNewKey;
     p.oldDrainUid=drainUid_;p.offerUid=currentUid;
@@ -136,7 +146,7 @@ public:
     p.newS3AndDxvkAttached=true;p.currentOwnedMaps=now;
     if(trace.promoteAttestedShadow(p,gate)!=ShadowTransferResult::Promoted)
       return fail(Result::TransferRejected);
-    pending_=false;prepared_=false;old_={};offer_={};links_={};drainUid_=UINT32_MAX;
+    pending_=false;prepared_=false;old_={};offer_={};links_={};child_={};drainUid_=UINT32_MAX;
     return Result::Promoted;
   }
   bool poisoned() const noexcept{return poisoned_;}

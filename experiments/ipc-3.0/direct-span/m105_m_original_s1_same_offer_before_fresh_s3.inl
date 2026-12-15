@@ -9,7 +9,7 @@
       const OriginalOffer& offer,uint32_t uid,uint32_t source,
       const ldb_m105_next_host_offer::Observation& inspection,
       const ChainMap& chains,const SurfaceMap& surfaces,const Owned& owned) {
-    return m105S1SameOfferCommit_.prepare(
+    return m105S1SameOfferCommit_.prepare<true>(
         m105HostPostresetAdmission_,trace,offer,uid,source,inspection,
         chains,surfaces,owned);
   }
@@ -24,7 +24,7 @@
       ldb_m105_postreset::Key independentlyInstalledNewKey,
       bool actualNewS3AndDxvk261Verified,
       const ChainMap& chains,const SurfaceMap& surfaces,const Owned& owned) {
-    return m105S1SameOfferCommit_.promote(
+    return m105S1SameOfferCommit_.promote<true>(
         m105HostPostresetAdmission_,trace,offer,uid,source,
         independentlyInstalledNewKey,actualNewS3AndDxvk261Verified,
         chains,surfaces,owned);

@@ -107,6 +107,15 @@ def patch_host(s):
        "                  \" extra_unscoped=\"+std::to_string(m105RootDetail.extraUnscoped)+\n"
        "                  \" extra_other_owner=\"+std::to_string(m105RootDetail.extraOtherOwner)+\n"
        "                  \" no_gate_override=1\");\n"
+       "                s1_m105_root_detail::ChildWitness m105FieldChild{};\n"
+       "                if(m105OwnedResult==s1_m105_current_implicit::Result::UnexpectedOwnedCount &&\n"
+       "                   s1_m105_root_detail::singleCurrentChainChild(m105RootDetail,\n"
+       "                     gSwapchainReferences.m105P0OwnedReferences(),m105FieldChild)) {\n"
+       "                  m105CurrentThreeOwnedRoots=true;\n"
+       "                  Logger::info(\"M105_M_GAME_HOST_NEXT_FFFD_CURRENT_CHILD_ADMITTED\"\n"
+       "                    \" uid=\"+std::to_string(uint32_t(currentUID))+\n"
+       "                    \" roots=3 children=1 old_drain_required=1 ack=0 pixels=0\");\n"
+       "                }\n"
        "              }\n"
        "            }\n"
        "          }\n"
@@ -181,6 +190,8 @@ def main():
       "S1_shadow_candidate_not_yet_promoted":True,
       "S3_real_old_lost_ledger_attested":True,
       "current_root_shape_exactly_three_or_fail_closed":True,
+      "field_single_matching_current_chain_child_admission":True,
+      "unknown_extra_owned_references_still_rejected":True,
       "M100_stable_unchanged":True,"game_executed":False,
       "real_new_host_S3_installed":False,"real_new_0xfffd_Host_ACK":False,
       "real_client_new_0xfffd_game_called":False,"pixels_proven":False,

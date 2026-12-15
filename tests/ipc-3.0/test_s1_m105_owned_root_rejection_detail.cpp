@@ -12,6 +12,7 @@ struct OtherBase {virtual ~OtherBase()=default;unsigned marker=1;};
 struct Chain:OtherBase,IUnknown{};
 struct Surface:OtherBase,IUnknown{};
 #include "s1_actual_owned_map_fixture.h"
+#include "../../experiments/ipc-3.0/direct-span/m105_p0_old_implicit_com_reset_gate.h"
 using namespace s1_m105_current_implicit;
 using s1_m105_root_detail::Detail;
 struct F {
@@ -61,5 +62,24 @@ int main(){
     f.owned.adopt(91,&f.child,71);f.surfaces[91]=&f.child;
     const auto d=f.check();assert(d.currentChainChildMatches==2 && f.strict()==Result::UnexpectedOwnedCount);
     assert(!f.child.releases && !f.chain.releases);}
-  std::puts("S1_M105_OWNED_ROOT_REJECTION_DETAIL_PASS cases=16 gate_override=0 actual_class=1 real_com=0 game=0");
+  // Actual extracted SwapchainReferences releaseChildren owns retirement.
+  // Preserve old drain global-empty veto if any admitted child survives.
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;
+    s1_m105_root_detail::ChildWitness witness{};
+    assert(s1_m105_root_detail::verifyFieldScope(f.links,f.chains,f.surfaces,f.owned,witness));
+    assert(witness.handle==90 && !f.child.releases);
+    s1_m105_implicit_reset::Snapshot old{};
+    old.sawOriginalLink=true;old.metadataOnly=true;
+    old.state=s1_m105_implicit_reset::State::AllObservedOldReferencesRetired;
+    f.owned.release(81);f.owned.release(82);
+    assert(!ldb_m105_p0_old_implicit::canAttemptOneWayHostReset(old,3,3,f.owned.m105P0OwnedReferences()));
+    assert(f.owned.releaseChildren(71,[&](uint32_t handle){f.surfaces.erase(handle);})==1);
+    assert(f.child.releases==1 && f.surfaces.count(90)==0);
+    assert(f.owned.release(71));
+    assert(ldb_m105_p0_old_implicit::canAttemptOneWayHostReset(old,3,3,f.owned.m105P0OwnedReferences()));
+    assert(f.owned.releaseChildren(71,[](uint32_t){})==0 && f.child.releases==1);
+  }
+  { F f;f.owned.adopt(90,&f.child,71);f.surfaces[90]=&f.child;f.chains[90]=&f.otherChain;
+    s1_m105_root_detail::ChildWitness w{};assert(!s1_m105_root_detail::verifyFieldScope(f.links,f.chains,f.surfaces,f.owned,w)); }
+  std::puts("S1_M105_OWNED_ROOT_REJECTION_DETAIL_PASS cases=18 actual_class=1 real_com=0 game=0");
 }

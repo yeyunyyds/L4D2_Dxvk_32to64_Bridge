@@ -1,7 +1,7 @@
 name: 'M105 M one complete verified original C53 Client32+Host64+Host32+DXVK261 postReset lab game ZIP (default off)'
 on:
   push:
-    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint]
+    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm]
     paths:
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
       - 'scripts/m105_m_stage_postreset_mode12_coverage.py'
@@ -90,6 +90,9 @@ jobs:
           python3 -m py_compile scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_offer_owned_roots.py -v
           python3 -m py_compile scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
+          python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/s1_actual_owned_map_fixture.h
+          g++ -std=c++17 -Wall -Wextra -Werror -I/tmp tests/ipc-3.0/test_s1_m105_owned_root_rejection_detail.cpp -o /tmp/m105-field-child && /tmp/m105-field-child
+          g++ -std=c++17 -Wall -Wextra -Werror tests/ipc-3.0/test_s1_m105_same_offer_shadow_commit.cpp -o /tmp/m105-field-child-commit && /tmp/m105-field-child-commit
           python3 -m unittest discover -s tests -p test_m105_m_real_host_old_ack_uid_chronology.py -v
           python3 -m py_compile scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_fresh_s3_prepared_raii.py -v

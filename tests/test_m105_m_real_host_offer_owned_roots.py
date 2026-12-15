@@ -74,6 +74,17 @@ class GenuineOwnedMapAtNextOffer(unittest.TestCase):
         self.assertEqual(pre,strict)
         self.assertEqual(after.count("m105VisitOwnedForRejection("),1)
         self.assertIn("m_entries.size()>256u",after)
+    def test_field_child_admission_is_narrow_and_rechecked(self):
+        s=m.patch_host(fixture())
+        self.assertEqual(s.count("M105_M_GAME_HOST_NEXT_FFFD_CURRENT_CHILD_ADMITTED"),1)
+        self.assertIn("m105OwnedResult==s1_m105_current_implicit::Result::UnexpectedOwnedCount",s)
+        self.assertIn("singleCurrentChainChild(m105RootDetail,",s)
+        self.assertLess(s.index("singleCurrentChainChild(m105RootDetail,"),
+                        s.index("m105Owner.m105InspectOriginalNextOffer("))
+        h=(m.HEADER.parent/"s1_m105_same_offer_shadow_commit.h").read_text("utf-8")
+        self.assertIn("sameChild(child_,currentChild)",h)
+        self.assertIn("roots<allowCurrentChainChild>(snapshot",h)
+        self.assertIn("roots<allowCurrentChainChild>(now",h)
     def test_no_extra_host_ipc_or_com_mutations(self):
         s=m.patch_host(fixture())
         self.assertNotIn("->AddRef(",s)
