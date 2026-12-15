@@ -30,7 +30,7 @@ RAW_FILES = {
     "host64.exe":"host_pe_sha256",
     "dxvk-d3d9.dll":"dxvk_pe_sha256",
 }
-SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\\Z")
+SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 GUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 
 def require(v, reason):
