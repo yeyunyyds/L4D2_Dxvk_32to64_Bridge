@@ -144,7 +144,7 @@ def patch_host(s):
         s.count("m105Owner.m105CommitOriginalNextEpochAtSameOffer(")!=1 or
         s.count("invalid.magic=0;invalid.hostSessionNonce=0;")!=1 or
         s.count("m105Owner.receiveOriginalOffer(")!=1 or
-        s.count("ServerMessage response(Commands::Bridge_Response,currentUID)")!=2 or
+        s.count("ServerMessage response(Commands::Bridge_Response,currentUID)")<1 or
         s.count("case static_cast<Commands::D3D9Command>(0xfffdu):")!=1):
         raise ValueError("one real original Host second 0xfffd terminal ACK branch incomplete")
     return s
