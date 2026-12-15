@@ -1,0 +1,24 @@
+name: S4 M105 real Mode0 frozen second-Offer result5 private evidence
+on:
+  push:
+    branches: [research/ipc3-s4-m105-real-freeze-result5-admission]
+    paths:
+      - scripts/s4_m105_real_game_result5_evidence.py
+      - tests/test_s4_m105_real_game_result5_evidence.py
+      - .github/workflows/s4-m105-real-result5-admission.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  private-evidence-contract:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Refuse spoofed source UID, false ACK, pixel promotion and root attribution
+        run: python -m unittest discover -s tests -p test_s4_m105_real_game_result5_evidence.py -v
