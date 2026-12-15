@@ -219,7 +219,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'S1 real Host source guard tests failed' }
           python scripts/s1_m105_stage_real_host_implicit_reset_trace.py
           if ($LASTEXITCODE -ne 0) {throw 'real original S1 Host postbackend Reset/ResetEx shadow source stage failed'}
-          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),')==2 and s.count('S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=')==2 and s.count('S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=')==3 and s.count('client_ack_proven=0 new_epoch_verified=0')==5 and s.count('const bool m105ResetPositiveGateEnabled=false; // still fail closed')==1; print('M105_M_S1_ACTUAL_ORIGINAL_RESET_AND_RESETEX_BACKEND_ONLY_SHADOW_SOURCE_PASS')"
+          python -c "from pathlib import Path; s=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_text(); assert s.count('noteRealBackendResetResult(uint32_t(pD3DDeviceHandle),')==2 and s.count('S1_M105_GAME_HOST_RESET_BACKEND_SHADOW api=')==2 and s.count('S1_M105_GAME_HOST_POSTBACKEND_IMPLICIT_CANDIDATE kind=')==3 and s.count('client_ack_proven=0 new_epoch_verified=0')==6 and s.count('const bool m105ResetPositiveGateEnabled=false; // still fail closed')==1; print('M105_M_S1_ACTUAL_ORIGINAL_RESET_AND_RESETEX_BACKEND_ONLY_SHADOW_SOURCE_PASS')"
           if ($LASTEXITCODE -ne 0) {throw 'M+S1 original backend-only implicit new generation trace absent or false client ACK'}
 
           if ($LASTEXITCODE -ne 0) { throw 'S1 real original Host source staging failed' }
