@@ -20,8 +20,8 @@ FIELDS = (
     "host_fast_delivered", "dxvk_fast_consumed", "dxvk_fast_executed",
 )
 REASONS = ("unsupported_state", "resource_invalid", "sync_boundary", "capacity", "capability_mismatch", "other")
-SHA = re.compile(r"[a-f0-9]{64}\\Z")
-GUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\\Z")
+SHA = re.compile(r"[a-f0-9]{64}\Z")
+GUID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
 
 def require(v, reason):
     if not v:
@@ -36,6 +36,7 @@ def audit(doc):
     require(type(runs) is list and len(runs) > 0, "runs")
     result = []
     identities = {}
+    package_identity = None
     for row in runs:
         require(type(row) is dict, "run object")
         mode = row.get("mode")
@@ -49,6 +50,12 @@ def audit(doc):
                   "client_log_sha256","host_log_sha256","dxvk_log_sha256"):
             require(type(row.get(k)) is str and SHA.fullmatch(row[k]), "invalid "+k)
         require(row.get("dxvk_version")=="2.6.1", "only official 2.6.1 candidate")
+        current_package = tuple(row[k] for k in (
+            "source_commit", "client_pe_sha256", "host_pe_sha256", "dxvk_pe_sha256"))
+        if package_identity is None:
+            package_identity = current_package
+        require(package_identity == current_package,
+                "different binaries across Mode0/1/2 cannot be paired")
         require(row.get("client_bits")==32 and row.get("host_bits")==64,"x86/x64 mismatch")
         require(type(row.get("source_path_observed")) is bool, "runtime source flag absent")
         counters=row.get("counters")
@@ -116,7 +123,7 @@ def main():
            "performance_claim_authorized":False,"player_ready":False}
         rc=2
     a.out.parent.mkdir(parents=True,exist_ok=True)
-    a.out.write_text(json.dumps(r,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+    a.out.write_text(json.dumps(r,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print(r["status"])
     return rc
 
