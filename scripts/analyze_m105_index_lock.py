@@ -20,6 +20,7 @@ MARKERS = {
         "Sending Terminate": ("client_stop", ""),
     },
     HOST: {
+        "M105_M_DEVICE_INTERNAL_STOP": ("internal_stop", "site op reason"),
         "M105_M_HOST_DEVICE_FIFO_EXIT_WITNESS": ("device_exit", "done explicit_terminate terminal_wait_result bridge_running device_healthy before_module_stop no_retry"),
         "M105_M_HOST_MODULE_STOP_AFTER_DEVICE": ("stop_signal", "signal device_loop_returned module_join_not_yet_done"),
         "M105_M_ORIGINAL_HOST_MODULE_FIFO_EXIT_WITNESS": ("module_exit", "wait_result signal_end module_healthy destroy_received bridge_running no_retry"),
@@ -40,6 +41,8 @@ def events(name, log):
             tail = line.split(marker, 1)[1]
             clock = CLOCK.search(line.split(marker, 1)[0])
             row = dict(event=kind, line=number, time=clock[0] if clock else None)
+            if kind == "internal_stop" and re.search(r"\breason=(?:lifetime|hint)\b", tail):
+                keys += " uid live capacity poisoned last_rejection"
             for key in keys.split():
                 values = re.findall(r"\b" + key + r"=(\S+)", tail)
                 if len(values) != 1:
@@ -47,7 +50,7 @@ def events(name, log):
                 value = values[0]
                 if key == "stage":
                     valid = value in STAGES
-                elif key == "result":
+                elif key in ("result", "op", "reason", "last_rejection"):
                     valid = re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value)
                 elif key == "request_words":
                     valid = re.fullmatch(r"[0-9]{1,20}", value)
@@ -94,6 +97,8 @@ def analyze(path):
         d = device[0]
         if (d["done"], d["explicit_terminate"], d["terminal_wait_result"]) == ("1", "1", "-1"):
             reason = "explicit_terminate"
+        elif (d["done"], d["explicit_terminate"], d["terminal_wait_result"]) == ("1", "0", "-1"):
+            reason = "internal_stop_without_terminate"
         elif d["done"] == d["explicit_terminate"] == "0":
             reason = "device_wait_ended"
     # The Module thread may observe bSignalDone before the stop log is written.
