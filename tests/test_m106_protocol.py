@@ -89,6 +89,13 @@ int main(){
     Bridge::expected=op;assert(registers106<Bridge>(op,0,vals,16));
     assert(!registers106<Bridge>(op,15,vals,2));
   }
+  Bridge::expected=Op::RT106;assert(state<Bridge>(Op::RT106,231,2));
+  Bridge::expected=Op::Depth106;assert(state<Bridge>(Op::Depth106,400));
+  Bridge::expected=Op::OtherTex106;assert(state<Bridge>(Op::OtherTex106,120,1,5));
+  Bridge::expected=Op::Transform106;assert((indexed106<16,Bridge>(Op::Transform106,256,f)));
+  Bridge::expected=Op::Clip106;assert((indexed106<4,Bridge>(Op::Clip106,2,f)));
+  uint32_t viewport[6]={0,0,1200,900,0,0};
+  Bridge::expected=Op::Viewport106;assert(fixed106<Bridge>(Op::Viewport106,&viewport));
   Bridge::expected=Op::BindVB;assert(bind<Bridge>(CallKind::SetStreamSource,73,0,0,16));
   Bridge::expected=Op::BindIB;assert(bind<Bridge>(CallKind::SetIndices,73));
   Bridge::expected=Op::BindTexture;assert(bind<Bridge>(CallKind::SetTexture,73,3));

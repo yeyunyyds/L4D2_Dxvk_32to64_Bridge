@@ -15,6 +15,8 @@
           case ldb_m100::Opcode::VS106:return lookup(gpD3DVertexShaders);
           case ldb_m100::Opcode::PS106:return lookup(gpD3DPixelShaders);
           case ldb_m100::Opcode::Decl106:return lookup(gpD3DVertexDeclarations);
+          case ldb_m100::Opcode::RT106:case ldb_m100::Opcode::Depth106:
+          case ldb_m100::Opcode::OtherTex106:return lookup(gpD3DResources);
           default:return nullptr;
         }
       };

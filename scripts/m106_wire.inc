@@ -23,10 +23,19 @@ inline bool valid106(Opcode op,const void* payload,uint32_t bytes,uint32_t epoch
     return h[0]<16 && h[1] && h[1]<=16-h[0] &&
       bytes==8+h[1]*((op==Opcode::VSI106 || op==Opcode::PSI106)?16:4);
   }
+  if(op==Opcode::Transform106 || op==Opcode::Clip106){
+    if(bytes!=(op==Opcode::Clip106?20u:68u))return false;
+    uint32_t index;std::memcpy(&index,payload,4);
+    if(op==Opcode::Clip106)return index<32;
+    return index==2 || index==3 || (index>=16 && index<=23) || (index>=256 && index<=511);
+  }
   if(bytes!=sizeof(State106))return false;
   State106 s{};std::memcpy(&s,payload,sizeof(s));
   switch(op){
-    case Opcode::Fvf106:case Opcode::VS106:case Opcode::PS106:case Opcode::Decl106:return !s.b && !s.c;
+    case Opcode::RT106:return s.b<4 && !s.c;
+    case Opcode::OtherTex106:return s.a && (s.b<16 || (s.b>=256 && s.b<=260)) &&
+        (s.c==3 || s.c==4 || s.c==5);
+    case Opcode::Depth106:case Opcode::Fvf106:case Opcode::VS106:case Opcode::PS106:case Opcode::Decl106:return !s.b && !s.c;
     case Opcode::Render106:return s.a>0 && s.a<=209 && !s.c;
     case Opcode::Sampler106:return (s.a<16 || (s.a>=256 && s.a<=260)) && s.b>0 && s.b<=13;
     case Opcode::Stage106:return s.a<8 && s.b>0 && s.b<=32;

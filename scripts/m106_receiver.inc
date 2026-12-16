@@ -1,3 +1,24 @@
+      case Opcode::Transform106: {
+        uint32_t index;D3DMATRIX matrix{};static_assert(sizeof(matrix)==64);
+        std::memcpy(&index,r.payload,4);std::memcpy(&matrix,r.payload+4,64);
+        hr=device->SetTransform(D3DTRANSFORMSTATETYPE(index),&matrix);break;
+      }
+      case Opcode::Clip106: {
+        uint32_t index;float plane[4];
+        std::memcpy(&index,r.payload,4);std::memcpy(plane,r.payload+4,16);
+        hr=device->SetClipPlane(index,plane);break;
+      }
+      case Opcode::RT106:case Opcode::Depth106:case Opcode::OtherTex106: {
+        State106 s{};std::memcpy(&s,r.payload,sizeof(s));
+        auto* base=s.a && lookup106?lookup106(device,uint16_t(r.opcode),s.a):nullptr;
+        auto* resource=static_cast<IDirect3DResource9*>(base);
+        const auto type=r.opcode==Opcode::OtherTex106?D3DRESOURCETYPE(s.c):D3DRTYPE_SURFACE;
+        if(s.a && (!resource || resource->GetType()!=type))return Delivery::PreflightRejectedNoEffects;
+        if(r.opcode==Opcode::RT106)hr=device->SetRenderTarget(s.b,static_cast<IDirect3DSurface9*>(resource));
+        else if(r.opcode==Opcode::Depth106)hr=device->SetDepthStencilSurface(static_cast<IDirect3DSurface9*>(resource));
+        else hr=device->SetTexture(s.b,static_cast<IDirect3DBaseTexture9*>(resource));
+        break;
+      }
       case Opcode::Fvf106: {
         uint32_t fvf;std::memcpy(&fvf,r.payload,4);hr=device->SetFVF(fvf);break;
       }

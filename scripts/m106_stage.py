@@ -12,7 +12,7 @@ def wire(s):
     s=swap(s,'DrawIndexed=6 };','''DrawIndexed=6,
       Render106=0x1060,Sampler106,Stage106,Freq106,
       NullTex106,NullVB106,NullIB106,Update106,VS106,PS106,Decl106,Fvf106,
-      Viewport106,Scissor106,VSI106,PSI106,VSB106,PSB106 };''')
+      Viewport106,Scissor106,VSI106,PSI106,VSB106,PSB106,RT106,Depth106,OtherTex106,Transform106,Clip106 };''')
     s=swap(s,'inline Delivery decodeOnce(',inc('wire')+'inline Delivery decodeOnce(')
     return swap(s,'      default:return Delivery::PreflightRejectedNoEffects;', '''      default:
         ok=header.recordCount==1 && valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);
@@ -73,7 +73,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x4136314du')
+    s=swap(s,'0x3530314du','0x4236314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')
@@ -104,7 +104,14 @@ def device(s):
            '  uint32_t tex106=0;\n  IDirect3DBaseTexture9* pD3DObject = nullptr;')
     anchor='        pD3DObject = (pLssTexture->D3D<IDirect3DBaseTexture9>());'
     s=swap(s,anchor,anchor+'\n        tex106=uint32_t(pLssTexture->getId());')
+    for var in ['pLssCubeTexture','pLssVolumeTexture']:
+        anchor=f'        pD3DObject = ({var}->D3D<IDirect3DBaseTexture9>());'
+        s=swap(s,anchor,anchor+f'\n        tex106=uint32_t({var}->getId());')
     routes={
+      'RenderTarget':'state<DeviceBridge>(Op::RT106,uint32_t(id),RenderTargetIndex)',
+      'DepthStencilSurface':'state<DeviceBridge>(Op::Depth106,uint32_t(id))',
+      'Transform':'indexed106<16,DeviceBridge>(Op::Transform106,uint32_t(State),pMatrix)',
+      'ClipPlane':'indexed106<4,DeviceBridge>(Op::Clip106,Index,pPlane)',
       'FVF':'state<DeviceBridge>(Op::Fvf106,FVF)',
       'Viewport':'fixed106<DeviceBridge>(Op::Viewport106,pViewport)',
       'ScissorRect':'fixed106<DeviceBridge>(Op::Scissor106,pRect)',
@@ -121,7 +128,7 @@ def device(s):
       'StreamSourceFreq':'state<DeviceBridge>(Op::Freq106,StreamNumber,Divider)',
       'StreamSource':'id?bind<DeviceBridge>(CallKind::SetStreamSource,uint32_t(id),StreamNumber,OffsetInBytes,Stride):state<DeviceBridge>(Op::NullVB106,StreamNumber,OffsetInBytes,Stride)',
       'Indices':'id?bind<DeviceBridge>(CallKind::SetIndices,uint32_t(id)):state<DeviceBridge>(Op::NullIB106)',
-      'Texture':'pTexture?bind<DeviceBridge>(CallKind::SetTexture,tex106,Stage):state<DeviceBridge>(Op::NullTex106,Stage)',
+      'Texture':'!pTexture?state<DeviceBridge>(Op::NullTex106,Stage):(type!=D3DRTYPE_TEXTURE || Stage>=16)?state<DeviceBridge>(Op::OtherTex106,tex106,Stage,uint32_t(type)):bind<DeviceBridge>(CallKind::SetTexture,tex106,Stage)',
       'VertexShaderConstantF':'constants<DeviceBridge>(CallKind::SetVSFloat,StartRegister,pConstantData,Vector4fCount)',
       'PixelShaderConstantF':'constants<DeviceBridge>(CallKind::SetPSFloat,StartRegister,pConstantData,Vector4fCount)'}
     for name,expr in routes.items():
@@ -136,9 +143,8 @@ def device(s):
                'Indices':'m_stateDedup.indices = true;',
                'VertexShaderConstantF':'m_stateDedup.markConstants(StartRegister, Vector4fCount, true);'}
         mark='    if(dedup) '+extra[name]+'\n' if name in extra else ''
-        condition=' && (!pTexture || type==D3DRTYPE_TEXTURE)' if name=='Texture' else ''
         body=HOOK+'''  if(ldb_m105_client_lifecycle::hot106::active(uint64_t(getId())) &&
-     !GlobalOptions::getSendAllServerResponses()'''+condition+''') {
+     !GlobalOptions::getSendAllServerResponses()) {
     using namespace ldb_m105_client_lifecycle::hot106;
     if(!('''+expr+''')) {
       ldb_m105_client_lifecycle::poison();
@@ -178,9 +184,23 @@ def buffer(s):
 '''+anchor)
 
 
+def reserve(s):
+    anchor="      s_cmdCounter+=count;\n    } catch (...) {\n      if(span.active) {"
+    begin=s.index("  static Result m105SubmitOriginalTyped(")
+    end=s.index("    firstUidOut=first;",begin)
+    s=s[:begin]+swap(s[begin:end],anchor,anchor.replace("    } catch",inc("stats")+"    } catch"))+s[end:]
+    return swap(s,'      const uint32_t blockCapacity=singleIndexed?indexedBytes:ldb_m100::MaxBlockBytes;', '''      uint32_t blockCapacity=singleIndexed?indexedBytes:ldb_m100::MaxBlockBytes;
+      if(count==1 && !singleIndexed) {
+        // Largest base type is 16 float4s plus a four-byte range.
+        const uint32_t payload=calls[0].kind==ldb_m101_callsite::CallKind::Extended106?
+          calls[0].bytes106:ldb_m101_callsite::MaxFloatPayload;
+        blockCapacity=uint32_t(sizeof(ldb_m100::BlockHeader)+sizeof(ldb_m100::RecordHeader))+payload;
+      }''')
+
+
 def stage(root):
     prefix='util/ipc_full/'
-    patches={'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
+    patches={'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
              prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,

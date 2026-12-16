@@ -74,7 +74,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: m106-typed-states-${{ github.ref_name }}
+  group: m106-typed-handoff-${{ github.ref_name }}
   cancel-in-progress: true
 jobs:
   joint-source-negative:
