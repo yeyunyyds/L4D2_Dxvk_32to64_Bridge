@@ -8,6 +8,7 @@ BASE=ROOT/'experiments/ipc-3.0/direct-span'
 
 CPP=r'''
 #include "m101_d3d9_typed_mapper.h"
+#include "m105_pscs_original_uid_receipt.h"
 #include <atomic>
 #include <cassert>
 #include <vector>
@@ -45,6 +46,8 @@ struct Bridge {
     assert(w.begin({bytes,sizeof(bytes),session,1,1,1,stream,epoch,SupportedCapabilities}));
     assert(appendBatchAuthorized(w,list,n,id,auth,ids));
     uint32_t size=0;assert(w.seal(&size));
+    const auto total=ldb_m105_provenance::prefixBytes(n)+size;
+    assert(total%4==0);
     BlockHeader h{};std::memcpy(&h,bytes,sizeof(h));
     DecodedBatch b{};
     assert(decodeOnce(bytes,size,h,b)==Delivery::Accepted && b.count==n);
@@ -54,7 +57,16 @@ struct Bridge {
         Update106 u{};std::memcpy(&u,r.payload,sizeof(u));
         assert(u.token.slot==73 && u.token.deviceEpoch==3 && Kind(u.token.kind)==kind);
         assert(u.offset==data.size()+9 && u.flags==(data.empty()?0x2000u:0x1000u));
-        data.insert(data.end(),r.payload+sizeof(u),r.payload+r.bytes);
+        if(u.length==6)assert(total==200);
+        const auto used=sizeof(u)+u.length;
+        assert(r.bytes>=used && r.bytes-used<4);
+        if(used<r.bytes) {
+          assert(!valid106(expected,r.payload,uint32_t(used),epoch));
+          std::vector<uint8_t> bad(r.payload,r.payload+r.bytes);
+          bad.back()=1;
+          assert(!valid106(expected,bad.data(),r.bytes,epoch));
+        }
+        data.insert(data.end(),r.payload+sizeof(u),r.payload+used);
       }else if(expected==Opcode::SetVSFloat || expected==Opcode::SetPSFloat){
         assert(std::memcmp(r.payload+4,list[i].vectors,list[i].registerCount*16)==0);
       }else if(expected==Opcode::Render106){
@@ -104,7 +116,7 @@ int main(){
   for(unsigned i=0;i<src.size();i++)src[i]=uint8_t(i*37);
   for(auto k:{Kind::VertexBuffer,Kind::IndexBuffer}){
     Bridge::kind=k;
-    for(unsigned n:{1u,Chunk106,Chunk106+1,100000u}){
+    for(unsigned n:{1u,2u,3u,4u,6u,Chunk106-1,Chunk106,Chunk106+1,Chunk106+6,100000u}){
       Bridge::data.clear();
       assert(upload<Bridge>(k==Kind::VertexBuffer,73,9,src.data(),n,0x2000));
       assert(Bridge::data.size()==n && std::memcmp(src.data(),Bridge::data.data(),n)==0);
@@ -122,7 +134,7 @@ class Protocol(unittest.TestCase):
     def test_transport(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)
-            for name,fn in [('m100_contract.h',m.wire),('m101_direct_writer.h',m.writer),
+            for name,fn in [('m105_pscs_original_uid_receipt.h',str),('m100_contract.h',m.wire),('m101_direct_writer.h',m.writer),
                             ('m101_d3d9_typed_mapper.h',m.mapper)]:
                 (p/name).write_text(fn((BASE/name).read_text()))
             (p/'client.inc').write_text(m.inc('client'))

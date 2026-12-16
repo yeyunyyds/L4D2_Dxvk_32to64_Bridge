@@ -73,7 +73,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x4236314du')
+    s=swap(s,'0x3530314du','0x4336314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')
@@ -185,6 +185,17 @@ def buffer(s):
 
 
 def reserve(s):
+    abort='      reportFault("command-aborted", static_cast<uint32_t>(m_command), m_handle);'
+    s=swap(s,abort,"""#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+      if(m_locked && s_pWriterChannel && s_pWriterChannel->commands)try {
+        Logger::err("M106_COMMAND_ABORT command="+std::to_string(uint32_t(m_command))+
+          " handle="+std::to_string(m_handle)+" original_uid="+std::to_string(s_cmdUID)+
+          " healthy="+std::to_string(uint32_t(healthy()))+
+          " writer_ok="+std::to_string(uint32_t(s_pWriterChannel->commands->healthy()))+
+          " open_blob="+std::to_string(uint32_t(s_pWriterChannel->commands->blobOpen())));
+      } catch (...) {}
+#endif
+"""+abort)
     anchor="      s_cmdCounter+=count;\n    } catch (...) {\n      if(span.active) {"
     begin=s.index("  static Result m105SubmitOriginalTyped(")
     end=s.index("    firstUidOut=first;",begin)
@@ -198,9 +209,35 @@ def reserve(s):
       }''')
 
 
+def queue(s):
+    s=swap(s,'#include "m105_pscs_original_uid_receipt.h"',
+           '#include "m105_pscs_original_uid_receipt.h"\n#include "log/log.h"')
+    anchor='    const uint32_t committed=prefix+declared.blockBytes;'
+    s=swap(s,anchor,anchor+'''
+    if(committed%4) {
+      bridge_util::Logger::err("M106_UNALIGNED_PUBLISH bytes="+std::to_string(committed));
+      return false;
+    }''')
+    anchor='      return m_header;\n    } catch (...) {\n      fault();'
+    return swap(s,anchor,'''      return m_header;
+#if defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+    } catch (const std::exception& ex) {
+      try {
+        bridge_util::Logger::err(std::string("M106_QUEUE_READ_FAILURE reason=")+ex.what()+
+          " sequence="+std::to_string(m_sequence)+" bytes="+std::to_string(m_readBytes)+
+          " opcode="+std::to_string(uint16_t(m_header.command)));
+      } catch (...) {}
+      fault();
+      result=bridge_util::Result::Failure;
+      return {};
+#endif
+    } catch (...) {
+      fault();''')
+
+
 def stage(root):
     prefix='util/ipc_full/'
-    patches={'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
+    patches={prefix+'message_queue.h':queue,'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
              prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,

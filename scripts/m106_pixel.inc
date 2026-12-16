@@ -26,7 +26,7 @@
         std::memset(raw,0,size);
         checked(target->Unlock(),"M106 clear unlock");
         Update106 update{probe106.entries[slot].token,0,size,0};
-        std::vector<uint8_t> body(sizeof(update)+size);
+        std::vector<uint8_t> body(updateBytes106(size),0);
         std::memcpy(body.data(),&update,sizeof(update));
         std::memcpy(body.data()+sizeof(update),data,size);
         apply106(Opcode::Update106,body.data(),uint32_t(body.size()));

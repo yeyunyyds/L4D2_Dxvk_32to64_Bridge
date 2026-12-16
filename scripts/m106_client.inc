@@ -57,7 +57,9 @@ bool upload(bool vertex,uint32_t id,uint32_t offset,const void* src,uint32_t n,u
     const Update106 u{{},offset+i,len,lockFlags};
     std::memcpy(chunk,&u,sizeof(u));
     std::memcpy(chunk+sizeof(u),static_cast<const uint8_t*>(src)+i,len);
-    call.bytes106=uint32_t(sizeof(u))+len;
+    call.bytes106=updateBytes106(len);
+    const uint32_t used=uint32_t(sizeof(u))+len;
+    if(used!=call.bytes106)std::memset(chunk+used,0,call.bytes106-used);
     if(!send<Bridge>(&call,1))return false;
     i+=len;
   }

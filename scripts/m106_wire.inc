@@ -3,15 +3,22 @@ struct State106 { uint32_t a,b,c; };
 struct Update106 { ResourceToken token; uint32_t offset,length,flags; };
 constexpr uint32_t Chunk106=MaxPayload-sizeof(RecordHeader)-sizeof(Update106);
 static_assert(sizeof(Update106)==28 && sizeof(State106)==12);
+// The outer FIFO measures bodies in DWORDs. Only the inner length reaches Lock.
+constexpr uint32_t updateBytes106(uint32_t length) {
+  return uint32_t(sizeof(Update106))+((length+3u)&~3u);
+}
+static_assert(Chunk106%4==0 && updateBytes106(Chunk106)+sizeof(RecordHeader)==MaxPayload);
 inline bool valid106(Opcode op,const void* payload,uint32_t bytes,uint32_t epoch){
   if(!payload)return false;
   if(op==Opcode::Update106){
     if(bytes<=sizeof(Update106))return false;
     Update106 u{};std::memcpy(&u,payload,sizeof(u));
+    if(!u.length || u.length>Chunk106 || bytes!=updateBytes106(u.length))return false;
+    for(uint32_t i=uint32_t(sizeof(u))+u.length;i<bytes;i++)
+      if(static_cast<const uint8_t*>(payload)[i])return false;
     const auto kind=Kind(u.token.kind);
     return (kind==Kind::VertexBuffer || kind==Kind::IndexBuffer) &&
       validateToken(static_cast<const uint8_t*>(payload),kind,epoch) &&
-      u.length==bytes-sizeof(u) && u.length<=Chunk106 &&
       u.offset<=UINT32_MAX-u.length && !(u.flags&~0xb800u) &&
       (u.flags&0x3000u)!=0x3000u;
   }
