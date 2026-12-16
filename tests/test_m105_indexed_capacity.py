@@ -16,12 +16,16 @@ BASE = ROOT/'experiments/ipc-3.0/direct-span'
 CPP = r'''
 #include "m105_host_source_lifecycle_receipts.h"
 #include "m105_source_resource_receipts.h"
+#include "m102_registry.h"
 #include <cassert>
 #include <cstring>
 using namespace ldb_m105_host_lifecycle;
 using namespace ldb_m105;
 using namespace ldb_m100;
-static unsigned adds;
+static unsigned adds, refs;
+static ldb_m102::Registry registry(3, {
+    [](void*) noexcept { ++refs; }, [](void*) noexcept { --refs; }
+}, 65536);
 static Receipt sent;
 constexpr unsigned limit=65536;
 static Ledger<limit> ledger;
@@ -31,8 +35,13 @@ int main() {
     DeviceKey d{1,1,3,7};
     ldb_m101_callsite::TrustedIdentity id{1,7,1,3,true};
     ResourceApi api{};
-    api.onRegister=[](void*,const DeviceKey&,const ResourceToken&,void*){++adds;return true;};
-    api.onRetire=[](void*,const DeviceKey&,const ResourceToken&){return true;};
+    api.onRegister=[](void*,const DeviceKey&,const ResourceToken& t,void* obj){
+        ++adds;
+        return registry.registerExact(t,obj)==ldb_m102::Status::Ok;
+    };
+    api.onRetire=[](void*,const DeviceKey&,const ResourceToken& t){
+        return registry.unregisterExact(t)==ldb_m102::Status::Ok;
+    };
     api.resolveAndPin=[](void*,const DeviceKey&,const ResourceToken&,PinnedResource*){return false;};
     api.releasePin=[](void*,const DeviceKey&,PinnedResource*){};
     api.verifyOriginalUid=[](void*,const DeviceKey&,uint64_t a,uint32_t b){return a==b;};
@@ -50,8 +59,11 @@ int main() {
     for(unsigned i=1;i<=limit;++i)assert(add(i,i));
     assert(adds==limit && !add(90001,limit+1) && adds==limit);
     assert(!std::strcmp(ledger.m105LastRejection(),"no-slot"));
+    assert(registry.counters().liveSlots==limit && refs==limit);
     for(unsigned i=1;i<=limit;++i){
         assert(ledger.current(d,i,&a) && client.lookup(id,i,kind,&b));
+        ldb_m102::Pin pin;
+        assert(registry.acquire(b,pin)==ldb_m102::Status::Ok && pin.get()==&objects[i-1]);
         assert(a.slot==i && b.slot==i && a.generation==b.generation);
     }
     assert(!client.confirmedCreate(id,90000,kind,b,true));
@@ -64,6 +76,8 @@ int main() {
     assert(add(90000,70001));
     assert(client.lookup(id,90000,kind,&a) && a.slot==limit && a.generation==2);
     assert(!client.beginRetire(id,90000,b));
+    ldb_m102::Pin stale;
+    assert(registry.acquire(b,stale)!=ldb_m102::Status::Ok);
     assert(client.lookup(id,1,kind,&a));
     assert(client.freezeForHostEpochRevocation(id,true,true));
     assert(!client.lookup(id,1,kind,&a));
@@ -72,7 +86,12 @@ int main() {
     assert(client.start(id) && !client.lookup(id,1,kind,&a));
     assert(ledger.revokeLiveForAuthenticatedReset(d,true,true)==Ledger<limit>::EpochRevocation::AllRetired);
     assert(ledger.clearAfterDrain());
-    assert(ledger.install(d,api,reply,n) && add(1,70002));
+    assert(registry.counters().liveSlots==0 && refs==0);
+    ++id.deviceEpoch;
+    ++d.deviceEpoch;
+    assert(registry.reset(d.deviceEpoch)==ldb_m102::Status::Ok);
+    client.reset();
+    assert(client.start(id) && ledger.install(d,api,reply,n) && add(1,70002));
 }
 '''
 
@@ -89,6 +108,7 @@ class Capacity(unittest.TestCase):
             (path/h).write_text(host(patch_ledger((BASE/'m105_s3_lost_overlay'/h).read_text())))
             (path/c).write_text(client((BASE/c).read_text()))
             (path/'check.cpp').write_text(CPP)
-            subprocess.run(['g++','-std=c++17','-O2','-I',str(BASE),f'-D{FLAG}=1',
+            subprocess.run(['g++','-std=c++17','-O2','-I',str(BASE/'m105_s3_lost_overlay'),'-I',str(BASE),f'-D{FLAG}=1',
+                            str(BASE/'m105_s3_lost_overlay/m102_registry.cpp'),
                             'check.cpp','-o','check'],cwd=tmp,check=True)
             subprocess.run([str(path/'check')],cwd=tmp,check=True,timeout=15)
