@@ -11,6 +11,7 @@ on:
       - scripts/ipc1_f07_duplex_lifecycle_lab.py
       - scripts/ipc1_f07_unified_duplex_lab.py
       - docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md
+      - docs/IPC1-F07-HOST-PAYLOAD-LIFETIME-MAP.md
       - .github/workflows/ipc1-f07-monotonic-credit-lab.yml
   workflow_dispatch:
 
@@ -48,6 +49,7 @@ jobs:
               "tests/ipc1_f07_monotonic_credit_lab_tests.cpp",
               "scripts/ipc1_f07_schedule_oracle.py",
               "docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md",
+              "docs/IPC1-F07-HOST-PAYLOAD-LIFETIME-MAP.md",
               ".github/workflows/ipc1-f07-monotonic-credit-lab.yml",
           }
           actual = set(Path("/tmp/f07-changed-paths").read_text().splitlines())
