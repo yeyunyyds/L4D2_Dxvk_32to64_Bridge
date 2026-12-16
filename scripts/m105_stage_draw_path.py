@@ -55,11 +55,34 @@ GRANT = '''      const bool singleIndexed=count==1 &&
       const uint32_t totalReserve=prefix+blockCapacity;'''
 
 
+# The preflight and append run under the same writer lock. Writer::append
+# checks topology and counts. Keep identity and UID checks at final append.
+DIRECT = '''ldb_m101_callsite::trusted(identity) && uid!=UINT32_MAX &&
+            writer.active() && writer.recordCount()==0 &&
+            writer.append(ldb_m100::Opcode::DrawIndexed,uid,
+                          &calls[0].indexed,sizeof(ldb_m100::DrawIndexed)) &&
+            writer.recordCount()==1'''
+
+
 def writer(source):
     start=source.index('  static Result m105SubmitOriginalTyped(')
     end=source.index('    firstUidOut=first;',start)
     s=source[start:end]
     s=swap(s,'      const uint32_t totalReserve=prefix+ldb_m100::MaxBlockBytes;',GRANT)
+    s=swap(s,'''      std::array<uint32_t,ldb_m100::MaxRecords> originalUids{};
+      for(uint32_t i=0;i<count;++i)originalUids[i]=uint32_t(uidStart+i);''',
+           '''      // Only the initialized prefix is passed to writePrefix.
+      std::array<uint32_t,ldb_m100::MaxRecords> originalUids;
+      if(singleIndexed) {
+        const uint32_t uid=uint32_t(uidStart);
+        originalUids[0]=uid;
+        if(!('''+DIRECT+'''))
+          throw std::runtime_error("M105 indexed final append rejected");
+      } else {
+      for(uint32_t i=0;i<count;++i)originalUids[i]=uint32_t(uidStart+i);''')
+    batch=s.index('      for(uint32_t i=0;i<count;++i)originalUids')
+    seal=s.index('      uint32_t blockBytes=0;',batch)
+    s=s[:batch]+''.join('  '+line for line in s[batch:seal].splitlines(True))+'      }\n'+s[seal:]
     return source[:start]+swap(s,'g.capacity=ldb_m100::MaxBlockBytes;', 'g.capacity=blockCapacity;')+source[end:]
 
 

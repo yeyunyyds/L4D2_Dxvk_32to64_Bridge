@@ -43,8 +43,27 @@ struct Bridge {
         ldb_m101::Grant g{bytes+prefix,blockCapacity,session,1,1,1,stream,epoch,SupportedCapabilities};
         ldb_m101::Writer w{};
         uint32_t size=0;
-        assert(w.begin(g) && appendBatchAuthorized(w,calls,count,id,auth,&first));
+        uint8_t reference[120]{};
+        auto refGrant=g;
+        refGrant.mappedBytes=reference;
+        ldb_m101::Writer ref{};
+        uint32_t refSize=0;
+        assert(ref.begin(refGrant) && appendBatchAuthorized(ref,calls,count,id,auth,&first));
+        assert(ref.seal(&refSize) && refSize==120);
+        auto& writer=w;
+        auto identity=id;
+        auto uid=first;
+        auto direct=[&](){return @DIRECT@;};
+        assert(singleIndexed && w.begin(g));
+        identity.deviceEpoch=0;
+        assert(!direct());
+        identity=id;
+        uid=UINT32_MAX;
+        assert(!direct());
+        uid=first;
+        assert(direct() && !direct());
         assert(w.seal(&size) && size==120 && bytes[188]==0xab);
+        assert(std::memcmp(reference,bytes+prefix,size)==0);
         ldb_m105_provenance::Envelope e{};
         e.uidCount=count;e.sessionNonce=session;e.streamId=stream;e.deviceEpoch=epoch;
         e.leaseId=1;e.blockSequence=1;e.firstSequence=1;e.blockBytes=size;
@@ -101,7 +120,7 @@ class DrawPath(unittest.TestCase):
         cpp=CPP.replace("@RUNTIME@",src[src.index("using Identity="):src.index("// An attached")])
         cpp=cpp.replace("@MODE@",src[src.index("inline bool configureOriginalDrawMode"):src.index("inline bool makeOriginalControlHint")])
         cpp=cpp.replace("@ROUTE@",src[src.index("enum class IndexedDrawRoute"):src.index("inline bool originalResetMustStop")])
-        cpp=cpp.replace("@GRANT@",draw.GRANT)
+        cpp=cpp.replace("@GRANT@",draw.GRANT).replace("@DIRECT@",draw.DIRECT)
         with tempfile.TemporaryDirectory() as td:
             exe=Path(td)/"test"
             subprocess.run(["g++","-std=c++17","-O2","-pthread","-I",str(BASE),"-x","c++","-","-o",str(exe)],
