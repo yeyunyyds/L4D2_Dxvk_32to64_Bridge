@@ -34,6 +34,16 @@ int main(){
   assert(s.due(155) && !s.due(154) && !s.room(4));
   check();
   assert(b.records[0].bytes==8 && b.records[0].payload[4]==42 && b.records[63].uid==563);
+  for(auto mode:{Lite108,NoFnv108}){
+    start();s.header.reserved=mode;
+    assert(s.append(Opcode::Render106,&rs,sizeof(rs)));
+    Envelope e{};assert(s.seal(e));
+    assert(decodeOnce(s.bytes,e.blockBytes,s.header,b)==Delivery::Accepted);
+    s.bytes[e.blockBytes-1]^=1;
+    assert((decodeOnce(s.bytes,e.blockBytes,s.header,b)==Delivery::Accepted)==(mode==NoFnv108));
+    s.bytes[sizeof(BlockHeader)+4]=0xff;
+    assert(decodeOnce(s.bytes,e.blockBytes,s.header,b)!=Delivery::Accepted);
+  }
   for(auto len:{6u,Chunk106}){
     start();
     Update106 u{{1,4,3,uint16_t(Kind::IndexBuffer),0},0,len,0};

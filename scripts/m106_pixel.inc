@@ -54,6 +54,14 @@
         ldb_s1m103::RecordResult rr[2]{};
         require(recv->submit(d.p,span,sizeof(h)+sizeof(words),&h,sizeof(span),7,&reg106,rr,2,&done)
           ==Delivery::Accepted && done==2 && rr[0].uid==500 && rr[1].uid==501,"M108 stream");
+        for(auto tag:{Lite108,NoFnv108}){
+          h.reserved=tag;
+          if(tag==NoFnv108)h.fnv1aPayload=0;
+          std::memcpy(span,&h,sizeof(h));
+          done=0;
+          require(recv->submit(d.p,span,sizeof(h)+sizeof(words),&h,sizeof(span),7,&reg106,rr,2,&done)
+            ==Delivery::Accepted && done==2,"M108 Lite stream");
+        }
       }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");

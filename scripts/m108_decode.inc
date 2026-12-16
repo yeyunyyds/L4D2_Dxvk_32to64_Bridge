@@ -1,9 +1,11 @@
-  const bool compact=header.reserved==Compact108;
+  const bool compact=header.reserved!=0;
+  const bool checkHash=header.reserved!=NoFnv108;
   uint32_t first=0;
   if(compact){
     if(header.payloadBytes<4)return Delivery::PreflightRejectedNoEffects;
     std::memcpy(&first,payload,4);
     if(first>UINT32_MAX-header.recordCount)return Delivery::PreflightRejectedNoEffects;
+    if(!checkHash)pos=4;
     for(;pos<4;++pos){hash^=payload[pos];hash*=16777619u;}
   }
   for(uint32_t i=0;i<header.recordCount;++i){

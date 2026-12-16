@@ -7,11 +7,13 @@ def source(name):
 
 
 def wire(s):
-    s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du;\nconstexpr uint32_t MaxRecords=')
-    s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108)||')
+    s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du, Lite108=0x4c383031u, NoFnv108=0x4e383031u;\nconstexpr uint32_t MaxRecords=')
+    s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108 && h.reserved!=Lite108 && h.reserved!=NoFnv108) || h.reserved!=expected.reserved||')
     s=swap(s,'h.payloadBytes< h.recordCount*sizeof(RecordHeader)',
-           'h.payloadBytes<h.recordCount*(h.reserved==Compact108?4:sizeof(RecordHeader))')
-    s=swap(s,'header.reserved!=0 ||','(header.reserved!=0 && header.reserved!=Compact108) ||')
+           'h.payloadBytes<h.recordCount*(h.reserved?4:sizeof(RecordHeader))')
+    s=swap(s,'header.reserved!=0 ||','(header.reserved!=0 && header.reserved!=Compact108 && header.reserved!=Lite108 && header.reserved!=NoFnv108) || header.reserved!=trusted.reserved ||')
+    s=swap(s,'for(size_t j=pos;j<end;++j)','if(checkHash)for(size_t j=pos;j<end;++j)')
+    s=swap(s,'hash!=header.fnv1aPayload','(checkHash?hash!=header.fnv1aPayload:header.fnv1aPayload!=0)')
     a=s.index('  for(uint32_t i=0;i<header.recordCount;++i){')
     b=s.index('    bool ok=false;',a)
     s=s[:a]+source('decode.inc')+s[b:]

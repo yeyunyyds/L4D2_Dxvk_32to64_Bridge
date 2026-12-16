@@ -61,8 +61,9 @@ namespace ldb_m107 {
   inline thread_local unsigned depth=0;
   inline thread_local unsigned long long native=0, publicCalls=0;
   struct Scope {
-    Scope() { ++depth; }
-    ~Scope() { --depth; }
+    bool enabled;
+    explicit Scope(bool on):enabled(on) { if(enabled)++depth; }
+    ~Scope() { if(enabled)--depth; }
   };
   inline void publicEntry() { if(depth) ++publicCalls; }
 }
@@ -84,7 +85,7 @@ def stage(root, changes, test):
         sig,=re.findall(r'HRESULT STDMETHODCALLTYPE D3D9DeviceEx::'+name+r'\([^)]*\) \{',s)
         s=swap(s,sig,sig+'\n    ldb_m107::publicEntry();')
     s=swap(s,'    *executed=i+1;\n  }\n  return Delivery::Accepted;',
-           '    *executed=i+1;\n  }\n  ldb_m107::native+=count;\n  return Delivery::Accepted;')
+           '    *executed=i+1;\n  }\n  if(ldb_m107::depth)ldb_m107::native+=count;\n  return Delivery::Accepted;')
     updates[cpp]=('#include "m107_audit.h"\n'+s).encode()
     updates[root/'m107_audit.h']=AUDIT.encode()
     buf=root/'d3d9_buffer.h'
@@ -95,7 +96,7 @@ def stage(root, changes, test):
     updates[buf]=('#include "m107_audit.h"\n'+b).encode()
     rx=root/'m103_dxvk_receiver.cpp'
     r=swap(changes[rx].decode(),'  if(executed)*executed=0;\n  if(!device',
-           '  ldb_m107::Scope scope107;\n  if(executed)*executed=0;\n  if(!device')
+           '  ldb_m107::Scope scope107(!trusted || (trusted->reserved!=ldb_m100::Lite108 && trusted->reserved!=ldb_m100::NoFnv108));\n  if(executed)*executed=0;\n  if(!device')
     r+='''
 extern "C" __declspec(dllexport) void __cdecl LdbM107ReadThreadCounters(
     unsigned long long* native, unsigned long long* publicCalls) {

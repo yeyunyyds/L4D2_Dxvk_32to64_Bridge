@@ -13,7 +13,7 @@ class Field(unittest.TestCase):
         client=f.paths['client']
         dll=f.paths['dxvk']
         dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
-        client.write_bytes(client.read_bytes()+b'M106_SOURCE')
+        client.write_bytes(client.read_bytes()+b'M106_SOURCE M108_LITE')
         f.build()
         src=f.paths['out']
         out=src.with_name('field.zip')
@@ -27,5 +27,9 @@ class Field(unittest.TestCase):
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
+            for profile,name in enumerate(('MODE2','B-LITE','C-LITE-NOFNV')):
+                cfg=z.read(f'M108-{name}.bridge.conf').decode()
+                self.assertIn(f'client.m108Profile = {profile}',cfg)
+                self.assertIn('client.m105OriginalDrawMode = 2',cfg)
             for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
                 self.assertEqual(field.sha(z.read(path)),digest)

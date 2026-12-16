@@ -24,6 +24,9 @@
             throw std::runtime_error("M108 reserve");
           s.begin(p.span.bytes+pre,cap,identity,uint32_t(s_cmdUID),uint64_t(s_cmdCounter),block,
             ldb_m105_provenance::originalLeaseId(p.span.upload.slot,p.span.upload.generation),now);
+          static const int profile=bridge_util::Config::getOption<int>("client.m108Profile",0);
+          s.header.reserved=profile==2?ldb_m100::NoFnv108:
+            profile==1?ldb_m100::Lite108:ldb_m100::Compact108;
         }
         const auto* data=call.kind==ldb_m101_callsite::CallKind::Extended106?call.payload106:one.body.data();
         if(s.first+s.count()!=s_cmdUID || s.header.firstSequence+s.count()!=s_cmdCounter ||

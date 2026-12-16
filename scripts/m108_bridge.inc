@@ -24,6 +24,16 @@
       if(!healthy() || !s.seal(proof) ||
          !s_pWriterChannel->commands->m105PublishOriginal(p.span,proof))return fail108();
     }catch(...){return fail108();}
+    if(s.header.reserved!=ldb_m100::Compact108){
+      static uint64_t blocks=0;
+      const bool checked=s.header.reserved==ldb_m100::Lite108;
+      s={};
+      if((++blocks & 0xfffffu)==1)try {
+        Logger::info(std::string("M108_LITE audit=off fnv=")+(checked?"on":"off")+
+          " epoch="+std::to_string(proof.deviceEpoch)+" blocks="+std::to_string(blocks));
+      }catch(...){}
+      return true;
+    }
     struct Totals {
       uint64_t session=0,first=0,records=0,blocks=0,wire=0,draw=0,vb=0,ib=0,uploads=0;
       uint32_t epoch=0;

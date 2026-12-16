@@ -49,10 +49,10 @@ struct Stream {
       std::memcpy(p+4,&u,sizeof(u));
       std::memcpy(p+4+sizeof(u),upload,u.length);
       if(n>sizeof(u)+u.length)std::memset(p+4+sizeof(u)+u.length,0,n-sizeof(u)-u.length);
-      (Kind(u.token.kind)==Kind::VertexBuffer?vb:ib)+=u.length;
+      if(header.reserved==Compact108)(Kind(u.token.kind)==Kind::VertexBuffer?vb:ib)+=u.length;
     }else{
       std::memcpy(p+4,body,n);
-      if(op==Opcode::DrawIndexed)++draws;
+      if(header.reserved==Compact108 && op==Opcode::DrawIndexed)++draws;
     }
     std::memcpy(p,words,4);header.payloadBytes+=4+n;++header.recordCount;
     return true;
@@ -60,8 +60,8 @@ struct Stream {
   bool seal(ldb_m105_provenance::Envelope& proof){
     if(!count() || first>UINT32_MAX-count())return false;
     auto& h=header;
-    uint32_t hash=2166136261u;
-    for(uint32_t i=0;i<h.payloadBytes;i++){hash^=bytes[sizeof(h)+i];hash*=16777619u;}
+    uint32_t hash=h.reserved==NoFnv108?0u:2166136261u;
+    if(hash)for(uint32_t i=0;i<h.payloadBytes;i++){hash^=bytes[sizeof(h)+i];hash*=16777619u;}
     h.fnv1aPayload=hash;
     std::memcpy(bytes,&h,sizeof(h));
     proof.sessionNonce=h.sessionNonce;proof.streamId=h.streamId;proof.deviceEpoch=h.deviceEpoch;
