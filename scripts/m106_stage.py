@@ -68,12 +68,12 @@ def receiver(s):
     if(!requireOriginalUid && uint16_t(decoded.records[i].opcode)>=0x1060)
       return Delivery::PreflightRejectedNoEffects;
   if(requireOriginalUid) {''')
-    s=swap(s,'||op==Opcode::BindTexture)', '||op==Opcode::BindTexture||op==Opcode::Update106)')
-    return swap(s,'      case Opcode::BindVB: {',inc('receiver')+'      case Opcode::BindVB: {')
+    from m107_native import dispatch
+    return dispatch(s)
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x4336314du')
+    s=swap(s,'0x3530314du','0x4137314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')
@@ -266,6 +266,8 @@ if __name__=='__main__':
                     '#include "m105_dxvk_uid_v2.h"\n#include "m101_direct_writer.h"')
         anchor='    require(colored>500,"M103 baseline no real textured triangle");'
         changes[test]=swap(source,anchor,anchor+'\n'+inc('pixel')).encode()
+        import m107_native
+        m107_native.stage(root,changes,test)
     else:
         raise SystemExit('expected bridge or receiver')
     for path,data in changes.items():

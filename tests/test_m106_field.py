@@ -11,6 +11,8 @@ class Field(unittest.TestCase):
         self.addCleanup(f.tearDown)
         f.paths['config']=fixture.ROOT/'config/bridge.conf'
         client=f.paths['client']
+        dll=f.paths['dxvk']
+        dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
         client.write_bytes(client.read_bytes()+b'M106_SOURCE')
         f.build()
         src=f.paths['out']
@@ -21,7 +23,7 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read(f'M106-MODE{i}.bridge.conf').decode()
+                cfg=z.read(f'M107-MODE{i}.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
