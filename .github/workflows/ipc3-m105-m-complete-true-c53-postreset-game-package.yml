@@ -4,6 +4,8 @@ on:
     branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm, research/ipc3-m105-map-entry-index-lock-and-module-exit-diagnostics]
     paths:
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
+      - 'scripts/m105_stage_draw_path.py'
+      - 'tests/test_m105_single_indexed_draw.py'
       - 'scripts/m105_m_stage_postreset_mode12_coverage.py'
       - 'scripts/m105_m_stage_actual_client32_next_epoch.py'
       - 'tests/test_m105_m_actual_client32_next_epoch.py'
@@ -80,6 +82,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: M source exact trace-before-finalizer seven negative contracts
         run: |
+          python3 -m unittest discover -s tests -p test_m105_single_indexed_draw.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
           python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
