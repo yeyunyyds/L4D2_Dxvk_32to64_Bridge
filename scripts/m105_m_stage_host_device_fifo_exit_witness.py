@@ -166,7 +166,10 @@ def main():
     patched=patch_ledger(original.decode('utf8')).encode('utf8')
     staged,sites=patch_stop_sites(before.decode('utf8'))
     after=patch_host(staged).encode('utf8')
+    from m105_stage_resource_capacity import stage,CAPACITY
     ledger.write_bytes(patched)
+    indexed=stage(ledger.parent)
+    patched=ledger.read_bytes()
     v.source.write_bytes(after)
     v.receipt.parent.mkdir(parents=True,exist_ok=True)
     sha=lambda b:hashlib.sha256(b).hexdigest()
@@ -174,6 +177,7 @@ def main():
       'schema':'ldb.m105.original-host64-device-to-module-stop-v1',
       'default_off':True,'source_sha256_before':sha(before),
       'source_sha256_after':sha(after),'game_executed':False,
+      'resource_capacity':CAPACITY,'indexed_headers':indexed,
       'stop_sites':sites,'ledger_before':sha(original),'ledger_after':sha(patched),
       'additional_host_commands':0,'device_wait_calls_added':0,
       'module_signal_order_unchanged':True,'root_cause_proven':False
