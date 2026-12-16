@@ -1,0 +1,192 @@
+name: IPC1 F07 monotonic-credit standalone laboratory
+
+on:
+  push:
+    branches: [research/ipc1-f07-monotonic-credit-lab]
+    paths:
+      - experiments/ipc1/f07/**
+      - tests/ipc1_f07_monotonic_credit_lab_tests.cpp
+      - scripts/ipc1_f07_schedule_oracle.py
+      - scripts/ipc1_f07_mixed_bitness_lab.py
+      - scripts/ipc1_f07_duplex_lifecycle_lab.py
+      - scripts/ipc1_f07_unified_duplex_lab.py
+      - docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md
+      - docs/IPC1-F07-HOST-PAYLOAD-LIFETIME-MAP.md
+      - .github/workflows/ipc1-f07-monotonic-credit-lab.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ipc1-f07-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-source-and-small-ring:
+    name: Lab isolation and exhaustive scheduler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject modifications to original IPC1 or production adapters
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 55e292b6e794ccd5a3f54321349ac64dd02f5e68 HEAD > /tmp/f07-changed-paths
+          python - <<'PY'
+          from pathlib import Path
+          allowed = {
+              "experiments/ipc1/f07/monotonic_credit_lab.h",
+              "experiments/ipc1/f07/mixed_bitness_ring_lab.cpp",
+              "scripts/ipc1_f07_mixed_bitness_lab.py",
+              "experiments/ipc1/f07/duplex_lifecycle_lab.cpp",
+              "scripts/ipc1_f07_duplex_lifecycle_lab.py",
+              "experiments/ipc1/f07/unified_duplex_ring_lab.cpp",
+              "scripts/ipc1_f07_unified_duplex_lab.py",
+              "tests/ipc1_f07_monotonic_credit_lab_tests.cpp",
+              "scripts/ipc1_f07_schedule_oracle.py",
+              "docs/IPC1-F07-MONOTONIC-CREDIT-LAB.md",
+              "docs/IPC1-F07-HOST-PAYLOAD-LIFETIME-MAP.md",
+              ".github/workflows/ipc1-f07-monotonic-credit-lab.yml",
+          }
+          actual = set(Path("/tmp/f07-changed-paths").read_text().splitlines())
+          if not actual or not actual.issubset(allowed):
+              raise SystemExit(f"IPC1_F07_ISOLATION_FAIL {sorted(actual - allowed)}")
+          print("IPC1_F07_SOURCE_ISOLATION_PASS modified="+str(len(actual))+" original_transport_changed=0")
+          PY
+      - name: Run exhaustive small-ring scheduling oracle
+        run: python scripts/ipc1_f07_schedule_oracle.py
+      - name: Compile and run C++17 ledger lab with GCC
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread \
+            tests/ipc1_f07_monotonic_credit_lab_tests.cpp -o /tmp/ipc1-f07-ledger
+          /tmp/ipc1-f07-ledger
+
+  native-windows-ledger:
+    name: Native Windows C++17 ledger lab
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile standalone lab with real MSVC and run it
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /Fe:ipc1-f07-ledger.exe tests\ipc1_f07_monotonic_credit_lab_tests.cpp
+          if ($LASTEXITCODE -ne 0) { throw "F07 MSVC lab compilation failed" }
+          .\ipc1-f07-ledger.exe
+          if ($LASTEXITCODE -ne 0) { throw "F07 MSVC lab execution failed" }
+
+  mixed-bitness-shared-memory:
+    name: Real x86 writer / x64 reader laboratory
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compile PE32 writer
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-writer32.exe experiments\ipc1\f07\mixed_bitness_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "PE32 writer compile failed" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile PE32+ reader
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-reader64.exe experiments\ipc1\f07\mixed_bitness_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "PE32+ reader compile failed" }
+      - name: Run independent oracle across actual processes
+        shell: pwsh
+        run: |
+          python scripts/ipc1_f07_mixed_bitness_lab.py --writer f07-writer32.exe --reader f07-reader64.exe --receipt work/f07-mixed-bitness-receipt.json
+          if ($LASTEXITCODE -ne 0) { throw "Mixed-bitness lab failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f07-mixed-bitness-lab-receipt-only
+          path: work/f07-mixed-bitness-receipt.json
+          if-no-files-found: warn
+
+  duplex-lifecycle:
+    name: Actual x86/x64 duplex and peer lifecycle lab
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build actual PE32 duplex client
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-duplex-client32.exe experiments\ipc1\f07\duplex_lifecycle_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "duplex PE32 compile failed" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build actual PE32+ duplex host
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-duplex-host64.exe experiments\ipc1\f07\duplex_lifecycle_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "duplex PE32+ compile failed" }
+      - name: Run duplex slot-pressure, peer-exit and wrong UID oracle
+        shell: pwsh
+        run: |
+          python scripts/ipc1_f07_duplex_lifecycle_lab.py --client f07-duplex-client32.exe --host f07-duplex-host64.exe --receipt work/f07-duplex-lifecycle-receipt.json
+          if ($LASTEXITCODE -ne 0) { throw "duplex lifecycle lab failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f07-duplex-lifecycle-receipt-only
+          path: work/f07-duplex-lifecycle-receipt.json
+          if-no-files-found: warn
+
+  unified-duplex-ring:
+    name: Actual mixed-bitness variable-length duplex and lease lab
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compile unified PE32 client
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-unified-client32.exe experiments\ipc1\f07\unified_duplex_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "unified PE32 compile failed" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile unified PE32+ host
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc /W4 /WX /O2 /Fe:f07-unified-host64.exe experiments\ipc1\f07\unified_duplex_ring_lab.cpp
+          if ($LASTEXITCODE -ne 0) { throw "unified PE32+ compile failed" }
+      - name: Run actual duplex variable-ring, delayed borrow and peer-exit cases
+        shell: pwsh
+        run: |
+          python scripts/ipc1_f07_unified_duplex_lab.py --client f07-unified-client32.exe --host f07-unified-host64.exe --receipt work/f07-unified-duplex-receipt.json
+          if ($LASTEXITCODE -ne 0) { throw "unified duplex lab failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f07-unified-duplex-receipt-only
+          path: work/f07-unified-duplex-receipt.json
+          if-no-files-found: warn
