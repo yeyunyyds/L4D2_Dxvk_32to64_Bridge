@@ -44,6 +44,24 @@ int main(){
     s.bytes[sizeof(BlockHeader)+4]=0xff;
     assert(decodeOnce(s.bytes,e.blockBytes,s.header,b)!=Delivery::Accepted);
   }
+  start();
+  s.header.reserved=Tag109|7u;
+  Update106 index{{1,4,3,uint16_t(Kind::IndexBuffer),0},0,6,0};
+  uint8_t src[6]={1,2,3,4,5,6};
+  assert(s.append(Opcode::Update106,&index,updateBytes106(6),src));
+  assert(s.append(Opcode::Update106,&index,updateBytes106(6),src));
+  float data[1024]{};
+  data[1023]=42;
+  FloatRange full{0,256};
+  assert(s.append(Opcode::SetVSFloat,&full,4100,nullptr,data));
+  assert(s.append(Opcode::DrawIndexed,&d,sizeof(d)));
+  check();assert(b.count==4 && s.updates==2 && s.wide==1);
+  assert(!std::memcmp(b.records[2].payload+4,data,sizeof(data)));
+  for(auto mask:{1u,3u,5u}){
+    s.header.reserved=Tag109|mask;
+    Envelope e{};assert(s.seal(e));
+    assert(decodeOnce(s.bytes,e.blockBytes,s.header,b)!=Delivery::Accepted);
+  }
   for(auto len:{6u,Chunk106}){
     start();
     Update106 u{{1,4,3,uint16_t(Kind::IndexBuffer),0},0,len,0};

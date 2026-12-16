@@ -1,5 +1,9 @@
   // Access only under the original writer mutex. No application pointer
   // survives append. Ownership transfers only at FIFO publication.
+  static uint32_t m109Features(){
+    static const int mask=bridge_util::Config::getOption<int>("client.m109Features",0);
+    return mask>0 && mask<=7?uint32_t(mask):0u;
+  }
   struct Pending108 {
     ldb_full::MessageQueue::M105OriginalSpan span{};
     ldb_m108::Stream stream{};
@@ -24,6 +28,21 @@
       if(!healthy() || !s.seal(proof) ||
          !s_pWriterChannel->commands->m105PublishOriginal(p.span,proof))return fail108();
     }catch(...){return fail108();}
+    if(auto mask=ldb_m100::features109(s.header.reserved)){
+      struct Counts{uint64_t blocks=0,records=0,uploads=0,mixed=0,wide=0;uint32_t epoch=0;};
+      static Counts v;
+      if(v.epoch!=proof.deviceEpoch){v={};v.epoch=proof.deviceEpoch;}
+      ++v.blocks;v.records+=s.count();v.uploads+=s.updates;
+      v.mixed+=bool(s.updates && s.count()>s.updates);v.wide+=s.wide;
+      s={};
+      if((v.blocks&0x3ffffu)==1)try{
+        Logger::info("M109_SOURCE mask="+std::to_string(mask)+" epoch="+std::to_string(v.epoch)+
+          " blocks="+std::to_string(v.blocks)+" records="+std::to_string(v.records)+
+          " updates="+std::to_string(v.uploads)+" mixed="+std::to_string(v.mixed)+
+          " wide="+std::to_string(v.wide));
+      }catch(...){}
+      return true;
+    }
     if(s.header.reserved!=ldb_m100::Compact108){
       static uint64_t blocks=0;
       const bool checked=s.header.reserved==ldb_m100::Lite108;

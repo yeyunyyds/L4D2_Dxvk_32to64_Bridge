@@ -14,7 +14,7 @@
       if(op==Opcode::DrawIndexed || op==Opcode::SetVSFloat || op==Opcode::SetPSFloat ||
          op==Opcode::Render106 || op==Opcode::Sampler106 || op==Opcode::Stage106) {
         IUnknown* none=nullptr;
-        return native->M107Consume(decoded.records.data(),&none,1,results,executed);
+        return native->M107Consume(decoded.records.data(),&none,1,results,executed,(features109(trusted->reserved)&2u)!=0);
       }
     }
     ScopedPins pins(provider);
@@ -28,8 +28,8 @@
         case Opcode::BindVB: case Opcode::BindIB: case Opcode::BindTexture: case Opcode::Update106: {
           ResourceToken t;std::memcpy(&t,r.payload,sizeof(t));
           auto& pin=pins.values[pins.count++];
-          if(!pinResource(provider,t,device,pin))return Delivery::PreflightRejectedNoEffects;
-          obj=pin.typed;
+          if(!pinResource(provider,t,device,pin,*trusted))return Delivery::PreflightRejectedNoEffects;
+          obj=pin.typed?pin.typed:pin.providerRef;
           break;
         }
         case Opcode::VS106: case Opcode::PS106: case Opcode::Decl106:
@@ -48,7 +48,7 @@
         default:break;
       }
     }
-    return native->M107Consume(decoded.records.data(),objects,decoded.count,results,executed);
+    return native->M107Consume(decoded.records.data(),objects,decoded.count,results,executed,(features109(trusted->reserved)&2u)!=0);
   } catch(...) {
     return Delivery::PartialExecutionStopNoReplay;
   }

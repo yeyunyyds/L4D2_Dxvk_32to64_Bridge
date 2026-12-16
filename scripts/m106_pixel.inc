@@ -63,8 +63,51 @@
             ==Delivery::Accepted && done==2,"M108 Lite stream");
         }
       }
+      {
+        // Real mapped resource updates plus contiguous bone-like constants in one lease.
+        uint8_t span[4096]{};
+        ldb_m101::Writer writer;
+        require(writer.begin({span,sizeof(span),1,1000,1,1,1,2,7}) &&
+          writer.append(Opcode::Render106,500,&rs,sizeof(rs)),"M109 grant");
+        uint32_t used=0;
+        require(writer.seal(&used),"M109 seal");
+        BlockHeader h{};std::memcpy(&h,span,sizeof(h));
+        h.reserved=Tag109|7u;h.recordCount=4;
+        uint8_t* cursor=span+sizeof(h);
+        auto put=[&](const void* ptr,size_t n){
+          require(n<=size_t(span+sizeof(span)-cursor),"M109 overflow");
+          std::memcpy(cursor,ptr,n);cursor+=n;
+        };
+        uint32_t uid=500;put(&uid,4);
+        auto update=[&](unsigned slot,const void* ptr,uint32_t n){
+          uint16_t prefix[]={uint16_t(Opcode::Update106),uint16_t(updateBytes106(n))};
+          Update106 u{probe106.entries[slot].token,0,n,0};
+          put(prefix,4);put(&u,sizeof(u));put(ptr,n);
+          uint32_t zero=0;put(&zero,updateBytes106(n)-sizeof(u)-n);
+        };
+        update(0,Vertices,sizeof(Vertices));update(1,Indices,sizeof(Indices));
+        float original109[183*4]{},values109[183*4]{},read109[183*4]{};
+        checked(d->GetVertexShaderConstantF(0,original109,183),"M109 backup");
+        for(unsigned i=0;i<183*4;++i)values109[i]=float(i+1);
+        for(auto range:{FloatRange{0,180},FloatRange{180,3}}){
+          uint16_t prefix[]={uint16_t(Opcode::SetVSFloat),uint16_t(4+16*range.registerCount)};
+          put(prefix,4);put(&range,4);put(values109+4*range.startRegister,16*range.registerCount);
+        }
+        h.payloadBytes=uint32_t(cursor-span-sizeof(h));h.fnv1aPayload=2166136261u;
+        for(auto* q=span+sizeof(h);q<cursor;q++){h.fnv1aPayload^=*q;h.fnv1aPayload*=16777619u;}
+        std::memcpy(span,&h,sizeof(h));
+        for(int run109=0;run109<2;++run109){
+          uint32_t done=0;ldb_s1m103::RecordResult rr[4]{};
+          require(recv->submit(d.p,span,uint32_t(cursor-span),&h,sizeof(span),7,&reg106,rr,4,&done)
+            ==Delivery::Accepted && done==4 && rr[3].uid==503,"M109 mixed block");
+        }
+        checked(d->GetVertexShaderConstantF(0,read109,183),"M109 readback");
+        require(!std::memcmp(values109,read109,sizeof(values109)),"M109 constants");
+        checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");
+        std::printf("M109_MIXED_PASS registers=183 updates=4\n");
+      }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
-      require(actual==D3DCULL_NONE && probe106.releases==2 && probe106.resolves==2,
+      require(actual==D3DCULL_NONE && probe106.releases==6 && probe106.resolves==6,
               "M106 state or pin mismatch");
     }

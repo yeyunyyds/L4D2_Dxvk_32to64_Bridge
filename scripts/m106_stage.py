@@ -78,7 +78,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x4c38314du')
+    s=swap(s,'0x3530314du','0x3930314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')

@@ -2,7 +2,7 @@
 // resources have been resolved before locking. No D3D9 method dispatch.
 ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
     IUnknown* const* objects, uint32_t count, ldb_s1m103::RecordResult* results,
-    uint32_t* executed) {
+    uint32_t* executed, bool merge109) {
   using namespace ldb_m100;
   using Op = ldb_m100::Opcode;
   D3D9DeviceLock lock = LockDevice();
@@ -13,6 +13,7 @@ ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
   for (uint32_t i = 0; i < count; ++i) {
     const auto& r = records[i];
     auto* object = objects[i];
+    uint32_t last=i;
     auto apply = [&]() -> HRESULT {
       switch (r.opcode) {
         case Op::DrawIndexed: {
@@ -52,8 +53,18 @@ ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
         case Op::SetVSFloat: case Op::SetPSFloat: {
           FloatRange range;
           std::memcpy(&range, r.payload, sizeof(range));
-          float values[64];
+          float values[1024];
           std::memcpy(values,r.payload+sizeof(range),range.registerCount*16u);
+          // Only adjacent consecutive ranges in the same stage, never cross a draw or update.
+          while(merge109 && last+1<count && records[last+1].opcode==r.opcode){
+            const auto& next=records[last+1];
+            FloatRange tail;std::memcpy(&tail,next.payload,sizeof(tail));
+            if(range.startRegister+range.registerCount!=tail.startRegister ||
+               uint32_t(range.registerCount)+tail.registerCount>256u)break;
+            std::memcpy(values+range.registerCount*4,next.payload+sizeof(tail),tail.registerCount*16u);
+            range.registerCount=uint16_t(range.registerCount+tail.registerCount);
+            ++last;
+          }
           return r.opcode==Op::SetVSFloat
             ? SetShaderConstants<DxsoProgramTypes::VertexShader,D3D9ConstantType::Float>(range.startRegister,values,range.registerCount)
             : SetShaderConstants<DxsoProgramTypes::PixelShader,D3D9ConstantType::Float>(range.startRegister,values,range.registerCount);
@@ -112,7 +123,8 @@ ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
       }
     };
     const HRESULT hr=apply();
-    results[i]={r.uid,uint32_t(hr)};
+    for(uint32_t k=i;k<=last;++k)results[k]={records[k].uid,uint32_t(hr)};
+    i=last;
     if (FAILED(hr)) return hr==D3DERR_DEVICELOST ? Delivery::DeviceLost : Delivery::PartialExecutionStopNoReplay;
     *executed=i+1;
   }

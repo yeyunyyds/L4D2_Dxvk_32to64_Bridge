@@ -10,6 +10,31 @@ def code(name):
 
 
 def dispatch(s):
+    s=swap(s,'IDirect3DDevice9* device,Pinned& slot) {',
+           'IDirect3DDevice9* device,Pinned& slot,const BlockHeader& receipt) {')
+    # Cache identity only. A fresh strong provider reference is mandatory even on hits.
+    anchor='  if(FAILED(slot.providerRef->QueryInterface(*id,'
+    s=swap(s,anchor,"""  struct Identity109 {
+    uint64_t session;
+    uint32_t stream;
+    ResourceToken token;
+    uintptr_t device,object;
+  };
+  static thread_local Identity109 cache[1024]{};
+  auto& entry=cache[token.slot%1024];
+  const bool fast=(features109(receipt.reserved)&1u)!=0;
+  if(fast && entry.session==receipt.sessionNonce && entry.stream==receipt.streamId &&
+     entry.device==reinterpret_cast<uintptr_t>(device) &&
+     entry.object==reinterpret_cast<uintptr_t>(slot.providerRef) &&
+     std::memcmp(&entry.token,&token,sizeof(token))==0){
+    // Only cache QI identities with zero interface adjustment. No typed ref to release.
+    return true;
+  }
+"""+anchor)
+    s=swap(s,'  if(owner)owner->Release();',"""  if(owner)owner->Release();
+  if(valid && fast && slot.typed==slot.providerRef)
+    entry={receipt.sessionNonce,receipt.streamId,token,reinterpret_cast<uintptr_t>(device),
+           reinterpret_cast<uintptr_t>(slot.providerRef)};""")
     start=s.index('  // Unlike the original native v5 routine,')
     end=s.index('// S1 diagnostic v1',start)
     s=s[:start]+code('dispatch')+s[end:]
@@ -31,7 +56,7 @@ def device(root):
     s=source.read_text('utf8')
     h=swap(h,'#include "c45_bridge_receiver.h"','#include "c45_bridge_receiver.h"\n#include "m103_dxvk_receiver.h"')
     h=swap(h,'    // C50: internal Draw', '''    ldb_m100::Delivery M107Consume(const ldb_m100::Decoded*, IUnknown* const*,
-      uint32_t, ldb_s1m103::RecordResult*, uint32_t*);
+      uint32_t, ldb_s1m103::RecordResult*, uint32_t*, bool);
     // C50: internal Draw''')
     declarations=[]
     for name in SHARED:
@@ -96,7 +121,7 @@ def stage(root, changes, test):
     updates[buf]=('#include "m107_audit.h"\n'+b).encode()
     rx=root/'m103_dxvk_receiver.cpp'
     r=swap(changes[rx].decode(),'  if(executed)*executed=0;\n  if(!device',
-           '  ldb_m107::Scope scope107(!trusted || (trusted->reserved!=ldb_m100::Lite108 && trusted->reserved!=ldb_m100::NoFnv108));\n  if(executed)*executed=0;\n  if(!device')
+           '  ldb_m107::Scope scope107(!trusted || (!ldb_m100::features109(trusted->reserved) && trusted->reserved!=ldb_m100::Lite108 && trusted->reserved!=ldb_m100::NoFnv108));\n  if(executed)*executed=0;\n  if(!device')
     r+='''
 extern "C" __declspec(dllexport) void __cdecl LdbM107ReadThreadCounters(
     unsigned long long* native, unsigned long long* publicCalls) {

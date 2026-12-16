@@ -8,10 +8,14 @@ def source(name):
 
 def wire(s):
     s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du, Lite108=0x4c383031u, NoFnv108=0x4e383031u;\nconstexpr uint32_t MaxRecords=')
-    s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108 && h.reserved!=Lite108 && h.reserved!=NoFnv108) || h.reserved!=expected.reserved||')
+    s=swap(s,'constexpr uint32_t MaxRecords=', """constexpr uint32_t Tag109=0x4d313930u;
+constexpr uint32_t features109(uint32_t tag){return (tag&~7u)==Tag109?(tag&7u):0u;}
+constexpr uint32_t MaxRecords=""")
+    s=swap(s,'f.registerCount<=16','f.registerCount<=((features109(header.reserved)&2u)?256u:16u)')
+    s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108 && h.reserved!=Lite108 && h.reserved!=NoFnv108 && !features109(h.reserved)) || h.reserved!=expected.reserved||')
     s=swap(s,'h.payloadBytes< h.recordCount*sizeof(RecordHeader)',
            'h.payloadBytes<h.recordCount*(h.reserved?4:sizeof(RecordHeader))')
-    s=swap(s,'header.reserved!=0 ||','(header.reserved!=0 && header.reserved!=Compact108 && header.reserved!=Lite108 && header.reserved!=NoFnv108) || header.reserved!=trusted.reserved ||')
+    s=swap(s,'header.reserved!=0 ||','(header.reserved!=0 && header.reserved!=Compact108 && header.reserved!=Lite108 && header.reserved!=NoFnv108 && !features109(header.reserved)) || header.reserved!=trusted.reserved ||')
     s=swap(s,'for(size_t j=pos;j<end;++j)','if(checkHash)for(size_t j=pos;j<end;++j)')
     s=swap(s,'hash!=header.fnv1aPayload','(checkHash?hash!=header.fnv1aPayload:header.fnv1aPayload!=0)')
     a=s.index('  for(uint32_t i=0;i<header.recordCount;++i){')
@@ -19,7 +23,7 @@ def wire(s):
     s=s[:a]+source('decode.inc')+s[b:]
     s=swap(s,'ok=header.recordCount==1 && valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);','''if(render){
           uint16_t state;std::memcpy(&state,payload+pos+2,2);ok=state && state<=209;
-        }else ok=(header.recordCount==1 || (compact && Opcode(rec.opcode)!=Opcode::Update106)) &&
+        }else ok=(header.recordCount==1 || (compact && (Opcode(rec.opcode)!=Opcode::Update106 || (features109(header.reserved)&4u)))) &&
           valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);''')
     s=swap(s,'const size_t end=pos+sizeof(rec)+rec.payloadBytes;', 'const size_t end=pos+head+rec.payloadBytes;')
     return swap(s,'rec.uid,body,rec.payloadBytes};','rec.uid,render?payload+pos:body,render?8u:rec.payloadBytes};')
@@ -55,7 +59,13 @@ def client(s):
     segment=segment[:segment.index('    std::memcpy(chunk+sizeof(u)')]+'''    call.bytes106=updateBytes106(len);
     call.upload108=static_cast<const uint8_t*>(src)+i;
 '''
-    return s[:a]+segment+s[b:]
+    s=s[:a]+segment+s[b:]
+    return swap(s,'  Call list[16]{};',"""  if(Bridge::m109Features()&2u){
+    Call span{};span.kind=kind;span.startRegister=start;
+    span.registerCount=n;span.vectors=data;span.span109=true;
+    return send<Bridge>(&span,1);
+  }
+  Call list[16]{};""")
 
 
 def mapper(s):
@@ -70,7 +80,11 @@ def mapper(s):
           out.opcode=call.op106;out.bytes=call.bytes106;
           return Result::FastEligible;
         }''')
-    return swap(s,'    if(originalUids[i]==UINT32_MAX ||','    if(calls[i].upload108 || originalUids[i]==UINT32_MAX ||')
+    s=swap(s,'struct Call {','struct Call {\n  bool span109=false;')
+    s=swap(s,'call.registerCount>16','call.registerCount>(call.span109?256u:16u)')
+    s=swap(s,'        std::memcpy(out.body.data()+sizeof(range),call.vectors,',
+             '        if(!call.span109)std::memcpy(out.body.data()+sizeof(range),call.vectors,')
+    return swap(s,'    if(originalUids[i]==UINT32_MAX ||','    if(calls[i].upload108 || calls[i].span109 || originalUids[i]==UINT32_MAX ||')
 
 
 def bridge(root,changes):
@@ -102,6 +116,13 @@ def commands(s):
     b=s.index('#endif',a)+6
     s=s[:a]+'''    if(!m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock())
       return Result::Failure;'''+s[b:]
+    a=s.index('    if(ldb_m101_callsite::preflightBatch(',s.index(anchor))
+    b=s.index('      if(legacySafeNoPublishOut)',a)
+    s=s[:a]+"""    ldb_m101_callsite::Prepared prepared109{};
+    const bool single109=count==1 && m109Features()!=0;
+    if((single109?ldb_m101_callsite::prepare<true>(*calls,identity,authority,prepared109):
+        ldb_m101_callsite::preflightBatch(calls,count,identity,authority))!=ldb_m101_callsite::Result::FastEligible) {
+"""+s[b:]
     a=s.index('    s_commandOwned=true;',s.index(anchor))+len('    s_commandOwned=true;')
     b=s.index('\n  }\n#endif',a)
     s=s[:a]+'\n'+source('append.inc')+s[b:]

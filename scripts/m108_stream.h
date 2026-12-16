@@ -13,7 +13,7 @@ static_assert(Limit<=MaxRecords);
 struct Stream {
   uint8_t* bytes=nullptr;
   BlockHeader header{};
-  uint32_t first=0,draws=0;
+  uint32_t first=0,draws=0,updates=0,wide=0;
   uint64_t opened=0,vb=0,ib=0;
   uint32_t count()const {return header.recordCount;}
   bool due(uint64_t now)const {return count() && now-opened>=BudgetUs;}
@@ -32,7 +32,7 @@ struct Stream {
     return bytes && count()<Limit && n<=MaxPayload-header.payloadBytes &&
       sizeof(header)+header.payloadBytes+n<=header.reservedCapacity;
   }
-  bool append(Opcode op,const void* body,uint32_t n,const uint8_t* upload=nullptr){
+  bool append(Opcode op,const void* body,uint32_t n,const uint8_t* upload=nullptr,const float* vectors=nullptr){
     const bool render=op==Opcode::Render106;
     if(!body || !n || n>MaxPayload || n%4 || !room(render?8:4+n))return false;
     auto* p=bytes+sizeof(header)+header.payloadBytes;
@@ -43,13 +43,21 @@ struct Stream {
       if(!s.a || s.a>209 || s.c)return false;
       words[1]=uint16_t(s.a);n=4;std::memcpy(p+4,&s.b,4);
     }else if(op==Opcode::Update106){
-      if(count() || !upload || n<sizeof(Update106))return false;
+      if((count() && !(features109(header.reserved)&4u)) || !upload || n<sizeof(Update106))return false;
+      ++updates;
       Update106 u;std::memcpy(&u,body,sizeof(u));
       if(!u.length || u.length>Chunk106 || updateBytes106(u.length)!=n)return false;
       std::memcpy(p+4,&u,sizeof(u));
       std::memcpy(p+4+sizeof(u),upload,u.length);
       if(n>sizeof(u)+u.length)std::memset(p+4+sizeof(u)+u.length,0,n-sizeof(u)-u.length);
       if(header.reserved==Compact108)(Kind(u.token.kind)==Kind::VertexBuffer?vb:ib)+=u.length;
+    }else if(vectors){
+      if(!(features109(header.reserved)&2u) || (op!=Opcode::SetVSFloat && op!=Opcode::SetPSFloat))return false;
+      FloatRange range{};std::memcpy(&range,body,sizeof(range));
+      if(!range.registerCount || uint32_t(range.startRegister)+range.registerCount>256 ||
+         n!=4u+16u*range.registerCount)return false;
+      std::memcpy(p+4,&range,4);std::memcpy(p+8,vectors,n-4);
+      wide+=range.registerCount>16;
     }else{
       std::memcpy(p+4,body,n);
       if(header.reserved==Compact108 && op==Opcode::DrawIndexed)++draws;
