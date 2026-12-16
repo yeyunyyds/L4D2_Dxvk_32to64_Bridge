@@ -1,7 +1,7 @@
-name: 'M105 M one complete verified original C53 Client32+Host64+Host32+DXVK261 postReset lab game ZIP (default off)'
+name: M106 remote DXVK 2.6.1 field build
 on:
   push:
-    branches: [research/remote-dxvk-strict, research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm, research/ipc3-m105-map-entry-index-lock-and-module-exit-diagnostics]
+    branches: [research/remote-dxvk-strict]
     paths:
       - "scripts/m106*"
       - "tests/test_m106*"
@@ -86,6 +86,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_m105_single_indexed_draw.py -v
           python3 -m unittest discover -s tests -p test_m106_protocol.py -v
+          python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
           python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
@@ -944,8 +945,7 @@ jobs:
 
 
   package:
-    if: github.ref_name != 'research/remote-dxvk-strict'
-    name: ONE complete source and PE-locked C53 postReset reoffer LAB game ZIP, default OFF
+    name: Verify and package M106 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -971,8 +971,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M106-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M106-FIELD.zip
+          sha256sum M106-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: M105-REAL-C53-CLIENT32-HOST64-DXVK261-RESET-REARM-COMPLETE-GAME-ZIP
-          path: M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip
+          name: M106-FIELD-CLIENT32-HOST64-DXVK261
+          path: M106-FIELD.zip
           if-no-files-found: error

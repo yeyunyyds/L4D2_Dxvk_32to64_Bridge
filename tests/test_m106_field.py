@@ -1,0 +1,29 @@
+import json
+import unittest
+import zipfile
+import test_m105_m_complete_true_c53_game_lab_package as fixture
+import m106_field as field
+
+class Field(unittest.TestCase):
+    def test_pair(self):
+        f=fixture.FullOriginalGamePackage()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        f.paths['config']=fixture.ROOT/'config/bridge.conf'
+        client=f.paths['client']
+        client.write_bytes(client.read_bytes()+b'M106_SOURCE')
+        f.build()
+        src=f.paths['out']
+        out=src.with_name('field.zip')
+        with self.assertRaises(ValueError):
+            field.build(src,out,fixture.SOURCE,'other')
+        field.build(src,out,fixture.SOURCE,'LOCAL-CI-NO-GAME')
+        with zipfile.ZipFile(out) as z:
+            self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
+            for i in (0,2):
+                cfg=z.read(f'M106-MODE{i}.bridge.conf').decode()
+                self.assertIn('client.m105OriginalGameSession = True',cfg)
+                self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
+                self.assertIn('forceX64Server = True',cfg)
+            for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
+                self.assertEqual(field.sha(z.read(path)),digest)
