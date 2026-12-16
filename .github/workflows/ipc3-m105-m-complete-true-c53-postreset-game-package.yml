@@ -750,7 +750,7 @@ jobs:
       - name: M103 compose ONLY original M100 unique header into S1 official DXVK261
         shell: pwsh
         run: |
-          python ldb/scripts/s1_261_m103_direct_span.py --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
+          python ldb/scripts/s1_261_m103_direct_span.py --single-indexed --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 original M100 byte-contract source lock failed' }
           $m103 = Get-Content s1-m103-source.json -Raw | ConvertFrom-Json
           if ($m103.m100_header_sha256 -ne '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff' -or

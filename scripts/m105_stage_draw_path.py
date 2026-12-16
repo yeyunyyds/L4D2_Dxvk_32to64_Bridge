@@ -97,7 +97,7 @@ def server(s):
     return swap(s,'''        if(m105Proof->accepted==1)
           Logger::info("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED");''',
       '''        if(m105Proof->accepted==1 || m105Proof->accepted==64 ||
-           m105Proof->accepted==4096) try {
+           m105Proof->accepted==4096 || (m105Proof->accepted&0xfffffu)==0) try {
           if(m105Proof->accepted==1)
             Logger::info("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED");
           Logger::info("M105_HOST_V2_PROGRESS epoch="+std::to_string(m105Proof->trusted.deviceEpoch)+
@@ -112,9 +112,44 @@ def stage(root):
                        ('util/ipc_full/m105_original_client_resource_callsites.h',client),
                        ('util/util_bridgecommand.h',writer),
                        ('util/ipc_full/m105_host_ordered_v2_runtime.h',endpoint),
+                       ('util/ipc_full/m105_host_dxvk_v2_adapter.h',host_adapter),
                        ('server/main.cpp',server)]:
         p=root/name
         changes[p]=patch(p.read_text('utf8')).encode('utf8')
     for p,data in changes.items():
         p.write_bytes(data)
     return {str(p.relative_to(root)):sha256(data).hexdigest() for p,data in changes.items()}
+
+
+def host_adapter(s):
+    # One record can request at most one pin. Receiver still checks capacity
+    # against decoded count before UID callbacks or device side effects.
+    s=swap(s,'  struct Scope {','  template<uint32_t Slots> struct PinScope {')
+    s=swap(s,'static_cast<Scope*>','static_cast<PinScope*>',3)
+    s=swap(s,'~Scope()', '~PinScope()')
+    s=swap(s,'Entry,ldb_m100::MaxRecords>', 'Entry,Slots>')
+    s=swap(s,'RecordResult,ldb_m100::MaxRecords>', 'RecordResult,Slots>')
+    sig=s[s.index('  static ldb_m100::Delivery consume('):s.index('    auto* host=static_cast<HostDxvkV2*>')]
+    return swap(s,sig,sig+'''    if(trusted.recordCount==1)
+      return consumeBounded<1>(context,key,shared,bytes,trusted,source);
+    return consumeBounded<ldb_m100::MaxRecords>(context,key,shared,bytes,trusted,source);
+  }
+  template<uint32_t Slots>
+'''+sig.replace(' consume(', ' consumeBounded(')+'''    using Scope=PinScope<Slots>;
+''')
+
+
+def receiver(s):
+    # Keep the pinned decoder, negotiated envelope and ordered UID authority.
+    # Only the single DrawIndexed case has no token or inter-record ordering.
+    anchor='  ScopedPins pins(provider);'
+    draw=s[s.index('        DrawIndexed d{};'):s.index(';break;',s.index('        DrawIndexed d{};'))+1]
+    finish=s[s.index('    results[i].uid=r.uid;'):s.index('    *executed=i+1;')]
+    return swap(s,anchor,'''  if(requireOriginalUid && decoded.count==1 &&
+     decoded.records[0].opcode==Opcode::DrawIndexed) {
+    const auto& r=decoded.records[0];
+    HRESULT hr=E_INVALIDARG;
+'''+draw+ '\n'+finish.replace('results[i]', 'results[0]')+'''    *executed=1;
+    return Delivery::Accepted;
+  }
+'''+anchor)

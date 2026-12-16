@@ -22,6 +22,28 @@ CPP = r'''
 using namespace ldb_m100;
 using namespace ldb_m101_callsite;
 namespace bridge_util { enum class Result { Success, Failure }; }
+using HRESULT=int;
+constexpr int E_INVALIDARG=-1,D3DERR_DEVICELOST=-2;
+#define FAILED(x) ((x)<0)
+using D3DPRIMITIVETYPE=unsigned;
+struct Device {
+  int calls=0,status=0;
+  int DrawIndexedPrimitive(unsigned type,int base,unsigned minV,unsigned n,unsigned start,unsigned count){
+    assert(type==4 && base==-1 && minV==0 && n==3 && !start && count==1);
+    ++calls;return status;
+  }
+};
+Delivery receive(Device* device,const uint8_t* borrowed,unsigned bytes,const BlockHeader* trusted,
+                 unsigned expected,bool requireOriginalUid=true) {
+    unsigned capacity=1,done=0,*executed=&done;
+    struct ResultSlot {unsigned uid,hresult;} results[1]{};
+    auto orderedSource=&expected;
+    auto uidAuthority=+[](unsigned* value,uint64_t ordinal,unsigned uid){
+      return ordinal==1 && uid==*value;
+    };
+    @RECEIVER@
+    return Delivery::PreflightRejectedNoEffects; // fallback sentinel for this harness
+}
 @RUNTIME@
 void poison(){runtime().faulted=true;}
 @MODE@
@@ -75,7 +97,17 @@ struct Bridge {
         DecodedBatch decoded{};
         assert(decodeOnce(b.block,b.blockBytes,h,decoded)==Delivery::Accepted);
         assert(decoded.count==1 && decoded.records[0].uid==first);
+        Device dev;
+        assert(receive(&dev,b.block,size,&h,first+1)==Delivery::PreflightRejectedNoEffects);
+        assert(receive(&dev,b.block,size,&h,first,false)==Delivery::PreflightRejectedNoEffects);
+        assert(!dev.calls && receive(&dev,b.block,size,&h,first)==Delivery::Accepted);
+        dev.status=-2;
+        assert(receive(&dev,b.block,size,&h,first)==Delivery::DeviceLost);
+        dev.status=-1;
+        assert(receive(&dev,b.block,size,&h,first)==Delivery::PartialExecutionStopNoReplay);
         bytes[187]^=1;
+        assert(receive(&dev,b.block,size,&h,first)==Delivery::PreflightRejectedNoEffects);
+        assert(dev.calls==3);
         assert(decodeOnce(b.block,b.blockBytes,h,decoded)!=Delivery::Accepted);
         return bridge_util::Result::Success;
     }
@@ -121,6 +153,11 @@ class DrawPath(unittest.TestCase):
         cpp=cpp.replace("@MODE@",src[src.index("inline bool configureOriginalDrawMode"):src.index("inline bool makeOriginalControlHint")])
         cpp=cpp.replace("@ROUTE@",src[src.index("enum class IndexedDrawRoute"):src.index("inline bool originalResetMustStop")])
         cpp=cpp.replace("@GRANT@",draw.GRANT).replace("@DIRECT@",draw.DIRECT)
+        rx=draw.receiver((BASE/"m103_dxvk_receiver.cpp").read_text())
+        cpp=cpp.replace("@RECEIVER@",rx[rx.index("  DecodedBatch decoded{};"):rx.index("  ScopedPins pins(provider);")])
+        host=draw.host_adapter((BASE/"m105_host_dxvk_v2_adapter.h").read_text())
+        self.assertIn("return consumeBounded<1>",host)
+        self.assertIn("return consumeBounded<ldb_m100::MaxRecords>",host)
         with tempfile.TemporaryDirectory() as td:
             exe=Path(td)/"test"
             subprocess.run(["g++","-std=c++17","-O2","-pthread","-I",str(BASE),"-x","c++","-","-o",str(exe)],
