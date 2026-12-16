@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT
+"""Stage after the pinned C53 imports. Preserve UID, admission and no-replay rules."""
+from hashlib import sha256
+from m105_stage_resource_capacity import swap
+
+
+def client(s):
+    s = swap(s, '  std::atomic<uint32_t> oneShotDrawClaimed{0};',
+             '''  std::atomic<uint32_t> oneShotDrawClaimed{0};
+  std::atomic<uint32_t> reportedRoutes{0};''')
+    s = swap(s, '  s.drawMode.store(mode,std::memory_order_release);',
+             '''  s.reportedRoutes.store(0,std::memory_order_relaxed);
+  s.drawMode.store(mode,std::memory_order_release);''')
+    s = swap(s, '    bool ordinaryResponseRequired) {',
+             '    bool ordinaryResponseRequired,uint32_t* publishedUid=nullptr) {')
+    s = swap(s, '  if(mode==1 &&\n     s.oneShotDrawClaimed.exchange(1,std::memory_order_acq_rel)!=0)',
+             '''  // Same pure geometry filter as the mapper. Do not spend the epoch's
+  // single attempt or enter the writer for an unsupported topology.
+  if((mode==1 || mode==2) && (primitive!=4u || !vertices || !count))
+    return IndexedDrawRoute::LegacyBeforePublish;
+  if(mode==1 && (s.oneShotDrawClaimed.load(std::memory_order_relaxed)!=0 ||
+     s.oneShotDrawClaimed.exchange(1,std::memory_order_acq_rel)!=0))''')
+    return swap(s, '''  if(result==bridge_util::Result::Success)
+    return IndexedDrawRoute::OriginalTypedPublished;''',
+                '''  if(result==bridge_util::Result::Success) {
+    if(publishedUid)*publishedUid=firstOriginalUid;
+    return IndexedDrawRoute::OriginalTypedPublished;
+  }''')
+
+
+def device(s):
+    anchor='  const auto m105Draw=ldb_m105_client_lifecycle::originalIndexedDraw<DeviceBridge>('
+    s=swap(s,anchor,'  uint32_t m105PublishedUid=0;\n'+anchor)
+    s=swap(s,'''      GlobalOptions::getSendAllServerResponses());
+  if(ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()))) {
+    static std::atomic<uint32_t> m105RouteBits{0};''',
+           '''      GlobalOptions::getSendAllServerResponses(),&m105PublishedUid);
+  if(ldb_m105_client_lifecycle::armedForDevice(uint64_t(getId()))) {
+    auto& m105RouteBits=ldb_m105_client_lifecycle::runtime().reportedRoutes;''')
+    s=swap(s,'    if(!(m105RouteBits.fetch_or(m105RouteBit,std::memory_order_relaxed)&m105RouteBit))',
+           '''    if(!(m105RouteBits.load(std::memory_order_relaxed)&m105RouteBit) &&
+       !(m105RouteBits.fetch_or(m105RouteBit,std::memory_order_relaxed)&m105RouteBit)) try {''')
+    return swap(s,'          " replies="+std::to_string(uint32_t(GlobalOptions::getSendAllServerResponses())));',
+      '''          " replies="+std::to_string(uint32_t(GlobalOptions::getSendAllServerResponses()))+
+          " epoch="+std::to_string(ldb_m105_client_lifecycle::runtime().identity.deviceEpoch)+
+          " published_uid="+std::to_string(m105PublishedUid));
+    } catch (...) { /* diagnostics cannot change a published Draw */ }''')
+
+
+GRANT = '''      const bool singleIndexed=count==1 &&
+          calls[0].kind==ldb_m101_callsite::CallKind::DrawIndexed;
+      constexpr uint32_t indexedBytes=uint32_t(sizeof(ldb_m100::BlockHeader)+
+          sizeof(ldb_m100::RecordHeader)+sizeof(ldb_m100::DrawIndexed));
+      const uint32_t blockCapacity=singleIndexed?indexedBytes:ldb_m100::MaxBlockBytes;
+      const uint32_t totalReserve=prefix+blockCapacity;'''
+
+
+def writer(source):
+    start=source.index('  static Result m105SubmitOriginalTyped(')
+    end=source.index('    firstUidOut=first;',start)
+    s=source[start:end]
+    s=swap(s,'      const uint32_t totalReserve=prefix+ldb_m100::MaxBlockBytes;',GRANT)
+    return source[:start]+swap(s,'g.capacity=ldb_m100::MaxBlockBytes;', 'g.capacity=blockCapacity;')+source[end:]
+
+
+def endpoint(s):
+    s=swap(s,'  uint64_t rejected=0;', '''  uint64_t rejected=0;
+  uint32_t firstAcceptedUid=0;''')
+    return swap(s,'        ++e->accepted;', '''        if(++e->accepted==1 && borrowed.origin.uidCount==1)
+          std::memcpy(&e->firstAcceptedUid,borrowed.originalUidBytes,sizeof(uint32_t));''')
+
+
+def server(s):
+    return swap(s,'''        if(m105Proof->accepted==1)
+          Logger::info("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED");''',
+      '''        if(m105Proof->accepted==1 || m105Proof->accepted==64 ||
+           m105Proof->accepted==4096) try {
+          if(m105Proof->accepted==1)
+            Logger::info("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED");
+          Logger::info("M105_HOST_V2_PROGRESS epoch="+std::to_string(m105Proof->trusted.deviceEpoch)+
+             " first_uid="+std::to_string(m105Proof->firstAcceptedUid)+
+             " accepted_blocks="+std::to_string(m105Proof->accepted));
+        } catch (...) { /* no effect on delivery */ }''')
+
+
+def stage(root):
+    changes={}
+    for name,patch in [('client/d3d9_device.cpp',device),
+                       ('util/ipc_full/m105_original_client_resource_callsites.h',client),
+                       ('util/util_bridgecommand.h',writer),
+                       ('util/ipc_full/m105_host_ordered_v2_runtime.h',endpoint),
+                       ('server/main.cpp',server)]:
+        p=root/name
+        changes[p]=patch(p.read_text('utf8')).encode('utf8')
+    for p,data in changes.items():
+        p.write_bytes(data)
+    return {str(p.relative_to(root)):sha256(data).hexdigest() for p,data in changes.items()}

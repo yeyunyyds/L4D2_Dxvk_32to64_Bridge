@@ -171,13 +171,16 @@ def main():
     indexed=stage(ledger.parent)
     patched=ledger.read_bytes()
     v.source.write_bytes(after)
+    from m105_stage_draw_path import stage as stage_draw
+    draw_sources=stage_draw(v.source.parent.parent)
+    after=v.source.read_bytes()
     v.receipt.parent.mkdir(parents=True,exist_ok=True)
     sha=lambda b:hashlib.sha256(b).hexdigest()
     v.receipt.write_text(json.dumps({
       'schema':'ldb.m105.original-host64-device-to-module-stop-v1',
       'default_off':True,'source_sha256_before':sha(before),
       'source_sha256_after':sha(after),'game_executed':False,
-      'resource_capacity':CAPACITY,'indexed_headers':indexed,
+      'draw_sources':draw_sources,'resource_capacity':CAPACITY,'indexed_headers':indexed,
       'stop_sites':sites,'ledger_before':sha(original),'ledger_after':sha(patched),
       'additional_host_commands':0,'device_wait_calls_added':0,
       'module_signal_order_unchanged':True,'root_cause_proven':False
