@@ -1,8 +1,10 @@
 name: 'M105 M one complete verified original C53 Client32+Host64+Host32+DXVK261 postReset lab game ZIP (default off)'
 on:
   push:
-    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm, research/ipc3-m105-map-entry-index-lock-and-module-exit-diagnostics]
+    branches: [research/remote-dxvk-strict, research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm, research/ipc3-m105-map-entry-index-lock-and-module-exit-diagnostics]
     paths:
+      - "scripts/m106*"
+      - "tests/test_m106*"
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
       - 'scripts/m105_stage_draw_path.py'
       - 'tests/test_m105_single_indexed_draw.py'
@@ -460,6 +462,8 @@ jobs:
           python scripts/m105_m_stage_index_lock_failure_witness.py
           if ($LASTEXITCODE -ne 0) {throw 'Actual original Client32 IndexLock HRESULT/stage source refused'}
           python -c "import pathlib,json,hashlib; w=pathlib.Path('work'); p=pathlib.Path('.deps/dxvk-remix/bridge/src'); a=json.loads((w/'m105-module-fifo-exit-witness.json').read_text());b=json.loads((w/'m105-index-lock-failure-witness.json').read_text()); sha=lambda x:hashlib.sha256(x.read_bytes()).hexdigest(); assert a['default_off'] and not a['crash_cause_proven'] and sha(p/'server/module_processing.cpp')==a['source_sha256_after'] and b['compiled_default_off'] and not b['real_failure_witness_observed'] and sha(p/'client/lockable_buffer.h')==b['source_sha256']['buffer_header_after'] and sha(p/'client/d3d9_indexbuffer.cpp')==b['source_sha256']['index_wrapper_after']; print('M105_FIELD_MODULE_AND_INDEX_CLIENT_SOURCE_PROVEN source_only=1')"
+          python scripts/m106_stage.py bridge
+          if ($LASTEXITCODE -ne 0) {throw "M106 bridge stage failed"}
       - name: Compile ACTUAL original x64 Host64 with S1 old COM Release trace AND M one-way Reset canary ON
         shell: pwsh
         run: |
@@ -757,6 +761,8 @@ jobs:
               $m103.runtime_default_enabled -or $m103.host_client_modified) {
             throw 'M103 unauthorized ABI or runtime modification'
           }
+          python ldb/scripts/m106_stage.py receiver
+          if ($LASTEXITCODE -ne 0) {throw "M106 receiver stage failed"}
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
@@ -937,6 +943,7 @@ jobs:
 
 
   package:
+    if: github.ref_name != 'research/remote-dxvk-strict'
     name: ONE complete source and PE-locked C53 postReset reoffer LAB game ZIP, default OFF
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
