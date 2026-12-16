@@ -5,8 +5,12 @@
     if(header.payloadBytes<4)return Delivery::PreflightRejectedNoEffects;
     std::memcpy(&first,payload,4);
     if(first>UINT32_MAX-header.recordCount)return Delivery::PreflightRejectedNoEffects;
+    const bool direct=(features109(header.reserved)&32u)!=0;
+    const size_t prefix=direct?12:4;
+    if(direct && (header.payloadBytes<12 || header.recordCount!=1 ||
+        std::memcmp(payload+4,"\0\0\0\0\0\0\0\0",8)))return Delivery::PreflightRejectedNoEffects;
     if(!checkHash)pos=4;
-    for(;pos<4;++pos){hash^=payload[pos];hash*=16777619u;}
+    for(;pos<prefix;++pos){hash^=payload[pos];hash*=16777619u;}
   }
   for(uint32_t i=0;i<header.recordCount;++i){
     const size_t head=compact?4:sizeof(RecordHeader);
@@ -14,6 +18,8 @@
     RecordHeader rec{};
     if(compact){
       uint16_t pair[2];std::memcpy(pair,payload+pos,4);
+      if((features109(header.reserved)&32u) && Opcode(pair[0])!=Opcode::Update106)
+        return Delivery::PreflightRejectedNoEffects;
       rec.opcode=pair[0];rec.uid=first+i;rec.lane=Lane;
       rec.payloadBytes=Opcode(rec.opcode)==Opcode::Render106?4u:pair[1];
       if(rec.payloadBytes%4)return Delivery::PreflightRejectedNoEffects;

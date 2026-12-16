@@ -2,7 +2,39 @@
   // survives append. Ownership transfers only at FIFO publication.
   static uint32_t m109Features(){
     static const int mask=bridge_util::Config::getOption<int>("client.m109Features",0);
+    static const int profile=bridge_util::Config::getOption<int>("client.m110Packet",0);
+    if(mask==7 && (profile==1 || profile==2))return profile==1?15u:31u;
     return mask>0 && mask<=7?uint32_t(mask):0u;
+  }
+  struct Loan110 {
+    ldb_full::MessageQueue::M105OriginalSpan span{};
+    uint64_t session=0;
+    uint32_t epoch=0,size=0;
+    const void* owner=nullptr;
+  };
+  // The first Update106 payload starts at 68+80+12+4+28 = 192.
+  static_assert(ldb_m108::Prefix+sizeof(ldb_m100::BlockHeader)+12+4+sizeof(ldb_m100::Update106)==192);
+  static void* direct110(Loan110& loan,uint32_t size,uint64_t session,uint32_t epoch){
+    static const int on=bridge_util::Config::getOption<int>("client.m110Direct",0);
+    if(on!=1 || m109Features()!=31 || s_commandOwned || !healthy() ||
+       size<4096 || size>ldb_m100::Chunk106 || loan.span.active)return nullptr;
+    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);
+    auto& q=s_pWriterChannel->commands;
+    if(!healthy() || !m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock() ||
+       !q->m105ReserveOriginal(ldb_m100::MaxBlockBytes+ldb_m108::Prefix,loan.span))return nullptr;
+    auto* dst=loan.span.bytes+192;
+    if(uintptr_t(dst)%16){q->m105CancelOriginal(loan.span);return nullptr;}
+    loan.session=session;loan.epoch=epoch;loan.size=size;loan.owner=&*q;
+    return dst;
+  }
+  static void abandon110(Loan110& loan) noexcept {
+    if(!loan.span.active || !s_pWriterChannel)return;
+    try{
+      std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex,std::defer_lock);
+      if(!s_commandOwned)lock.lock();
+      auto& q=s_pWriterChannel->commands;
+      if(q && loan.owner==&*q)q->m105CancelOriginal(loan.span);
+    }catch(...){}
   }
   struct Pending108 {
     ldb_full::MessageQueue::M105OriginalSpan span{};
@@ -29,17 +61,22 @@
          !s_pWriterChannel->commands->m105PublishOriginal(p.span,proof))return fail108();
     }catch(...){return fail108();}
     if(auto mask=ldb_m100::features109(s.header.reserved)){
-      struct Counts{uint64_t blocks=0,records=0,uploads=0,mixed=0,wide=0;uint32_t epoch=0;};
+      struct Counts{uint64_t blocks=0,records=0,uploads=0,mixed=0,wide=0,packets=0,folded=0,paired=0,refs=0,saved=0,merged=0,direct=0;uint32_t epoch=0;};
       static Counts v;
       if(v.epoch!=proof.deviceEpoch){v={};v.epoch=proof.deviceEpoch;}
       ++v.blocks;v.records+=s.count();v.uploads+=s.updates;
       v.mixed+=bool(s.updates && s.count()>s.updates);v.wide+=s.wide;
+      v.packets+=s.packets;v.folded+=s.folded;v.paired+=s.paired;
+      v.refs+=s.refs;v.saved+=s.saved;v.merged+=s.merged;v.direct+=s.direct;
       s={};
       if((v.blocks&0x3ffffu)==1)try{
         Logger::info("M109_SOURCE mask="+std::to_string(mask)+" epoch="+std::to_string(v.epoch)+
           " blocks="+std::to_string(v.blocks)+" records="+std::to_string(v.records)+
           " updates="+std::to_string(v.uploads)+" mixed="+std::to_string(v.mixed)+
-          " wide="+std::to_string(v.wide));
+          " wide="+std::to_string(v.wide)+" packets="+std::to_string(v.packets)+
+          " folded="+std::to_string(v.folded)+" paired="+std::to_string(v.paired)+
+          " refs="+std::to_string(v.refs)+" saved="+std::to_string(v.saved)+
+          " merged="+std::to_string(v.merged)+" direct="+std::to_string(v.direct));
       }catch(...){}
       return true;
     }

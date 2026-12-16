@@ -11,7 +11,7 @@
     // Avoid constructing any pin table for a single resource-free instruction.
     if(decoded.count==1) {
       const auto op=decoded.records[0].opcode;
-      if(op==Opcode::DrawIndexed || op==Opcode::SetVSFloat || op==Opcode::SetPSFloat ||
+      if(op==Opcode::Packet110 || op==Opcode::DrawIndexed || op==Opcode::SetVSFloat || op==Opcode::SetPSFloat ||
          op==Opcode::Render106 || op==Opcode::Sampler106 || op==Opcode::Stage106) {
         IUnknown* none=nullptr;
         return native->M107Consume(decoded.records.data(),&none,1,results,executed,(features109(trusted->reserved)&2u)!=0);

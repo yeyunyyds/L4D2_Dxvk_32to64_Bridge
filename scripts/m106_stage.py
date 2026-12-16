@@ -17,7 +17,7 @@ def wire106(s):
     s=swap(s,'DrawIndexed=6 };','''DrawIndexed=6,
       Render106=0x1060,Sampler106,Stage106,Freq106,
       NullTex106,NullVB106,NullIB106,Update106,VS106,PS106,Decl106,Fvf106,
-      Viewport106,Scissor106,VSI106,PSI106,VSB106,PSB106,RT106,Depth106,OtherTex106,Transform106,Clip106 };''')
+      Viewport106,Scissor106,VSI106,PSI106,VSB106,PSB106,RT106,Depth106,OtherTex106,Transform106,Clip106,Packet110=0x1100 };''')
     s=swap(s,'inline Delivery decodeOnce(',inc('wire')+'inline Delivery decodeOnce(')
     return swap(s,'      default:return Delivery::PreflightRejectedNoEffects;', '''      default:
         ok=header.recordCount==1 && valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);
@@ -78,7 +78,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x3930314du')
+    s=swap(s,'0x3530314du','0x3031314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')
@@ -176,11 +176,29 @@ def buffer(s):
     s=swap(s,'#include "util_bridgecommand.h"','#include "util_bridgecommand.h"\n'+HOOK+'#include "ipc_full/m105_original_client_resource_callsites.h"\n#endif')
     s=swap(s,'m_bUseSharedHeap(getSharedHeapPolicy(desc))','m_bUseSharedHeap(!typed106(pDevice) && getSharedHeapPolicy(desc))')
     s=swap(s,'m_optimizedLock((desc.Usage','m_optimizedLock(!typed106(pDevice) && (desc.Usage')
+    anchor='  const bool m_sendWhole = false;'
+    s=swap(s,anchor,HOOK+'  DeviceBridge::Loan110 m_loan110{};\n#endif\n'+anchor)
+    anchor='    m_dataTrace.destroyLocked(m_lockInfos.size());'
+    s=swap(s,anchor,HOOK+'    DeviceBridge::abandon110(m_loan110);\n#endif\n'+anchor)
+    anchor='      // NV-DXVK start: Roll back the mapping pin if lock metadata allocation fails.'
+    s=swap(s,anchor,HOOK+"""      if(m_lockInfos.empty() && !m_sendWhole && !m_mappedShadow && !m_optimizedLock &&
+         (m_desc.Usage&D3DUSAGE_DYNAMIC) && (m_desc.Usage&D3DUSAGE_WRITEONLY) &&
+         m_desc.Pool==D3DPOOL_DEFAULT && !(flags&D3DLOCK_READONLY) &&
+         ((flags&0x3000u)==0x1000u || (flags&0x3000u)==0x2000u) &&
+         !(offset%16) && size>=4096 && size<=m_desc.Size-offset && typed106(this->m_pDevice)){
+        const auto& id=ldb_m105_client_lifecycle::runtime().identity;
+        if(auto* dest=DeviceBridge::direct110(m_loan110,size,id.sessionNonce,id.deviceEpoch))
+          *ppbData=dest;
+      }
+#endif
+"""+anchor)
     anchor='        if (m_bUseSharedHeap || m_optimizedLock) {'
+
     return swap(s,anchor,HOOK+'''        if(typed106(this->m_pDevice)) {
           if(m_optimizedLock || m_bUseSharedHeap ||
              !ldb_m105_client_lifecycle::hot106::upload<DeviceBridge>(
-               bIsVertexBuffer,uint32_t(getId()),offset,ptr,uint32_t(size),lockInfo.flags)) {
+               bIsVertexBuffer,uint32_t(getId()),offset,ptr,uint32_t(size),lockInfo.flags,
+               m_loan110.span.active?&m_loan110:nullptr)) {
             ldb_m105_client_lifecycle::poison();
             return D3DERR_DEVICELOST;
           }

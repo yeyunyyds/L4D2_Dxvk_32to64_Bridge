@@ -23,13 +23,15 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read('M109-CONTROL.bridge.conf' if i else 'M109-MODE0.bridge.conf').decode()
+                cfg=z.read('M110-ABC.bridge.conf' if i else 'M110-MODE0.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
-            for profile,name in enumerate(('CONTROL','A','B','AB','C','AC','BC','ABC')):
-                cfg=z.read(f'M109-{name}.bridge.conf').decode()
-                self.assertIn(f'client.m109Features = {profile}',cfg)
+            for name,packet,direct in [('ABC',0,0),('PACKET',1,0),('REUSE',2,0),('DIRECT',2,1)]:
+                cfg=z.read(f'M110-{name}.bridge.conf').decode()
+                self.assertIn('client.m109Features = 7',cfg)
+                self.assertIn(f'client.m110Packet = {packet}',cfg)
+                self.assertIn(f'client.m110Direct = {direct}',cfg)
                 self.assertIn('client.m105OriginalDrawMode = 2',cfg)
             for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
                 self.assertEqual(field.sha(z.read(path)),digest)

@@ -16,6 +16,36 @@ ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
     uint32_t last=i;
     auto apply = [&]() -> HRESULT {
       switch (r.opcode) {
+        case Op::Packet110:{
+          const auto* p=r.payload;
+          const auto* end=p+r.bytes;
+          while(p<end){
+            Step110 x;std::memcpy(&x,p,4);p+=4;
+            HRESULT hr=D3D_OK;
+            if(x.kind==Draw110){
+              ldb_m100::DrawIndexed d;std::memcpy(&d,p,sizeof(d));
+              return C50DrawIndexedPrimitiveUnlocked(D3DPRIMITIVETYPE(d.primitiveType),
+                d.baseVertex,d.minVertex,d.numVertices,d.startIndex,d.primitiveCount);
+            }
+            if(x.kind==Render110 || x.kind==Sampler110){
+              uint32_t value;std::memcpy(&value,p,4);p+=4;
+              if(x.kind==Render110)hr=C48SetRenderStateUnlocked(D3DRENDERSTATETYPE(x.index),value);
+              else if(!InvalidSampler(x.index))
+                hr=C48SetStateSamplerStateUnlocked(RemapSamplerState(x.index),D3DSAMPLERSTATETYPE(x.count),value);
+            }else{
+              const auto* src=p;
+              if(x.kind==RefVS110 || x.kind==RefPS110){
+                uint32_t back;std::memcpy(&back,p,4);src=p-back;p+=4;
+              }else p+=16u*x.count;
+              float v[1024];std::memcpy(v,src,16u*x.count);
+              hr=(x.kind==VS110 || x.kind==RefVS110)
+                ? SetShaderConstants<DxsoProgramTypes::VertexShader,D3D9ConstantType::Float>(x.index,v,x.count)
+                : SetShaderConstants<DxsoProgramTypes::PixelShader,D3D9ConstantType::Float>(x.index,v,x.count);
+            }
+            if(FAILED(hr))return hr;
+          }
+          return D3D_OK;
+        }
         case Op::DrawIndexed: {
           ldb_m100::DrawIndexed d;
           std::memcpy(&d, r.payload, sizeof(d));

@@ -106,6 +106,44 @@
         checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");
         std::printf("M109_MIXED_PASS registers=183 updates=4\n");
       }
+      {
+        // Exercise the actual packet consumer including a second use of
+        // earlier constants, then compare the entire image against D3D9.
+        uint8_t bytes110[4096]{};
+        BlockHeader h=expected;
+        h.reserved=Tag110|31u;h.recordCount=2;h.reservedCapacity=sizeof(bytes110);
+        h.firstSequence=1000;h.deviceEpoch=2;
+        auto* start110=bytes110+sizeof(h);auto* p=start110;
+        auto emit=[&](const void* v,size_t n){std::memcpy(p,v,n);p+=n;};
+        uint32_t uid=500;emit(&uid,4);
+        const float values[12]={1,2,3,4,5,6,7,8,9,10,11,12};
+        uint16_t first[]={uint16_t(Opcode::Packet110),52};
+        emit(first,4);Step110 firstStep{VS110,12,3};emit(&firstStep,4);
+        auto* prior=p;emit(values,48);
+        auto* second=p;p+=4;
+        Step110 ref{RefVS110,12,3};emit(&ref,4);
+        uint32_t back=uint32_t(p-prior);emit(&back,4);
+        Step110 state110{Render110,uint8_t(D3DRS_CULLMODE),0};emit(&state110,4);
+        uint32_t cull=D3DCULL_NONE;emit(&cull,4);
+        Step110 vs110{VS110,3,1},ps110{PS110,5,1},draw110{Draw110,0,0};
+        emit(&vs110,4);emit(a,16);emit(&ps110,4);emit(b,16);emit(&draw110,4);
+        ldb_m100::DrawIndexed triangle{4,0,0,3,0,1};emit(&triangle,sizeof(triangle));
+        uint16_t pair[]={uint16_t(Opcode::Packet110),uint16_t(p-second-4)};
+        std::memcpy(second,pair,4);
+        h.payloadBytes=uint32_t(p-start110);h.fnv1aPayload=2166136261u;
+        for(auto* q=start110;q<p;++q){h.fnv1aPayload^=*q;h.fnv1aPayload*=16777619u;}
+        std::memcpy(bytes110,&h,sizeof(h));
+        checked(d->SetVertexShaderConstantF(3,wrong,1),"M110 pre VS");
+        checked(d->SetPixelShaderConstantF(5,wrong,1),"M110 pre PS");
+        checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"M110 clear");
+        checked(d->BeginScene(),"M110 begin");
+        uint32_t done=0;ldb_s1m103::RecordResult rr[2]{};
+        require(recv->submit(d.p,bytes110,uint32_t(p-bytes110),&h,sizeof(bytes110),7,&reg106,rr,2,&done)
+          ==Delivery::Accepted && done==2 && rr[1].uid==501,"M110 packet");
+        checked(d->EndScene(),"M110 end");
+        require(pixels(d.p,rt.p,readback.p)==original,"M110 full pixels");
+        std::printf("M110_PACKET_PIXEL_PASS packets=2 reuse=1 draws=1\n");
+      }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
       require(actual==D3DCULL_NONE && probe106.releases==6 && probe106.resolves==6,

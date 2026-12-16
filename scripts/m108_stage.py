@@ -9,8 +9,16 @@ def source(name):
 def wire(s):
     s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du, Lite108=0x4c383031u, NoFnv108=0x4e383031u;\nconstexpr uint32_t MaxRecords=')
     s=swap(s,'constexpr uint32_t MaxRecords=', """constexpr uint32_t Tag109=0x4d313930u;
-constexpr uint32_t features109(uint32_t tag){return (tag&~7u)==Tag109?(tag&7u):0u;}
+constexpr uint32_t Tag110=0x4d313100u;
+constexpr uint32_t features109(uint32_t tag){
+  return tag==(Tag110|63u)?63u:tag==(Tag110|15u)?15u:tag==(Tag110|31u)?31u:(tag&~7u)==Tag109?(tag&7u):0u;
+}
 constexpr uint32_t MaxRecords=""")
+    s=swap(s,'inline Delivery decodeOnce(',Path(__file__).with_name('m110_wire.inc').read_text()+'inline Delivery decodeOnce(')
+    s=swap(s,'      case Opcode::DrawIndexed: {',"""      case Opcode::Packet110:
+        ok=(features109(header.reserved)&8u) && valid110(body,rec.payloadBytes,payload);
+        break;
+      case Opcode::DrawIndexed: {""")
     s=swap(s,'f.registerCount<=16','f.registerCount<=((features109(header.reserved)&2u)?256u:16u)')
     s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108 && h.reserved!=Lite108 && h.reserved!=NoFnv108 && !features109(h.reserved)) || h.reserved!=expected.reserved||')
     s=swap(s,'h.payloadBytes< h.recordCount*sizeof(RecordHeader)',
@@ -60,6 +68,8 @@ def client(s):
     call.upload108=static_cast<const uint8_t*>(src)+i;
 '''
     s=s[:a]+segment+s[b:]
+    s=swap(s,'const void* src,uint32_t n,uint32_t flags) {','const void* src,uint32_t n,uint32_t flags,void* loan=nullptr) {')
+    s=swap(s,'  call.originalResourceId=id;call.payload106=chunk;','  call.loan110=loan;call.originalResourceId=id;call.payload106=chunk;')
     return swap(s,'  Call list[16]{};',"""  if(Bridge::m109Features()&2u){
     Call span{};span.kind=kind;span.startRegister=start;
     span.registerCount=n;span.vectors=data;span.span109=true;
@@ -80,7 +90,7 @@ def mapper(s):
           out.opcode=call.op106;out.bytes=call.bytes106;
           return Result::FastEligible;
         }''')
-    s=swap(s,'struct Call {','struct Call {\n  bool span109=false;')
+    s=swap(s,'struct Call {','struct Call {\n  bool span109=false; void* loan110=nullptr;')
     s=swap(s,'call.registerCount>16','call.registerCount>(call.span109?256u:16u)')
     s=swap(s,'        std::memcpy(out.body.data()+sizeof(range),call.vectors,',
              '        if(!call.span109)std::memcpy(out.body.data()+sizeof(range),call.vectors,')
