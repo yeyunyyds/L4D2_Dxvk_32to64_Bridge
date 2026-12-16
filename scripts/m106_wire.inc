@@ -15,9 +15,18 @@ inline bool valid106(Opcode op,const void* payload,uint32_t bytes,uint32_t epoch
       u.offset<=UINT32_MAX-u.length && !(u.flags&~0xb800u) &&
       (u.flags&0x3000u)!=0x3000u;
   }
+  if(op==Opcode::Viewport106)return bytes==24;
+  if(op==Opcode::Scissor106)return bytes==16;
+  if(op==Opcode::VSI106 || op==Opcode::PSI106 || op==Opcode::VSB106 || op==Opcode::PSB106){
+    if(bytes<8)return false;
+    uint32_t h[2];std::memcpy(h,payload,8);
+    return h[0]<16 && h[1] && h[1]<=16-h[0] &&
+      bytes==8+h[1]*((op==Opcode::VSI106 || op==Opcode::PSI106)?16:4);
+  }
   if(bytes!=sizeof(State106))return false;
   State106 s{};std::memcpy(&s,payload,sizeof(s));
   switch(op){
+    case Opcode::Fvf106:case Opcode::VS106:case Opcode::PS106:case Opcode::Decl106:return !s.b && !s.c;
     case Opcode::Render106:return s.a>0 && s.a<=209 && !s.c;
     case Opcode::Sampler106:return (s.a<16 || (s.a>=256 && s.a<=260)) && s.b>0 && s.b<=13;
     case Opcode::Stage106:return s.a<8 && s.b>0 && s.b<=32;

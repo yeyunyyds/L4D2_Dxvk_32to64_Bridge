@@ -74,7 +74,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: m105-m-complete-real-C53-client32-host64-host32-official261-game-zip
+  group: m106-typed-states-${{ github.ref_name }}
   cancel-in-progress: true
 jobs:
   joint-source-negative:
@@ -85,6 +85,7 @@ jobs:
       - name: M source exact trace-before-finalizer seven negative contracts
         run: |
           python3 -m unittest discover -s tests -p test_m105_single_indexed_draw.py -v
+          python3 -m unittest discover -s tests -p test_m106_protocol.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
           python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v

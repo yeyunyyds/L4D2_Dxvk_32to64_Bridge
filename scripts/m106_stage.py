@@ -11,7 +11,8 @@ def inc(name):
 def wire(s):
     s=swap(s,'DrawIndexed=6 };','''DrawIndexed=6,
       Render106=0x1060,Sampler106,Stage106,Freq106,
-      NullTex106,NullVB106,NullIB106,Update106 };''')
+      NullTex106,NullVB106,NullIB106,Update106,VS106,PS106,Decl106,Fvf106,
+      Viewport106,Scissor106,VSI106,PSI106,VSB106,PSB106 };''')
     s=swap(s,'inline Delivery decodeOnce(',inc('wire')+'inline Delivery decodeOnce(')
     return swap(s,'      default:return Delivery::PreflightRejectedNoEffects;', '''      default:
         ok=header.recordCount==1 && valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);
@@ -50,7 +51,7 @@ def mapper(s):
     s=swap(s,'  Prepared one{};\n  for(uint32_t i=0;i<count;++i) {',
            '''  Prepared one{};
   for(uint32_t i=0;i<count;++i) {
-    if(count!=1 && calls[i].kind==CallKind::Extended106)return '''+'false;',2)
+    if(count!=1 && calls[i].kind==CallKind::Extended106)return false;''',2)
     s=s.replace('if(count!=1 && calls[i].kind==CallKind::Extended106)return false;',
                 'if(count!=1 && calls[i].kind==CallKind::Extended106)return Result::LegacyBeforePublish;',1)
     return swap(s,'!appendOriginalUid(writer,originalUids[i],one)',
@@ -60,6 +61,9 @@ def mapper(s):
 
 
 def receiver(s):
+    s=swap(s,'VerifyOriginalUid uidAuthority) {',
+           'VerifyOriginalUid uidAuthority,ldb_m105uid::Lookup106 lookup106=nullptr) {')
+    s=swap(s,'provider->verifyOriginalUid);','provider->verifyOriginalUid,provider->lookup106);')
     s=swap(s,'  if(requireOriginalUid) {','''  for(uint32_t i=0;i<decoded.count;++i)
     if(!requireOriginalUid && uint16_t(decoded.records[i].opcode)>=0x1060)
       return Delivery::PreflightRejectedNoEffects;
@@ -69,7 +73,23 @@ def receiver(s):
 
 
 def fingerprint(s):
-    return swap(s,'0x3530314du','0x3630314du')
+    s=swap(s,'0x3530314du','0x4136314du')
+    s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
+inline thread_local Lookup106 localObjects106=nullptr;
+struct RegistryV2 {''')
+    s=swap(s,'  VerifyOriginalUid verifyOriginalUid=nullptr;',
+           '  VerifyOriginalUid verifyOriginalUid=nullptr;\n  Lookup106 lookup106=nullptr;')
+    return swap(s,'sizeof(RegistryV2)==64','sizeof(RegistryV2)==72')
+
+
+def host(s):
+    anchor='    registry.verifyOriginalUid=&Scope::uid;'
+    return swap(s,anchor,anchor+'\n    registry.lookup106=ldb_m105uid::localObjects106;')
+
+
+def server(s):
+    anchor='    if(DeviceBridge::m105OriginalHeadReady()) {'
+    return swap(s,anchor,anchor+'\n'+inc('objects'))
 
 HOOK='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n'
 
@@ -85,6 +105,16 @@ def device(s):
     anchor='        pD3DObject = (pLssTexture->D3D<IDirect3DBaseTexture9>());'
     s=swap(s,anchor,anchor+'\n        tex106=uint32_t(pLssTexture->getId());')
     routes={
+      'FVF':'state<DeviceBridge>(Op::Fvf106,FVF)',
+      'Viewport':'fixed106<DeviceBridge>(Op::Viewport106,pViewport)',
+      'ScissorRect':'fixed106<DeviceBridge>(Op::Scissor106,pRect)',
+      'VertexShaderConstantI':'registers106<DeviceBridge>(Op::VSI106,StartRegister,pConstantData,Vector4iCount)',
+      'PixelShaderConstantI':'registers106<DeviceBridge>(Op::PSI106,StartRegister,pConstantData,Vector4iCount)',
+      'VertexShaderConstantB':'registers106<DeviceBridge>(Op::VSB106,StartRegister,pConstantData,BoolCount)',
+      'PixelShaderConstantB':'registers106<DeviceBridge>(Op::PSB106,StartRegister,pConstantData,BoolCount)',
+      'VertexShader':'state<DeviceBridge>(Op::VS106,uint32_t(id))',
+      'PixelShader':'state<DeviceBridge>(Op::PS106,uint32_t(id))',
+      'VertexDeclaration':'state<DeviceBridge>(Op::Decl106,uint32_t(id))',
       'RenderState':'state<DeviceBridge>(Op::Render106,uint32_t(State),Value)',
       'SamplerState':'state<DeviceBridge>(Op::Sampler106,Sampler,uint32_t(Type),Value)',
       'TextureStageState':'state<DeviceBridge>(Op::Stage106,Stage,uint32_t(Type),Value)',
@@ -150,7 +180,8 @@ def buffer(s):
 
 def stage(root):
     prefix='util/ipc_full/'
-    patches={prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
+    patches={'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
+             prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,
              'client/d3d9_device.cpp':device,'client/lockable_buffer.h':buffer}
@@ -170,6 +201,14 @@ if __name__=='__main__':
         # Test binaries must query the same private receiver fingerprint.
         probe=Path('ldb/experiments/ipc-3.0/direct-span/m105_dxvk_uid_v2.h')
         changes[probe]=fingerprint(probe.read_text('utf8')).encode()
+        changes[probe.parent/'m100_contract.h']=changes[root/'m100_contract.h']
+        writer_path=probe.parent/'m101_direct_writer.h'
+        changes[writer_path]=writer(writer_path.read_text('utf8')).encode()
+        test=Path('ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp')
+        source=swap(test.read_text('utf8'),'#include "m105_dxvk_uid_v2.h"',
+                    '#include "m105_dxvk_uid_v2.h"\n#include "m101_direct_writer.h"')
+        anchor='    require(colored>500,"M103 baseline no real textured triangle");'
+        changes[test]=swap(source,anchor,anchor+'\n'+inc('pixel')).encode()
     else:
         raise SystemExit('expected bridge or receiver')
     for path,data in changes.items():

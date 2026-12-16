@@ -1,3 +1,33 @@
+      case Opcode::Fvf106: {
+        uint32_t fvf;std::memcpy(&fvf,r.payload,4);hr=device->SetFVF(fvf);break;
+      }
+      case Opcode::Viewport106: {
+        D3DVIEWPORT9 v{};static_assert(sizeof(v)==24);
+        std::memcpy(&v,r.payload,sizeof(v));hr=device->SetViewport(&v);break;
+      }
+      case Opcode::Scissor106: {
+        RECT rect{};static_assert(sizeof(rect)==16);
+        std::memcpy(&rect,r.payload,sizeof(rect));hr=device->SetScissorRect(&rect);break;
+      }
+      case Opcode::VSI106: case Opcode::PSI106:
+      case Opcode::VSB106: case Opcode::PSB106: {
+        int words[66];std::memcpy(words,r.payload,r.bytes);
+        const auto start=UINT(words[0]),n=UINT(words[1]);
+        if(r.opcode==Opcode::VSI106)hr=device->SetVertexShaderConstantI(start,words+2,n);
+        else if(r.opcode==Opcode::PSI106)hr=device->SetPixelShaderConstantI(start,words+2,n);
+        else if(r.opcode==Opcode::VSB106)hr=device->SetVertexShaderConstantB(start,words+2,n);
+        else hr=device->SetPixelShaderConstantB(start,words+2,n);
+        break;
+      }
+      case Opcode::VS106: case Opcode::PS106: case Opcode::Decl106: {
+        State106 s{};std::memcpy(&s,r.payload,sizeof(s));
+        IUnknown* obj=s.a && lookup106?lookup106(device,uint16_t(r.opcode),s.a):nullptr;
+        if(s.a && !obj)return Delivery::PreflightRejectedNoEffects;
+        if(r.opcode==Opcode::VS106)hr=device->SetVertexShader(static_cast<IDirect3DVertexShader9*>(obj));
+        else if(r.opcode==Opcode::PS106)hr=device->SetPixelShader(static_cast<IDirect3DPixelShader9*>(obj));
+        else hr=device->SetVertexDeclaration(static_cast<IDirect3DVertexDeclaration9*>(obj));
+        break;
+      }
       case Opcode::Update106: {
         Update106 u{};std::memcpy(&u,r.payload,sizeof(u));
         auto* object=pins.values[size_t(resourceIndex[i])].typed;

@@ -63,4 +63,22 @@ bool upload(bool vertex,uint32_t id,uint32_t offset,const void* src,uint32_t n,u
   }
   return true;
 }
+template<class Bridge,class T>
+bool fixed106(Op op,const T* src) {
+  if(!src)return false;
+  T data=*src;
+  Call c{};c.kind=CallKind::Extended106;c.op106=op;
+  c.payload106=reinterpret_cast<uint8_t*>(&data);c.bytes106=sizeof(T);
+  return send<Bridge>(&c,1);
+}
+template<class Bridge>
+bool registers106(Op op,uint32_t start,const void* data,uint32_t n) {
+  if(!data || !n || start>=16 || n>16-start)return false;
+  const uint32_t size=n*((op==Op::VSI106 || op==Op::PSI106)?16:4);
+  uint32_t words[66]={start,n};
+  std::memcpy(words+2,data,size);
+  Call c{};c.kind=CallKind::Extended106;c.op106=op;
+  c.payload106=reinterpret_cast<uint8_t*>(words);c.bytes106=8+size;
+  return send<Bridge>(&c,1);
+}
 } // namespace hot106
