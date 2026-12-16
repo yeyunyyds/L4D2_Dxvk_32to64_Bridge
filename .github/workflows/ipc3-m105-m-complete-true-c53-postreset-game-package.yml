@@ -1,10 +1,12 @@
-name: M107 remote DXVK 2.6.1 field build
+name: M108 remote DXVK 2.6.1 field build
 on:
   push:
     branches: [research/remote-dxvk-strict]
     paths:
       - "scripts/m106*"
       - "scripts/m107*"
+      - "scripts/m108*"
+      - "tests/test_m108*"
       - "tests/test_m107*"
       - "tests/test_m106*"
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
@@ -88,6 +90,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_m105_single_indexed_draw.py -v
           python3 -m unittest discover -s tests -p test_m106_protocol.py -v
+          python3 -m unittest discover -s tests -p test_m108_stream.py -v
           python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
@@ -947,7 +950,7 @@ jobs:
 
 
   package:
-    name: Verify and package M107 field build
+    name: Verify and package M108 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -973,11 +976,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
-          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M107-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          unzip -t M107-FIELD.zip
-          sha256sum M107-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M108-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M108-FIELD.zip
+          sha256sum M108-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: M107-FIELD-CLIENT32-HOST64-DXVK261
-          path: M107-FIELD.zip
+          name: M108-FIELD-CLIENT32-HOST64-DXVK261
+          path: M108-FIELD.zip
           if-no-files-found: error

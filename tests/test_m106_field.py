@@ -23,7 +23,7 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read(f'M107-MODE{i}.bridge.conf').decode()
+                cfg=z.read(f'M108-MODE{i}.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)

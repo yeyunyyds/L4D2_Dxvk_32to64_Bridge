@@ -84,6 +84,11 @@ ldb_m100::Delivery D3D9DeviceEx::M107Consume(const ldb_m100::Decoded* records,
         }
         default: break;
       }
+      if (r.opcode==Op::Render106 && r.bytes==8) {
+        uint16_t state;uint32_t value;
+        std::memcpy(&state,r.payload+2,2);std::memcpy(&value,r.payload+4,4);
+        return C48SetRenderStateUnlocked(D3DRENDERSTATETYPE(state),value);
+      }
       if (r.bytes!=sizeof(State106)) return D3DERR_INVALIDCALL;
       State106 s; std::memcpy(&s,r.payload,sizeof(s));
       switch (r.opcode) {

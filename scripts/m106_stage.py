@@ -8,7 +8,12 @@ def inc(name):
     return Path(__file__).with_name('m106_'+name+'.inc').read_text('utf8')
 
 
+import m108_stage
+
 def wire(s):
+    return m108_stage.wire(wire106(s))
+
+def wire106(s):
     s=swap(s,'DrawIndexed=6 };','''DrawIndexed=6,
       Render106=0x1060,Sampler106,Stage106,Freq106,
       NullTex106,NullVB106,NullIB106,Update106,VS106,PS106,Decl106,Fvf106,
@@ -73,7 +78,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x4137314du')
+    s=swap(s,'0x3530314du','0x4138314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 struct RegistryV2 {''')
@@ -242,7 +247,8 @@ def stage(root):
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,
              'client/d3d9_device.cpp':device,'client/lockable_buffer.h':buffer}
-    return {root/name:patch((root/name).read_text('utf8')).encode() for name,patch in patches.items()}
+    changes={root/name:patch((root/name).read_text('utf8')).encode() for name,patch in patches.items()}
+    return m108_stage.bridge(root,changes)
 
 
 if __name__=='__main__':

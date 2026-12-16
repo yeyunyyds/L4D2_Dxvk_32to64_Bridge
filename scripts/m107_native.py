@@ -111,7 +111,7 @@ extern "C" __declspec(dllexport) void __cdecl LdbM107ReadThreadCounters(
     require(trace107!=nullptr,"M107 missing native counters");
     unsigned long long native107=0,public107=0;
     trace107(&native107,&public107);
-    require(native107>=9 && public107==0,"M107 public replay or missing native records");
+    require(native107>=11 && public107==0,"M107 public replay or missing native records");
     std::printf("M107_NATIVE_PIXEL_PASS records=%llu public_calls=%llu\\n",native107,public107);
 ''').encode()
     changes.update(updates)

@@ -36,6 +36,25 @@
       checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_CW),"M106 invert state");
       State106 rs{D3DRS_CULLMODE,D3DCULL_NONE,0};
       apply106(Opcode::Render106,&rs,sizeof(rs));
+      {
+        uint8_t span[4096]{};
+        ldb_m101::Writer writer;
+        require(writer.begin({span,sizeof(span),1,1000,1,1,1,2,7}) &&
+          writer.append(Opcode::Render106,500,&rs,sizeof(rs)),"M108 fixture");
+        uint32_t used=0,done=0;
+        require(writer.seal(&used),"M108 header");
+        BlockHeader h{};std::memcpy(&h,span,sizeof(h));
+        h.reserved=Compact108;h.recordCount=2;h.payloadBytes=20;
+        const uint32_t op=uint32_t(Opcode::Render106)|(uint32_t(D3DRS_CULLMODE)<<16);
+        const uint32_t words[]={500,op,D3DCULL_CW,op,D3DCULL_NONE};
+        auto* bytes=span+sizeof(h);std::memcpy(bytes,words,sizeof(words));
+        h.fnv1aPayload=2166136261u;
+        for(unsigned i=0;i<h.payloadBytes;i++){h.fnv1aPayload^=bytes[i];h.fnv1aPayload*=16777619u;}
+        std::memcpy(span,&h,sizeof(h));
+        ldb_s1m103::RecordResult rr[2]{};
+        require(recv->submit(d.p,span,sizeof(h)+sizeof(words),&h,sizeof(span),7,&reg106,rr,2,&done)
+          ==Delivery::Accepted && done==2 && rr[0].uid==500 && rr[1].uid==501,"M108 stream");
+      }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
       require(actual==D3DCULL_NONE && probe106.releases==2 && probe106.resolves==2,

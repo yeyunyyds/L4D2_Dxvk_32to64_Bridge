@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: MIT
+from pathlib import Path
+from m105_stage_resource_capacity import swap
+
+def source(name):
+    return Path(__file__).with_name('m108_'+name).read_text('utf8')
+
+
+def wire(s):
+    s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du;\nconstexpr uint32_t MaxRecords=')
+    s=swap(s,'h.reserved!=0||','(h.reserved!=0 && h.reserved!=Compact108)||')
+    s=swap(s,'h.payloadBytes< h.recordCount*sizeof(RecordHeader)',
+           'h.payloadBytes<h.recordCount*(h.reserved==Compact108?4:sizeof(RecordHeader))')
+    s=swap(s,'header.reserved!=0 ||','(header.reserved!=0 && header.reserved!=Compact108) ||')
+    a=s.index('  for(uint32_t i=0;i<header.recordCount;++i){')
+    b=s.index('    bool ok=false;',a)
+    s=s[:a]+source('decode.inc')+s[b:]
+    s=swap(s,'ok=header.recordCount==1 && valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);','''if(render){
+          uint16_t state;std::memcpy(&state,payload+pos+2,2);ok=state && state<=209;
+        }else ok=(header.recordCount==1 || (compact && Opcode(rec.opcode)!=Opcode::Update106)) &&
+          valid106(Opcode(rec.opcode),body,rec.payloadBytes,header.deviceEpoch);''')
+    s=swap(s,'const size_t end=pos+sizeof(rec)+rec.payloadBytes;', 'const size_t end=pos+head+rec.payloadBytes;')
+    return swap(s,'rec.uid,body,rec.payloadBytes};','rec.uid,render?payload+pos:body,render?8u:rec.payloadBytes};')
+
+
+def proof(s):
+    # Private matched Client/Host only. Legacy diagnostic fixtures retain their
+    # sparse UID lists. A new version prevents old readers interpreting ranges.
+    s=swap(s,'Version=1;', 'Version=108;')
+    s=swap(s,'sizeof(Envelope)+4u*n','sizeof(Envelope)+4u')
+    s=swap(s,'inline bool writePrefix(', 'inline bool writeRange108(')
+    s=swap(s,'const Envelope& e,const uint32_t* originalUids)', 'const Envelope& e,uint32_t first)')
+    s=swap(s,'!originalUids || capacity<pre','first>UINT32_MAX-e.uidCount || capacity<pre')
+    a=s.index('  for(uint32_t i=0;i<e.uidCount;++i)')
+    b=s.index('// x64 Host',a)
+    s=s[:a]+'''  std::memcpy(finalSpan+sizeof(e),&first,4);
+  return true;
+}
+inline bool writePrefix(uint8_t* dest,uint32_t capacity,const Envelope& e,const uint32_t* ids){
+  if(!ids || !e.uidCount || e.uidCount>MaxUidEntries || ids[0]>UINT32_MAX-e.uidCount)return false;
+  for(uint32_t i=1;i<e.uidCount;i++)if(ids[i]!=ids[0]+i)return false;
+  return writeRange108(dest,capacity,e,ids[0]);
+}
+'''+s[b:]
+    s=swap(s,'b.originalUidBytes+index*4','b.originalUidBytes')
+    return swap(s,'return trusted==uid;', 'return trusted<=UINT32_MAX-b.origin.uidCount && trusted+index==uid;')
+
+
+def client(s):
+    a=s.index('  uint8_t chunk[sizeof(Update106)+Chunk106];')
+    b=s.index('    if(!send<Bridge>(&call,1))',a)
+    segment=s[a:b].replace('  uint8_t chunk[sizeof(Update106)+Chunk106];','  uint8_t chunk[sizeof(Update106)];')
+    segment=segment[:segment.index('    std::memcpy(chunk+sizeof(u)')]+'''    call.bytes106=updateBytes106(len);
+    call.upload108=static_cast<const uint8_t*>(src)+i;
+'''
+    return s[:a]+segment+s[b:]
+
+
+def mapper(s):
+    s=swap(s,'  uint8_t* payload106=nullptr;','  uint8_t* payload106=nullptr;\n  const uint8_t* upload108=nullptr;')
+    s=swap(s,'        std::memcpy(call.payload106,&token,sizeof(token));','''        std::memcpy(call.payload106,&token,sizeof(token));
+        if(call.upload108){
+          ldb_m100::Update106 u;std::memcpy(&u,call.payload106,sizeof(u));
+          if(!u.length || u.length>ldb_m100::Chunk106 ||
+             ldb_m100::updateBytes106(u.length)!=call.bytes106 ||
+             u.offset>UINT32_MAX-u.length || (u.flags&~0xb800u) ||
+             (u.flags&0x3000u)==0x3000u)return Result::LegacyBeforePublish;
+          out.opcode=call.op106;out.bytes=call.bytes106;
+          return Result::FastEligible;
+        }''')
+    return swap(s,'    if(originalUids[i]==UINT32_MAX ||','    if(calls[i].upload108 || originalUids[i]==UINT32_MAX ||')
+
+
+def bridge(root,changes):
+    util=root/'util'
+    ipc=util/'ipc_full'
+    def patch(path,fn):
+        data=changes[path] if path in changes else path.read_bytes()
+        changes[path]=fn(data.decode().replace('\r\n','\n')).encode()
+    patch(ipc/'m101_d3d9_typed_mapper.h',mapper)
+    patch(ipc/'m105_original_client_resource_callsites.h',client)
+    patch(ipc/'m105_pscs_original_uid_receipt.h',proof)
+    patch(ipc/'m105_host_ordered_v2_runtime.h',lambda s:swap(s,'borrowed.origin.uidCount==1','borrowed.origin.uidCount>=1'))
+    changes[ipc/'m108_stream.h']=source('stream.h').encode()
+    patch(util/'util_bridgecommand.h',commands)
+    anchor='  std::lock_guard<std::mutex> lock(s_pWriterChannel->m_mutex);'
+    patch(util/'util_bridgecommand.cpp',lambda s:swap(s,anchor,anchor+'''
+#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
+  if(!m108FlushLocked())return false;
+#endif'''))
+    return changes
+
+
+def commands(s):
+    anchor='#include "ipc_full/m101_d3d9_typed_mapper.h"'
+    s=swap(s,anchor,anchor+'\n#include "ipc_full/m108_stream.h"\n#include <chrono>')
+    anchor='  static Result m105SubmitOriginalTyped('
+    s=swap(s,anchor,source('bridge.inc')+anchor)
+    a=s.index('#if defined(LDB_M105_RESET_WRITER_GATE_STAGED)',s.index(anchor))
+    b=s.index('#endif',a)+6
+    s=s[:a]+'''    if(!m105OriginalResetWriterBarrier().admitTypedPublicationUnderWriterLock())
+      return Result::Failure;'''+s[b:]
+    a=s.index('    s_commandOwned=true;',s.index(anchor))+len('    s_commandOwned=true;')
+    b=s.index('\n  }\n#endif',a)
+    s=s[:a]+'\n'+source('append.inc')+s[b:]
+    lock='    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);'
+    for name in ('SnapshotOriginalNextCursor','CommitSourceArmAtOriginalWriterFence',
+                 'ApplyOriginalLifecycleReply','FenceOriginalRetire',
+                 'SealOriginalWriterForReset','SubmitOriginalDirect'):
+        a=s.index(lock,s.index(' m105'+name+'('))+len(lock)
+        ret={'FenceOriginalRetire':'-1','SubmitOriginalDirect':'Result::Failure'}.get(name,'false')
+        s=s[:a]+'\n    if(!m108FlushLocked())return '+ret+';'+s[a:]
+    anchor='    return m105OriginalResetWriterBarrier().admitOriginalCommand('
+    s=swap(s,anchor,'    if(!m108FlushLocked())return false;\n'+anchor)
+    a=s.index('    if(!m105OriginalResetWriterBarrier()',s.index('  static Result submitNativeScalar('))
+    return s[:a]+'    if(!m108FlushLocked())return Result::Failure;\n'+s[a:]
