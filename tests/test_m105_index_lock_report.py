@@ -73,3 +73,23 @@ class IndexReport(unittest.TestCase):
         self.assertNotIn("private", str(r))
         self.assertFalse(report(C+"\n"+fault)["client_fault_logged_before_lock_failure"])
         self.assertIsNone(report(host=fault+D)["client_fault_logged_before_lock_failure"])
+
+    def test_healthy_device_can_stop_before_module_without_terminate(self):
+        h = D.replace("explicit_terminate=1", "explicit_terminate=0")
+        r = report(client="", host=h+S+M)
+        self.assertEqual(r["device_exit"], "internal_stop_without_terminate")
+        self.assertTrue(r["module_signal_consistent_with_shutdown"])
+        self.assertEqual(r["first_fault"], "undetermined")
+        self.assertFalse(r["client_events"])
+
+    def test_stop_site_preserves_ledger_evidence(self):
+        marker = ("M105_M_DEVICE_INTERNAL_STOP site=1888 op=IDirect3DDevice9Ex_CreateTexture "
+                  "reason=lifetime uid=123 live=4096 capacity=4096 poisoned=0 last_rejection=no-slot\n")
+        h = D.replace("explicit_terminate=1", "explicit_terminate=0")
+        row = report(host=marker+h+S+M)["host_events"][0]
+        self.assertEqual(row["last_rejection"], "no-slot")
+        self.assertEqual(row["live"], row["capacity"])
+        with self.assertRaises(ValueError):
+            report(host=marker.replace(" uid=123", "")+h)
+        marker = "M105_M_DEVICE_INTERNAL_STOP site=512 op=dispatch reason=typed-head\n"
+        self.assertEqual(report(host=marker+h)["host_events"][0]["reason"], "typed-head")
