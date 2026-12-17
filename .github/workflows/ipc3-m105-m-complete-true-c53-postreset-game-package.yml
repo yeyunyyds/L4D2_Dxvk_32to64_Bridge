@@ -1,4 +1,4 @@
-name: M115 remote DXVK 2.6.1 field build
+name: M116 remote DXVK 2.6.1 field build
 on:
   push:
     branches: [research/remote-dxvk-strict]
@@ -11,6 +11,8 @@ on:
       - "scripts/m113*"
       - "scripts/m114*"
       - "scripts/m115*"
+      - "scripts/m116*"
+      - "tests/test_m116*"
       - "tests/test_m115*"
       - "tests/test_m114*"
       - "tests/test_m113_registry.py"
@@ -100,6 +102,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_m106_protocol.py -v
           python3 -m unittest discover -s tests -p test_m108_stream.py -v
           python3 -m unittest discover -s tests -p test_m115_gate.py -v
+          python3 -m unittest discover -s tests -p test_m116_delta.py -v
           python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p 'test_m11[34]_registry.py' -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
@@ -960,7 +963,7 @@ jobs:
 
 
   package:
-    name: Verify and package M115 field build
+    name: Verify and package M116 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -986,11 +989,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
-          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M115-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          unzip -t M115-FIELD.zip
-          sha256sum M115-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M116-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M116-FIELD.zip
+          sha256sum M116-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: M115-FIELD-CLIENT32-HOST64-DXVK261
-          path: M115-FIELD.zip
+          name: M116-FIELD-CLIENT32-HOST64-DXVK261
+          path: M116-FIELD.zip
           if-no-files-found: error
