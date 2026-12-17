@@ -1,5 +1,9 @@
   // Access only under the original writer mutex. No application pointer
   // survives append. Ownership transfers only at FIFO publication.
+  static uint32_t mode112(){
+    static const int v=bridge_util::Config::getOption<int>("client.m112Mode",0);
+    return v>=1 && v<=3?uint32_t(v):0u;
+  }
   static uint32_t mode111(){
     static const int mode=bridge_util::Config::getOption<int>("client.m111Mode",0);
     return mode==1 || mode==2?uint32_t(mode):0u;
@@ -73,7 +77,7 @@
     auto& p=pending108();
     if(!p.borrowed)return true;
     auto& s=p.stream;
-    if(s.header.reserved!=ldb_m100::Tag111 || !s.count())return false;
+    if(ldb_m100::features109(s.header.reserved)!=71 || !s.count())return false;
     ldb_full::MessageQueue::M105OriginalSpan fresh{};
     if(!s_pWriterChannel->commands->m105ReserveOriginal(p.span.reserved,fresh))return false;
     auto* dst=fresh.bytes+ldb_m108::Prefix;
@@ -118,7 +122,7 @@
           " refs="+std::to_string(v.refs)+" saved="+std::to_string(v.saved)+
           " merged="+std::to_string(v.merged)+" direct="+std::to_string(v.direct)+
           " small="+std::to_string(v.smallUpdates)+" hits="+std::to_string(v.hits)+
-          " bounced="+std::to_string(v.bounced)+" mode111="+std::to_string(mode111()));
+          " bounced="+std::to_string(v.bounced)+" mode111="+std::to_string(mode111())+" mode112="+std::to_string(mode112()));
       }catch(...){}
       return true;
     }

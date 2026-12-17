@@ -1,5 +1,5 @@
   const bool compact=header.reserved!=0;
-  const bool checkHash=header.reserved!=NoFnv108;
+  const bool checkHash=header.reserved!=NoFnv108 && header.reserved!=Lite112;
   uint32_t first=0;
   if(compact){
     if(header.payloadBytes<4)return Delivery::PreflightRejectedNoEffects;
@@ -22,7 +22,7 @@
         return Delivery::PreflightRejectedNoEffects;
       if(pair[0]>=0x1110u && pair[0]<=0x1113u){
         const uint32_t pad=4u*(pair[0]-0x1110u);
-        if(header.reserved!=Tag111 || pad>header.payloadBytes-pos-head ||
+        if(features109(header.reserved)!=71 || pad>header.payloadBytes-pos-head ||
            std::memcmp(payload+pos+head,"\0\0\0\0\0\0\0\0\0\0\0\0",pad))
           return Delivery::PreflightRejectedNoEffects;
         head+=pad;pair[0]=uint16_t(Opcode::Update106);

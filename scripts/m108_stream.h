@@ -102,7 +102,7 @@ struct Stream {
     return uint32_t((16u-(uintptr_t(bytes+sizeof(header)+header.payloadBytes+32)&15u))&15u);
   }
   uint8_t* tail111(uint32_t len)const{
-    if(!count() || header.reserved!=Tag111 || !len || len>=4096 ||
+    if(!count() || features109(header.reserved)!=71 || !len || len>=4096 ||
        !room(4+pad111()+updateBytes106(len)))return nullptr;
     return bytes+sizeof(header)+header.payloadBytes+32+pad111();
   }
@@ -172,7 +172,7 @@ struct Stream {
   bool seal(ldb_m105_provenance::Envelope& proof){
     if(!count() || first>UINT32_MAX-count())return false;
     auto& h=header;
-    uint32_t hash=h.reserved==NoFnv108?0u:2166136261u;
+    uint32_t hash=(h.reserved==NoFnv108 || h.reserved==Lite112)?0u:2166136261u;
     if(hash)for(uint32_t i=0;i<h.payloadBytes;i++){hash^=bytes[sizeof(h)+i];hash*=16777619u;}
     h.fnv1aPayload=hash;
     std::memcpy(bytes,&h,sizeof(h));

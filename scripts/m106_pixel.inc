@@ -72,8 +72,8 @@
         uint32_t used=0;
         require(writer.seal(&used),"M109 seal");
         BlockHeader h{};std::memcpy(&h,span,sizeof(h));
-        h.reserved=Tag111;h.recordCount=4;
-        int64_t marks111[6]{};reg106.times111=marks111;
+        h.reserved=Tag111;h.recordCount=5;
+        int64_t marks111[10]{};reg106.times111=marks111;
         uint8_t* cursor=span+sizeof(h);
         auto put=[&](const void* ptr,size_t n){
           require(n<=size_t(span+sizeof(span)-cursor),"M109 overflow");
@@ -86,7 +86,7 @@
           uint32_t pad111[2]{};put(prefix,4);put(pad111,4+4*slot);put(&u,sizeof(u));put(ptr,n);
           uint32_t zero=0;put(&zero,updateBytes106(n)-sizeof(u)-n);
         };
-        update(0,Vertices,sizeof(Vertices));update(1,Indices,sizeof(Indices));
+        update(0,Vertices,sizeof(Vertices));update(0,Vertices,sizeof(Vertices));update(1,Indices,sizeof(Indices));
         float original109[183*4]{},values109[183*4]{},read109[183*4]{};
         checked(d->GetVertexShaderConstantF(0,original109,183),"M109 backup");
         for(unsigned i=0;i<183*4;++i)values109[i]=float(i+1);
@@ -97,19 +97,25 @@
         h.payloadBytes=uint32_t(cursor-span-sizeof(h));h.fnv1aPayload=2166136261u;
         for(auto* q=span+sizeof(h);q<cursor;q++){h.fnv1aPayload^=*q;h.fnv1aPayload*=16777619u;}
         std::memcpy(span,&h,sizeof(h));
-        for(int run109=0;run109<2;++run109){
-          uint32_t done=0;ldb_s1m103::RecordResult rr[4]{};
-          require(recv->submit(d.p,span,uint32_t(cursor-span),&h,sizeof(span),7,&reg106,rr,4,&done)
-            ==Delivery::Accepted && done==4 && rr[3].uid==503,"M109 mixed block");
+        for(auto tag112:{Tag111,Range112,Fast112,Lite112}){
+          h.reserved=tag112;
+          const auto before112=probe106.checkedUids;
+          if(tag112==Lite112)h.fnv1aPayload=0;
+          std::memcpy(span,&h,sizeof(h));
+          uint32_t done=0;ldb_s1m103::RecordResult rr[5]{};
+          require(recv->submit(d.p,span,uint32_t(cursor-span),&h,sizeof(span),7,&reg106,rr,5,&done)
+            ==Delivery::Accepted && done==5 && rr[4].uid==504,"M109 mixed block");
+          require(probe106.checkedUids-before112==(tag112==Tag111?5u:2u) &&
+            marks111[9]==(tag112==Fast112 || tag112==Lite112?1:0),"M112 UID and pin counts");
         }
-        require(marks111[1]>0 && marks111[1]<=marks111[2] && marks111[2]<=marks111[3] &&
+        require(marks111[1]>0 && marks111[1]<=marks111[6] && marks111[6]<=marks111[2] && marks111[2]<=marks111[3] &&
           marks111[3]<=marks111[4],"M111 phase timestamps");
         reg106.times111=nullptr;
-        std::printf("M111_PADDED_PASS updates=4 timing=1\n");
+        std::printf("M112_RANGE_FAST_LITE_PASS updates=12 timing=1\n");
         checked(d->GetVertexShaderConstantF(0,read109,183),"M109 readback");
         require(!std::memcmp(values109,read109,sizeof(values109)),"M109 constants");
         checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");
-        std::printf("M109_MIXED_PASS registers=183 updates=4\n");
+        std::printf("M109_MIXED_PASS registers=183 updates=12\n");
       }
       {
         // Exercise the actual packet consumer including a second use of
@@ -151,6 +157,6 @@
       }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
-      require(actual==D3DCULL_NONE && probe106.releases==6 && probe106.resolves==6,
+      require(actual==D3DCULL_NONE && probe106.releases==12 && probe106.resolves==12,
               "M106 state or pin mismatch");
     }

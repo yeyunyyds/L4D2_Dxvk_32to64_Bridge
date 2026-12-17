@@ -47,7 +47,8 @@
             tick?now:std::chrono::duration_cast<std::chrono::microseconds>(
               std::chrono::steady_clock::now().time_since_epoch()).count());
           static const int profile=bridge_util::Config::getOption<int>("client.m108Profile",0);
-          s.header.reserved=mask==71?ldb_m100::Tag111:mask?((mask&8u?ldb_m100::Tag110:ldb_m100::Tag109)|mask):profile==2?ldb_m100::NoFnv108:
+          s.header.reserved=mask==71?
+            (mode112()?ldb_m100::Range112+mode112()-1:ldb_m100::Tag111):mask?((mask&8u?ldb_m100::Tag110:ldb_m100::Tag109)|mask):profile==2?ldb_m100::NoFnv108:
             profile==1?ldb_m100::Lite108:ldb_m100::Compact108;
           if(loan && !tail){
             s.header.reserved=ldb_m100::Tag110|63u;

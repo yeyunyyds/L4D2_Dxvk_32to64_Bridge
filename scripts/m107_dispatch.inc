@@ -25,16 +25,28 @@
         return consume111(&none);
       }
     }
+    const bool reuse112=trusted->reserved==Fast112 || trusted->reserved==Lite112;
+    // One-based indices only live as long as this batch's scoped pins.
+    uint32_t seen112[16]{};
     ScopedPins pins(provider);
     IUnknown* objects[MaxRecords];
     for(uint32_t i=0;i<decoded.count;++i) {
       const auto& r=decoded.records[i];
-      if(i && r.uid<=decoded.records[i-1].uid)return Delivery::PreflightRejectedNoEffects;
+      if(!range112 && i && r.uid<=decoded.records[i-1].uid)return Delivery::PreflightRejectedNoEffects;
       auto*& obj=objects[i];
       obj=nullptr;
       switch(r.opcode) {
         case Opcode::BindVB: case Opcode::BindIB: case Opcode::BindTexture: case Opcode::Update106: {
           ResourceToken t;std::memcpy(&t,r.payload,sizeof(t));
+          if(reuse112){
+            auto& prev=seen112[t.slot&15u];
+            if(prev && !std::memcmp(decoded.records[prev-1].payload,&t,sizeof(t))){
+              obj=objects[prev-1];
+              if(times111)++times111[9];
+              break;
+            }
+            prev=i+1;
+          }
           auto& pin=pins.values[pins.count++];
           if(!pinResource(provider,t,device,pin,*trusted))return Delivery::PreflightRejectedNoEffects;
           obj=pin.typed?pin.typed:pin.providerRef;

@@ -25,14 +25,15 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read('M111-ABC.bridge.conf' if i else 'M111-MODE0.bridge.conf').decode()
+                cfg=z.read('M112-SMALL.bridge.conf' if i else 'M112-MODE0.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
-            for mode,name in enumerate(('ABC','FAST','SMALL')):
-                cfg=z.read(f'M111-{name}.bridge.conf').decode()
+            for mode,name in enumerate(('SMALL','RANGE','FAST','LITE')):
+                cfg=z.read(f'M112-{name}.bridge.conf').decode()
                 self.assertIn('client.m109Features = 7',cfg)
-                self.assertIn(f'client.m111Mode = {mode}',cfg)
+                self.assertIn(f'client.m111Mode = 2',cfg)
+                self.assertIn(f'client.m112Mode = {mode}',cfg)
                 self.assertIn('client.m105OriginalDrawMode = 2',cfg)
             for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
                 self.assertEqual(field.sha(z.read(path)),digest)

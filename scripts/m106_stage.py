@@ -79,11 +79,25 @@ def receiver(s):
   if(times111)mark111(1);
   DecodedBatch decoded{};""")
     from m107_native import dispatch
+    s=swap(s,'  if(requireOriginalUid) {',"""  if(times111){
+    mark111(6);
+    times111[7]=trusted->payloadBytes;
+    times111[8]=decoded.count;
+    times111[9]=0;
+  }
+  const bool range112=is112(trusted->reserved);
+  if(range112 && !requireOriginalUid)return Delivery::PreflightRejectedNoEffects;
+  if(requireOriginalUid) {""")
+    s=swap(s,"""    for(uint32_t i=0;i<decoded.count;++i)
+      if(!uidAuthority""","""    // Both compact decoder and M108 proof derive every UID as base + i.
+    const auto stride112=range112 && decoded.count>1?decoded.count-1:1u;
+    for(uint32_t i=0;i<decoded.count;i+=stride112)
+      if(!uidAuthority""")
     return dispatch(s)
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x3131314du')
+    s=swap(s,'0x3530314du','0x3231314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 inline thread_local int64_t* localTimes111=nullptr;
@@ -95,6 +109,12 @@ struct RegistryV2 {''')
 
 def host(s):
     anchor='    registry.verifyOriginalUid=&Scope::uid;'
+    # S3 already pins the object until releasePin on the synchronous callback.
+    s=swap(s,'bool invalidRelease=false;', 'bool invalidRelease=false,borrowed112=false;')
+    s=swap(s,'obj->AddRef();entry.exposed=obj;', 'if(!s->borrowed112){obj->AddRef();}entry.exposed=obj;')
+    s=swap(s,'          obj->Release();','          if(!s->borrowed112)obj->Release();')
+    s=swap(s,'if(e.exposed)e.exposed->Release();','if(!borrowed112 && e.exposed)e.exposed->Release();')
+    s=swap(s,anchor,'    scope.borrowed112=trusted.reserved==ldb_m100::Fast112 || trusted.reserved==ldb_m100::Lite112;\n'+anchor)
     return swap(s,anchor,anchor+'\n    registry.lookup106=ldb_m105uid::localObjects106;\n    registry.times111=ldb_m105uid::localTimes111;')
 
 
