@@ -1,9 +1,11 @@
 name: 'M105 M one complete verified original C53 Client32+Host64+Host32+DXVK261 postReset lab game ZIP (default off)'
 on:
   push:
-    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm]
+    branches: [research/ipc3-m-m105-complete-true-c53-game-zip, research/ipc3-m105-m182-field-result5-atomic-fingerprint, research/ipc3-m105-current-chain-child-rearm, research/ipc3-m105-map-entry-index-lock-and-module-exit-diagnostics]
     paths:
       - '.github/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml'
+      - 'scripts/m105_stage_draw_path.py'
+      - 'tests/test_m105_single_indexed_draw.py'
       - 'scripts/m105_m_stage_postreset_mode12_coverage.py'
       - 'scripts/m105_m_stage_actual_client32_next_epoch.py'
       - 'tests/test_m105_m_actual_client32_next_epoch.py'
@@ -16,6 +18,12 @@ on:
       - 'scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py'
       - 'tests/test_m105_m_s1_s3_joint_actual_host64.py'
       - 'scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py'
+      - 'scripts/m105_m_stage_module_fifo_exit_witness.py'
+      - 'scripts/m105_m_stage_host_device_fifo_exit_witness.py'
+      - 'tests/test_m105_m_host_device_fifo_exit_witness.py'
+      - 'scripts/m105_m_stage_index_lock_failure_witness.py'
+      - 'tests/test_m105_m_index_lock_failure_witness.py'
+      - 'tests/test_m105_m_module_fifo_exit_witness.py'
       - 'tests/test_m105_m_real_host_offer_owned_roots.py'
       - 'scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py'
       - 'tests/test_m105_m_real_host_old_ack_uid_chronology.py'
@@ -74,6 +82,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: M source exact trace-before-finalizer seven negative contracts
         run: |
+          python3 -m unittest discover -s tests -p test_m105_single_indexed_draw.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
           python3 -m unittest discover -s tests -p test_m105_p0_actual_old_implicit_com_reset_veto.py -v
           python3 -m unittest discover -s tests -p test_s1_m105_real_host_implicit_reset_trace.py -v
@@ -92,6 +101,10 @@ jobs:
           python3 -m py_compile scripts/m105_m_stage_actual_host64_link_com_uid_witness.py
           python3 -m unittest discover -s tests -p test_m105_m_s1_s3_joint_actual_host64.py -v
           python3 -m py_compile scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
+          python3 -m unittest discover -s tests -p test_m105_m_module_fifo_exit_witness.py -v
+          python3 -m unittest discover -s tests -p test_m105_m_host_device_fifo_exit_witness.py -v
+          python3 -m unittest discover -s tests -p test_m105_m_index_lock_failure_witness.py -v
+          python3 -m py_compile scripts/m105_m_stage_module_fifo_exit_witness.py scripts/m105_m_stage_index_lock_failure_witness.py scripts/m105_m_stage_host_device_fifo_exit_witness.py
           python3 -m unittest discover -s tests -p test_m105_m_real_host_offer_owned_roots.py -v
           python3 -m py_compile scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
           python3 scripts/s1_m105_stage_owned_root_rejection_detail.py --native-fixture /tmp/s1_actual_owned_map_fixture.h
@@ -430,11 +443,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'genuine original C53 next 0xfffd Host S3/DXVK261/S1 80B ACK stage refused' }
           python -c "from pathlib import Path;import json,hashlib;r=json.loads(Path('work/m105-m-original-Host64-next-fffd-actual-commit-gated-failstop.json').read_text());h=Path('.deps/dxvk-remix/bridge/src/server/main.cpp').read_bytes();o=Path('.deps/dxvk-remix/bridge/src/util/ipc_full/m105_original_create_device_host.h').read_bytes();assert r['schema']=='ldb.m105.m.original-next-host64-s3-dxvk-S1-commit-80B-failstop-lab.v1' and r['original_next_0xfffd_fresh_S3_new_HostSession_global_install_source'] and r['original_next_0xfffd_actual_official_DXVK261_V2_attach_called'] and r['S1_same_Offer_transactional_shadow_promotion_called_after_S3'] and r['original_80B_verified_new_Host_ACK_only_after_COMMIT'] and r['post_global_install_failure_Host_retains_COM_and_poison_x86'] and r['shipped_default_macro_OFF'] and not r['actual_x86_second_reoffer_game_reset_called'] and not r['actual_game_executed'] and r['source_sha256']['real_original_server_after']==hashlib.sha256(h).hexdigest() and r['source_sha256']['real_original_host_owner_after']==hashlib.sha256(o).hexdigest();print('M105_M_ORIGINAL_HOST_C53_NEXT_S3_80B_FAILSTOP_SOURCE_LOCK_PASS lab_macro_only=1')"
           if ($LASTEXITCODE -ne 0) { throw 'actual real original Host new 0xfffd COMMIT SHA mismatch' }
+      - name: M105 field failure only instrumentation of exact original Module FIFO and Client32 Index Lock
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s tests -p test_m105_m_module_fifo_exit_witness.py -v
+          if ($LASTEXITCODE -ne 0) {throw 'Module FIFO source negative refused'}
+          python -m unittest discover -s tests -p test_m105_m_index_lock_failure_witness.py -v
+          if ($LASTEXITCODE -ne 0) {throw 'Client index-lock source negative refused'}
+          python -m unittest discover -s tests -p test_m105_m_host_device_fifo_exit_witness.py -v
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Device FIFO source negatives refused'}
+          python scripts/m105_m_stage_module_fifo_exit_witness.py
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Module FIFO terminal reason source stage refused'}
+          python scripts/m105_m_stage_host_device_fifo_exit_witness.py
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Device FIFO before Module stop source refused'}
+          python scripts/m105_m_stage_index_lock_failure_witness.py
+          if ($LASTEXITCODE -ne 0) {throw 'Actual original Client32 IndexLock HRESULT/stage source refused'}
+          python -c "import pathlib,json,hashlib; w=pathlib.Path('work'); p=pathlib.Path('.deps/dxvk-remix/bridge/src'); a=json.loads((w/'m105-module-fifo-exit-witness.json').read_text());b=json.loads((w/'m105-index-lock-failure-witness.json').read_text()); sha=lambda x:hashlib.sha256(x.read_bytes()).hexdigest(); assert a['default_off'] and not a['crash_cause_proven'] and sha(p/'server/module_processing.cpp')==a['source_sha256_after'] and b['compiled_default_off'] and not b['real_failure_witness_observed'] and sha(p/'client/lockable_buffer.h')==b['source_sha256']['buffer_header_after'] and sha(p/'client/d3d9_indexbuffer.cpp')==b['source_sha256']['index_wrapper_after']; print('M105_FIELD_MODULE_AND_INDEX_CLIENT_SOURCE_PROVEN source_only=1')"
       - name: Compile ACTUAL original x64 Host64 with S1 old COM Release trace AND M one-way Reset canary ON
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1 /DLDB_M105_DEVICE_QUEUE_EXIT_REASON_LAB=1'
           Push-Location '.deps/dxvk-remix/bridge'
           try {
             $cmd = '. .\build_common.ps1; SetupVS -Platform x64 -VcVarsVer 14.29; & meson setup _s1_m105_implicit_real_host_proof --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _s1_m105_implicit_real_host_proof; & meson compile -C _s1_m105_implicit_real_host_proof; exit $LASTEXITCODE'
@@ -461,7 +491,7 @@ jobs:
           # Client's true reset state/lambda is guarded only by M105 opt-in.
           # NO separate test adapter, player game, Steam invocation or ZIP.
           # Independent Client32-only experimental build switch; stable OFF.
-          $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1'
+          $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1 /DLDB_M105_INDEX_LOCK_FAILURE_LAB=1'
           Push-Location '.deps/dxvk-remix/bridge'
           try {
             $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & meson setup _m105_same_source_client_x86 --buildtype release --backend ninja -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item Directory.Build.Props _m105_same_source_client_x86; & meson compile -C _m105_same_source_client_x86; exit $LASTEXITCODE'
@@ -581,6 +611,12 @@ jobs:
             .deps/dxvk-remix/bridge/m105-original-host64-reset-trace-joint-msvc.log
           if-no-files-found: ignore
 
+      - name: Prove both one-shot error-only diagnostic strings in actual matching x86 Client32 and x64 Host64 PE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -c "from pathlib import Path; p=Path('.deps/dxvk-remix/bridge'); c=(p/'_m105_same_source_client_x86/src/client/d3d9.dll').read_bytes(); h=(p/'_s1_m105_implicit_real_host_proof/src/server/L4D2Bridge64.exe').read_bytes(); assert b'M105_M_CLIENT_INDEX_LOCK_FAIL' in c and b'M105_M_INDEX_LOCK_HRESULT' in c and b'M105_M_ORIGINAL_HOST_MODULE_FIFO_EXIT_WITNESS' in h and b'M105_M_HOST_DEVICE_FIFO_EXIT_WITNESS' in h and b'M105_M_HOST_MODULE_STOP_AFTER_DEVICE' in h; print('M105_FIELD_ACTUAL_X86_CLIENT_INDEX_AND_X64_HOST_MODULE_WITNESS_PE_PASS')"
+          if ($LASTEXITCODE -ne 0) {throw 'x86 Client or x64 Host diagnostic was optimized out or not compiled'}
       - name: Compile source-matched legacy-compatibility x86 Host32 with M105 fully disabled
         shell: pwsh
         run: |
@@ -714,7 +750,7 @@ jobs:
       - name: M103 compose ONLY original M100 unique header into S1 official DXVK261
         shell: pwsh
         run: |
-          python ldb/scripts/s1_261_m103_direct_span.py --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
+          python ldb/scripts/s1_261_m103_direct_span.py --single-indexed --dxvk dxvk-s1 --module ldb/experiments/ipc-3.0/direct-span --manifest s1-m103-source.json
           if ($LASTEXITCODE -ne 0) { throw 'S1 M103 original M100 byte-contract source lock failed' }
           $m103 = Get-Content s1-m103-source.json -Raw | ConvertFrom-Json
           if ($m103.m100_header_sha256 -ne '1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff' -or

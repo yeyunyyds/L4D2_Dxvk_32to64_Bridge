@@ -27,6 +27,68 @@ PREFLIGHT={
     6:"VERIFIED_S3_BUSY",7:"READ_ONLY_READY_NO_ACK",
 }
 
+# Compare each process in its own log order. Do not infer wall-clock order.
+PUBLISHED = re.compile(r"M105_GAME_CLIENT_DRAW_ROUTE=(\d+) mode=(\d+) replies=(\d+) epoch=(\d+) published_uid=(\d+)\b")
+ACCEPTED = re.compile(r"M105_HOST_V2_PROGRESS epoch=(\d+) first_uid=(\d+) accepted_blocks=(\d+)\b")
+REARM = re.compile(r"M105_M_REAL_CLIENT32_NEXT_FFFD_REARM method=(Reset(?:Ex)?) verified=(\d+)\b")
+BACKEND = re.compile(r"M105_M_GAME_HOST_POSTRESET_BACKEND_EPOCH api=(Reset(?:Ex)?) actual_backend_s_ok=(\d+) gate_ok=(\d+) next_epoch=(\d+)\b")
+SWAP_OK = re.compile(r"M105_GAME_HOST_PRESENT_RETURN path=SWAPCHAIN count=\d+ hr=0\b")
+
+
+def draw_evidence(client, host):
+    """Report only sampled post-Reset acceptance. A return cannot prove visible pixels."""
+    modes = MODE.findall(client)
+    out = {"status": "incomplete", "matched_epochs": [], "pixels_proven": False}
+    if (len(modes) != 1 or modes[0] not in ("0", "1", "2")
+            or client.count("M105_GAME_CLIENT_ORIGINAL_SESSION_ARMED") != 1
+            or host.count("M105_GAME_HOST_ORIGINAL_SESSION_ACCEPTED") != 1):
+        return out
+    mode = int(modes[0])
+    routes = list(PUBLISHED.finditer(client))
+    progress = list(ACCEPTED.finditer(host))
+    if mode == 0:
+        typed = ("M105_GAME_HOST_FIRST_UID_V2_BLOCK_ACCEPTED" in host or progress
+                 or any(r != "0" or m != "0" for r,m,_ in DRAW_ROUTE.findall(client)))
+        out["status"] = "mode0_conflict" if typed else "legacy_baseline"
+        return out
+    if ("M105_M_DEVICE_INTERNAL_STOP" in host or "IPC_FULL_FAULT" in client+host
+            or any(m != modes[0] or r not in ("0","1") or (r=="1" and replies!="0")
+                   for r,m,replies in DRAW_ROUTE.findall(client))
+            or (mode == 1 and any(x[3] != "1" for x in progress))):
+        out["status"] = "path_conflict"
+        return out
+    resets = list(REARM.finditer(client))
+    backend = list(BACKEND.finditer(host))
+    if not resets or len(resets) != len(backend):
+        return out
+    previous = 0
+    for i, (c,h) in enumerate(zip(resets,backend)):
+        epoch = int(h[4])
+        if (c[1] != h[1] or c[2] != "1" or (h[2],h[3]) != ("1","1") or epoch <= previous):
+            return out
+        previous = epoch
+        cend = resets[i+1].start() if i+1 < len(resets) else len(client)
+        hend = backend[i+1].start() if i+1 < len(backend) else len(host)
+        sent = [x for x in routes if c.end() <= x.start() < cend and x[1]=="1"]
+        seen = [x for x in progress if h.end() <= x.start() < hend]
+        if len(sent)!=1 or not seen:
+            return out
+        uid = int(sent[0][5])
+        counts = [int(x[3]) for x in seen]
+        if (int(sent[0][4]) != epoch or uid >= 0xffffffff or
+                any(int(x[1]) != epoch or int(x[2]) != uid for x in seen)
+                or counts != [1,64,4096][:len(counts)]):
+            out["status"] = "sample_mismatch"
+            return out
+        out["matched_epochs"].append(dict(epoch=epoch,first_uid=uid,
+            accepted_blocks_at_least=counts[-1],
+            later_swap_present_observed=bool(SWAP_OK.search(host,seen[-1].end(),hend))))
+    out["status"] = ("continuous_sample_matched" if mode==2 and all(
+        row["accepted_blocks_at_least"]>=64 for row in out["matched_epochs"])
+        else "first_sample_matched")
+    return out
+
+
 def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
     enabled=re.findall(r"(?m)client\.m105OriginalGameSession\s*=\s*(True|False)",client)
     draw_modes=MODE.findall(client)
@@ -133,6 +195,7 @@ def summarize_session(client: str,host: str,observed_frozen: bool=False)->dict:
         "sampled_host_reset_denials":host_reset_preflight,
         "host_reset_denied_event_count":host_reset_denied_count,
         "client_draw_indexed_route_first_seen":draw_routes,
+        "postreset_draw":draw_evidence(client,host),
         "markers":phase,"sampled_present":present,
         "sampled_actual_swapchain_present":swap,
         "sampled_host_present_by_path":host_by_path,

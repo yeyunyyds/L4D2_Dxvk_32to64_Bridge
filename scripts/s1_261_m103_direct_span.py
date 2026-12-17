@@ -21,6 +21,7 @@ def main():
     arg.add_argument("--dxvk",required=True,type=Path)
     arg.add_argument("--module",required=True,type=Path)
     arg.add_argument("--manifest",required=True,type=Path)
+    arg.add_argument("--single-indexed",action="store_true")
     o=arg.parse_args()
     dxvk=o.dxvk.resolve()
     src=o.module.resolve()
@@ -56,6 +57,9 @@ def main():
         if not path.is_file():raise RuntimeError("M103 required source absent "+name)
         if name=="m100_contract.h":
             (dest/name).write_bytes(canonical_header)
+        elif o.single_indexed and name=="m103_dxvk_receiver.cpp":
+            from m105_stage_draw_path import receiver
+            (dest/name).write_bytes(receiver(path.read_text("utf8")).encode("utf8"))
         else:
             shutil.copyfile(path,dest/name)
         changed[name]=sha(dest/name)
