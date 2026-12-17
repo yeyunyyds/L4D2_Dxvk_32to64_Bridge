@@ -97,7 +97,7 @@ struct Stream {
   }
   // The current block is exclusively producer-owned until Unlock. A small
   // upload uses a padded header so the game gets a 16-byte aligned address.
-  uint32_t small=0,hits=0,bounced=0;
+  uint32_t smallUpdates=0,hits=0,bounced=0;
   uint32_t pad111()const{
     return uint32_t((16u-(uintptr_t(bytes+sizeof(header)+header.payloadBytes+32)&15u))&15u);
   }
@@ -116,7 +116,7 @@ struct Stream {
     std::memcpy(p,pair,4);std::memset(p+4,0,pad);
     std::memcpy(p+4+pad,&u,sizeof(u));
     std::memset(p+4+pad+sizeof(u)+len,0,n-sizeof(u)-len);
-    ++small;++hits;++updates;direct+=len;
+    ++smallUpdates;++hits;++updates;direct+=len;
     header.payloadBytes+=4+pad+n;++header.recordCount;
     return true;
   }
@@ -147,7 +147,7 @@ struct Stream {
       ++updates;
       Update106 u;std::memcpy(&u,body,sizeof(u));
       if(!u.length || u.length>Chunk106 || updateBytes106(u.length)!=n)return false;
-      small+=u.length<4096;
+      smallUpdates+=u.length<4096;
       std::memcpy(p+4,&u,sizeof(u));
       if(features109(header.reserved)&32u){
         if(upload!=p+4+sizeof(u) || count())return false;

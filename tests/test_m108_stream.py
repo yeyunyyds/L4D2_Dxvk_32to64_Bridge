@@ -2,7 +2,9 @@ from test_m106_protocol import BASE, m, CPP, Path, unittest, subprocess, tempfil
 import m108_stage as stage
 
 STREAM=CPP.split('struct Bridge {')[0]+r'''
+#define small char
 #include "m108_stream.h"
+#undef small
 int main(){
   using namespace ldb_m105_provenance;
   uint8_t span[9000]{};

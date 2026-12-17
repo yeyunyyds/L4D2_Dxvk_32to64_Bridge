@@ -101,13 +101,13 @@
          !s_pWriterChannel->commands->m105PublishOriginal(p.span,proof))return fail108();
     }catch(...){return fail108();}
     if(auto mask=ldb_m100::features109(s.header.reserved)){
-      struct Counts{uint64_t blocks=0,records=0,uploads=0,mixed=0,wide=0,packets=0,folded=0,paired=0,refs=0,saved=0,merged=0,direct=0,small=0,hits=0,bounced=0;uint32_t epoch=0;};
+      struct Counts{uint64_t blocks=0,records=0,uploads=0,mixed=0,wide=0,packets=0,folded=0,paired=0,refs=0,saved=0,merged=0,direct=0,smallUpdates=0,hits=0,bounced=0;uint32_t epoch=0;};
       static Counts v;
       if(v.epoch!=proof.deviceEpoch){v={};v.epoch=proof.deviceEpoch;}
       ++v.blocks;v.records+=s.count();v.uploads+=s.updates;
       v.mixed+=bool(s.updates && s.count()>s.updates);v.wide+=s.wide;
       v.packets+=s.packets;v.folded+=s.folded;v.paired+=s.paired;
-      v.refs+=s.refs;v.saved+=s.saved;v.merged+=s.merged;v.direct+=s.direct;v.small+=s.small;v.hits+=s.hits;v.bounced+=s.bounced;
+      v.refs+=s.refs;v.saved+=s.saved;v.merged+=s.merged;v.direct+=s.direct;v.smallUpdates+=s.smallUpdates;v.hits+=s.hits;v.bounced+=s.bounced;
       s={};
       if((v.blocks&0x3ffffu)==1)try{
         Logger::info("M109_SOURCE mask="+std::to_string(mask)+" epoch="+std::to_string(v.epoch)+
@@ -117,7 +117,7 @@
           " folded="+std::to_string(v.folded)+" paired="+std::to_string(v.paired)+
           " refs="+std::to_string(v.refs)+" saved="+std::to_string(v.saved)+
           " merged="+std::to_string(v.merged)+" direct="+std::to_string(v.direct)+
-          " small="+std::to_string(v.small)+" hits="+std::to_string(v.hits)+
+          " small="+std::to_string(v.smallUpdates)+" hits="+std::to_string(v.hits)+
           " bounced="+std::to_string(v.bounced)+" mode111="+std::to_string(mode111()));
       }catch(...){}
       return true;
