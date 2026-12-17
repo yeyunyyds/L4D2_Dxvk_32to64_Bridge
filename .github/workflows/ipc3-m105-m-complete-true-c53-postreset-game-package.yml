@@ -1,4 +1,4 @@
-name: M117 remote DXVK 2.6.1 field build
+name: M118 remote DXVK 2.6.1 field build
 on:
   push:
     branches: [research/remote-dxvk-strict]
@@ -13,6 +13,7 @@ on:
       - "scripts/m115*"
       - "scripts/m116*"
       - "scripts/m117*"
+      - "scripts/m118*"
       - "tests/test_m117*"
       - "tests/test_m116*"
       - "tests/test_m115*"
@@ -966,7 +967,7 @@ jobs:
 
 
   package:
-    name: Verify and package M117 field build
+    name: Verify and package M118 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -992,11 +993,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
-          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M117-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          unzip -t M117-FIELD.zip
-          sha256sum M117-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M118-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M118-FIELD.zip
+          sha256sum M118-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: M117-FIELD-CLIENT32-HOST64-DXVK261
-          path: M117-FIELD.zip
+          name: M118-FIELD-CLIENT32-HOST64-DXVK261
+          path: M118-FIELD.zip
           if-no-files-found: error
