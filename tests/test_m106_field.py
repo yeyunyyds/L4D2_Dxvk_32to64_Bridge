@@ -13,9 +13,9 @@ class Field(unittest.TestCase):
         client=f.paths['client']
         dll=f.paths['dxvk']
         dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
-        client.write_bytes(client.read_bytes()+b'M109_SOURCE M108_LITE M111_CLIENT M116_DELTA')
+        client.write_bytes(client.read_bytes()+b'M109_SOURCE M108_LITE M111_CLIENT M117_WINDOW')
         host=f.paths['host']
-        host.write_bytes(host.read_bytes()+b'M111_HOST')
+        host.write_bytes(host.read_bytes()+b'M111_HOST M117_WINDOW')
         f.build()
         src=f.paths['out']
         out=src.with_name('field.zip')
@@ -25,18 +25,20 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read('M116-DIRECT.bridge.conf' if i else 'M116-MODE0.bridge.conf').decode()
+                cfg=z.read('M117-DIRECT.bridge.conf' if i else 'M117-MODE0.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
-            for mode,name in enumerate(('DIRECT','DEDUP','DELTA')):
-                cfg=z.read(f'M116-{name}.bridge.conf').decode()
+            for mode,name in enumerate(('DIRECT','AUDIT')):
+                cfg=z.read(f'M117-{name}.bridge.conf').decode()
                 self.assertIn('client.m109Features = 7',cfg)
                 self.assertIn(f'client.m111Mode = 2',cfg)
                 self.assertIn('client.m112Mode = 4',cfg)
                 self.assertIn('client.m105OriginalDrawMode = 2',cfg)
-                self.assertIn(f'client.m116Mode = {mode}',cfg)
-                self.assertIn(f'eliminateRedundantSetterCalls = {mode==1}',cfg)
+                self.assertIn('client.m116Mode = 0',cfg)
+                self.assertIn('eliminateRedundantSetterCalls = False',cfg)
+                for side in ('client','server'):
+                    self.assertIn(f'{side}.m117Audit = {bool(mode)}',cfg)
                 self.assertIn('client.m115Continuous = 0',cfg)
             for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
                 self.assertEqual(field.sha(z.read(path)),digest)
