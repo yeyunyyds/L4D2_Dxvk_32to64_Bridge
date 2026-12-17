@@ -1,5 +1,5 @@
   const bool compact=header.reserved!=0;
-  const bool checkHash=header.reserved!=NoFnv108 && header.reserved!=Lite112 && header.reserved!=Direct113;
+  const bool checkHash=header.reserved!=NoFnv108 && header.reserved!=Lite112 && header.reserved!=Direct113 && header.reserved!=BatchTag114;
   uint32_t first=0;
   if(compact){
     if(header.payloadBytes<4)return Delivery::PreflightRejectedNoEffects;

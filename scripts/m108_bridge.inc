@@ -2,7 +2,7 @@
   // survives append. Ownership transfers only at FIFO publication.
   static uint32_t mode112(){
     static const int v=bridge_util::Config::getOption<int>("client.m112Mode",0);
-    return v>=1 && v<=4?uint32_t(v):0u;
+    return v>=1 && v<=5?uint32_t(v):0u;
   }
   static uint32_t mode111(){
     static const int mode=bridge_util::Config::getOption<int>("client.m111Mode",0);

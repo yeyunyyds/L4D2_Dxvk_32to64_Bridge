@@ -97,7 +97,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x3331314du')
+    s=swap(s,'0x3530314du','0x3431314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 inline thread_local int64_t* localTimes111=nullptr;
@@ -295,11 +295,11 @@ def queue(s):
 
 
 def stage(root):
-    import m113_stage
+    import m113_stage, m114_stage
     prefix='util/ipc_full/'
     patches={prefix+'m102_registry.cpp':m113_stage.registry,
-             prefix+'m102_m105_verified_adapter.h':m113_stage.binding,
-             prefix+'message_queue.h':queue,'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
+             prefix+'m102_m105_verified_adapter.h':m114_stage.binding,
+             prefix+'message_queue.h':queue,'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':lambda s:m114_stage.host(host(s)),
              prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,

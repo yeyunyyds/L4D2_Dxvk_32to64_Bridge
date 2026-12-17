@@ -97,7 +97,7 @@
         h.payloadBytes=uint32_t(cursor-span-sizeof(h));h.fnv1aPayload=2166136261u;
         for(auto* q=span+sizeof(h);q<cursor;q++){h.fnv1aPayload^=*q;h.fnv1aPayload*=16777619u;}
         std::memcpy(span,&h,sizeof(h));
-        for(auto tag112:{Tag111,Range112,Fast112,Lite112,Direct113}){
+        for(auto tag112:{Tag111,Range112,Fast112,Lite112,Direct113,BatchTag114}){
           h.reserved=tag112;
           const auto before112=probe106.checkedUids;
           if(tag112>=Lite112)h.fnv1aPayload=0;
@@ -111,11 +111,11 @@
         require(marks111[1]>0 && marks111[1]<=marks111[6] && marks111[6]<=marks111[2] && marks111[2]<=marks111[3] &&
           marks111[3]<=marks111[4],"M111 phase timestamps");
         reg106.times111=nullptr;
-        std::printf("M113_DIRECT_PASS updates=15 timing=1\n");
+        std::printf("M114_BATCH_PASS updates=18 timing=1\n");
         checked(d->GetVertexShaderConstantF(0,read109,183),"M109 readback");
         require(!std::memcmp(values109,read109,sizeof(values109)),"M109 constants");
         checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");
-        std::printf("M109_MIXED_PASS registers=183 updates=15\n");
+        std::printf("M109_MIXED_PASS registers=183 updates=18\n");
       }
       {
         // Exercise the actual packet consumer including a second use of
@@ -157,6 +157,6 @@
       }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
-      require(actual==D3DCULL_NONE && probe106.releases==14 && probe106.resolves==14,
+      require(actual==D3DCULL_NONE && probe106.releases==16 && probe106.resolves==16,
               "M106 state or pin mismatch");
     }

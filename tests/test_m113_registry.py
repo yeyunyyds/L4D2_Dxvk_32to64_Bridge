@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 
 from test_m106_protocol import ROOT, BASE, m
-import m113_stage
+import m113_stage, m114_stage
 
 COLLISION = r"""
-  int64_t stats[12]{};
+  int64_t stats[13]{};
   ldb_m100::direct113=true;
   ldb_m100::probe113=stats;
   M::PinnedResource pins[65]{};
@@ -22,6 +22,34 @@ COLLISION = r"""
   need(!old.quiescent() && old.inFlight.empty(),"fixed cells block teardown");
   for(unsigned i=0;i<64;++i)oldApi.releasePin(oldApi.context,Old,&pins[i]);
   need(old.quiescent(),"all references returned");
+  {
+    S3::Batch114 block(true);
+    for(auto& pin:pins)
+      need(oldApi.resolveAndPin(oldApi.context,Old,oldToken,&pin),"batch acquire");
+    need(stats[12]==64 && old.used113==1,"65th pin uses direct fallback");
+    {
+      S3::Batch114 nested(true);
+      M::PinnedResource temp{};
+      need(oldApi.resolveAndPin(oldApi.context,Old,oldToken,&temp),"nested");
+      need(temp.referenceCookie!=pins[0].referenceCookie,"distinct cookie");
+      oldApi.releasePin(oldApi.context,Old,&temp);
+    }
+    auto duplicate114=pins[5];
+    for(auto& pin:pins)oldApi.releasePin(oldApi.context,Old,&pin);
+    need(block.returned==UINT64_MAX && !old.quiescent(),"deferred drain");
+    oldApi.releasePin(oldApi.context,Old,&duplicate114);
+    need(old.releaseRefusals==1,"duplicate refused");
+    old.releaseRefusals=0;
+  }
+  need(old.quiescent() && !S3::Batch114::current,"batch released");
+  {
+    S3::Batch114 rejected(true);
+    need(oldApi.resolveAndPin(oldApi.context,Old,oldToken,&pins[0]),"first valid");
+    auto bad=oldToken;
+    ++bad.generation;
+    need(!oldApi.resolveAndPin(oldApi.context,Old,bad,&pins[1]),"reject stale");
+  }
+  need(old.quiescent(),"failed preflight released");
 """
 
 
@@ -37,7 +65,7 @@ class TestRegistry113(unittest.TestCase):
                 shutil.copyfile(h, p/h.name)
             for name, stage in [('m100_contract.h', m.wire),
                                 ('m102_registry.cpp', m113_stage.registry),
-                                ('m102_m105_verified_adapter.h', m113_stage.binding)]:
+                                ('m102_m105_verified_adapter.h', m114_stage.binding)]:
                 (p/name).write_text(stage((BASE/name).read_text()))
             (p/'check.cpp').write_text(source.replace(anchor, COLLISION + anchor))
             subprocess.run(['g++', '-std=c++17', '-pthread', '-O1', '-no-pie',
