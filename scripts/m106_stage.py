@@ -97,7 +97,7 @@ def receiver(s):
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x3231314du')
+    s=swap(s,'0x3530314du','0x3331314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
 inline thread_local int64_t* localTimes111=nullptr;
@@ -108,13 +108,21 @@ struct RegistryV2 {''')
 
 
 def host(s):
+    s=swap(s,"    scope.actualDevice=host->actualDevice;", """    scope.actualDevice=host->actualDevice;
+    struct Guard113 {
+      bool prior=ldb_m100::direct113;
+      int64_t* probe=ldb_m100::probe113;
+      ~Guard113(){ldb_m100::direct113=prior;ldb_m100::probe113=probe;}
+    } guard113;
+    ldb_m100::direct113=trusted.reserved==ldb_m100::Direct113;
+    ldb_m100::probe113=ldb_m105uid::localTimes111;""")
     anchor='    registry.verifyOriginalUid=&Scope::uid;'
     # S3 already pins the object until releasePin on the synchronous callback.
     s=swap(s,'bool invalidRelease=false;', 'bool invalidRelease=false,borrowed112=false;')
     s=swap(s,'obj->AddRef();entry.exposed=obj;', 'if(!s->borrowed112){obj->AddRef();}entry.exposed=obj;')
     s=swap(s,'          obj->Release();','          if(!s->borrowed112)obj->Release();')
     s=swap(s,'if(e.exposed)e.exposed->Release();','if(!borrowed112 && e.exposed)e.exposed->Release();')
-    s=swap(s,anchor,'    scope.borrowed112=trusted.reserved==ldb_m100::Fast112 || trusted.reserved==ldb_m100::Lite112;\n'+anchor)
+    s=swap(s,anchor,'    scope.borrowed112=trusted.reserved==ldb_m100::Fast112 || trusted.reserved==ldb_m100::Lite112 || trusted.reserved==ldb_m100::Direct113;\n'+anchor)
     return swap(s,anchor,anchor+'\n    registry.lookup106=ldb_m105uid::localObjects106;\n    registry.times111=ldb_m105uid::localTimes111;')
 
 
@@ -287,8 +295,11 @@ def queue(s):
 
 
 def stage(root):
+    import m113_stage
     prefix='util/ipc_full/'
-    patches={prefix+'message_queue.h':queue,'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
+    patches={prefix+'m102_registry.cpp':m113_stage.registry,
+             prefix+'m102_m105_verified_adapter.h':m113_stage.binding,
+             prefix+'message_queue.h':queue,'util/util_bridgecommand.h':reserve,'server/main.cpp':server,prefix+'m105_host_dxvk_v2_adapter.h':host,
              prefix+'m100_contract.h':wire,prefix+'m101_direct_writer.h':writer,
              prefix+'m101_d3d9_typed_mapper.h':mapper,prefix+'m105_dxvk_uid_v2.h':fingerprint,
              prefix+'m105_original_client_resource_callsites.h':client,

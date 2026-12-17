@@ -1,6 +1,7 @@
     auto& p=pending108();
     auto& s=p.stream;
     uint32_t first=uint32_t(s_cmdUID);
+    uint64_t open113=0;unsigned opens113=0;
     try {
       if(p.failed || uint64_t(s_cmdUID)>UINT32_MAX-count || uint64_t(s_cmdCounter)>UINT64_MAX-count)
         throw std::runtime_error("M108 invalid cursor");
@@ -29,6 +30,7 @@
         if(!inPlace && s.count() && (separate || s.due(now) || !s.room(n)) && !m108FlushLocked())
           throw std::runtime_error("M108 boundary");
         if(!s.count()){
+          const auto start113=sample111?Clock111::now():Clock111::time_point{};
           if(!q->flush())throw std::runtime_error("M108 predecessor");
           const auto block=q->m105WriterQueueSequence();
           constexpr auto pre=ldb_m108::Prefix;
@@ -46,6 +48,7 @@
             ldb_m105_provenance::originalLeaseId(p.span.upload.slot,p.span.upload.generation),
             tick?now:std::chrono::duration_cast<std::chrono::microseconds>(
               std::chrono::steady_clock::now().time_since_epoch()).count());
+          if(sample111){++opens113;open113+=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock111::now()-start113).count();}
           static const int profile=bridge_util::Config::getOption<int>("client.m108Profile",0);
           s.header.reserved=mask==71?
             (mode112()?ldb_m100::Range112+mode112()-1:ldb_m100::Tag111):mask?((mask&8u?ldb_m100::Tag110:ldb_m100::Tag109)|mask):profile==2?ldb_m100::NoFnv108:
@@ -81,13 +84,14 @@
     if(sample111){
       auto end111=Clock111::now();
       using Ns111=std::chrono::nanoseconds;
-      static thread_local uint64_t samples=0,waitNs=0,writeNs=0;
+      static thread_local uint64_t samples=0,waitNs=0,writeNs=0,openNs=0,opens=0;
+      opens+=opens113;openNs+=open113;
       waitNs+=std::chrono::duration_cast<Ns111>(locked111-start111).count();
       writeNs+=std::chrono::duration_cast<Ns111>(end111-locked111).count();
       if((++samples&1023u)==0)try{
         Logger::info("M111_CLIENT n=1024 lock_ns="+std::to_string(waitNs/1024)+
-          " write_ns="+std::to_string(writeNs/1024)+" epoch="+std::to_string(authenticatedEpoch));
-        waitNs=writeNs=0;
+          " write_ns="+std::to_string(writeNs/1024)+" opens="+std::to_string(opens)+" open_ns="+std::to_string(opens?openNs/opens:0)+" epoch="+std::to_string(authenticatedEpoch));
+        waitNs=writeNs=openNs=opens=0;
       }catch(...){}
     }
     firstUidOut=first;

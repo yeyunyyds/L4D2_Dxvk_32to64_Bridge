@@ -97,25 +97,25 @@
         h.payloadBytes=uint32_t(cursor-span-sizeof(h));h.fnv1aPayload=2166136261u;
         for(auto* q=span+sizeof(h);q<cursor;q++){h.fnv1aPayload^=*q;h.fnv1aPayload*=16777619u;}
         std::memcpy(span,&h,sizeof(h));
-        for(auto tag112:{Tag111,Range112,Fast112,Lite112}){
+        for(auto tag112:{Tag111,Range112,Fast112,Lite112,Direct113}){
           h.reserved=tag112;
           const auto before112=probe106.checkedUids;
-          if(tag112==Lite112)h.fnv1aPayload=0;
+          if(tag112>=Lite112)h.fnv1aPayload=0;
           std::memcpy(span,&h,sizeof(h));
           uint32_t done=0;ldb_s1m103::RecordResult rr[5]{};
           require(recv->submit(d.p,span,uint32_t(cursor-span),&h,sizeof(span),7,&reg106,rr,5,&done)
             ==Delivery::Accepted && done==5 && rr[4].uid==504,"M109 mixed block");
           require(probe106.checkedUids-before112==(tag112==Tag111?5u:2u) &&
-            marks111[9]==(tag112==Fast112 || tag112==Lite112?1:0),"M112 UID and pin counts");
+            marks111[9]==(tag112==Fast112 || tag112>=Lite112?1:0),"M112 UID and pin counts");
         }
         require(marks111[1]>0 && marks111[1]<=marks111[6] && marks111[6]<=marks111[2] && marks111[2]<=marks111[3] &&
           marks111[3]<=marks111[4],"M111 phase timestamps");
         reg106.times111=nullptr;
-        std::printf("M112_RANGE_FAST_LITE_PASS updates=12 timing=1\n");
+        std::printf("M113_DIRECT_PASS updates=15 timing=1\n");
         checked(d->GetVertexShaderConstantF(0,read109,183),"M109 readback");
         require(!std::memcmp(values109,read109,sizeof(values109)),"M109 constants");
         checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");
-        std::printf("M109_MIXED_PASS registers=183 updates=12\n");
+        std::printf("M109_MIXED_PASS registers=183 updates=15\n");
       }
       {
         // Exercise the actual packet consumer including a second use of
@@ -157,6 +157,6 @@
       }
       DWORD actual=0;
       checked(d->GetRenderState(D3DRS_CULLMODE,&actual),"M106 state readback");
-      require(actual==D3DCULL_NONE && probe106.releases==12 && probe106.resolves==12,
+      require(actual==D3DCULL_NONE && probe106.releases==14 && probe106.resolves==14,
               "M106 state or pin mismatch");
     }

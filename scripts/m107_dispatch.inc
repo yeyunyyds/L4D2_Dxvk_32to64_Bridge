@@ -25,7 +25,7 @@
         return consume111(&none);
       }
     }
-    const bool reuse112=trusted->reserved==Fast112 || trusted->reserved==Lite112;
+    const bool reuse112=trusted->reserved==Fast112 || trusted->reserved==Lite112 || trusted->reserved==Direct113;
     // One-based indices only live as long as this batch's scoped pins.
     uint32_t seen112[16]{};
     ScopedPins pins(provider);

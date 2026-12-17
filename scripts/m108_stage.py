@@ -10,8 +10,10 @@ def wire(s):
     s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du, Lite108=0x4c383031u, NoFnv108=0x4e383031u;\nconstexpr uint32_t MaxRecords=')
     s=swap(s,'constexpr uint32_t MaxRecords=', """constexpr uint32_t Tag109=0x4d313930u;
 constexpr uint32_t Tag111=0x4d313131u;
-constexpr uint32_t Range112=0x4d313201u, Fast112=Range112+1, Lite112=Range112+2;
-constexpr bool is112(uint32_t tag){return tag>=Range112 && tag<=Lite112;}
+constexpr uint32_t Range112=0x4d313201u, Fast112=Range112+1, Lite112=Range112+2, Direct113=Range112+3;
+inline thread_local bool direct113=false;
+inline thread_local int64_t* probe113=nullptr;
+constexpr bool is112(uint32_t tag){return tag>=Range112 && tag<=Direct113;}
 constexpr uint32_t Tag110=0x4d313100u;
 constexpr uint32_t features109(uint32_t tag){
   return (tag==Tag111 || is112(tag))?71u:tag==(Tag110|63u)?63u:tag==(Tag110|15u)?15u:tag==(Tag110|31u)?31u:(tag&~7u)==Tag109?(tag&7u):0u;
