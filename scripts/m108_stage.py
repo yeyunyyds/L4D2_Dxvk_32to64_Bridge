@@ -121,6 +121,8 @@ def bridge(root,changes):
 #if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK
   if(!m108FlushLocked())return false;
 #endif'''))
+    import m115_stage
+    m115_stage.install(util,changes,patch)
     return changes
 
 

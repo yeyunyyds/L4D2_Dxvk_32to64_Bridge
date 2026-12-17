@@ -13,7 +13,7 @@ class Field(unittest.TestCase):
         client=f.paths['client']
         dll=f.paths['dxvk']
         dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
-        client.write_bytes(client.read_bytes()+b'M109_SOURCE M108_LITE M111_CLIENT')
+        client.write_bytes(client.read_bytes()+b'M109_SOURCE M108_LITE M111_CLIENT continuous_hits=')
         host=f.paths['host']
         host.write_bytes(host.read_bytes()+b'M111_HOST')
         f.build()
@@ -25,15 +25,16 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read('M114-SMALL.bridge.conf' if i else 'M114-MODE0.bridge.conf').decode()
+                cfg=z.read('M115-SMALL.bridge.conf' if i else 'M115-MODE0.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
             for mode,name in enumerate(('SMALL','RANGE','FAST','LITE','DIRECT','BATCH')):
-                cfg=z.read(f'M114-{name}.bridge.conf').decode()
+                cfg=z.read(f'M115-{name}.bridge.conf').decode()
                 self.assertIn('client.m109Features = 7',cfg)
                 self.assertIn(f'client.m111Mode = 2',cfg)
                 self.assertIn(f'client.m112Mode = {mode}',cfg)
                 self.assertIn('client.m105OriginalDrawMode = 2',cfg)
+            self.assertEqual(z.read('M115-STREAM.bridge.conf'),z.read('M115-DIRECT.bridge.conf')+b'client.m115Continuous = 1\n')
             for path,digest in json.loads(z.read(field.INFO))['files_sha256'].items():
                 self.assertEqual(field.sha(z.read(path)),digest)

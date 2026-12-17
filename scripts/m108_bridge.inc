@@ -122,7 +122,7 @@
           " refs="+std::to_string(v.refs)+" saved="+std::to_string(v.saved)+
           " merged="+std::to_string(v.merged)+" direct="+std::to_string(v.direct)+
           " small="+std::to_string(v.smallUpdates)+" hits="+std::to_string(v.hits)+
-          " bounced="+std::to_string(v.bounced)+" mode111="+std::to_string(mode111())+" mode112="+std::to_string(mode112()));
+          " bounced="+std::to_string(v.bounced)+" mode111="+std::to_string(mode111())+" mode112="+std::to_string(mode112())+" continuous115="+std::to_string(continuous115()));
       }catch(...){}
       return true;
     }
