@@ -23,10 +23,8 @@ def device(s):
     a = s.index('>::SetTexture(')
     b = s.index('WAIT_FOR_OPTIONAL_SERVER_RESPONSE("SetTexture()', a)
     t = s[a:b]
-    t = swap(t,'switch (pTexture->GetType()) {','''type = pTexture->GetType();
-      switch (type) {''')
-    t = swap(t,'      type = pTexture->GetType();','      if (!m_fast118) type = pTexture->GetType();',2)
-    t = t.replace('if (!m_fast118) type =','type =',1)
+    t = swap(t,'      type = pTexture->GetType();','      if (!m_fast118) type = pTexture->GetType();')
+    t = swap(t,'switch (pTexture->GetType()) {','type = pTexture->GetType();\n      switch (type) {')
     t = swap(t,'    if (pTexture != nullptr) {','''    bool reuse118 = false;
     const bool compare118 = m_fast118 && !m_stateRecording && !l4d2_data::enabled.load(std::memory_order_relaxed);
     if (pTexture != nullptr) {''')
