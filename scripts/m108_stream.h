@@ -95,6 +95,31 @@ struct Stream {
     if(++steps==64 || op==Opcode::DrawIndexed){packet=nullptr;previous=nullptr;}
     return true;
   }
+  // The current block is exclusively producer-owned until Unlock. A small
+  // upload uses a padded header so the game gets a 16-byte aligned address.
+  uint32_t small=0,hits=0,bounced=0;
+  uint32_t pad111()const{
+    return uint32_t((16u-(uintptr_t(bytes+sizeof(header)+header.payloadBytes+32)&15u))&15u);
+  }
+  uint8_t* tail111(uint32_t len)const{
+    if(!count() || header.reserved!=Tag111 || !len || len>=4096 ||
+       !room(4+pad111()+updateBytes106(len)))return nullptr;
+    return bytes+sizeof(header)+header.payloadBytes+32+pad111();
+  }
+  bool commit111(const uint8_t* src,uint32_t len,const void* body){
+    if(!src || tail111(len)!=src || !body)return false;
+    Update106 u;std::memcpy(&u,body,sizeof(u));
+    if(u.length!=len)return false;
+    const uint32_t pad=pad111(),n=updateBytes106(len);
+    auto* p=bytes+sizeof(header)+header.payloadBytes;
+    const uint16_t pair[]={uint16_t(0x1110u+pad/4),uint16_t(n)};
+    std::memcpy(p,pair,4);std::memset(p+4,0,pad);
+    std::memcpy(p+4+pad,&u,sizeof(u));
+    std::memset(p+4+pad+sizeof(u)+len,0,n-sizeof(u)-len);
+    ++small;++hits;++updates;direct+=len;
+    header.payloadBytes+=4+pad+n;++header.recordCount;
+    return true;
+  }
   bool append(Opcode op,const void* body,uint32_t n,const uint8_t* upload=nullptr,const float* vectors=nullptr){
     const bool render=op==Opcode::Render106;
     if(!body || !n || n>MaxPayload || n%4 || !room(render?8:4+n))return false;
@@ -122,6 +147,7 @@ struct Stream {
       ++updates;
       Update106 u;std::memcpy(&u,body,sizeof(u));
       if(!u.length || u.length>Chunk106 || updateBytes106(u.length)!=n)return false;
+      small+=u.length<4096;
       std::memcpy(p+4,&u,sizeof(u));
       if(features109(header.reserved)&32u){
         if(upload!=p+4+sizeof(u) || count())return false;

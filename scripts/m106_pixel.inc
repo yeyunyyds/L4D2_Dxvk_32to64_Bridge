@@ -72,7 +72,8 @@
         uint32_t used=0;
         require(writer.seal(&used),"M109 seal");
         BlockHeader h{};std::memcpy(&h,span,sizeof(h));
-        h.reserved=Tag109|7u;h.recordCount=4;
+        h.reserved=Tag111;h.recordCount=4;
+        int64_t marks111[6]{};reg106.times111=marks111;
         uint8_t* cursor=span+sizeof(h);
         auto put=[&](const void* ptr,size_t n){
           require(n<=size_t(span+sizeof(span)-cursor),"M109 overflow");
@@ -80,9 +81,9 @@
         };
         uint32_t uid=500;put(&uid,4);
         auto update=[&](unsigned slot,const void* ptr,uint32_t n){
-          uint16_t prefix[]={uint16_t(Opcode::Update106),uint16_t(updateBytes106(n))};
+          uint16_t prefix[]={uint16_t(0x1111u+slot),uint16_t(updateBytes106(n))};
           Update106 u{probe106.entries[slot].token,0,n,0};
-          put(prefix,4);put(&u,sizeof(u));put(ptr,n);
+          uint32_t pad111[2]{};put(prefix,4);put(pad111,4+4*slot);put(&u,sizeof(u));put(ptr,n);
           uint32_t zero=0;put(&zero,updateBytes106(n)-sizeof(u)-n);
         };
         update(0,Vertices,sizeof(Vertices));update(1,Indices,sizeof(Indices));
@@ -101,6 +102,10 @@
           require(recv->submit(d.p,span,uint32_t(cursor-span),&h,sizeof(span),7,&reg106,rr,4,&done)
             ==Delivery::Accepted && done==4 && rr[3].uid==503,"M109 mixed block");
         }
+        require(marks111[1]>0 && marks111[1]<=marks111[2] && marks111[2]<=marks111[3] &&
+          marks111[3]<=marks111[4],"M111 phase timestamps");
+        reg106.times111=nullptr;
+        std::printf("M111_PADDED_PASS updates=4 timing=1\n");
         checked(d->GetVertexShaderConstantF(0,read109,183),"M109 readback");
         require(!std::memcmp(values109,read109,sizeof(values109)),"M109 constants");
         checked(d->SetVertexShaderConstantF(0,original109,183),"M109 restore");

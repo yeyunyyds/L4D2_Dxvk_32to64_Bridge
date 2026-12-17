@@ -1,3 +1,4 @@
+  if(times111)mark111(2);
   // The tagged interface is implemented by this DXVK build only.
   struct DeviceRef {
     IDirect3DDevice9Ex* value=nullptr;
@@ -8,13 +9,20 @@
     return Delivery::PreflightRejectedNoEffects;
   auto* native=static_cast<dxvk::D3D9DeviceEx*>(owner.value);
   try {
+    auto consume111=[&](IUnknown* const* objects111){
+      if(times111)mark111(3);
+      const auto state111=native->M107Consume(decoded.records.data(),objects111,decoded.count,
+        results,executed,(features109(trusted->reserved)&2u)!=0);
+      if(times111)mark111(4);
+      return state111;
+    };
     // Avoid constructing any pin table for a single resource-free instruction.
     if(decoded.count==1) {
       const auto op=decoded.records[0].opcode;
       if(op==Opcode::Packet110 || op==Opcode::DrawIndexed || op==Opcode::SetVSFloat || op==Opcode::SetPSFloat ||
          op==Opcode::Render106 || op==Opcode::Sampler106 || op==Opcode::Stage106) {
         IUnknown* none=nullptr;
-        return native->M107Consume(decoded.records.data(),&none,1,results,executed,(features109(trusted->reserved)&2u)!=0);
+        return consume111(&none);
       }
     }
     ScopedPins pins(provider);
@@ -48,7 +56,7 @@
         default:break;
       }
     }
-    return native->M107Consume(decoded.records.data(),objects,decoded.count,results,executed,(features109(trusted->reserved)&2u)!=0);
+    return consume111(objects);
   } catch(...) {
     return Delivery::PartialExecutionStopNoReplay;
   }

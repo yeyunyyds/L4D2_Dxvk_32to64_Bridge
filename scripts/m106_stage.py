@@ -67,34 +67,42 @@ def mapper(s):
 
 def receiver(s):
     s=swap(s,'VerifyOriginalUid uidAuthority) {',
-           'VerifyOriginalUid uidAuthority,ldb_m105uid::Lookup106 lookup106=nullptr) {')
-    s=swap(s,'provider->verifyOriginalUid);','provider->verifyOriginalUid,provider->lookup106);')
+           'VerifyOriginalUid uidAuthority,ldb_m105uid::Lookup106 lookup106=nullptr,int64_t* times111=nullptr) {')
+    s=swap(s,'provider->verifyOriginalUid);','provider->verifyOriginalUid,provider->lookup106,provider->times111);')
     s=swap(s,'  if(requireOriginalUid) {','''  for(uint32_t i=0;i<decoded.count;++i)
     if(!requireOriginalUid && uint16_t(decoded.records[i].opcode)>=0x1060)
       return Delivery::PreflightRejectedNoEffects;
   if(requireOriginalUid) {''')
+    s=swap(s,'  DecodedBatch decoded{};',"""  auto mark111=[&](unsigned i){
+    LARGE_INTEGER t{};QueryPerformanceCounter(&t);times111[i]=t.QuadPart;
+  };
+  if(times111)mark111(1);
+  DecodedBatch decoded{};""")
     from m107_native import dispatch
     return dispatch(s)
 
 
 def fingerprint(s):
-    s=swap(s,'0x3530314du','0x3031314du')
+    s=swap(s,'0x3530314du','0x3131314du')
     s=swap(s,'struct RegistryV2 {','''using Lookup106=IUnknown* (__cdecl *)(IDirect3DDevice9*,uint16_t,uint32_t);
 inline thread_local Lookup106 localObjects106=nullptr;
+inline thread_local int64_t* localTimes111=nullptr;
 struct RegistryV2 {''')
     s=swap(s,'  VerifyOriginalUid verifyOriginalUid=nullptr;',
-           '  VerifyOriginalUid verifyOriginalUid=nullptr;\n  Lookup106 lookup106=nullptr;')
-    return swap(s,'sizeof(RegistryV2)==64','sizeof(RegistryV2)==72')
+           '  VerifyOriginalUid verifyOriginalUid=nullptr;\n  Lookup106 lookup106=nullptr;\n  int64_t* times111=nullptr;')
+    return swap(s,'sizeof(RegistryV2)==64','sizeof(RegistryV2)==80')
 
 
 def host(s):
     anchor='    registry.verifyOriginalUid=&Scope::uid;'
-    return swap(s,anchor,anchor+'\n    registry.lookup106=ldb_m105uid::localObjects106;')
+    return swap(s,anchor,anchor+'\n    registry.lookup106=ldb_m105uid::localObjects106;\n    registry.times111=ldb_m105uid::localTimes111;')
 
 
 def server(s):
     anchor='    if(DeviceBridge::m105OriginalHeadReady()) {'
-    return swap(s,anchor,anchor+'\n'+inc('objects'))
+    s=swap(s,anchor,anchor+'\n'+inc('objects')+Path(__file__).with_name('m111_host.inc').read_text())
+    marker='      // This fires once on the first truly accepted original game M100'
+    return swap(s,marker,Path(__file__).with_name('m111_finish.inc').read_text()+marker)
 
 HOOK='#if defined(REMIX_BRIDGE_CLIENT) && defined(LDB_M105_EXPERIMENTAL_QUEUE_HOOK) && LDB_M105_EXPERIMENTAL_QUEUE_HOOK\n'
 
@@ -185,7 +193,7 @@ def buffer(s):
          (m_desc.Usage&D3DUSAGE_DYNAMIC) && (m_desc.Usage&D3DUSAGE_WRITEONLY) &&
          m_desc.Pool==D3DPOOL_DEFAULT && !(flags&D3DLOCK_READONLY) &&
          ((flags&0x3000u)==0x1000u || (flags&0x3000u)==0x2000u) &&
-         !(offset%16) && size>=4096 && size<=m_desc.Size-offset && typed106(this->m_pDevice)){
+         ((size>=4096 && !(offset%16)) || (size && size<4096 && DeviceBridge::mode111()==2)) && size<=m_desc.Size-offset && typed106(this->m_pDevice)){
         const auto& id=ldb_m105_client_lifecycle::runtime().identity;
         if(auto* dest=DeviceBridge::direct110(m_loan110,size,id.sessionNonce,id.deviceEpoch))
           *ppbData=dest;

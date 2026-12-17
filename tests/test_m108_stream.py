@@ -95,6 +95,23 @@ int main(){
   assert(s.append(Opcode::Update106,&index,updateBytes106(Chunk106),mapped));
   assert(s.header.payloadBytes==MaxPayload && s.direct==Chunk106);
   check();assert(b.records[0].payload+sizeof(Update106)==mapped);
+  for(unsigned len:{1u,6u,13u,256u,585u,4095u}){
+    start();s.header.reserved=Tag111;
+    assert(!s.tail111(len));
+    assert(s.append(Opcode::DrawIndexed,&d,sizeof(d)));
+    auto* dst=s.tail111(len);
+    assert(dst && !(uintptr_t(dst)%16));std::memset(dst,37,len);
+    index.length=len;
+    assert(s.commit111(dst,len,&index));
+    assert(s.append(Opcode::Render106,&rs,sizeof(rs)));
+    check();
+    assert(s.direct==len && s.hits==1 && b.count==3);
+    assert(b.records[1].opcode==Opcode::Update106 && b.records[1].payload+sizeof(index)==dst);
+    assert(dst[len-1]==37);
+    s.header.reserved=Tag109|7u;
+    Envelope e{};assert(s.seal(e));
+    assert(decodeOnce(s.bytes,e.blockBytes,s.header,b)!=Delivery::Accepted);
+  }
   for(auto len:{6u,Chunk106}){
     start();
     Update106 u{{1,4,3,uint16_t(Kind::IndexBuffer),0},0,len,0};

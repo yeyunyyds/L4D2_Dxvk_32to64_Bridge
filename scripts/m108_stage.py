@@ -9,9 +9,10 @@ def source(name):
 def wire(s):
     s=swap(s,'constexpr uint32_t MaxRecords=', 'constexpr uint32_t Compact108=0x3830314du, Lite108=0x4c383031u, NoFnv108=0x4e383031u;\nconstexpr uint32_t MaxRecords=')
     s=swap(s,'constexpr uint32_t MaxRecords=', """constexpr uint32_t Tag109=0x4d313930u;
+constexpr uint32_t Tag111=0x4d313131u;
 constexpr uint32_t Tag110=0x4d313100u;
 constexpr uint32_t features109(uint32_t tag){
-  return tag==(Tag110|63u)?63u:tag==(Tag110|15u)?15u:tag==(Tag110|31u)?31u:(tag&~7u)==Tag109?(tag&7u):0u;
+  return tag==Tag111?71u:tag==(Tag110|63u)?63u:tag==(Tag110|15u)?15u:tag==(Tag110|31u)?31u:(tag&~7u)==Tag109?(tag&7u):0u;
 }
 constexpr uint32_t MaxRecords=""")
     s=swap(s,'inline Delivery decodeOnce(',Path(__file__).with_name('m110_wire.inc').read_text()+'inline Delivery decodeOnce(')
@@ -90,6 +91,8 @@ def mapper(s):
           out.opcode=call.op106;out.bytes=call.bytes106;
           return Result::FastEligible;
         }''')
+    s=swap(s,'std::array<uint8_t,MaxFloatPayload> body{};', 'std::array<uint8_t,MaxFloatPayload> body;')
+    s=swap(s,'if constexpr(Materialize)out={};\n  else out.bytes=0;', 'out.bytes=0;')
     s=swap(s,'struct Call {','struct Call {\n  bool span109=false; void* loan110=nullptr;')
     s=swap(s,'call.registerCount>16','call.registerCount>(call.span109?256u:16u)')
     s=swap(s,'        std::memcpy(out.body.data()+sizeof(range),call.vectors,',
@@ -128,7 +131,7 @@ def commands(s):
       return Result::Failure;'''+s[b:]
     a=s.index('    if(ldb_m101_callsite::preflightBatch(',s.index(anchor))
     b=s.index('      if(legacySafeNoPublishOut)',a)
-    s=s[:a]+"""    ldb_m101_callsite::Prepared prepared109{};
+    s=s[:a]+"""    ldb_m101_callsite::Prepared prepared109;
     const bool single109=count==1 && m109Features()!=0;
     if((single109?ldb_m101_callsite::prepare<true>(*calls,identity,authority,prepared109):
         ldb_m101_callsite::preflightBatch(calls,count,identity,authority))!=ldb_m101_callsite::Result::FastEligible) {
@@ -137,6 +140,10 @@ def commands(s):
     b=s.index('\n  }\n#endif',a)
     s=s[:a]+'\n'+source('append.inc')+s[b:]
     lock='    std::unique_lock<std::mutex> lock(s_pWriterChannel->m_mutex);'
+    at=s.index(lock,s.index(anchor))
+    s=s[:at]+source('sample.inc')+s[at:]
+    at=s.index(lock,at)+len(lock)
+    s=s[:at]+'\n    if(sample111)locked111=Clock111::now();'+s[at:]
     for name in ('SnapshotOriginalNextCursor','CommitSourceArmAtOriginalWriterFence',
                  'ApplyOriginalLifecycleReply','FenceOriginalRetire',
                  'SealOriginalWriterForReset','SubmitOriginalDirect'):
