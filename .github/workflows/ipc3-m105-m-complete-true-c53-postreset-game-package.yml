@@ -1,4 +1,4 @@
-name: M123 remote DXVK 2.6.1 field build
+name: M124 remote DXVK 2.6.1 field build
 on:
   push:
     branches: [research/remote-dxvk-strict]
@@ -19,6 +19,8 @@ on:
       - "scripts/m121*"
       - "scripts/m122*"
       - "scripts/m123*"
+      - "scripts/m124*"
+      - "tests/test_m124*"
       - "tests/test_m123*"
       - "tests/test_m122*"
       - "tests/test_m121*"
@@ -122,6 +124,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_m121_inline.py -v
           python3 -m unittest discover -s tests -p test_m122_front.py -v
           python3 -m unittest discover -s tests -p test_m123_detail.py -v
+          python3 -m unittest discover -s tests -p test_m124_owner.py -v
           python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p 'test_m11[34]_registry.py' -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
@@ -737,6 +740,10 @@ jobs:
               [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
             }
           }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m124_gate.exe ldb/tests/test_m124_owner.cpp /I ldb/scripts
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate compile failed" }
+          & ./m124_gate.exe
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate handoff failed" }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_x86_writer.exe ldb/experiments/ipc-3.0/direct-span/m105_original_m101_writer_sample.cpp /I ldb/experiments/ipc-3.0/direct-span
           if ($LASTEXITCODE -ne 0) { throw 'Original M101 source x86 compile failed' }
           & ./m105_x86_writer.exe m105-original-x86-source.bin
@@ -982,7 +989,7 @@ jobs:
 
 
   package:
-    name: Verify and package M123 field build
+    name: Verify and package M124 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1008,11 +1015,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
-          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M123-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          unzip -t M123-FIELD.zip
-          sha256sum M123-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M124-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M124-FIELD.zip
+          sha256sum M124-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: M123-FIELD-CLIENT32-HOST64-DXVK261
-          path: M123-FIELD.zip
+          name: M124-FIELD-CLIENT32-HOST64-DXVK261
+          path: M124-FIELD.zip
           if-no-files-found: error
