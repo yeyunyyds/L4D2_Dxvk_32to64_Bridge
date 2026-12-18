@@ -76,6 +76,8 @@ def stream(s):
 
 def receipts(s):
     # Keep cold-path retire and epoch invalidation. Cached slots are values.
+    s=swap(s,'resetPhase_=ResetPhase::Frozen;return true;',
+           'cache121.fill(Cached121{});resetPhase_=ResetPhase::Frozen;return true;')
     s=swap(s,'std::array<Cached121,256>','std::array<Cached121,4096>')
     s=swap(s,'(key^(key>>8)^(key>>16))&255u','key&4095u')
     a='  bool lookup121('

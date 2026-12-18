@@ -127,6 +127,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_m122_front.py -v
           python3 -m unittest discover -s tests -p test_m123_detail.py -v
           python3 -m unittest discover -s tests -p test_m124_owner.py -v
+          python3 -m unittest discover -s tests -p test_m125_raw.py -v
           python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p 'test_m11[34]_registry.py' -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
