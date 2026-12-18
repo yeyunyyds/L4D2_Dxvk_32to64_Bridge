@@ -1,9 +1,8 @@
-name: LDB v2.0.0-rc.1 Remote DXVK 2.6.1
+name: M125 remote DXVK 2.6.1 field build
 on:
   push:
-    branches: [release/v2.0.0]
+    branches: [cleanup/v2-m125]
     paths:
-      - "RC_VERSION"
       - "scripts/m106*"
       - "scripts/m107*"
       - "scripts/m108*"
@@ -993,7 +992,7 @@ jobs:
 
 
   package:
-    name: Verify and package LDB v2.0.0-rc.1
+    name: Verify and package M125 field build
     needs: [actual-original-client32-and-host64-combined-program-source, s1-official-261-real-x64-dxvk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1019,11 +1018,11 @@ jobs:
             --config config/bridge.conf \
             --out M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip \
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
-          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip LDB-v2.0.0-rc.1.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          unzip -t LDB-v2.0.0-rc.1.zip
-          sha256sum LDB-v2.0.0-rc.1.zip >> "$GITHUB_STEP_SUMMARY"
+          python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M125-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          unzip -t M125-FIELD.zip
+          sha256sum M125-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: LDB-v2.0.0-rc.1-CLIENT32-HOST64-DXVK261
-          path: LDB-v2.0.0-rc.1.zip
+          name: M125-FIELD-CLIENT32-HOST64-DXVK261
+          path: M125-FIELD.zip
           if-no-files-found: error

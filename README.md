@@ -1,18 +1,21 @@
-# L4D2 DXVK Bridge · v2.0.0-rc.1
+# L4D2 DXVK Bridge · v2.0.0-rc.2
 
-[候选版构建](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/workflows/ipc3-m105-m-complete-true-c53-postreset-game-package.yml?query=branch%3Arelease%2Fv2.0.0) · [v1.3.8 正式版](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.8) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues)
+[候选版下载](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/workflows/ldb-rc2.yml) · [正式版 v1.3.8](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v1.3.8) · [问题反馈](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues)
 
-LDB 将《Left 4 Dead 2》的渲染工作交给独立进程，为 32 位游戏和高精度模型、纹理 MOD 留出更多可用地址空间。候选版使用 x64 Host 和配套的 Remote DXVK 2.6.1。
+LDB 将《Left 4 Dead 2》的 D3D9 渲染交给独立的 64 位 Host 和配套的 DXVK 2.6.1，为 32 位游戏进程中的模型、纹理和 MOD 留出更多地址空间。
 
-## 安装与回退
+## 安装
 
-1. 退出游戏和全部 Bridge Host，备份游戏目录下的 `bin/dxvk_d3d9.dll`、整个 `bin/.l4d2bridge/` 和 Steam 启动选项。
-2. 下载构建产物 `LDB-v2.0.0-rc.1-CLIENT32-HOST64-DXVK261`。解开内层压缩包，将 `bin` 合并到 `left4dead2.exe` 所在目录。四个二进制和配置需要成套替换。
-3. 使用 Steam 启动选项 `-vulkan -insecure -windowed` 离线测试。`-insecure` 会关闭 VAC 安全模式。
-4. 回退时退出游戏和 Host，移走候选文件，恢复备份及启动选项。
+1. 退出游戏和所有 Bridge Host，备份游戏目录中的 `bin/dxvk_d3d9.dll`、整个 `bin/.l4d2bridge/` 和 Steam 启动选项。如果游戏根目录另装了 DXVK 的 `d3d9.dll`，先备份并改名。
+2. 解开下载的构建产物，再解开 `l4d2-bridge-v2.0.0-rc.2.zip`。将其中的 `bin` 合并到 `left4dead2.exe` 所在目录，覆盖四个二进制和配置。保留随包的 DXVK。
+3. 在 Steam 设置启动选项 `-vulkan -insecure -windowed`，从 Steam 启动游戏。Host 会自动启动。`-insecure` 会关闭 VAC 安全模式，请先离线测试。
 
 ## 配置和验证
 
-随包 `bin/.l4d2bridge/bridge.conf` 已启用 RC1。保留 `threadSafetyPolicy = 1` 和随包 DXVK。需要排查时，可用 `diagnostics/standard.bridge.conf` 覆盖此文件后重启，关闭快速写入。
+`bin/.l4d2bridge/bridge.conf` 已使用 M125 精简版 RAW 配置，无需手动切换。保留 `threadSafetyPolicy = 2` 和 `client.m125Raw = True`。周期性能统计已关闭，请用外部工具记录帧率。
 
-请在相同地图、MOD 和视角下分别测试空屏、尸潮、尸潮加手电，再检查切图、重载、切换窗口、手电光照和人物动画。反馈时附上同一会话的 Client、Host 日志及 session-info.txt。
+该候选版假定单线程写入。批次未关闭时，其他线程接管写入可能导致程序主动终止。请检查切图、重载、窗口切换、手电光照和多人高精度模型场景。反馈时请附同一会话的 Client、Host 日志及 session-info.txt。
+
+## 回退
+
+退出游戏和 Host，移走候选版文件，恢复备份及原启动选项。若曾改名根目录的 d3d9.dll，请恢复原名。

@@ -11,34 +11,17 @@ using namespace ldb_m100;
 using namespace ldb_m101_callsite;
 int main(){
   LdbLease120 gate;
-  using Use=LdbOwner124::Use;
-  gate.arm(false);assert(!Use(gate.owner).held);
-  gate.arm(true);assert(Use(gate.owner).held);
-  std::thread other([&]{assert(!Use(gate.owner).held);});other.join();
-  gate.revoke();assert(!Use(gate.owner).held);
-  gate.arm(false);
-  std::atomic<bool> entering{false};
-  int payload=0;
-  std::thread control;
-  {
-    Use writing(gate.owner);assert(writing.held);
-    control=std::thread([&]{
-      entering=true;gate.revoke();assert(payload==17);payload=19;
-    });
-    while(!entering.load())std::this_thread::yield();
-    payload=17;
-  }
-  control.join();
-  gate.arm(true);
-  assert(payload==19 && gate.owner.retired && !Use(gate.owner).held);
+  gate.arm(false);assert(!LdbLease120::span125);
+  gate.arm(true);assert(LdbLease120::span125==&gate);
+  std::thread other([]{assert(!LdbLease120::span125);});other.join();
+  gate.revoke();assert(!LdbLease120::span125);
   TrustedIdentity id{1,7,1,3,true};
   ldb_m105_source::Receipts<16> db;
   assert(db.start(id));
   ResourceToken tex{1,4,3,uint16_t(Kind::Texture2D),0},out{};
-  uint32_t misses=0;
-  auto get=[&]{return db.resolve125(id,1,Kind::Texture2D,out,misses);};
+  auto get=[&]{return db.resolve125(id,1,Kind::Texture2D,out);};
   assert(db.confirmedCreate(id,1,Kind::Texture2D,tex,true));
-  assert(get() && get() && misses==1);
+  assert(get() && get());
   assert(db.beginRetire(id,1,tex) && !get());
   assert(db.confirmedRetire(id,1,tex,true));
   ++tex.generation;

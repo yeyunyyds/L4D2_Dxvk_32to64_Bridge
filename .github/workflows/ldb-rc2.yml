@@ -1,0 +1,29 @@
+name: LDB v2.0.0-rc.2
+on:
+  push:
+    branches: [release/v2.0.0]
+    paths: ['.github/workflows/ldb-rc2.yml', 'scripts/package_rc2.py', 'RC_VERSION', 'README.md']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50243705045
+          name: M125-FIELD-CLIENT32-HOST64-DXVK261
+          path: source
+      - run: |
+          python3 scripts/package_rc2.py source/M125-FIELD.zip dist "$GITHUB_SHA"
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          unzip -t l4d2-bridge-v2.0.0-rc.2.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-rc.2
+          path: dist/
+          if-no-files-found: error
