@@ -11,10 +11,26 @@ using namespace ldb_m100;
 using namespace ldb_m101_callsite;
 int main(){
   LdbLease120 gate;
-  gate.arm(false);assert(!LdbLease120::span125);
-  gate.arm(true);assert(LdbLease120::span125==&gate);
-  std::thread other([]{assert(!LdbLease120::span125);});other.join();
-  gate.revoke();assert(!LdbLease120::span125);
+  using Use=LdbOwner124::Use;
+  gate.arm(false);assert(!Use(gate.owner).held);
+  gate.arm(true);assert(Use(gate.owner).held);
+  std::thread other([&]{assert(!Use(gate.owner).held);});other.join();
+  gate.revoke();assert(!Use(gate.owner).held);
+  gate.arm(false);
+  std::atomic<bool> entering{false};
+  int payload=0;
+  std::thread control;
+  {
+    Use writing(gate.owner);assert(writing.held);
+    control=std::thread([&]{
+      entering=true;gate.revoke();assert(payload==17);payload=19;
+    });
+    while(!entering.load())std::this_thread::yield();
+    payload=17;
+  }
+  control.join();
+  gate.arm(true);
+  assert(payload==19 && gate.owner.retired && !Use(gate.owner).held);
   TrustedIdentity id{1,7,1,3,true};
   ldb_m105_source::Receipts<16> db;
   assert(db.start(id));

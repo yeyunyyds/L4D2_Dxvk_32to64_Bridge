@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Offline-only Direct113 specialization. No changes to the wire or DXVK."""
+"""RC1 synchronized Direct113 specialization. No changes to the wire or DXVK."""
 from m105_stage_resource_capacity import swap
 
 
@@ -14,32 +14,30 @@ def install(util,patch):
 
 
 def lease(s):
-    return s[:s.index('#include <atomic>')]+'''#include <cstdlib>
-#include <cstdint>
-#include <thread>
+    return s[:s.index('#include <atomic>')]+'''#include "m124_owner.h"
 #include "m122_front.h"
 
-// This build assumes a single Writer between ordinary mutex acquisitions.
-// Fail closed BEFORE a foreign control call can mutate a live span. Never
-// wait with the mutex held for the original producer to make another call.
+// The channel mutex serializes arm/revoke. The designated thread never
+// changes. A foreign acquisition during a grant drains and retires it.
 class LdbLease120 {
+  bool armed=false;
+  bool selected=false;
   std::thread::id primary{};
-  bool armed=false; // guarded by normal
 public:
-  inline static thread_local LdbLease120* span125=nullptr;
+  LdbOwner124 owner;
   uint32_t hits=0,slow=0,grants=0;
   void arm(bool indexed) noexcept {
+    if(owner.retired)return;
     const auto me=std::this_thread::get_id();
-    if(indexed && primary==std::thread::id{})primary=me;
-    if(me!=primary)return;
+    if(!selected && indexed){primary=me;selected=true;}
+    if(!selected || primary!=me)return;
     ++grants;
+    owner.arm();
     armed=true;
-    span125=this;
   }
   void revoke() noexcept {
     if(!armed)return;
-    if(span125!=this)std::abort();
-    span125=nullptr;
+    owner.close();
     armed=false;
   }
 };
@@ -101,7 +99,7 @@ def commands(s):
     b=s.index('      lease.hits=lease.slow',a)
     s=s[:a]+'''      auto& b125=counts121();auto& f125=counts122();
       if(lease.hits || lease.slow)try{
-        Logger::info("M125_RAW frames=120 hits="+std::to_string(lease.hits)+
+        Logger::info("LDB_RC1 frames=120 retired="+std::to_string(lease.owner.retired)+" hits="+std::to_string(lease.hits)+
           " misses="+std::to_string(b125.cached)+" binds="+std::to_string(b125.binds)+" draws="+std::to_string(b125.draws)+
           " states="+std::to_string(f125.states)+" vs="+std::to_string(f125.vs)+
           " ps="+std::to_string(f125.ps));
@@ -112,8 +110,10 @@ def commands(s):
     b=s.index('  static bool scalar120(',a)
     s=s[:a]+'''  template<class Emit>
   static bool try120(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
-    auto* span=LdbLease120::span125;
-    if(!span || s_commandOwned)return false;
+    if(s_commandOwned || !s_pWriterChannel)return false;
+    auto* span=&s_pWriterChannel->m_mutex.lease120;
+    LdbOwner124::Use writing(span->owner);
+    if(!writing.held)return false;
     auto& stream=pending108().stream;
     const auto n=stream.count();
     if(n>=ldb_m108::Limit-1 || stream.header.deviceEpoch!=id.deviceEpoch)return false;
@@ -127,8 +127,8 @@ def commands(s):
 '''+s[b:]
     s=swap(s,'lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed,mode124()!=0);',
         '''{
-          static const bool raw125=bridge_util::Config::getOption<bool>("client.m125Raw",false);
-          if(raw125 && healthy() && identity.negotiatedFullV1 && identity.sourceDeviceIdentity &&
+          static const bool directWriter=bridge_util::Config::getOption<bool>("client.rcDirectWriter",false);
+          if(directWriter && healthy() && identity.negotiatedFullV1 && identity.sourceDeviceIdentity &&
              s.header.sessionNonce==identity.sessionNonce && s.header.streamId==identity.streamId &&
              s.header.deviceEpoch==identity.deviceEpoch)
             lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);
@@ -153,9 +153,8 @@ def device(s):
     for _ in range(5):
         a=s.index(start)
         b=s.index('}))return D3D_OK;',a)
-        t=s[a:b].replace(start,'if constexpr(!EnableSync)').replace('try120<EnableSync,!EnableSync>','try120')
+        t=s[a:b].replace(start,'if(EnableSync && !GlobalOptions::getSendAllServerResponses() && !l4d2_data::enabled.load(std::memory_order_relaxed))').replace('try120<EnableSync,!EnableSync>','try120')
+        t=t.replace('      auto& ctx122=', '      BRIDGE_DEVICE_LOCKGUARD();\n      auto& ctx122=')
         t=t.replace('stream.append(','stream.fixed125(')
-        t=t.replace('!m_resetState.ready() || !ctx122.enabled || ctx122.faulted ||','!m_resetState.ready() || ctx122.faulted ||')
-        t=t.replace('ctx122.identity.sourceDeviceIdentity!=uint64_t(getId()) ||\n           ctx122.drawMode.load(std::memory_order_acquire)!=2','ctx122.identity.sourceDeviceIdentity!=uint64_t(getId())')
         s=s[:a]+t+s[b:]
     return s
