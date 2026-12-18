@@ -137,6 +137,8 @@ def bridge(root,changes):
     m121_stage.install(util,patch)
     import m122_stage
     m122_stage.install(util,changes,patch)
+    import m123_stage
+    m123_stage.install(util,changes,patch)
     return changes
 
 
