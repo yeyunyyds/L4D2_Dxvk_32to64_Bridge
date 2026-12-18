@@ -3,6 +3,7 @@ on:
   push:
     branches: [release/v2.0.0]
     paths:
+      - "RC_VERSION"
       - "scripts/m106*"
       - "scripts/m107*"
       - "scripts/m108*"

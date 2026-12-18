@@ -55,6 +55,8 @@ def build(source, output, commit, run):
             'client.m115Continuous = 0\nclient.m116Mode = 0\neliminateRedundantSetterCalls = False\n'
             f'client.m118Fast = False\nclient.m119Probe = False\nclient.m120Lease = {name!="DIRECT"}\nclient.m121Inline = False\nclient.m122Front = False\nclient.rcDirectWriter = {name=="RC"}\nclient.m117Audit = False\nserver.m117Audit = False\n').encode()
     root=Path(__file__).resolve().parents[1]
+    files["RC_VERSION"]=(root/"RC_VERSION").read_bytes()
+    require(files["RC_VERSION"].strip()==b"2.0.0-rc.1","unexpected RC version")
     for path in [root/'LICENSE',root/'THIRD_PARTY.md',*sorted((root/'licenses').glob('*.txt'))]:
         files[path.relative_to(root).as_posix()]=path.read_bytes()
     files['README.txt']=GUIDE.encode('utf-8-sig')
