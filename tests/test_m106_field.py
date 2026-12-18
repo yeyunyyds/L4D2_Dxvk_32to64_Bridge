@@ -13,9 +13,9 @@ class Field(unittest.TestCase):
         client=f.paths['client']
         dll=f.paths['dxvk']
         dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
-        client.write_bytes(client.read_bytes()+b'M109_SOURCE M108_LITE M111_CLIENT M125_RAW M118_CLIENT M120_LEASE M123_DETAIL M117_WINDOW')
+        client.write_bytes(client.read_bytes()+b'client.m125Raw client.m120Lease M118_CLIENT M123_DETAIL M117_WINDOW')
         host=f.paths['host']
-        host.write_bytes(host.read_bytes()+b'M111_HOST M117_WINDOW M123_DETAIL')
+        host.write_bytes(host.read_bytes()+b'M117_WINDOW M123_DETAIL')
         f.build()
         src=f.paths['out']
         out=src.with_name('field.zip')

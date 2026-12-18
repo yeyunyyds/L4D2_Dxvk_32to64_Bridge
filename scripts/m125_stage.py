@@ -11,6 +11,7 @@ def install(util,patch):
     patch(util/'util_bridgecommand.h',commands)
     patch(ipc/'m105_original_client_resource_callsites.h',client)
     patch(util.parent/'client/d3d9_device.cpp',device)
+    patch(util.parent/'server/main.cpp',host)
 
 
 def lease(s):
@@ -27,12 +28,10 @@ class LdbLease120 {
   bool armed=false; // guarded by normal
 public:
   inline static thread_local LdbLease120* span125=nullptr;
-  uint32_t hits=0,slow=0,grants=0;
   void arm(bool indexed) noexcept {
     const auto me=std::this_thread::get_id();
     if(indexed && primary==std::thread::id{})primary=me;
     if(me!=primary)return;
-    ++grants;
     armed=true;
     span125=this;
   }
@@ -82,13 +81,12 @@ def receipts(s):
     s=swap(s,'(key^(key>>8)^(key>>16))&255u','key&4095u')
     a='  bool lookup121('
     return swap(s,a,'''  bool resolve125(const TrustedIdentity& id,uint32_t source,Kind expected,
-                  ResourceToken& out,uint32_t& misses) noexcept {
+                  ResourceToken& out) noexcept {
     auto& item=cache121[bucket121(source)];
     if(source && item.source==source && item.token.kind==uint16_t(expected)){
       out=item.token;
       return true;
     }
-    ++misses;
     if(!source || !lookup(id,source,expected,&out))return false;
     item={source,out};
     return true;
@@ -96,19 +94,31 @@ def receipts(s):
 '''+a)
 
 
+def cut(s,start,end,replacement=''):
+    a=s.index(start)
+    return s[:a]+replacement+s[s.index(end,a):]
+
+
+def host(s):
+    s=cut(s,'      // Sample a random 1/256','      if(!ldb_m105_create_device::originalGameOwner')
+    return cut(s,'      ldb_m105uid::localTimes111=nullptr;','      // This fires once')
+
+
 def commands(s):
-    a=s.index('      if(mode124()){')
-    b=s.index('      lease.hits=lease.slow',a)
-    s=s[:a]+'''      auto& b125=counts121();auto& f125=counts122();
-      if(lease.hits || lease.slow)try{
-        Logger::info("M125_RAW frames=120 hits="+std::to_string(lease.hits)+
-          " misses="+std::to_string(b125.cached)+" binds="+std::to_string(b125.binds)+" draws="+std::to_string(b125.draws)+
-          " states="+std::to_string(f125.states)+" vs="+std::to_string(f125.vs)+
-          " ps="+std::to_string(f125.ps));
-      }catch(...){}
-      b125={};f125={};
-'''+s[b:]
-    a=s.index('  static int mode124()')
+    # Publish and reset the stream exactly as before. Skip only reporting.
+    s=cut(s,'  static void present116()', '  static bool m108FlushLocked(')
+    s=swap(s,'    if(command==Commands::IDirect3DSwapChain9_Present)present116();\n','')
+    s=cut(s,'    delta116().totals.records+=s.count();','  static bool continuous115(',
+          '    s={};\n    return true;\n  }\n')
+    s=cut(s,'  static void record115(', '  static bool mode120(')
+    s=cut(s,'    using Clock111=', '    const bool active115=')
+    s=cut(s,'  struct Counts121 ', '  // Inside the M120 lease')
+    s=cut(s,'      if(op==Op::Render106 || op==Op::Sampler106 || op==Op::Stage106)\n        ++delta116().totals.setters;', '      return true;')
+    s=swap(s,'      using Op=ldb_m100::Opcode;\n      if(!ldb_m100::valid106','      if(!ldb_m100::valid106')
+    s=''.join(line for line in s.splitlines(True) if not any(k in line for k in
+        ('sample111','uint64_t open113=','++lease.slow;', '++delta116().totals.draws;',
+         'auto& c=counts121();++c.binds;')))
+    a=s.index('  struct Counts122 ')
     b=s.index('  static bool scalar120(',a)
     s=s[:a]+'''  template<class Emit>
   static bool try120(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
@@ -121,11 +131,11 @@ def commands(s):
         std::chrono::steady_clock::now().time_since_epoch()).count()))return false;
     if(!emit(stream))return false;
     uid=uint32_t(s_cmdUID);
-    ++s_cmdUID;++s_cmdCounter;++span->hits;
+    ++s_cmdUID;++s_cmdCounter;
     return true;
   }
 '''+s[b:]
-    s=swap(s,'lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed,mode124()!=0);',
+    s=swap(s,'lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);',
         '''{
           static const bool raw125=bridge_util::Config::getOption<bool>("client.m125Raw",false);
           if(raw125 && healthy() && identity.negotiatedFullV1 && identity.sourceDeviceIdentity &&
@@ -135,27 +145,28 @@ def commands(s):
         }''')
     a=s.index('      bool hit=false;',s.index('  static bool bind121('))
     b=s.index('      if(k==K::SetTexture)',a)
-    s=s[:a]+'''      if(!receipts.resolve125(id,source,expected,token,counts121().cached))return false;
+    s=s[:a]+'''      if(!receipts.resolve125(id,source,expected,token))return false;
 '''+s[b:]
     a=s.index('  static bool bind121(')
     b=s.index('  static Result m105SubmitOriginalTyped(',a)
-    return s[:a]+s[a:b].replace('stream.append(','stream.fixed125(').replace('c.cached+=hit;','')+s[b:]
+    return s[:a]+s[a:b].replace('stream.append(','stream.fixed125(')+s[b:]
 
 
 def client(s):
-    s=swap(s,'mode==2 && (OriginalBridge::mode121() || OriginalBridge::mode124()==2)','mode==2')
-    return swap(s,'(Bridge::mode121() || Bridge::mode124()==2) && ready()','ready()')
+    s=swap(s,'mode==2 && OriginalBridge::mode121()','mode==2')
+    return swap(s,'Bridge::mode121() && ready()','ready()')
 
 
 def device(s):
-    start='if((EnableSync ? DeviceBridge::mode122() : DeviceBridge::mode124()==2) && !GlobalOptions::getSendAllServerResponses() &&\n       !l4d2_data::enabled.load(std::memory_order_relaxed))'
+    start='  if constexpr(EnableSync){\n    if(DeviceBridge::mode122() && !GlobalOptions::getSendAllServerResponses() &&\n       !l4d2_data::enabled.load(std::memory_order_relaxed))'
     assert s.count(start)==5
     for _ in range(5):
         a=s.index(start)
         b=s.index('}))return D3D_OK;',a)
-        t=s[a:b].replace(start,'if constexpr(!EnableSync)').replace('try120<EnableSync,!EnableSync>','try120')
+        t=s[a:b].replace(start,'  {\n    if constexpr(!EnableSync)').replace('try120<true>','try120')
         t=t.replace('stream.append(','stream.fixed125(')
         t=t.replace('!m_resetState.ready() || !ctx122.enabled || ctx122.faulted ||','!m_resetState.ready() || ctx122.faulted ||')
         t=t.replace('ctx122.identity.sourceDeviceIdentity!=uint64_t(getId()) ||\n           ctx122.drawMode.load(std::memory_order_acquire)!=2','ctx122.identity.sourceDeviceIdentity!=uint64_t(getId())')
+        t=''.join(line for line in t.splitlines(True) if '++DeviceBridge::' not in line)
         s=s[:a]+t+s[b:]
     return s

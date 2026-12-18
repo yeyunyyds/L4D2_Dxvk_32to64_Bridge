@@ -1,7 +1,7 @@
 name: M125 remote DXVK 2.6.1 field build
 on:
   push:
-    branches: [research/remote-dxvk-strict]
+    branches: [cleanup/v2-m125]
     paths:
       - "scripts/m106*"
       - "scripts/m107*"

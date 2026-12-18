@@ -16,7 +16,7 @@ GUIDE = """LDB M125 · DXVK 2.6.1 实验包
 2. 合并 bin 到游戏目录。四个二进制必须成套替换。默认关闭实验。
 3. 离线专用。复制 M125-RAW.bridge.conf 为 bin/.l4d2bridge/bridge.conf。禁止混用旧配置。
 4. RAW 仅支持单写线程。并发进入普通写入路径可能触发主动终止，另有画面错误、卡死和崩溃风险。异常时还原备份。
-5. 三场景各保持 30 秒以上，保存 Client、Host 日志和帧数。检查 M125_RAW 的 hits、misses 和各入口计数。
+5. 三场景各保持 30 秒以上，保存 Client、Host 日志和帧数。周期性能统计已关闭，请用外部帧率工具记录。
 6. DIRECT 为关闭快速写入的诊断配置。性能对照请整套换回 M124 SINGLE 或 M120 原包。
 """
 def build(source, output, commit, run):
@@ -27,10 +27,12 @@ def build(source, output, commit, run):
         files={path:z.read(path) for path in [*FILES,lab.OUT_CONFIG]}
         for path,data in files.items():
             require(old['files_sha256'][path]==sha(data),'hash mismatch '+path)
-        require(b'M109_SOURCE' in files['bin/dxvk_d3d9.dll'] and b'M108_LITE' in files['bin/dxvk_d3d9.dll'],'missing M125 field counters')
+        client=files['bin/dxvk_d3d9.dll']
+        require(b'client.m125Raw' in client and b'client.m120Lease' in client,'missing M125 RAW path')
+        require(not any(tag in client for tag in (b'M109_SOURCE',b'M108_LITE',b'M111_CLIENT',b'M125_RAW',b'M120_LEASE',b'M116_DELTA')),'unexpected periodic client counters')
         require(b'LdbM107ReadThreadCounters' in files['bin/.l4d2bridge/d3d9vk_x64.dll'],'missing M107 native receiver')
         require(all(b'M117_WINDOW' in files[k] for k in ('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe')),'missing M125 probes')
-        require(b'M111_CLIENT' in files['bin/dxvk_d3d9.dll'] and b'M111_HOST' in files['bin/.l4d2bridge/L4D2Bridge64.exe'],'missing timing probes')
+        require(b'M111_HOST' not in files['bin/.l4d2bridge/L4D2Bridge64.exe'],'unexpected host timing probe')
         modes=lab.make_modes(z.read(lab.MODE_SOURCE))
         for i in (0,2):
             require(z.read(f'M105-EXPLICIT-OPTIN-MODE{i}.bridge.conf')==modes[i],'mode mismatch')
@@ -43,7 +45,7 @@ def build(source, output, commit, run):
                 '# M105 freeze triage: 0=handshake/legacy Draw, 1=one typed Draw, 2=continuous typed Draw.',
                 '# M125: 0=baseline, 2=typed state, VB/IB writes and indexed draws.').encode()
     base=files.pop('M125-MODE2.bridge.conf')
-    require(b'M125_RAW' in files['bin/dxvk_d3d9.dll'] and b'M120_LEASE' in files['bin/dxvk_d3d9.dll'] and all(b'M123_DETAIL' in files[k] for k in ('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe')) and b'M118_CLIENT' in files['bin/dxvk_d3d9.dll'],'missing M125 client')
+    require(all(b'M123_DETAIL' in files[k] for k in ('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe')) and b'M118_CLIENT' in files['bin/dxvk_d3d9.dll'],'missing M125 client')
     for name,policy in [('DIRECT',1),('RAW',2)]:
         cfg,n=re.subn(rb'(?m)^threadSafetyPolicy[ \t]*=[ \t]*[012][ \t]*(?=\r?$)',
                       f'threadSafetyPolicy = {policy}'.encode(),base)

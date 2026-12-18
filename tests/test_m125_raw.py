@@ -19,10 +19,9 @@ int main(){
   ldb_m105_source::Receipts<16> db;
   assert(db.start(id));
   ResourceToken tex{1,4,3,uint16_t(Kind::Texture2D),0},out{};
-  uint32_t misses=0;
-  auto get=[&]{return db.resolve125(id,1,Kind::Texture2D,out,misses);};
+  auto get=[&]{return db.resolve125(id,1,Kind::Texture2D,out);};
   assert(db.confirmedCreate(id,1,Kind::Texture2D,tex,true));
-  assert(get() && get() && misses==1);
+  assert(get() && get());
   assert(db.beginRetire(id,1,tex) && !get());
   assert(db.confirmedRetire(id,1,tex,true));
   ++tex.generation;
