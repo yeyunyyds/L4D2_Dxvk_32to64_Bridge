@@ -1,7 +1,7 @@
 name: M125 remote DXVK 2.6.1 field build
 on:
   push:
-    branches: [cleanup/v2-m125]
+    branches: [fix/197-uid-wrap-rc2]
     paths:
       - "scripts/m106*"
       - "scripts/m107*"
@@ -1020,6 +1020,14 @@ jobs:
             --source-commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
           python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M125-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
           unzip -t M125-FIELD.zip
+          python scripts/package_rc2.py M125-FIELD.zip dist "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          (cd dist && sha256sum -c SHA256SUMS.txt && unzip -t l4d2-bridge-v2.0.0-rc.2.zip)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-rc.2-issue197
+          path: dist/
+          if-no-files-found: error
+      - run: |
           sha256sum M125-FIELD.zip >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

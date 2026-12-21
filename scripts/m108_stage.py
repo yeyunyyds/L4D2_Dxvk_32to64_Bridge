@@ -49,20 +49,20 @@ def proof(s):
     s=swap(s,'sizeof(Envelope)+4u*n','sizeof(Envelope)+4u')
     s=swap(s,'inline bool writePrefix(', 'inline bool writeRange108(')
     s=swap(s,'const Envelope& e,const uint32_t* originalUids)', 'const Envelope& e,uint32_t first)')
-    s=swap(s,'!originalUids || capacity<pre','first>UINT32_MAX-e.uidCount || capacity<pre')
+    s=swap(s,'!originalUids || capacity<pre','capacity<pre')
     a=s.index('  for(uint32_t i=0;i<e.uidCount;++i)')
     b=s.index('// x64 Host',a)
     s=s[:a]+'''  std::memcpy(finalSpan+sizeof(e),&first,4);
   return true;
 }
 inline bool writePrefix(uint8_t* dest,uint32_t capacity,const Envelope& e,const uint32_t* ids){
-  if(!ids || !e.uidCount || e.uidCount>MaxUidEntries || ids[0]>UINT32_MAX-e.uidCount)return false;
+  if(!ids || !e.uidCount || e.uidCount>MaxUidEntries)return false;
   for(uint32_t i=1;i<e.uidCount;i++)if(ids[i]!=ids[0]+i)return false;
   return writeRange108(dest,capacity,e,ids[0]);
 }
 '''+s[b:]
     s=swap(s,'b.originalUidBytes+index*4','b.originalUidBytes')
-    return swap(s,'return trusted==uid;', 'return trusted<=UINT32_MAX-b.origin.uidCount && trusted+index==uid;')
+    return swap(s,'return trusted==uid;', 'return uint32_t(trusted+index)==uid;')
 
 
 def client(s):

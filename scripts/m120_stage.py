@@ -37,8 +37,8 @@ def commands(s):
       auto& lease=s_pWriterChannel->m_mutex.lease120;
       ++lease.slow;
       if(s.count() && !p.borrowed && p.span.active && s.header.reserved==ldb_m100::Direct113 &&
-         s_cmdUID<UINT32_MAX-ldb_m108::Limit && s_cmdCounter<UINT32_MAX-ldb_m108::Limit &&
-         s.first+s.count()==s_cmdUID && s.header.firstSequence+s.count()==s_cmdCounter)
+         s_cmdCounter<UINT64_MAX-ldb_m108::Limit &&
+         uint32_t(s.first+s.count())==uint32_t(s_cmdUID) && s.header.firstSequence+s.count()==s_cmdCounter)
         lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);
     }
 '''+anchor)

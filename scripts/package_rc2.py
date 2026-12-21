@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Repackage the tested quiet M125 payload without rebuilding or editing it."""
+"""Package either pinned RC2 or the verified output of this same build."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,12 +17,14 @@ PAYLOAD = {
 }
 
 
-def package(source, output, commit):
-    if sha256(source.read_bytes()).hexdigest() != DIGEST:
+def package(source, output, commit, run=None):
+    expected = SOURCE if run is None else commit
+    digest = sha256(source.read_bytes()).hexdigest()
+    if run is None and digest != DIGEST:
         raise ValueError('Unexpected M125 archive')
     with ZipFile(source) as old:
         info = json.loads(old.read('M125-BUILD-INFO.json'))
-        if info['source_commit'] != SOURCE or info['github_actions_run'] != '50243705045':
+        if info['source_commit'] != expected or info['github_actions_run'] != (run or '50243705045'):
             raise ValueError('Wrong source build')
         files = {}
         for name in sorted(PAYLOAD):
@@ -37,8 +39,8 @@ def package(source, output, commit):
     version = files['RC_VERSION'].decode().strip()
     if version != '2.0.0-rc.2':
         raise ValueError(version)
-    manifest = dict(version=version, packaging_commit=commit, source_commit=SOURCE,
-                    source_run=info['github_actions_run'], source_sha256=DIGEST,
+    manifest = dict(version=version, packaging_commit=commit, source_commit=expected,
+                    source_run=info['github_actions_run'], source_sha256=digest,
                     official_dxvk_upstream=info['official_dxvk_upstream'],
                     config_source='M125-RAW.bridge.conf',
                     files_sha256={k:sha256(v).hexdigest() for k,v in files.items()})
@@ -53,8 +55,8 @@ def package(source, output, commit):
             raise ValueError('Package mismatch')
     checksum = f'{sha256(target.read_bytes()).hexdigest()}  {target.name}\n'
     (output/'SHA256SUMS.txt').write_text(checksum)
-    print('RC2_IDENTICAL_PAYLOAD', len(PAYLOAD), SOURCE, checksum)
+    print('RC2_IDENTICAL_PAYLOAD', len(PAYLOAD), expected, checksum)
 
 
 if __name__ == '__main__':
-    package(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    package(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])

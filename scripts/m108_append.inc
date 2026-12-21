@@ -3,7 +3,7 @@
     uint32_t first=uint32_t(s_cmdUID);
     uint64_t open113=0;unsigned opens113=0;
     try {
-      if(p.failed || uint64_t(s_cmdUID)>UINT32_MAX-count || uint64_t(s_cmdCounter)>UINT64_MAX-count)
+      if(p.failed || uint64_t(s_cmdCounter)>UINT64_MAX-count)
         throw std::runtime_error("M108 invalid cursor");
       // Time budget is checked on block open and every eighth record.
       const bool tick=!mode111() || !(s.count()&7u);
@@ -60,7 +60,7 @@
         }
         const auto* data=call.kind==ldb_m101_callsite::CallKind::Extended106?call.payload106:one.body.data();
         const uint32_t before=s.count();
-        if(s.first+s.count()!=s_cmdUID || s.header.firstSequence+s.count()!=s_cmdCounter ||
+        if(uint32_t(s.first+s.count())!=uint32_t(s_cmdUID) || s.header.firstSequence+s.count()!=s_cmdCounter ||
            s.header.sessionNonce!=authenticatedSession || s.header.streamId!=authenticatedStream ||
            s.header.deviceEpoch!=authenticatedEpoch ||
            !(inPlace?s.commit111(loan->tail,loan->size,data):

@@ -170,7 +170,7 @@ struct Stream {
     return true;
   }
   bool seal(ldb_m105_provenance::Envelope& proof){
-    if(!count() || first>UINT32_MAX-count())return false;
+    if(!count())return false;
     auto& h=header;
     uint32_t hash=(h.reserved==NoFnv108 || h.reserved==Lite112 || h.reserved==Direct113 || h.reserved==BatchTag114)?0u:2166136261u;
     if(hash)for(uint32_t i=0;i<h.payloadBytes;i++){hash^=bytes[sizeof(h)+i];hash*=16777619u;}

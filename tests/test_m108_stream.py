@@ -36,6 +36,21 @@ int main(){
   assert(s.due(155) && !s.due(154) && !s.room(4));
   check();
   assert(b.records[0].bytes==8 && b.records[0].payload[4]==42 && b.records[63].uid==563);
+  for(auto first:{UINT32_MAX-1,UINT32_MAX,0u}){
+    s.begin(span+ldb_m108::Prefix,MaxBlockBytes,runtime().identity,first,1000,7,8,5);
+    for(int i=0;i<4;++i)assert(s.append(Opcode::Render106,&rs,sizeof(rs)));
+    check();
+    Envelope proof{};
+    assert(s.seal(proof));
+    uint32_t ids[]{first,first+1,first+2,first+3};
+    assert(writePrefix(span,sizeof(span),proof,ids));
+    for(unsigned i=0;i<4;++i)assert(b.records[i].uid==ids[i]);
+    ids[2]++;
+    assert(!writePrefix(span,sizeof(span),proof,ids));
+    Borrowed view{};
+    assert(borrow(span,ldb_m108::Prefix+proof.blockBytes,MaxBlockBytes+ldb_m108::Prefix,1,1,3,8,7,view));
+    assert(!originalUid(view,999,first-1) && !originalUid(view,1004,first+4));
+  }
   for(auto mode:{Lite108,NoFnv108}){
     start();s.header.reserved=mode;
     assert(s.append(Opcode::Render106,&rs,sizeof(rs)));

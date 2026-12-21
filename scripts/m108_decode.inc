@@ -4,7 +4,6 @@
   if(compact){
     if(header.payloadBytes<4)return Delivery::PreflightRejectedNoEffects;
     std::memcpy(&first,payload,4);
-    if(first>UINT32_MAX-header.recordCount)return Delivery::PreflightRejectedNoEffects;
     const bool direct=(features109(header.reserved)&32u)!=0;
     const size_t prefix=direct?12:4;
     if(direct && (header.payloadBytes<12 || header.recordCount!=1 ||
@@ -27,7 +26,7 @@
           return Delivery::PreflightRejectedNoEffects;
         head+=pad;pair[0]=uint16_t(Opcode::Update106);
       }
-      rec.opcode=pair[0];rec.uid=first+i;rec.lane=Lane;
+      rec.opcode=pair[0];rec.uid=uint32_t(first+i);rec.lane=Lane;
       rec.payloadBytes=Opcode(rec.opcode)==Opcode::Render106?4u:pair[1];
       if(rec.payloadBytes%4)return Delivery::PreflightRejectedNoEffects;
     }else std::memcpy(&rec,payload+pos,sizeof(rec));
