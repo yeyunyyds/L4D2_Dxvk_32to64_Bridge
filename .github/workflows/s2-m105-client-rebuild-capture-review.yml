@@ -1,0 +1,19 @@
+name: S2 M105 single-capture Client readiness witness
+on:
+  push:
+    branches:
+      - research/ipc3-m105-s2-reset-client-ready-audit
+    paths:
+      - 'scripts/s2_m105_client_rebuild_capture_review.py'
+      - 'tests/test_s2_m105_client_rebuild_capture_review.py'
+      - '.github/workflows/s2-m105-client-rebuild-capture-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  log-contract-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p test_s2_m105_client_rebuild_capture_review.py -v

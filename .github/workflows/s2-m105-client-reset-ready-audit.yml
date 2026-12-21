@@ -1,0 +1,22 @@
+name: S2 M105 Client Reset Ready Boundary Audit
+on:
+  push:
+    branches:
+      - research/ipc3-m105-s2-reset-client-ready-audit
+    paths:
+      - 'scripts/s2_m105_actual_client_rebuild_callback_regression.py'
+      - 'scripts/s2_m105_audit_client_reset_ready_boundary.py'
+      - '.github/workflows/s2-m105-client-reset-ready-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-client-callback-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve pinned public NVIDIA original Client source, not full build
+        run: curl --fail --silent --show-error --location --retry 2 'https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/client/d3d9_device.cpp' -o upstream-client.cpp
+      - name: Apply actual LDB Client patch, execute exact callback and dispatcher with isolated dependency faults
+        run: python3 scripts/s2_m105_actual_client_rebuild_callback_regression.py --upstream-client upstream-client.cpp
