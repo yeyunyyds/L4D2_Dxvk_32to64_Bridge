@@ -1,0 +1,25 @@
+name: IPC 3.0 S2 FR3 strict Client source summary parser
+on:
+  push:
+    branches: [research/ipc3-s2-fr3-x86-source-hook]
+    paths:
+      - 'scripts/analyze_s2_fr3_client_log.py'
+      - 'tests/test_s2_fr3_parser.py'
+      - '.github/workflows/ipc3-s2-fr3-parser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: s2-fr3-parser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  strict-source-only:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject incomplete, regressed, unbound or fake performance logs
+        shell: bash
+        run: |
+          python3 -m unittest discover -s tests -p test_s2_fr3_parser.py -v
+          python3 -m py_compile scripts/analyze_s2_fr3_client_log.py
+          echo S2_FR3_STRICT_CLIENT_LOG_PARSER_GATE_PASS
