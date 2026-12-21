@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+// S1: shader constant-sensitive real DXVK v3, with genuine NON-NULL VS and PS COM
+// objects. Create, bind, Draw, unbind, release and recreate the same Host IDs.
+// HLSL is compiled on the Windows CI runner by the system D3DCompiler.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d9.h>
+#include <d3dcompiler.h>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+#include "c51_bridge_receiver.h"
+
+namespace {
+template<class T>struct Com {
+  T* p=nullptr;
+  ~Com() { if(p)p->Release(); }
+  T** out() {return &p;}
+  T* operator->() const{return p;}
+  Com()=default;
+  Com(const Com&)=delete;
+  Com& operator=(const Com&)=delete;
+};
+void require(bool pass,const char* reason) {
+  if(!pass)throw std::runtime_error(reason);
+}
+void check(HRESULT h,const char* why) {
+  if(FAILED(h)) {
+    std::fprintf(stderr,"C58_COM_ERROR reason=%s hr=0x%08lx\n",
+                 why,static_cast<unsigned long>(h));
+    throw std::runtime_error(why);
+  }
+}
+struct Vertex {
+  float pos[4];
+  float color[4];
+};
+const Vertex Triangle[3]{
+  {{-.8f,-.8f,.5f,1.f},{.1f,.8f,.25f,1.f}},
+  {{0.f,.8f,.5f,1.f},{.9f,.3f,.15f,1.f}},
+  {{.8f,-.8f,.5f,1.f},{.25f,.15f,.95f,1.f}}
+};
+const uint16_t Indices[3]{0,1,2};
+constexpr UINT Side=128;
+constexpr uint32_t Object=101;
+constexpr D3DCOLOR Background=D3DCOLOR_ARGB(255,2,4,6);
+const char* VertexHlsl=R"(
+  struct In {float4 position: POSITION0; float4 color: COLOR0;};
+  struct Out {float4 position: POSITION0; float4 color: COLOR0;};
+  float4 offset : register(c5);
+  Out main(In i) {Out o; o.position=i.position+offset; o.color=i.color; return o;}
+)";
+const char* PixelHlsl=R"(
+  float4 tint : register(c2);
+  float4 main(float4 color: COLOR0): COLOR0 {return color*tint;}
+)";
+using CompileProc=decltype(&D3DCompile);
+void compile(CompileProc compileFn,const char* source,const char* profile,
+             Com<ID3DBlob>& code) {
+  Com<ID3DBlob> errors;
+  const auto hr=compileFn(source,std::strlen(source),"c58-inline-hlsl",
+      nullptr,nullptr,"main",profile,D3DCOMPILE_OPTIMIZATION_LEVEL3,
+      0,code.out(),errors.out());
+  if(FAILED(hr)&&errors.p)
+    std::fprintf(stderr,"C58_HLSL_ERROR %s: %.*s\n",profile,
+                 static_cast<int>(errors->GetBufferSize()),
+                 static_cast<const char*>(errors->GetBufferPointer()));
+  check(hr,"D3DCompile actual VS/PS bytecode");
+}
+void upload(IDirect3DVertexBuffer9* vb) {
+  void* p=nullptr;
+  check(vb->Lock(0,0,&p,0),"VB Lock");
+  std::memcpy(p,Triangle,sizeof(Triangle));
+  check(vb->Unlock(),"VB Unlock");
+}
+void upload(IDirect3DIndexBuffer9* ib) {
+  void* p=nullptr;
+  check(ib->Lock(0,0,&p,0),"IB Lock");
+  std::memcpy(p,Indices,sizeof(Indices));
+  check(ib->Unlock(),"IB Unlock");
+}
+void add(std::vector<uint8_t>& b,uint16_t op,uint32_t& uid,
+         std::initializer_list<uint32_t> fields) {
+  require(fields.size()==ldb_c51::words(op),"Native width mismatch");
+  const ldb_c51::Record rec{op,ldb_c45::NativeLane,uid++,Object,
+                            static_cast<uint32_t>(4*fields.size())};
+  const size_t off=b.size();
+  b.resize(off+sizeof(rec)+fields.size()*4);
+  std::memcpy(b.data()+off,&rec,sizeof(rec));
+  std::memcpy(b.data()+off+sizeof(rec),fields.begin(),fields.size()*4);
+}
+std::vector<uint32_t> pixels(IDirect3DDevice9* device,
+                             IDirect3DSurface9* rt,IDirect3DSurface9* sys) {
+  check(device->GetRenderTargetData(rt,sys),"GetRenderTargetData");
+  D3DLOCKED_RECT locked{};
+  check(sys->LockRect(&locked,nullptr,D3DLOCK_READONLY),"Sysmem LockRect");
+  std::vector<uint32_t> output(Side*Side);
+  for(UINT i=0;i<Side;++i)
+    std::memcpy(output.data()+i*Side,
+      static_cast<const uint8_t*>(locked.pBits)+locked.Pitch*i,Side*4);
+  check(sys->UnlockRect(),"Sysmem UnlockRect");
+  return output;
+}
+void run(HMODULE module) {
+  auto query=reinterpret_cast<ldb_c51::QueryV3>(
+    GetProcAddress(module,"LdbDxvkQueryResourceDrawBatchV3"));
+  require(query!=nullptr,"C58 missing real DXVK v3 export");
+  auto* receiver=query(ldb_c51::Abi,ldb_c51::Fingerprint);
+  require(ldb_c51::compatible(receiver),"C58 v3 ABI incompatible");
+  auto create=reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
+    GetProcAddress(module,"Direct3DCreate9"));
+  require(create!=nullptr,"C58 no DXVK D3D9 factory");
+  HMODULE compiler=LoadLibraryW(L"d3dcompiler_47.dll");
+  require(compiler!=nullptr,"C58 Windows SDK d3dcompiler_47.dll unavailable");
+  auto compileFn=reinterpret_cast<CompileProc>(
+    GetProcAddress(compiler,"D3DCompile"));
+  require(compileFn!=nullptr,"C58 D3DCompile export unavailable");
+  Com<ID3DBlob> vsCode,psCode;
+  compile(compileFn,VertexHlsl,"vs_3_0",vsCode);
+  compile(compileFn,PixelHlsl,"ps_3_0",psCode);
+  HWND win=CreateWindowA("STATIC","C58 live DXVK v3 VS+PS",
+                         WS_OVERLAPPEDWINDOW,0,0,Side,Side,nullptr,
+                         nullptr,GetModuleHandleA(nullptr),nullptr);
+  require(win!=nullptr,"C58 CreateWindow failed");
+  ShowWindow(win,SW_SHOW);
+  {
+    Com<IDirect3D9> api;
+    api.p=create(D3D_SDK_VERSION);
+    require(api.p!=nullptr,"C58 Create D3D9");
+    D3DPRESENT_PARAMETERS pp{};
+    pp.Windowed=TRUE;
+    pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+    pp.BackBufferWidth=Side;pp.BackBufferHeight=Side;
+    pp.BackBufferFormat=D3DFMT_A8R8G8B8;
+    pp.hDeviceWindow=win;
+    pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
+    Com<IDirect3DDevice9> d;
+    check(api->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
+          D3DCREATE_SOFTWARE_VERTEXPROCESSING,&pp,d.out()),
+          "C58 real customized DXVK D3D9 CreateDevice");
+    Com<IDirect3DSurface9> rt,sys;
+    check(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
+          D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),"C58 RT");
+    check(d->SetRenderTarget(0,rt.p),"C58 bind RT");
+    check(d->CreateOffscreenPlainSurface(Side,Side,D3DFMT_A8R8G8B8,
+          D3DPOOL_SYSTEMMEM,sys.out(),nullptr),"C58 readback surface");
+    const D3DVERTEXELEMENT9 declaration[]{
+      {0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
+      {0,16,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},
+      D3DDECL_END()
+    };
+    Com<IDirect3DVertexDeclaration9> decl;
+    check(d->CreateVertexDeclaration(declaration,decl.out()),
+          "C58 programmable vertex declaration");
+    check(d->SetVertexDeclaration(decl.p),"C58 SetVertexDeclaration");
+    for(unsigned cycle=0;cycle<4;++cycle) {
+      // All four D3DPOOL_DEFAULT and shader COM objects are NEW on
+      // each cycle. Reuse the SAME Native resource numbers (21,22,31,32)
+      // to detect incorrectly retained lookup or QI pointers.
+      Com<IDirect3DVertexBuffer9> vb;
+      Com<IDirect3DIndexBuffer9> ib;
+      Com<IDirect3DVertexShader9> vs;
+      Com<IDirect3DPixelShader9> ps;
+      check(d->CreateVertexBuffer(sizeof(Triangle),0,0,
+            D3DPOOL_DEFAULT,vb.out(),nullptr),"C58 VB create");
+      check(d->CreateIndexBuffer(sizeof(Indices),0,D3DFMT_INDEX16,
+            D3DPOOL_DEFAULT,ib.out(),nullptr),"C58 IB create");
+      upload(vb.p);upload(ib.p);
+      check(d->CreateVertexShader(
+            reinterpret_cast<const DWORD*>(vsCode->GetBufferPointer()),
+            vs.out()),"C58 real nonnull VS create");
+      check(d->CreatePixelShader(
+            reinterpret_cast<const DWORD*>(psCode->GetBufferPointer()),
+            ps.out()),"C58 real nonnull PS create");
+      const ldb_c51::ResourceRef refs[]{
+        {21,ldb_c51::VertexBuffer,static_cast<IUnknown*>(vb.p)},
+        {22,ldb_c51::IndexBuffer,static_cast<IUnknown*>(ib.p)},
+        {31,ldb_c51::VertexProgram,static_cast<IUnknown*>(vs.p)},
+        {32,ldb_c51::PixelProgram,static_cast<IUnknown*>(ps.p)}
+      };
+      uint32_t uid=500+cycle*20;
+      std::vector<uint8_t> native;
+      add(native,ldb_c50::RenderState,uid,{D3DRS_ZENABLE,FALSE});
+      add(native,ldb_c50::RenderState,uid,{D3DRS_CULLMODE,D3DCULL_NONE});
+      add(native,ldb_c50::RenderState,uid,{D3DRS_LIGHTING,FALSE});
+      add(native,ldb_c50::SamplerState,uid,{0,D3DSAMP_MINFILTER,D3DTEXF_POINT});
+      add(native,ldb_c51::StreamSource,uid,{0,21,0,sizeof(Vertex)});
+      add(native,ldb_c51::Indices,uid,{22});
+      add(native,ldb_c51::VertexShader,uid,{31});
+      add(native,ldb_c51::PixelShader,uid,{32});
+      add(native,ldb_c50::DrawIndexedPrimitive,uid,{D3DPT_TRIANGLELIST,0,0,3,0,1});
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"C58 baseline clear");
+      check(d->BeginScene(),"C58 baseline BeginScene");
+      check(d->SetRenderState(D3DRS_ZENABLE,FALSE),"C58 Z");
+      check(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"C58 CULL");
+      check(d->SetRenderState(D3DRS_LIGHTING,FALSE),"C58 LIGHT");
+      check(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),"C58 Sampler");
+      check(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),"C58 normal VB");
+      check(d->SetIndices(ib.p),"C58 normal IB");
+      check(d->SetVertexShader(vs.p),"C58 normal VS");
+      check(d->SetPixelShader(ps.p),"C58 normal PS");
+      // Public D3D9 setters are a deliberate barrier, not native-v3 opcodes.
+      const float shift[4]={.05f,.0f,.0f,.0f};
+      const float tint[4]={1.f,.6f,.4f,1.f};
+      check(d->SetVertexShaderConstantF(5,shift,1),"S1 baseline VS c5");
+      check(d->SetPixelShaderConstantF(2,tint,1),"S1 baseline PS c2");
+      check(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+            "C58 normal indexed Draw");
+      check(d->EndScene(),"C58 baseline EndScene");
+      auto baseline=pixels(d.p,rt.p,sys.p);
+      // Force a true state difference: without the nonnull DXVK v3
+      // binders, the following native Draw must fail the pixel test.
+      check(d->SetVertexShader(nullptr),"C58 clear live VS");
+      check(d->SetPixelShader(nullptr),"C58 clear live PS");
+      check(d->SetStreamSource(0,nullptr,0,0),"C58 clear stream");
+      check(d->SetIndices(nullptr),"C58 clear indices");
+      // Change constants to a visibly wrong result, then restore via public
+      // D3D9 setters before the direct batch. v3 has NO constant command.
+      const float wrongShift[4]={.5f,0.f,0.f,0.f};
+      const float wrongTint[4]={0.f,0.f,0.f,1.f};
+      check(d->SetVertexShaderConstantF(5,wrongShift,1),"S1 perturb VS constant");
+      check(d->SetPixelShaderConstantF(2,wrongTint,1),"S1 perturb PS constant");
+      check(d->SetVertexShaderConstantF(5,shift,1),"S1 restore VS constant");
+      check(d->SetPixelShaderConstantF(2,tint,1),"S1 restore PS constant");
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"C58 direct clear");
+      check(d->BeginScene(),"C58 direct BeginScene");
+      ldb_c51::PerRecordResult results[16]{};
+      uint32_t executed=0;
+      auto status=receiver->submit(d.p,Object,native.data(),
+          static_cast<uint32_t>(native.size()),9,refs,4,results,16,&executed);
+      require(status==ldb_c51::Status::Ok && executed==9,
+              "C58 actual DXVK v3 resource+nonnull VS/PS Draw failed");
+      for(uint32_t i=0;i<9;++i)
+        require(results[i].uid==500+cycle*20+i &&
+                SUCCEEDED(static_cast<HRESULT>(results[i].hresult)),
+                "C58 per-command UID/HRESULT failed");
+      check(d->EndScene(),"C58 direct EndScene");
+      auto direct=pixels(d.p,rt.p,sys.p);
+      require(direct==baseline,"S1 VS+PS and public shader constants parity");
+      // Negative control: a second valid DIRECT draw with wrong constants
+      // MUST yield different pixels; otherwise this fixture proves nothing
+      // about constant lifetimes/order.
+      check(d->SetVertexShaderConstantF(5,wrongShift,1),"S1 wrong VS constant");
+      check(d->SetPixelShaderConstantF(2,wrongTint,1),"S1 wrong PS constant");
+      check(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"S1 negative clear");
+      check(d->BeginScene(),"S1 negative BeginScene");
+      uint32_t negativeExecuted=0;
+      auto negative=receiver->submit(d.p,Object,native.data(),
+          static_cast<uint32_t>(native.size()),9,refs,4,results,16,&negativeExecuted);
+      require(negative==ldb_c51::Status::Ok && negativeExecuted==9,
+              "S1 shader constant negative draw failed");
+      check(d->EndScene(),"S1 negative EndScene");
+      require(pixels(d.p,rt.p,sys.p)!=baseline,
+              "S1 shader constants do not influence actual rendered pixels");
+      unsigned painted=0;
+      std::uint64_t hash=14695981039346656037ull;
+      for(const uint32_t pixel:direct) {
+        if(pixel!=Background)++painted;
+        hash=(hash^pixel)*1099511628211ull;
+      }
+      require(painted>500 && painted<Side*Side/2,
+              "C58 programmable pipeline did not draw triangle");
+      // A typed mislabel must be fully rejected before any state change.
+      ldb_c51::ResourceRef wrong[4]{refs[0],refs[1],refs[2],refs[3]};
+      wrong[3].kind=ldb_c51::VertexProgram;
+      uint32_t rejectedExecuted=99;
+      const auto bad=receiver->submit(d.p,Object,native.data(),
+         static_cast<uint32_t>(native.size()),9,wrong,4,results,16,
+         &rejectedExecuted);
+      require(bad==ldb_c51::Status::Unsupported && rejectedExecuted==0,
+              "C58 nonnull PS wrong-kind preflight not rejected");
+      std::printf("S1_REAL_DXVK_SHADER_CONSTANT_DEPENDENT_PIXEL_PARITY_PASS "
+                  "cycle=%u colored=%u hash=%016llx\n",
+                  cycle,painted,static_cast<unsigned long long>(hash));
+      check(d->SetVertexShader(nullptr),"C58 end unbind VS");
+      check(d->SetPixelShader(nullptr),"C58 end unbind PS");
+      check(d->SetStreamSource(0,nullptr,0,0),"C58 end unbind VB");
+      check(d->SetIndices(nullptr),"C58 end unbind IB");
+    }
+    std::puts("S1_REAL_DXVK_SHADER_CONSTANT_NEGATIVE_CONTROL_PASS");
+  }
+  DestroyWindow(win);
+  // ID3DBlob owns D3DCompiler's vtable code. Release the COM objects
+  // BEFORE unloading their implementation DLL.
+  vsCode.p->Release();vsCode.p=nullptr;
+  psCode.p->Release();psCode.p=nullptr;
+  FreeLibrary(compiler);
+}
+}
+int wmain(int argc,wchar_t** argv) {
+  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+  setvbuf(stdout,nullptr,_IONBF,0);
+  try {
+    if(argc==2 && lstrcmpW(argv[1],L"--compile-hlsl-only")==0) {
+      HMODULE compiler=LoadLibraryW(L"d3dcompiler_47.dll");
+      require(compiler!=nullptr,"C58 x64 D3DCompiler47 missing");
+      auto fn=reinterpret_cast<CompileProc>(GetProcAddress(compiler,"D3DCompile"));
+      require(fn!=nullptr,"C58 x64 D3DCompile unavailable");
+      Com<ID3DBlob> vsCode,psCode;
+      compile(fn,VertexHlsl,"vs_3_0",vsCode);
+      compile(fn,PixelHlsl,"ps_3_0",psCode);
+      vsCode.p->Release();vsCode.p=nullptr;
+      psCode.p->Release();psCode.p=nullptr;
+      FreeLibrary(compiler);
+      std::puts("C58_HLSL_VS3_PS3_REAL_COMPILER_PASS");
+      return 0;
+    }
+    require(argc==2,"usage: c58_shader.exe <exact modified DXVK DLL>");
+    HMODULE dll=LoadLibraryExW(argv[1],nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    require(dll!=nullptr,"C58 real customized DXVK LoadLibrary failed");
+    run(dll);
+    FreeLibrary(dll);
+    return 0;
+  }catch(const std::exception& e) {
+    std::fprintf(stderr,"C58_NON_NULL_SHADER_LIFECYCLE_FAIL %s win32=%lu\n",
+                 e.what(),GetLastError());
+    return 1;
+  }
+}
