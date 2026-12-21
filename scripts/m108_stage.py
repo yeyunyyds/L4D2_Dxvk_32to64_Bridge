@@ -104,6 +104,27 @@ def mapper(s):
     return swap(s,'    if(originalUids[i]==UINT32_MAX ||','    if(calls[i].upload108 || calls[i].span109 || originalUids[i]==UINT32_MAX ||')
 
 
+def control197(s):
+    # Present resets the ordinal. Compare serials only within a bounded
+    # forward window, never accept duplicates or the ambiguous half turn.
+    for name in ('h.originalUid', 'originalUid', 'nextOriginalUid'):
+        s=swap(s, name+'==UINT32_MAX ||', '')
+    a=s.index('       // Original LDB Present()')
+    b=s.index('                  h.originalOrdinal!=lastOrdinal_',a)
+    return s[:a]+'''       // The original FIFO owns this UID. Ordinals restart at Present.
+       (uint32_t(h.originalUid-lastUid_)>=0x80000000u ||
+        (h.originalUid==lastUid_ && (seen_ ||
+'''+s[b:]
+
+
+def reset197(s):
+    # State, ownership and exact next UID already distinguish an unset offer.
+    for expr in ('nextOriginalUid>=UINT32_MAX-1 || ', 'offerUid==UINT32_MAX || ',
+                 'backendUid!=UINT32_MAX && '):
+        s=swap(s,expr,'')
+    return swap(s,'resetOfferUid_<UINT32_MAX-1 &&','',2)
+
+
 def bridge(root,changes):
     util=root/'util'
     ipc=util/'ipc_full'
@@ -113,6 +134,9 @@ def bridge(root,changes):
     patch(ipc/'m101_d3d9_typed_mapper.h',mapper)
     patch(ipc/'m105_original_client_resource_callsites.h',client)
     patch(ipc/'m105_pscs_original_uid_receipt.h',proof)
+    patch(ipc/'m105_original_control_uid_witness.h',control197)
+    patch(ipc/'m105_original_reset_source_barrier.h',reset197)
+    patch(ipc/'m105_original_reset_drain_protocol.h',lambda s: swap(s,'ownedOriginalUid!=UINT32_MAX &&',''))
     patch(ipc/'m105_host_ordered_v2_runtime.h',lambda s:swap(s,'borrowed.origin.uidCount==1','borrowed.origin.uidCount>=1'))
     changes[ipc/'m108_stream.h']=source('stream.h').encode()
     patch(util/'util_bridgecommand.h',commands)

@@ -152,3 +152,46 @@ class TestStream(unittest.TestCase):
             subprocess.run(['g++','-std=c++17','-O2','-I',tmp,'-x','c++','-','-o',str(p/'run')],
                            input=STREAM,text=True,check=True)
             subprocess.run([str(p/'run')],check=True)
+
+class TestControlWrap(unittest.TestCase):
+    def test_control(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            for name,fn in [('m105_original_control_uid_witness.h',stage.control197),
+                            ('m105_original_reset_source_barrier.h',stage.reset197)]:
+                (p/name).write_text(fn((BASE/name).read_text()))
+            subprocess.run(['g++','-std=c++17','-I',tmp,'-I',str(BASE),'-x','c++','-','-o',str(p/'run')],
+                           input=r'''
+#include "m105_original_control_uid_witness.h"
+#include "m105_original_reset_source_barrier.h"
+#include <cassert>
+int main(){
+  using namespace ldb_m105_control;
+  ldb_m105::DeviceKey d{1,2,3,4};
+  OriginalOrderedWitness w;
+  assert(w.armAfterObservedOriginalFence(d,7,UINT32_MAX-2,10,true));
+  auto observe=[&](uint32_t uid,uint64_t ordinal,Event event){
+    Hint h{};
+    auto k=ldb_m100::Kind::Texture2D;
+    assert(create(7,9,k,event,uid,ordinal,h));
+    return w.observe(d,uid,9,k,event,&h,sizeof(h));
+  };
+  assert(observe(UINT32_MAX,12,Event::Create));
+  assert(observe(0,0,Event::Retire));
+  assert(!w.originalUid(d,12,UINT32_MAX) && w.originalUid(d,0,0));
+  assert(observe(1,1,Event::Create));
+  auto saved=w;
+  assert(!observe(1,1,Event::Create));
+  w=saved;
+  assert(!observe(UINT32_MAX,12,Event::Create));
+  for(uint32_t u:{UINT32_MAX-1,UINT32_MAX}){
+    ldb_m105_reset::OriginalSourceWriterBarrier gate;
+    assert(gate.seal(7,u,3,true,true,true));
+    assert(gate.admitOriginalCommand(0xfffc,u,true,7));
+    assert(gate.completeAfterVerifiedAck(7,u,u+1,true,true,[]{return true;}));
+    assert(gate.admitOriginalCommand(2,u+1,true,7,2,3));
+    assert(gate.completeAfterVerifiedBackendReset(7,u+1,u+2,true,true));
+  }
+}
+''',text=True,check=True)
+            subprocess.run([str(p/'run')],check=True)
