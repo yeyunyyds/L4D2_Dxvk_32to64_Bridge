@@ -1,0 +1,29 @@
+name: S3 M105 Mode12 cross Reset source admission
+on:
+  push:
+    branches: [research/ipc3-s3-m105-mode12-crossreset-source-admission]
+    paths:
+      - 'scripts/s3_m105_mode12_crossreset_source_admission.py'
+      - 'docs/IPC-3.0-S3-M105-MODE12-CROSSRESET-ADMISSION-REVIEW.md'
+      - '.github/workflows/ipc3-s3-m105-mode12-crossreset-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  current-M-source-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source-locked Mode1/2 cross Reset admission and 8 mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/s3_m105_mode12_crossreset_source_admission.py --self-test | tee s3_mode12_crossreset_source.log
+          grep -q S3_M105_MODE12_CROSSRESET_SOURCE_MUTANTS_PASS s3_mode12_crossreset_source.log
+          grep -q S3_M105_MODE12_CROSSRESET_SOURCE_ADMISSION_PASS s3_mode12_crossreset_source.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S3-M105-MODE12-CROSSRESET-SOURCE-RECEIPT
+          if-no-files-found: error
+          path: s3_mode12_crossreset_source.log
