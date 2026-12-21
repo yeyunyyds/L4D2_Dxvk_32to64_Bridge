@@ -22,6 +22,29 @@ int main(){
   auto get=[&]{return db.resolve125(id,1,Kind::Texture2D,out);};
   assert(db.confirmedCreate(id,1,Kind::Texture2D,tex,true));
   assert(get() && get());
+  // Keep a live texture through a RAW block crossing both low-word boundaries.
+  uint8_t span[9000]{};
+  ldb_m108::Stream wrapped;
+  wrapped.begin(span+ldb_m108::Prefix,MaxBlockBytes,id,UINT32_MAX-1,0xfffffffeULL,7,8,0);
+  wrapped.header.reserved=Direct113;
+  for(unsigned i=0;i<4;++i){
+    assert(get());
+    BindTexture bind{out,1};
+    assert(wrapped.fixed125(Opcode::BindTexture,&bind,sizeof(bind)));
+  }
+  using namespace ldb_m105_provenance;
+  Envelope proof{};
+  assert(wrapped.seal(proof));
+  Borrowed view{};
+  assert(borrow(span,ldb_m108::Prefix+proof.blockBytes,MaxBlockBytes+ldb_m108::Prefix,1,1,3,8,7,view));
+  DecodedBatch decoded{};
+  assert(decodeOnce(view.block,proof.blockBytes,wrapped.header,decoded)==Delivery::Accepted);
+  assert(decoded.count==4);
+  for(unsigned i=0;i<4;++i){
+    assert(decoded.records[i].uid==uint32_t(0xfffffffeULL+i));
+    assert(originalUid(view,0xfffffffeULL+i,decoded.records[i].uid));
+  }
+  assert(!originalUid(view,0,0) && get());
   assert(db.beginRetire(id,1,tex) && !get());
   assert(db.confirmedRetire(id,1,tex,true));
   ++tex.generation;
