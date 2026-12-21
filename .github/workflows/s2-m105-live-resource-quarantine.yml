@@ -1,0 +1,38 @@
+name: S2 M105 Live Resource Quarantine
+on:
+  push:
+    branches:
+      - research/ipc3-s2-m105-live-receipt-quarantine
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receipt-source-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Linux GCC source receipt fixture
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p out
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            experiments/ipc-3.0/direct-span/m105_source_resource_receipts_fixture.cpp \
+            -o out/s2_receipts
+          ./out/s2_receipts
+      - name: Windows MSVC source receipt fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /std:c++17 /EHsc /W4 /WX /O2 experiments/ipc-3.0/direct-span/m105_source_resource_receipts_fixture.cpp /Fe:out/s2_receipts.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./out/s2_receipts.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
