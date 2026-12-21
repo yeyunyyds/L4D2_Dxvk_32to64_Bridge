@@ -155,3 +155,15 @@ game files without any byte modifications, including
 original bridge.conf and four M90 experiment configs,
 plus S4 source-locked measurement-only components.
 The original user-game FPS and Client hang status remain unknown.
+
+### Interpreting the Host timing screen
+
+The field reviewer sets `original_game_log_clean_for_time_comparison` to
+false for C-v4-evidence and for any Host log containing M84 S3 diagnostics
+or an M85 receiver record, even if the operator labels the run C.
+A true result only clears this log screen. It cannot establish display
+timing, observer overhead or a speedup.
+
+For C-v4-evidence, compare `M85_verified_v4_draws` with
+`M85_direct_draws_not_attributed_to_v4`. A positive remainder leaves
+those Direct draws unclassified. Both fields are null for timed C.
