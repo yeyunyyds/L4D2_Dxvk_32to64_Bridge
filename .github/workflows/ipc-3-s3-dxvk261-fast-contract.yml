@@ -1,0 +1,48 @@
+name: IPC3 S3 official 2.6.1 native D3D9 standalone MSVC and parser
+on:
+  push:
+    branches: [research/ipc3-s3-dxvk261-global-staging]
+    paths:
+      - 'experiments/ipc-3.0/dxvk261/s3_dxvk261_global_staging.h'
+      - 'tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp'
+      - 'tests/ipc-3.0/dxvk261/test_s3_dxvk261_native_parser.py'
+      - 'scripts/run_s3_dxvk261_native_staging.py'
+      - '.github/workflows/ipc-3-s3-dxvk261-fast-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-parser-negative:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Strict synthetic-invalid original 2.6.1 native D3D9 receipt cases
+        run: |
+          python -m py_compile scripts/run_s3_dxvk261_native_staging.py tests/ipc-3.0/dxvk261/test_s3_dxvk261_native_parser.py
+          python tests/ipc-3.0/dxvk261/test_s3_dxvk261_native_parser.py
+  windows-genuine-msvc-cxx17:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actual MSVC x64 compile of original D3D9 public API genuine test
+        shell: pwsh
+        run: |
+          $vswhere='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $root=& $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$root) {throw 'S3 actual MSVC not installed'}
+          $devcmd=Join-Path $root 'Common7\Tools\VsDevCmd.bat'
+          $vars=& $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x64 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) {throw 'S3 true x64 MSVC setup failed'}
+          foreach($line in $vars) {
+            if($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /std:c++17 /EHsc /W4 /c tests/ipc-3.0/dxvk261/s3_real_dxvk261_native_staging.cpp /I experiments/ipc-3.0/dxvk261
+          if ($LASTEXITCODE -ne 0) {throw 'S3 official 261 public D3D9 test failed actual MSVC'}
+          Write-Host 'S3_OFFICIAL_261_D3D9_PROBE_ACTUAL_MSVC_CXX17_PASS'
