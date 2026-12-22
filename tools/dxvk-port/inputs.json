@@ -1,0 +1,162 @@
+{
+  "experiments/ipc-3.0/direct-span/m100_contract.h": [
+    "rc2",
+    "1126135a2ab931b04b1b1930c3573472884f4406eeccc41ee2ef85bdac5172ff"
+  ],
+  "experiments/ipc-3.0/direct-span/m101_direct_writer.h": [
+    "rc2",
+    "1f1a917492743a9e2e53f8acf73d459636cd597c57ea1cea37d744fe3d0063dd"
+  ],
+  "experiments/ipc-3.0/direct-span/m103_dxvk_receiver.cpp": [
+    "rc2",
+    "533459355513e6bddd62205729bf25af7db2e630d5be2bc3b5515a64f09cb04a"
+  ],
+  "experiments/ipc-3.0/direct-span/m103_dxvk_receiver.h": [
+    "rc2",
+    "0bb0a2676b68c69f08899a4c29feadc01ac7333e17e4bc34a37946a8a97200ed"
+  ],
+  "experiments/ipc-3.0/direct-span/m105_dxvk_uid_v2.h": [
+    "rc2",
+    "417958196a4b116f6debc49da6deca5a1ec79c83c5a3d929c57583dfb887237e"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c45_bridge_receiver.h": [
+    "s1",
+    "45a471dbd671f0f80f615249f4a268d7ba3db2fc21a9286fb38ac9e79883a63f"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c45_dxvk_receiver.cpp": [
+    "s1",
+    "be70e6bac8eb078fb224747df2a231aae6f75d01a640f3e0d2900e9e50259d41"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c50_bridge_receiver.h": [
+    "s1",
+    "3140fbbfb17128d1170cfcba79278657f0ccf33bc858dc3d3a9db487c5115e92"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c50_dxvk_draw_receiver.cpp": [
+    "s1",
+    "e805db2fa08a47a8764c7188aa15edcc6eb635270e523478267a7e167f921ef5"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c51_bridge_receiver.h": [
+    "s1",
+    "40964386c6712e1b5e344612e78d22e48a71b7ba10227aaf15c6ae1975033f40"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c51_dxvk_resource_receiver.cpp": [
+    "s1",
+    "5520baa9645a5a7b148c09087b781d6cee03aab0c8387c3a2215d455353c6741"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c61_bridge_receiver_contract.h": [
+    "s1",
+    "877c9bf7421048e6256d0902f8fb610b98a9ae58a85a00bc7e0ce02044b58f71"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c61_dxvk_texture_receiver.cpp": [
+    "s1",
+    "e13328fd61190fc00e08f48f40918a60b82c7b9bc634133ed110f4f0f7323ffc"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c62_dxvk_buffer_upload_receiver.cpp": [
+    "s1",
+    "8329f154d5876d8f70b02c4987ae1df4a332ecc19b32c109ada57e32f15d42e9"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/c62_upload_receiver.h": [
+    "s1",
+    "e47caa4bc66f5aacb516efc7e82b6490604f9ce232ba1a61c3063f98ed75efb1"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/m79_dxvk_oom_guard.h": [
+    "s1",
+    "834313a44010e069c263574e18939c3496f2b961f8e03189a38885d654ed4119"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/s1_v5_shader_receiver.cpp": [
+    "s1",
+    "1730236abf6597376dc626c4f5e149c4df3ef4c5ad2f21050bbd10a30e7d0c4d"
+  ],
+  "experiments/ipc-3.0/dxvk-direct/s1_v5_shader_receiver.h": [
+    "s1",
+    "98b1331ca3e266facbf67ae60419b57ca30ef3c6ba4171267f00abe9d012c5b1"
+  ],
+  "scripts/m105_stage_draw_path.py": [
+    "rc2",
+    "934e52ee43c4c203d5159b7e70886d353ba655ac51918a3e2b1afdff39664720"
+  ],
+  "scripts/m105_stage_resource_capacity.py": [
+    "rc2",
+    "895c2cd36291ce1f13c6dbff2a426b7af04514017632ad0c047feaa8616da557"
+  ],
+  "scripts/m106_pixel.inc": [
+    "rc2",
+    "ea5de61bd9edd1790f8a666a3ce0beae3de58855dc9c3aa9d52929af0d311b0c"
+  ],
+  "scripts/m106_stage.py": [
+    "rc2",
+    "f12975c6ac23174f435b826c45fef73e68ec673acee93718f08dab318969c6be"
+  ],
+  "scripts/m106_wire.inc": [
+    "rc2",
+    "72e9815986b00adc84e2eba43b0d67ae640aca2890a83792ca2c447ff1c2ae0b"
+  ],
+  "scripts/m107_device.inc": [
+    "rc2",
+    "c0c94781e24e1a77d755fc910ec3ce08a5ebdf681349f44594129eb8e96513c7"
+  ],
+  "scripts/m107_dispatch.inc": [
+    "rc2",
+    "c1c10ba88a3f0bee3e4c03d2fa1c16a602b0524a592ab6e80c3be50c443de4cd"
+  ],
+  "scripts/m107_native.py": [
+    "rc2",
+    "6e83c34fbacbbb65b2fa6537717edbd2030daebab5d010984558fb2c9627f3f2"
+  ],
+  "scripts/m108_decode.inc": [
+    "rc2",
+    "2f9fd2a6d54291de1c7fe2edc8daf4b91f4e7cfc796c849d41243f59bdbdf457"
+  ],
+  "scripts/m108_stage.py": [
+    "rc2",
+    "092bf8a2246fc2f886d8bab00084896f4c3d49b4771cb36fbc0bd6cc697be300"
+  ],
+  "scripts/m110_wire.inc": [
+    "rc2",
+    "92480e7c6b3607dce62933d96f3a6b9585567ece1a996d48bacb6a86d3b8fc46"
+  ],
+  "scripts/s1_261_c45.py": [
+    "s1",
+    "af1f293baf41253a9485d6e84f017afe7af04df418ee05d75dae3bfdeb48745b"
+  ],
+  "scripts/s1_261_c48.py": [
+    "s1",
+    "a2fb72c80a8cc3260d40b7547ec427243b9a590f5100df10ab609da0e62b64f5"
+  ],
+  "scripts/s1_261_c50.py": [
+    "s1",
+    "f1a24d6db7baca18c85c0ca2af62bb218bafd8f9654f0f3d80f966d563df1821"
+  ],
+  "scripts/s1_261_c51.py": [
+    "s1",
+    "d00df499ccc291e90d87eaf0dc38e21d68564073c1ea9f17bee11a7769e3cf29"
+  ],
+  "scripts/s1_261_c61_extract.py": [
+    "s1",
+    "eb29f9d0ec41fd25428cef7c16b32ca74e95f7af955971e9a2655a5650d0c407"
+  ],
+  "scripts/s1_261_c62_upload_v5.py": [
+    "s1",
+    "be5c2dfde79ec132ab28fdcd417c902c549361224b7e615876ba5aae1263b113"
+  ],
+  "scripts/s1_261_m103_direct_span.py": [
+    "rc2",
+    "a86a2990a1abf72c1e057d5b08f10abd6e5db3d71b348ec88bcb667de5757d1a"
+  ],
+  "scripts/s1_261_m79_oom_guard.py": [
+    "s1",
+    "3c42dce2bc98cd33cbe430956146c221adb20a7e1d6f528d12ad9dd456e580e6"
+  ],
+  "scripts/s1_261_shader_v5.py": [
+    "s1",
+    "8ed8ef47186dee67e9403e4f50731d2e2a39afaa0f6fcaf69945ee38ac5a9285"
+  ],
+  "scripts/s1_261_texture_v4.py": [
+    "s1",
+    "47ae03ea975c2e21dba70d5ed561c2ce2fb04ed70547a053156fc2863080cb79"
+  ],
+  "tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp": [
+    "rc2",
+    "2dbe8599e79f11f8d99797074ddbbc6c061afd163a9ba6568c818a770c11e065"
+  ]
+}
