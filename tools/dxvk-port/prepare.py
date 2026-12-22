@@ -77,8 +77,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     root = out / 'ldb'
     dx = out / 'dxvk-s1'
-    subprocess.run(['git','clone','--no-local','--no-checkout',str(a.dxvk.resolve()),str(dx)],check=True)
-    subprocess.run(['git','checkout','--detach',PINS[version]],cwd=dx,check=True)
+    shutil.copytree(a.dxvk, dx, ignore=shutil.ignore_patterns("__pycache__"))
     inputs = json.loads(Path(__file__).with_name('inputs.json').read_text())
     for name, (origin, expected) in inputs.items():
         src = getattr(a, origin) / name
