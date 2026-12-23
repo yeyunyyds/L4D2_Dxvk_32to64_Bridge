@@ -1,0 +1,79 @@
+name: Attach verified RC3 DXVK backends
+on:
+  push:
+    branches: [publish/rc3-dxvk-assets]
+    paths: ['.github/workflows/rc3-backends.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v2.0.0-rc.3
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50957610293
+          pattern: LDB-RC2-DXVK-*
+          path: ports
+      - name: Verify and package unchanged DLLs
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json
+          gh release download "$TAG" -p 'l4d2-bridge-v2.0.0-rc.3.zip'
+          echo '6c723e40be867c0940d3528082d91825a90b00bdc910ae28adbcf2f43506acdd  l4d2-bridge-v2.0.0-rc.3.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import json, zipfile, hashlib, pathlib
+          from pathlib import Path
+          r=json.loads(Path('release.json').read_text())
+          assert r['id']==493918965 and r['prerelease'] and not r['draft']
+          hashes={'2.3.1':'3da2c545198bb3e06490c5918f0d16416f19bd846d988d9788692479afa14720',
+                  '2.6.1':'5c2d36d16b1e383c1420d459da7ac586e52087b06292eb3eb4b91f9527f33dcf',
+                  '3.2.1':'e5e5fe8497fea0c2daf138919f0fbd1b11515000875054adf69c0dcb3c23d494'}
+          dll='bin/.l4d2bridge/d3d9vk_x64.dll'
+          main=zipfile.ZipFile('l4d2-bridge-v2.0.0-rc.3.zip')
+          assert main.testzip() is None
+          sums=[]
+          for v,h in hashes.items():
+              if v=='2.6.1':
+                  data=main.read(dll)
+                  meta=json.loads(main.read('BUILD-INFO.json'))
+                  info={'upstream':meta['official_dxvk_upstream'],'bridge':meta['source_commit'],'sha256':h,'m79_staged':True,'source_run':meta['source_run']}
+              else:
+                  p=Path('ports/LDB-RC2-DXVK-v'+v)
+                  data=(p/dll).read_bytes()
+                  info=json.loads((p/'port.json').read_text(encoding='utf-8-sig'))
+                  assert info['version']=='v'+v and info['compiled'] and info['bridge']=='cf7129bcd100a8e23d735cee36085c36d07d4bf7'
+                  info['source_run']='50957610293'
+              assert hashlib.sha256(data).hexdigest()==h==info['sha256'].lower()
+              assert b'LdbDxvkM105QueryDirectSpanReceiverV2' in data
+              info.update(version='v'+v,release='v2.0.0-rc.3',gameplay_verified=False)
+              name='LDB-RC3-DXVK-v'+v+'.zip'
+              with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED) as z:
+                  z.writestr(dll,data)
+                  z.writestr('port.json',json.dumps(info,indent=2))
+                  z.writestr('LDB-LICENSE.txt',main.read('LICENSE'))
+                  z.writestr('DXVK-LICENSE.txt',main.read('licenses/DXVK-LICENSE.txt') if v=='2.6.1' else (p/'DXVK-LICENSE.txt').read_bytes())
+              with zipfile.ZipFile(name) as z:
+                  assert z.testzip() is None and z.read(dll)==data
+              sums.append(hashlib.sha256(Path(name).read_bytes()).hexdigest()+'  '+name)
+          Path('DXVK-SHA256SUMS.txt').write_text('\n'.join(sums)+'\n')
+          Path('notes.md').write_text(r['body'].rstrip()+'''
+
+          ## 可选 DXVK 后端
+
+          先安装 RC.3 主包。主包已含 2.6.1，默认无需额外下载。切换版本时退出游戏及 Host，选择一个后端包，将其中的 `bin` 合并到游戏目录，仅替换 `bin/.l4d2bridge/d3d9vk_x64.dll`。无需改动桥或配置。
+
+          - **2.3.1** 旧版兼容测试，不含 M79 显存分配失败保护。
+          - **2.6.1** 默认版，单独提供以便回退。
+          - **3.2.1** 新版兼容测试，含 M79 保护。
+
+          两个可选版本沿用已通过接口和渲染测试的 RC.2 后端二进制，尚未完成 RC.3 游戏实测。后端压缩包校验值见 `DXVK-SHA256SUMS.txt`。
+          ''')
+          PY
+          sha256sum -c DXVK-SHA256SUMS.txt
+          gh release upload "$TAG" LDB-RC3-DXVK-v*.zip DXVK-SHA256SUMS.txt
+          gh release edit "$TAG" --notes-file notes.md --prerelease --latest=false
