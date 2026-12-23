@@ -27,10 +27,16 @@ jobs:
           cd dist
           sha256sum -c SHA256SUMS.txt
           unzip -t l4d2-bridge-v2.0.0-rc.3.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-rc.3
+          path: dist/
+          if-no-files-found: error
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v2.0.0-rc.3 --target "$GITHUB_SHA" --prerelease --latest=false \
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v2.0.0-rc.3 -f sha="$GITHUB_SHA"
+          gh release create v2.0.0-rc.3 --verify-tag --prerelease --latest=false \
             --title 'L4D2 DXVK Bridge v2.0.0-rc.3' --notes-file docs/RELEASE-v2.0.0-rc.3.md \
             dist/l4d2-bridge-v2.0.0-rc.3.zip dist/SHA256SUMS.txt
