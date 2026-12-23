@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: MIT
 """Offline-only Direct113 specialization. No changes to the wire or DXVK."""
+from pathlib import Path
 from m105_stage_resource_capacity import swap
 
 
-def install(util,patch):
+def install(util,patch,changes):
+    changes[util/'m124_owner.h']=Path(__file__).with_name('m124_owner.h').read_bytes()
+    patch(util/'m115_gate.h',lambda s:swap(s,'  LdbLease120 lease120;',"""  LdbLease120 lease120;
+  template<class Emit> bool guarded125(int mode,Emit emit){
+    return lease120.guarded(mode,normal,emit);
+  }"""))
     ipc=util/'ipc_full'
     patch(util/'m120_lease.h',lease)
     patch(ipc/'m108_stream.h',stream)
@@ -15,34 +21,7 @@ def install(util,patch):
 
 
 def lease(s):
-    return s[:s.index('#include <atomic>')]+'''#include <cstdlib>
-#include <cstdint>
-#include <thread>
-#include "m122_front.h"
-
-// This build assumes a single Writer between ordinary mutex acquisitions.
-// Fail closed BEFORE a foreign control call can mutate a live span. Never
-// wait with the mutex held for the original producer to make another call.
-class LdbLease120 {
-  std::thread::id primary{};
-  bool armed=false; // guarded by normal
-public:
-  inline static thread_local LdbLease120* span125=nullptr;
-  void arm(bool indexed) noexcept {
-    const auto me=std::this_thread::get_id();
-    if(indexed && primary==std::thread::id{})primary=me;
-    if(me!=primary)return;
-    armed=true;
-    span125=this;
-  }
-  void revoke() noexcept {
-    if(!armed)return;
-    if(span125!=this)std::abort();
-    span125=nullptr;
-    armed=false;
-  }
-};
-'''
+    return Path(__file__).with_name('m125_writer.h').read_text()
 
 
 def stream(s):
@@ -120,10 +99,16 @@ def commands(s):
          'auto& c=counts121();++c.binds;')))
     a=s.index('  struct Counts122 ')
     b=s.index('  static bool scalar120(',a)
-    s=s[:a]+'''  template<class Emit>
-  static bool try120(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
-    auto* span=LdbLease120::span125;
-    if(!span || s_commandOwned)return false;
+    s=s[:a]+'''  static int writerMode125(){
+    static const int mode=LdbLease120::normalize(
+      bridge_util::Config::getOption<int>("client.m125RawMode",1));
+    return mode;
+  }
+  static void downgrade125() noexcept {
+    try{Logger::info("M125_WRITER mode=1 -> 0 foreign Writer takeover");}catch(...){}
+  }
+  template<class Emit>
+  static bool append125(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit& emit){
     auto& stream=pending108().stream;
     const auto n=stream.count();
     if(n>=ldb_m108::Limit-1 || stream.header.deviceEpoch!=id.deviceEpoch)return false;
@@ -134,14 +119,31 @@ def commands(s):
     ++s_cmdUID;++s_cmdCounter;
     return true;
   }
+  template<class Emit>
+#if defined(_MSC_VER)
+  __declspec(noinline)
+#else
+  __attribute__((noinline))
+#endif
+  static bool guarded125(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit& emit){
+    if(!s_pWriterChannel || !mode120())return false;
+    return s_pWriterChannel->m_mutex.guarded125(writerMode125(),[&]{
+      return append125(id,uid,emit);
+    });
+  }
+  template<class Emit>
+  static bool try120(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
+    if(s_commandOwned)return false;
+    if(LdbLease120::span125)return append125(id,uid,emit);
+    return guarded125(id,uid,emit);
+  }
 '''+s[b:]
     s=swap(s,'lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);',
         '''{
-          static const bool raw125=bridge_util::Config::getOption<bool>("client.m125Raw",false);
-          if(raw125 && healthy() && identity.negotiatedFullV1 && identity.sourceDeviceIdentity &&
+          if(healthy() && identity.negotiatedFullV1 && identity.sourceDeviceIdentity &&
              s.header.sessionNonce==identity.sessionNonce && s.header.streamId==identity.streamId &&
              s.header.deviceEpoch==identity.deviceEpoch)
-            lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);
+            lease.authorize(writerMode125(),calls->kind==ldb_m101_callsite::CallKind::DrawIndexed,&downgrade125);
         }''')
     a=s.index('      bool hit=false;',s.index('  static bool bind121('))
     b=s.index('      if(k==K::SetTexture)',a)
@@ -168,5 +170,9 @@ def device(s):
         t=t.replace('!m_resetState.ready() || !ctx122.enabled || ctx122.faulted ||','!m_resetState.ready() || ctx122.faulted ||')
         t=t.replace('ctx122.identity.sourceDeviceIdentity!=uint64_t(getId()) ||\n           ctx122.drawMode.load(std::memory_order_acquire)!=2','ctx122.identity.sourceDeviceIdentity!=uint64_t(getId())')
         t=''.join(line for line in t.splitlines(True) if '++DeviceBridge::' not in line)
-        s=s[:a]+t+s[b:]
+        # Only synchronized devices acquire the existing D3D device lock.
+        end=s.index('\n    }',b)+6
+        unsync=t+s[b:end]
+        locked=unsync[unsync.index('      auto& ctx122='):]
+        s=s[:a]+unsync+' else {\n      BRIDGE_DEVICE_LOCKGUARD();\n'+locked+s[end:]
     return s

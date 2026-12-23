@@ -18,6 +18,7 @@ PAYLOAD = {
 
 
 def package(source, output, commit, run=None):
+    config='M125-WRITER1.bridge.conf' if run else 'M125-RAW.bridge.conf'
     expected = SOURCE if run is None else commit
     digest = sha256(source.read_bytes()).hexdigest()
     if run is None and digest != DIGEST:
@@ -28,7 +29,7 @@ def package(source, output, commit, run=None):
             raise ValueError('Wrong source build')
         files = {}
         for name in sorted(PAYLOAD):
-            original = 'M125-RAW.bridge.conf' if name == CONFIG else name
+            original = config if name == CONFIG else name
             data = old.read(original)
             if sha256(data).hexdigest() != info['files_sha256'][original]:
                 raise ValueError(original)
@@ -37,12 +38,12 @@ def package(source, output, commit, run=None):
                  ROOT/'THIRD_PARTY.md', *sorted((ROOT/'licenses').glob('*.txt'))]:
         files[path.relative_to(ROOT).as_posix()] = path.read_bytes()
     version = files['RC_VERSION'].decode().strip()
-    if version != '2.0.0-rc.2':
+    if version != '2.0.1-test.1':
         raise ValueError(version)
     manifest = dict(version=version, packaging_commit=commit, source_commit=expected,
                     source_run=info['github_actions_run'], source_sha256=digest,
                     official_dxvk_upstream=info['official_dxvk_upstream'],
-                    config_source='M125-RAW.bridge.conf',
+                    config_source=config,
                     files_sha256={k:sha256(v).hexdigest() for k,v in files.items()})
     files['BUILD-INFO.json'] = (json.dumps(manifest, indent=2)+'\n').encode()
     output.mkdir(parents=True, exist_ok=True)

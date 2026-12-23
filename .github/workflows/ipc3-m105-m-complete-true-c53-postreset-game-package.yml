@@ -1,7 +1,7 @@
-name: M125 remote DXVK 2.6.1 field build
+name: LDB M125 three Writer modes
 on:
   push:
-    branches: [cleanup/v2-no-studio]
+    branches: [research/m125-three-mode]
     paths:
       - "scripts/v2_remove_studio.py"
       - "config/bridge.conf"
@@ -131,6 +131,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_m123_detail.py -v
           python3 -m unittest discover -s tests -p test_m124_owner.py -v
           python3 -m unittest discover -s tests -p test_m125_raw.py -v
+          g++ -std=c++17 -O2 -pthread -I scripts tests/test_m125_modes.cpp -o /tmp/writers && timeout 15 /tmp/writers
           python3 -m unittest discover -s tests -p test_m106_field.py -v
           python3 -m unittest discover -s tests -p 'test_m11[34]_registry.py' -v
           python3 -m unittest discover -s tests -p test_m105_p0_compose_implicit_trace_reset_canary.py -v
@@ -537,6 +538,15 @@ jobs:
             Pop-Location
             Remove-Item Env:CL -ErrorAction SilentlyContinue
           }
+      - name: Exercise the three Writer modes with the Win32 toolchain
+        shell: pwsh
+        run: |
+          Push-Location '.deps/dxvk-remix/bridge'
+          try {
+            $cmd = '. .\build_common.ps1; SetupVS -Platform x86 -VcVarsVer 14.29; & cl.exe /EHsc /std:c++17 /O2 /I ../../../scripts ../../../tests/test_m125_modes.cpp /Fe:writer125.exe; if ($LASTEXITCODE -ne 0) {exit 1}; & .\writer125.exe; exit $LASTEXITCODE'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $cmd
+            if ($LASTEXITCODE -ne 0) { throw 'Writer mode regression' }
+          } finally { Pop-Location }
       - name: Compile the actual ORIGINAL game Win32 Client32 with same prepared C53 source as actual Host64
         shell: pwsh
         run: |
@@ -741,10 +751,10 @@ jobs:
           python scripts/m106_field.py M105-TRUE-C53-RESET-REARM-COMPLETE-EXPERIMENT.zip M125-FIELD.zip "$GITHUB_SHA" "$GITHUB_RUN_ID"
           unzip -t M125-FIELD.zip
           python scripts/package_rc2.py M125-FIELD.zip dist "$GITHUB_SHA" "$GITHUB_RUN_ID"
-          (cd dist && sha256sum -c SHA256SUMS.txt && unzip -t l4d2-bridge-v2.0.0-rc.2.zip)
+          (cd dist && sha256sum -c SHA256SUMS.txt && unzip -t l4d2-bridge-v2.0.1-test.1.zip)
       - uses: actions/upload-artifact@v4
         with:
-          name: LDB-v2.0.0-rc.2-no-studio
+          name: LDB-v2.0.1-test.1
           path: dist/
           if-no-files-found: error
       - run: |

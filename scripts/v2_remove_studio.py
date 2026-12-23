@@ -53,7 +53,7 @@ def verify(folder):
             if any(tag.encode(enc) in data for enc in ('ascii','utf-16le')):
                 raise ValueError(f'{path} retains {tag}')
     client = binaries[0].read_bytes()
-    for tag in (b'client.crashDiagnostics', b'exception_code=', b'current_command=', b'client.m125Raw'):
+    for tag in (b'client.crashDiagnostics', b'exception_code=', b'current_command=', b'client.m125RawMode'):
         if tag not in client:
             raise ValueError(f'missing {tag}')
     print('V2_STUDIO_REMOVED_GENERAL_REPORT_RETAINED')

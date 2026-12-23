@@ -13,7 +13,7 @@ class Field(unittest.TestCase):
         client=f.paths['client']
         dll=f.paths['dxvk']
         dll.write_bytes(dll.read_bytes()+b'LdbM107ReadThreadCounters')
-        client.write_bytes(client.read_bytes()+b'client.m125Raw client.m120Lease M118_CLIENT M123_DETAIL M117_WINDOW')
+        client.write_bytes(client.read_bytes()+b'client.m125RawMode client.m120Lease M118_CLIENT M123_DETAIL M117_WINDOW')
         host=f.paths['host']
         host.write_bytes(host.read_bytes()+b'M117_WINDOW M123_DETAIL')
         f.build()
@@ -25,11 +25,12 @@ class Field(unittest.TestCase):
         with zipfile.ZipFile(out) as z:
             self.assertIn(b'client.m105OriginalGameSession = False',z.read(field.lab.OUT_CONFIG))
             for i in (0,2):
-                cfg=z.read('M125-DIRECT.bridge.conf' if i else 'M125-MODE0.bridge.conf').decode()
+                cfg=z.read('M125-WRITER1.bridge.conf' if i else 'M125-MODE0.bridge.conf').decode()
                 self.assertIn('client.m105OriginalGameSession = True',cfg)
                 self.assertIn(f'client.m105OriginalDrawMode = {i}',cfg)
                 self.assertIn('forceX64Server = True',cfg)
-            for mode,name in enumerate(('DIRECT','RAW')):
+            for mode in range(3):
+                name=f'WRITER{mode}'
                 cfg=z.read(f'M125-{name}.bridge.conf').decode()
                 self.assertIn('client.m109Features = 7',cfg)
                 self.assertIn(f'client.m111Mode = 2',cfg)
@@ -39,12 +40,15 @@ class Field(unittest.TestCase):
                 self.assertIn('eliminateRedundantSetterCalls = False',cfg)
                 self.assertIn('client.m118Fast = False',cfg)
                 self.assertIn('client.m119Probe = False',cfg)
-                self.assertIn(f'client.m120Lease = {mode!=0}',cfg)
+                self.assertIn(f'client.m120Lease = True',cfg)
                 self.assertIn('client.m121Inline = False',cfg)
                 self.assertIn(f'client.m122Front = False',cfg)
                 self.assertEqual(cfg.count('threadSafetyPolicy = '),1)
-                self.assertIn(f'threadSafetyPolicy = {[1,2][mode]}',cfg)
-                self.assertIn(f'client.m125Raw = {bool(mode)}',cfg)
+                self.assertIn(f'threadSafetyPolicy = 2',cfg)
+                self.assertNotIn('client.m125Raw =',cfg)
+                self.assertIn(f'client.m125RawMode = {mode}',cfg)
+                normalized=cfg.replace(f'client.m125RawMode = {mode}','client.m125RawMode = 1')
+                self.assertEqual(normalized,z.read('M125-WRITER1.bridge.conf').decode())
                 for side in ('client','server'):
                     self.assertIn(f'{side}.m117Audit = False',cfg)
                 self.assertIn('client.m115Continuous = 0',cfg)
