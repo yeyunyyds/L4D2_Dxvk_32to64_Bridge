@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -36,7 +36,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v2.0.0-rc.3 -f sha="$GITHUB_SHA"
+          git tag v2.0.0-rc.3 "$GITHUB_SHA"
+          git push origin refs/tags/v2.0.0-rc.3
           gh release create v2.0.0-rc.3 --verify-tag --prerelease --latest=false \
             --title 'L4D2 DXVK Bridge v2.0.0-rc.3' --notes-file docs/RELEASE-v2.0.0-rc.3.md \
             dist/l4d2-bridge-v2.0.0-rc.3.zip dist/SHA256SUMS.txt
