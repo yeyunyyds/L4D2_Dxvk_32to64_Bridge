@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdlib>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include "m122_front.h"
 #include "m124_owner.h"
@@ -56,14 +57,17 @@ public:
   }
   // The ordinary channel mutex serializes mode 0 with reset, publication,
   // retire and other writers. Do not call lock() here: it clears eligibility.
-  template<class Emit>
-  bool guarded(int mode,std::mutex& normal,Emit emit){
-    if(mode==2)return false;
-    if(mode==1 && !downgraded.load(std::memory_order_acquire)){
-      LdbOwner124::Use use(owner);
-      return use.held && emit();
+  struct Guard {
+    std::optional<LdbOwner124::Use> use;
+    std::unique_lock<std::mutex> lock;
+    bool enter(LdbLease120& lease,int mode,std::mutex& normal){
+      if(mode==2)return false;
+      if(mode==1 && !downgraded.load(std::memory_order_acquire)){
+        use.emplace(lease.owner);
+        return use->held;
+      }
+      lock=std::unique_lock<std::mutex>(normal);
+      return lease.lockedReady;
     }
-    std::lock_guard<std::mutex> lock(normal);
-    return lockedReady && emit();
-  }
+  };
 };

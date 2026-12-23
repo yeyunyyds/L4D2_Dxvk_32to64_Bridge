@@ -7,8 +7,8 @@ from m105_stage_resource_capacity import swap
 def install(util,patch,changes):
     changes[util/'m124_owner.h']=Path(__file__).with_name('m124_owner.h').read_bytes()
     patch(util/'m115_gate.h',lambda s:swap(s,'  LdbLease120 lease120;',"""  LdbLease120 lease120;
-  template<class Emit> bool guarded125(int mode,Emit emit){
-    return lease120.guarded(mode,normal,emit);
+  bool enter125(int mode,LdbLease120::Guard& guard){
+    return guard.enter(lease120,mode,normal);
   }"""))
     ipc=util/'ipc_full'
     patch(util/'m120_lease.h',lease)
@@ -108,7 +108,12 @@ def commands(s):
     try{Logger::info("M125_WRITER mode=1 -> 0 foreign Writer takeover");}catch(...){}
   }
   template<class Emit>
-  static bool append125(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit& emit){
+#if defined(_MSC_VER)
+  __forceinline
+#else
+  inline __attribute__((always_inline))
+#endif
+  static bool append125(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
     auto& stream=pending108().stream;
     const auto n=stream.count();
     if(n>=ldb_m108::Limit-1 || stream.header.deviceEpoch!=id.deviceEpoch)return false;
@@ -119,23 +124,24 @@ def commands(s):
     ++s_cmdUID;++s_cmdCounter;
     return true;
   }
-  template<class Emit>
+  // Keep the record emitter in the caller. Passing it to a non-inlined
+  // policy helper spills all of its captures even on a RAW hit.
 #if defined(_MSC_VER)
   __declspec(noinline)
 #else
   __attribute__((noinline))
 #endif
-  static bool guarded125(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit& emit){
-    if(!s_pWriterChannel || !mode120())return false;
-    return s_pWriterChannel->m_mutex.guarded125(writerMode125(),[&]{
-      return append125(id,uid,emit);
-    });
+  static bool enter125(LdbLease120::Guard& guard){
+    const int mode=writerMode125();
+    if(mode==2 || !s_pWriterChannel || !mode120())return false;
+    return s_pWriterChannel->m_mutex.enter125(mode,guard);
   }
   template<class Emit>
   static bool try120(const ldb_m101_callsite::TrustedIdentity& id,uint32_t& uid,Emit emit){
     if(s_commandOwned)return false;
     if(LdbLease120::span125)return append125(id,uid,emit);
-    return guarded125(id,uid,emit);
+    LdbLease120::Guard guard;
+    return enter125(guard) && append125(id,uid,emit);
   }
 '''+s[b:]
     s=swap(s,'lease.arm(calls->kind==ldb_m101_callsite::CallKind::DrawIndexed);',
@@ -151,7 +157,35 @@ def commands(s):
 '''+s[b:]
     a=s.index('  static bool bind121(')
     b=s.index('  static Result m105SubmitOriginalTyped(',a)
-    return s[:a]+s[a:b].replace('stream.append(','stream.fixed125(')+s[b:]
+    s=s[:a]+s[a:b].replace('stream.append(','stream.fixed125(')+s[b:]
+    # Pass the ordinary function arguments before building a capture. This
+    # isolates mutex/owner state and closure storage from the RAW stack frame.
+    for name,args in [('bind121','id,receipts,k,source,stage,offset,stride'),
+                      ('draw121','id,draw,uid'),('scalar120','id,op,data'),
+                      ('floats120','id,kind,start,data,count'),('mapped120','id,auth,call,uid')]:
+        a=s.index('  static bool '+name+'(')
+        b=s.index('{',a)+1
+        end=s.index('\n  }',b)+4
+        signature=s[a:b]
+        body=s[b:end].replace('return try120(', 'return append125(')
+        # Reject uploads before attempting any Writer access, as RC3 did.
+        prefix=''
+        if name=='mapped120':
+            pos=body.index('    return append125(')
+            prefix=body[:pos]
+            body='\n'+body[pos:]
+        extra='  template<class Receipts>\n' if name=='bind121' else ''
+        fast=signature+prefix+'\n    if(s_commandOwned)return false;\n    if(!LdbLease120::span125)return guarded_'+name+'('+args+');'+body
+        slow=extra+"""#if defined(_MSC_VER)
+  __declspec(noinline)
+#else
+  __attribute__((noinline))
+#endif
+"""+signature.replace(name,'guarded_'+name)+"""
+    LdbLease120::Guard guard;
+    if(!enter125(guard))return false;"""+('\n    using K=ldb_m101_callsite::CallKind;' if name=='mapped120' else '')+body
+        s=s[:a]+fast+'\n'+slow+s[end:]
+    return s
 
 
 def client(s):
