@@ -15,10 +15,19 @@ $env:VK_ICD_FILENAMES=$env:VK_DRIVER_FILES
 $env:PATH="$pwd\mesa\x86;$env:PATH"
 $env:DXVK_LOG_PATH="$pwd"
 $env:DXVK_LOG_LEVEL="debug"
-$env:VK_LOADER_DEBUG="error,warn"
+$env:VK_LOADER_DEBUG="error,warn,driver"
 $env:LP_NUM_THREADS="2"
 Get-ChildItem vulkan-1.dll,mesa/x86/vulkan_lvp.dll
-& ./m127_render.exe (Resolve-Path d3d9vk_x86.dll).Path m105-original-x86-source.bin
-$status=$LASTEXITCODE
+# Elevated Windows runners can ignore VK_DRIVER_FILES. Register only the
+# pinned test ICD in the runner's 32-bit view for this invocation.
+$key='HKLM\SOFTWARE\Khronos\Vulkan\Drivers'
+reg.exe add $key /v $env:VK_DRIVER_FILES /t REG_DWORD /d 0 /reg:32 /f
+if ($LASTEXITCODE) { throw 'Win32 ICD registration failed' }
+try {
+    & ./m127_render.exe (Resolve-Path d3d9vk_x86.dll).Path m105-original-x86-source.bin
+    $status=$LASTEXITCODE
+} finally {
+    reg.exe delete $key /v $env:VK_DRIVER_FILES /reg:32 /f
+}
 Get-ChildItem -Filter "*.log" | ForEach-Object { Get-Content $_.FullName -Tail 40 }
 if ($status) { throw "x86 direct-span raster failed $status" }
