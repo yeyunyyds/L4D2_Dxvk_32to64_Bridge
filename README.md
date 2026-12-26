@@ -1,19 +1,37 @@
-# LDB v2.0.0 RC4
+# L4D2 DXVK Bridge（LDB）
 
-LDB 将《求生之路 2》的 D3D9 渲染交给独立进程，通过配套 Remote DXVK 后端使用 Vulkan。默认使用 64 位 Host 和 DXVK 2.6.1，安装包同时包含 32 位 Host 和后端。
+大量高精度模型和纹理可能耗尽《求生之路 2》32 位进程的可用地址空间。LDB 把 D3D9 渲染移到独立进程（Host），给游戏和 MOD 留出更多地址空间。游戏仍以 32 位运行，默认由 64 位 Host 通过 Remote DXVK 将渲染命令转为 Vulkan。实际帧率取决于场景、硬件和跨进程通信开销。
 
-## 安装
+## 下载与安装
 
-1. 退出游戏及 Host，备份游戏目录中的 `bin/dxvk_d3d9.dll`、`bin/.l4d2bridge` 和 Steam 启动选项。
-2. 解开主包 `l4d2-bridge-v2.0.0-rc.4.zip`，将其中的 `bin` 合并到游戏目录。升级时先移走旧的 `.l4d2bridge`。
-3. 在 Steam 启动选项中填写 `-vulkan -insecure -windowed`，先离线验证。`-insecure` 会关闭 VAC 安全模式。
-4. 可选后端包提供 2.3.1、2.6.1、3.2.1。退出后选一个版本，将内层压缩包的 `bin` 合并到同一位置，成对替换两个 DLL。回退时移除本包文件并恢复备份和启动选项。
+[正式版下载](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases) · [随包使用指南](README.txt) · [默认配置](config/v2/bridge.conf) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues)
 
-## 配置
+以下说明适用于 **v2.0.0**。首次安装只需完整包，内含两种位宽的 Host 和 Remote DXVK 2.6.1。
 
-编辑 `bin/.l4d2bridge/bridge.conf`，完全重启游戏和 Host 后生效。
+1. 在 Steam 中右键游戏，选择「管理」→「浏览本地文件」，找到 `left4dead2.exe` 所在目录。
+2. 退出游戏和 Host，记下启动选项。将原有的 `bin/dxvk_d3d9.dll` 和 `bin/.l4d2bridge` 移到游戏目录外备份。若曾在游戏根目录单独安装 DXVK，也请移走并备份其 `d3d9.dll`。
+3. 解压完整包，把包内的 `bin` 合并到游戏目录。确认文件位于 `bin/dxvk_d3d9.dll`，避免多套一层 `bin`。
+4. 在 Steam 游戏属性的启动选项中填写 `-vulkan -insecure -windowed`，从 Steam 启动。Host 会自动运行。
 
-- `client.testX86Server = False` 使用 Host64，改为 True 使用 Host32。两种模式均保留 `forceX64Server = True`。
-- `client.m125Raw = False` 使用同步 Writer。True 启用 RAW，其他线程接管活跃批次时可能导致游戏退出。
-- `threadSafetyPolicy = 2` 关闭设备锁。0 跟随游戏，1 强制开启。此项独立于 Writer。
-- `server.plugins = False` 默认关闭插件。启用前请阅读 [插件说明](docs/HOST-EXTENSION-V1.md)，只加载可信且位宽匹配的插件。
+> **注意**　`-insecure` 会关闭 VAC 安全模式，建议先离线验证。卸载时退出游戏和 Host，仅移除本包安装的文件，恢复备份和原启动选项。请保留游戏的其他 `bin` 文件。
+
+## 常用配置
+
+退出游戏和 Host 后编辑 `bin/.l4d2bridge/bridge.conf`，保存并重新启动。
+
+| 需求 | 设置 | 说明 |
+|---|---|---|
+| 切换 32 位渲染 | `client.testX86Server = True` | 默认 False。两种位宽均保留 `forceX64Server = True` |
+| 尝试高性能写入 | `client.m125Raw = True` | 默认 False。跨线程写入可能导致游戏退出，遇到异常请恢复 False |
+| 调整设备锁 | `threadSafetyPolicy = 2` | 0 跟随游戏，1 强制加锁，2 关闭。与命令写入选项独立 |
+| 加载本地插件 | `server.plugins = True` | 默认 False。仅加载可信且位宽匹配的插件 |
+
+## 后端与插件
+
+- **Remote DXVK**　建议先用 2.6.1。需要对照兼容性时，可从配套后端包选择 2.3.1 或 3.2.1，退出游戏和 Host 后成对替换两份 DLL。上游原版 DLL 缺少 LDB 接收接口。
+- **Steam**　在 Steam 客户端和游戏属性中启用游戏内界面。邀请或创意工坊异常时，先检查 Shift + Tab 能否打开界面，再按[随包指南](README.txt)排查。
+- **插件**　64 位插件放在 `bin/.l4d2bridge/HostPlugins/`，32 位插件放在其 `x86/` 子目录。插件与 Host 权限相同。[接口说明](docs/HOST-EXTENSION-V1.md) · [开发头文件](plugins/host/)
+
+## 致谢与许可
+
+基于 [NVIDIA RTX Remix Bridge](https://github.com/NVIDIAGameWorks/dxvk-remix) 和 [DXVK](https://github.com/doitsujin/dxvk)。详见 [MIT 许可](LICENSE) 与 [第三方声明](THIRD_PARTY.md)。

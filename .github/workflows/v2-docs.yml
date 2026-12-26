@@ -1,0 +1,30 @@
+name: V2 documentation repackage
+on:
+  push:
+    branches: [release/v2.0.0-rc.4]
+    paths: ['.github/workflows/v2-docs.yml', 'README.txt', 'scripts/repack_v2_docs.py', 'config/v2/bridge.conf']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repackage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52011561595
+          name: LDB-v2.0.0-rc.4
+          path: accepted
+      - run: python3 scripts/repack_v2_docs.py accepted/l4d2-bridge-v2.0.0-rc.4.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-RC4-player
+          path: dist/player/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-RC4-developer
+          path: dist/developer/
+          if-no-files-found: error
