@@ -1,0 +1,65 @@
+name: RC4 verified packages
+on:
+  push:
+    branches: [release/v2.0.0-rc.4]
+    paths: ['.github/workflows/rc4-package.yml', 'scripts/package_rc4.py', 'tests/rc4_extension.cpp']
+permissions:
+  actions: read
+  contents: read
+env:
+  BRIDGE_RUN: '52011310290'
+  DXVK_RUN: '52010885749'
+jobs:
+  plugin:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify disabled loader, lifecycle and V1 payload delivery
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=${{ matrix.arch }} -host_arch=x64 || exit /b 1
+          set "dest=HostPlugins"
+          if "${{ matrix.arch }}"=="x86" set "dest=HostPlugins\x86"
+          mkdir "%dest%"
+          cl /EHsc /std:c++17 /O2 /Iscripts /Iplugins/host /LD /DBUILD_PLUGIN tests/rc4_extension.cpp /Fe:%dest%\LDBHostExtension.dll || exit /b 1
+          cl /EHsc /std:c++17 /O2 /Iscripts /Iplugins/host tests/rc4_extension.cpp /Fe:probe.exe || exit /b 1
+          probe.exe || exit /b 1
+  package:
+    needs: plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful builds from this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in "$BRIDGE_RUN" "$DXVK_RUN"; do
+            gh run watch "$id" --interval 12 --exit-status
+            gh api repos/{owner}/{repo}/actions/runs/$id | jq -e '.conclusion == "success" and .head_branch == "release/v2.0.0-rc.4"'
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BRIDGE_RUN }}
+          pattern: RC4-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.DXVK_RUN }}
+          pattern: RC4-*
+          path: inputs
+      - run: python3 scripts/package_rc4.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-rc.4
+          path: dist/bridge/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-RC4-DXVK-backends
+          path: dist/backends/
+          if-no-files-found: error
