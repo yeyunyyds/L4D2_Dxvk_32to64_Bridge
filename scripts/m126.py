@@ -112,3 +112,6 @@ if __name__=='__main__':
         p=root/name
         p.write_bytes(fn(p.read_text(encoding='utf8')).encode())
     print('M126 device variants staged')
+    # Both matching Client and Host builds use this final source stage.
+    import m129_plugins
+    m129_plugins.stage(root.parent)

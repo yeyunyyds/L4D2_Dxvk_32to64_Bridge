@@ -1,0 +1,142 @@
+name: RC4 DXVK matrix
+on:
+  push:
+    branches: [release/v2.0.0-rc.4]
+    paths: ['tools/dxvk-port/**', '.github/workflows/rc4-dxvk.yml', 'scripts/m127_x86.py', 'scripts/m127_raster.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+        version: [v2.3.1, v2.6.1, v3.2.1]
+        include:
+          - version: v2.6.1
+            pin: 2b1a284f8453baa2bd193709b67e5183074c74ba
+          - version: v2.3.1
+            pin: 037d0fa1ad093065b18dad968d5898cbcd143e0e
+          - version: v3.2.1
+            pin: 83247ae03db742faee609d31619a86dcdbfe0a3e
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: port
+      - uses: actions/checkout@v4
+        with:
+          ref: cf7129bcd100a8e23d735cee36085c36d07d4bf7
+          persist-credentials: false
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: ce8da1f35bc0b606bb85de0743aa9414d4783a4c
+          persist-credentials: false
+          path: ldb-s1
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: ${{ matrix.pin }}
+          persist-credentials: false
+          path: upstream
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Native x86 original M101 source writes final bytes for real DXVK x64 pixels
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'Original MSVC x86 toolchain missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'M105 native x86 source bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m124_gate.exe ldb/tests/test_m124_owner.cpp /I ldb/scripts
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate compile failed" }
+          & ./m124_gate.exe
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate handoff failed" }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_x86_writer.exe ldb/experiments/ipc-3.0/direct-span/m105_original_m101_writer_sample.cpp /I ldb/experiments/ipc-3.0/direct-span
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 source x86 compile failed' }
+          & ./m105_x86_writer.exe m105-original-x86-source.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 native x86 writer failed' }
+          $hash=(Get-FileHash -Algorithm SHA256 m105-original-x86-source.bin).Hash.ToLowerInvariant()
+          if ($hash -ne 'fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a') {
+            throw 'Original M101 x86 writer not identical to canonical M100 304B'
+          }
+          Write-Host 'M105_REAL_M101_X86_SOURCE_TO_M103_DXVK261_IDENTICAL_BYTES_PASS'
+      - name: Install pinned build tools and public command enum
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson install failed' }
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Stage matched RC2 receiver
+        shell: pwsh
+        run: |
+          python port/tools/dxvk-port/prepare.py ${{ matrix.version }} upstream ldb-s1 ldb bridge_commands_c45.h stage
+          if ($LASTEXITCODE) { throw 'Receiver preparation failed' }
+          Move-Item stage/dxvk-s1 dxvk-s1
+          Copy-Item stage/ldb/experiments/ipc-3.0/direct-span/*.h ldb/experiments/ipc-3.0/direct-span/ -Force
+          Copy-Item stage/ldb/tests/ipc-3.0/direct-span/*.cpp ldb/tests/ipc-3.0/direct-span/ -Force
+      - name: Prepare legacy D3D8 headers used by pinned public DXVK
+        shell: pwsh
+        working-directory: dxvk-s1
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/master/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build and test matching native backend
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=${{ matrix.arch }} -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          if ('${{ matrix.arch }}' -eq 'x86') {
+            python port/scripts/m127_x86.py dxvk dxvk-s1/src/d3d9
+            if ($LASTEXITCODE) {exit 1}
+            python port/tools/dxvk-port/probe32.py ldb/experiments/ipc-3.0/direct-span
+            if ($LASTEXITCODE) {exit 1}
+          }
+          meson setup dxvk-s1/build-s1 dxvk-s1 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson setup failed' }
+          # Meson on Windows records the relative ".\\glslangValidator.EXE".
+          # Ninja executes from build-s1, not the original checkout root.
+          Copy-Item ./glslangValidator.exe ./dxvk-s1/build-s1/glslangValidator.exe -Force
+          meson compile -C dxvk-s1/build-s1 -j 4 d3d9
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
+
+          $dll = @(Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse)
+          if ($dll.Count -ne 1) {throw 'DXVK missing'}
+          $arch='${{ matrix.arch }}'
+          Copy-Item $dll[0].FullName "d3d9vk_$arch.dll"
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m127_render.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
+          if ($LASTEXITCODE) {exit 1}
+          & ./port/scripts/m127_raster.ps1 -Arch $arch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC4-${{ matrix.version }}-${{ matrix.arch }}
+          path: d3d9vk_${{ matrix.arch }}.dll
+          if-no-files-found: error
