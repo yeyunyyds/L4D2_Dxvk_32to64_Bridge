@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// C53: one source-level snapshot algorithm for the actual x64 Bridge Host
+// and the isolated x86->x64 DXVK joint test. All object pointers remain
+// entirely in the x64 process; no new IPC representation is introduced.
+#pragma once
+#include "c51_bridge_receiver.h"
+#include <array>
+#include <cstdint>
+#include <cstring>
+
+namespace ldb_c53 {
+struct Snapshot {
+  std::array<ldb_c51::ResourceRef,ldb_c51::MaxRefs> refs{};
+  uint32_t count=0;
+};
+
+// Resources, VS and PS are Host-local maps from the original 32-bit object ID
+// to the Host-owned typed COM interface pointer. The real Host supplies
+// gpD3DResources, gpD3DVertexShaders, gpD3DPixelShaders unchanged.
+// The x64 receiver still performs authoritative QI/owner validation and
+// retains the typed pointers through the synchronous DXVK call.
+template<class Resources,class VertexShaders,class PixelShaders>
+bool build(const uint8_t* raw,uint32_t bytes,uint32_t records,
+    const Resources& resources,const VertexShaders& vertexShaders,
+    const PixelShaders& pixelShaders,Snapshot& out) {
+  out.count=0;
+  if(!raw || !records || records>ldb_c51::MaxRecords || !bytes)
+    return false;
+  uint32_t cursor=0;
+  for(uint32_t i=0;i<records;++i) {
+    if(cursor>bytes || bytes-cursor<sizeof(ldb_c51::Record))
+      return false;
+    ldb_c51::Record h{};
+    std::memcpy(&h,raw+cursor,sizeof(h));
+    cursor+=uint32_t(sizeof(h));
+    const uint32_t width=ldb_c51::words(h.opcode);
+    if(!width || width>6 || h.lane!=ldb_c45::NativeLane ||
+       h.bytes!=width*sizeof(uint32_t) || h.bytes>bytes-cursor)
+      return false;
+    const uint32_t kind=ldb_c51::resourceKind(h.opcode);
+    if(kind) {
+      uint32_t body[6]{};
+      std::memcpy(body,raw+cursor,h.bytes);
+      const uint32_t id=ldb_c51::resourceId(h.opcode,body);
+      if(id) {
+        bool known=false;
+        for(uint32_t j=0;j<out.count;++j)
+          if(out.refs[j].id==id && out.refs[j].kind==kind) {
+            known=true;break;
+          }
+        if(!known) {
+          if(out.count>=out.refs.size())return false;
+          IUnknown* pointer=nullptr;
+          switch(kind) {
+            case ldb_c51::VertexBuffer:
+            case ldb_c51::IndexBuffer: {
+              const auto it=resources.find(id);
+              if(it==resources.end()||!it->second)return false;
+              pointer=static_cast<IUnknown*>(it->second);
+              break;
+            }
+            case ldb_c51::VertexProgram: {
+              const auto it=vertexShaders.find(id);
+              if(it==vertexShaders.end()||!it->second)return false;
+              pointer=static_cast<IUnknown*>(it->second);
+              break;
+            }
+            case ldb_c51::PixelProgram: {
+              const auto it=pixelShaders.find(id);
+              if(it==pixelShaders.end()||!it->second)return false;
+              pointer=static_cast<IUnknown*>(it->second);
+              break;
+            }
+            default:return false;
+          }
+          out.refs[out.count++]={id,kind,pointer};
+        }
+      }
+    }
+    cursor+=h.bytes;
+  }
+  return cursor==bytes;
+}
+} // namespace ldb_c53

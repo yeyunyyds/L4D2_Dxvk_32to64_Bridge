@@ -38,15 +38,29 @@ int main(){
   require(decode(0x10000000u,0x18c000,0x1009ea70u,newer32)==0x101581b9u);
   newer32[5]=0x90;require(!decode(0x10000000u,0x18c000,0x1009ea70u,newer32));
   newer32[5]=0xc3;newer32[4]=0x20;require(!decode(0x10000000u,0x18c000,0x1009ea70u,newer32));
+  // Steam 11.36.18.21, preferred and relocated module bases.
+  BYTE steam36x64[8]={0x0f,0xb6,0x05,0xfe,0x75,0x0c,0x00,0xc3};
+  require(decode(base,0x190000,base+0xa59e0,steam36x64)==base+0x16cfe5);
+  require(decode(shifted,0x190000,shifted+0xa59e0,steam36x64)==shifted+0x16cfe5);
+  require(!decode(base,0x16cfe5,base+0xa59e0,steam36x64));
+  BYTE steam36x86[8]={0xa0,0x49,0xa1,0x13,0x10,0xc3,0xcc,0xcc};
+  require(decode(0x10000000u,0x15c000,0x10090c20u,steam36x86)==0x1013a149u);
+  require(!decode(0x10000000u,0x13a149,0x10090c20u,steam36x86));
+  steam36x86[4]=0x20;
+  require(decode(0x20000000u,0x15c000,0x20090c20u,steam36x86)==0x2013a149u);
   using namespace l4d2_steam_availability;
   #ifdef _WIN64
   require(l4d2_file_hash::matchesAny("59057f983ae6f02b7eb2495bf65e0430129dd81dff8d9628c764bd1a07e23fee",rendererHashes,rendererHashCount));
   require(l4d2_file_hash::matchesAny("cbde033f76ac070ad8b7d25328e8acfbbabae6e40487f40dfcf6203b6c932c0b",rendererHashes,rendererHashCount));
   require(l4d2_file_hash::matchesAny("05a62859e55a9f2a8cb987cbdc79a3303f23ad7c83b4be56f5494beaa993ed43",rendererHashes,rendererHashCount));
+  require(l4d2_file_hash::matchesAny("96f3807a0df644857d0235ae3c3a24584089d903bd90770e43de28992f0472c2",rendererHashes,rendererHashCount));
   require(!l4d2_file_hash::matchesAny("1afe9b93e0f36cbee628346e03ccae0c3f75567fdd2dd99c7b326b7f01eec841",rendererHashes,rendererHashCount));
+  require(!l4d2_file_hash::matchesAny("f9f98b2bd16e5a9c3fbc188ff79b43ec4ea5f28eb7b6f8516a2c321c5f363de9",rendererHashes,rendererHashCount));
   #else
   require(l4d2_file_hash::matchesAny("1afe9b93e0f36cbee628346e03ccae0c3f75567fdd2dd99c7b326b7f01eec841",rendererHashes,rendererHashCount));
+  require(l4d2_file_hash::matchesAny("f9f98b2bd16e5a9c3fbc188ff79b43ec4ea5f28eb7b6f8516a2c321c5f363de9",rendererHashes,rendererHashCount));
   require(!l4d2_file_hash::matchesAny("05a62859e55a9f2a8cb987cbdc79a3303f23ad7c83b4be56f5494beaa993ed43",rendererHashes,rendererHashCount));
+  require(!l4d2_file_hash::matchesAny("96f3807a0df644857d0235ae3c3a24584089d903bd90770e43de28992f0472c2",rendererHashes,rendererHashCount));
   #endif
   require(!l4d2_file_hash::matchesAny("cd5059973609f64595cbff4e18970a3fd7b45a2e5ff113b59ee86ba8f462d8a1",rendererHashes,rendererHashCount));
   require(!l4d2_file_hash::matchesAny(nullptr,rendererHashes,rendererHashCount));

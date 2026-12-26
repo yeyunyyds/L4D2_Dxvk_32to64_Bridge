@@ -19,12 +19,16 @@ def snapshots(path):
     complete, current = [], None
     for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith("L4D2_API_WAIT_SUMMARY "):
-            current = {"header": fields(line), "rows": {}, "threads": {}, "active_spans": {}}
+            current = {"header": fields(line), "rows": {}, "threads": {}, "active_spans": {}, "buffers": {}}
         elif current and line.startswith("L4D2_API_WAIT_THREAD "):
             f = fields(line)
             if f["snapshot"] == current["header"]["snapshot"]:
                 current["threads"][f["tid"]] = int(f["inflight"])
                 current["active_spans"][f["tid"]] = {name: f.get(name) for name in ("active_api", "active_metric", "active_span_elapsed_us")}
+        elif current and line.startswith("L4D2_API_WAIT_BUFFER "):
+            f = fields(line)
+            if f["snapshot"] == current["header"]["snapshot"]:
+                current["buffers"][(f["tid"], f["kind"])] = f
         elif current and line.startswith("L4D2_API_WAIT "):
             f = fields(line)
             if f["snapshot"] == current["header"]["snapshot"]:
@@ -55,6 +59,13 @@ def report(path, begin_tick=None, end_tick=None, thread=None):
     start, finish = int(begin["header"]["tick_ms"]), int(end["header"]["tick_ms"])
     if finish <= start:
         raise ValueError("Begin/end resolve to the same or reversed snapshot")
+    if (begin["header"].get("schema") != end["header"].get("schema")
+            or begin["header"].get("host_buffer_probe") != end["header"].get("host_buffer_probe")
+            or begin["header"].get("host_rx_wait_probe") != end["header"].get("host_rx_wait_probe")):
+        raise ValueError("Diagnostic schema/probe capability changed within log window")
+    host_buffer_histogram_capable = (end["header"].get("role") == "host"
+        and end["header"].get("host_buffer_probe") == "1"
+        and end["header"].get("schema") == "3")
     rows, totals, per_thread = [], {}, {}
     for key, final in end["rows"].items():
         tid, api, metric = key
@@ -74,7 +85,25 @@ def report(path, begin_tick=None, end_tick=None, thread=None):
         totals[metric] = totals.get(metric, 0) + delta["total_us"]
         thread_totals = per_thread.setdefault(tid, {})
         thread_totals[metric] = thread_totals.get(metric, 0) + delta["total_us"]
+    upload_keys = ("calls", "declared_bytes", "b0", "b1_64", "b65_256",
+                   "b257_1024", "b1025_4096", "b4097_65536", "b65537_plus")
+    uploads = []
+    for (tid, kind), final in end["buffers"].items():
+        if thread is not None and int(tid) != thread:
+            continue
+        initial = begin["buffers"].get((tid, kind), {})
+        delta = {key: int(final[key]) - int(initial.get(key, 0)) for key in upload_keys}
+        if any(value < 0 for value in delta.values()):
+            raise ValueError(f"Buffer upload counter regression: {(tid, kind)}")
+        if sum(delta[key] for key in upload_keys[2:]) != delta["calls"]:
+            # Snapshot reads are only approximately atomic across fields.
+            delta["approximate_snapshot"] = True
+        uploads.append({"tid": int(tid), "kind": kind, **delta})
     return {
+        "host_receive_wait_capable": end["header"].get("role") == "host" and end["header"].get("host_rx_wait_probe") == "1",
+        "host_buffer_histogram_capable": host_buffer_histogram_capable,
+        "diagnostic_schema": end["header"].get("schema"),
+        "host_buffer_uploads": uploads,
         "path": str(path), "role": end["header"]["role"], "pid": int(end["header"]["pid"]),
         "begin_snapshot": int(begin["header"]["snapshot"]), "end_snapshot": int(end["header"]["snapshot"]),
         "begin_tick_ms": start, "end_tick_ms": finish, "snapshot_wall_ms": finish - start,

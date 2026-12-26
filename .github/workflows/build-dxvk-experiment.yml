@@ -5,7 +5,7 @@ name: Build optional DXVK memory fix
 on:
   workflow_dispatch:
   push:
-    branches: [codex/l4d2-demo, main]
+    branches: [codex/l4d2-demo]
     paths:
       - '.github/workflows/build-dxvk-experiment.yml'
       - 'experiments/dxvk-memory/**'

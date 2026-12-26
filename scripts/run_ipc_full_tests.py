@@ -24,6 +24,8 @@ modes=('stream','mixed','threaded','upload-wrap','surface-boundaries','surface-s
 if (out/'mapped_buffer_template.h').exists(): modes+=('vbib-mapped',)
 if '#define LDB_INLINE_SHADER_BATCH 1' in (out/'ipc_transport.cpp').read_text():
     modes+=('shader-batch','shader-batch-off')
+if '#define LDB_PSCS_NATIVE_HOTPATH 1' in (out/'ipc_full/message_queue.h').read_text():
+    modes+=('native-opcodes',)
 for iteration in range(3):
     for batch in (batches if iteration%2==0 else tuple(reversed(batches))):
         for arch in ('32','64'):

@@ -29,6 +29,74 @@ for directory in ('_ipcFull_x86','_ipcFull_x64','_ipcFull_x86_server'):
     compile_receipts[directory]=actual[0]
 receipt['compile_examples']=compile_receipts
 variant=receipt.get('variant','ipc-full')
+if variant == 'pscs-native-c41-diagnostic':
+    if not receipt.get('diagnostic_enabled') or receipt.get('diagnostic_compile_definition') != 'LDB_PSCS_C39_DRY_RUN=1':
+        raise RuntimeError('C41 diagnostic receipt/definition mismatch')
+    # Meson emits actual compiler options in compile_commands.json; never
+    # rely on the requested command line or on a success-only unit test.
+    marker='LDB_PSCS_C39_DRY_RUN=1'
+    client_commands=json.loads((source/'_ipcFull_x86/compile_commands.json').read_text())
+    target=[x['command'] for x in client_commands if x['file'].replace(chr(92),'/').lower().endswith('/src/client/d3d9_device.cpp')]
+    if not target or any(marker not in command for command in target):
+        raise RuntimeError('C41 actual x86 Client compile lacks observer definition')
+    for host in ('_ipcFull_x64','_ipcFull_x86_server'):
+        cmds=json.loads((source/host/'compile_commands.json').read_text())
+        if any(marker in x['command'] for x in cmds):
+            raise RuntimeError('C41 diagnostic definition accidentally reached Host '+host)
+    receipt['diagnostic_compiler_verified']=True
+    receipt['diagnostic_warning']='Diagnostic-only. Never install with binaries from other builds. Not game validated.'
+if variant == 'pscs-native-c49-audit':
+    if receipt.get('audit_compile_definition') != 'LDB_PSCS_C49_AUDIT=1' or receipt.get('audit_read_only') is not True or receipt.get('audit_default_enabled') is not False:
+        raise RuntimeError('C49 read-only audit metadata not enforced')
+    marker='LDB_PSCS_C49_AUDIT=1'
+    for role in ('_ipcFull_x86','_ipcFull_x64','_ipcFull_x86_server'):
+        cmds=json.loads((source/role/'compile_commands.json').read_text(encoding='utf-8'))
+        flagged=[entry for entry in cmds if marker in entry['command']]
+        if role=='_ipcFull_x86':
+            for name in ('/src/util/util_bridgecommand.cpp','/src/client/d3d9_device.cpp'):
+                exact=[entry for entry in cmds if entry['file'].replace(chr(92),'/').lower().endswith(name)]
+                if not exact or not all(marker in entry['command'] for entry in exact):
+                    raise RuntimeError('C49 Client audit missing actual compiler definition: '+name)
+        elif flagged:
+            raise RuntimeError('C49 audit definition leaked into Host: '+role)
+    receipt['audit_compiler_verified']=True
+    receipt['audit_warning']='Read-only structural overlap; no setter elimination, no UID changes, not gameplay validated.'
+if variant in ('pscs-native-c46-dxvk-host','pscs-native-c50-dxvk-draw-host','pscs-native-c51-dxvk-resource-host','pscs-native-c53-dxvk-shared-host'):
+    if receipt.get('host_direct_compile_definition') != 'LDB_PSCS_C46_HOST_DIRECT=1' or receipt.get('direct_backend_default_enabled') is not False:
+        raise RuntimeError('C46 Host experimental receipt mismatch')
+    marker='LDB_PSCS_C46_HOST_DIRECT=1'
+    for role in ('_ipcFull_x64','_ipcFull_x86','_ipcFull_x86_server'):
+        path=source/role/'compile_commands.json'
+        cmds=json.loads(path.read_text(encoding='utf-8'))
+        main=[x['command'] for x in cmds if x['file'].replace(chr(92),'/').lower().endswith('/src/server/main.cpp')]
+        actual=any(marker in cmd for cmd in main)
+        expected=(role=='_ipcFull_x64')
+        if actual!=expected:
+            raise RuntimeError('C46 compile definition role mismatch: '+role)
+        if role!='_ipcFull_x64' and any(marker in x['command'] for x in cmds):
+            raise RuntimeError('C46 opt-in unexpectedly reached '+role)
+    if variant == 'pscs-native-c50-dxvk-draw-host':
+        if (receipt.get('dxvk_receiver_abi')!='LdbDxvkQueryDrawBatchV2' or
+            receipt.get('supports_native_draw') is not True or
+            receipt.get('host_direct_runtime_toggle')!='LDB_C50_DXVK_DRAW=1'):
+            raise RuntimeError('C50 versioned Draw Host contract invalid')
+        receipt['host_draw_compiler_verified']=True
+    if variant == 'pscs-native-c51-dxvk-resource-host':
+        if (receipt.get('dxvk_receiver_abi')!='LdbDxvkQueryResourceDrawBatchV3' or
+            receipt.get('supports_resource_snapshot') is not True or
+            receipt.get('host_direct_runtime_toggle')!='LDB_C51_DXVK_RESOURCES=1'):
+            raise RuntimeError('C51 resource snapshot Host contract invalid')
+        receipt['host_resource_compiler_verified']=True
+    if variant == 'pscs-native-c53-dxvk-shared-host':
+        if (receipt.get('dxvk_receiver_abi')!='LdbDxvkQueryResourceDrawBatchV3' or
+            receipt.get('supports_resource_snapshot') is not True or
+            receipt.get('host_direct_runtime_toggle')!='LDB_C51_DXVK_RESOURCES=1' or
+            len(receipt.get('shared_host_resource_snapshot_sha256',''))!=64):
+            raise RuntimeError('C53 shared Host snapshot/DXVK v3 contract invalid')
+        receipt['host_resource_compiler_verified']=True
+        receipt['host_shared_snapshot_compiler_verified']=True
+    receipt['host_direct_compiler_verified']=True
+    receipt['host_direct_warning']='Experimental Host only; runtime default OFF; requires exact modified DXVK x64 DLL; not game validated.'
 out=ROOT/'dist'/variant
 out.mkdir(parents=True,exist_ok=False)
 hashes={}

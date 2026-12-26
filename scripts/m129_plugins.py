@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: MIT
+"""Late Win32/Win64 stage for the LDB Host Extension V1 ABI used by LDGF."""
+from pathlib import Path
+from m105_stage_resource_capacity import swap
+
+HERE=Path(__file__).resolve().parent
+SDK=HERE.parent/'plugins/host'
+
+
+def commands(s):
+    for name,value in [('Activate','0xff01'),('Message','0xff02')]:
+        op='Bridge_HostExtension'+name
+        if value in s.lower(): raise ValueError('Device opcode collision: '+value)
+        key='    Bridge_TestReadbackRecovery = 0xff00,'
+        s=swap(s,key,f'    {op} = {value},\n'+key)
+        key='    case Bridge_TestReadbackRecovery:'
+        s=swap(s,key,f'    case {op}: return "{op}";\n'+key)
+    return s
+
+
+def client_header(s):
+    return swap(s,'  void setupFPU();','''  void setupFPU();
+  uint32_t m_hostExtensionState=0;
+  DWORD m_hostExtensionThread=0;
+public:
+  HRESULT submitHostExtension(uint32_t channel,uint32_t type,const void* data,uint32_t bytes);''')
+
+
+def client(s):
+    s=swap(s,'#include "d3d9_device.h"','#include "d3d9_device.h"\n#include "m129_stream.h"')
+    key='  if (riid == __uuidof(IUnknown)'
+    s=swap(s,key,'''  if (riid == ldb_extension::StreamGuid) {
+    if(!bridge_util::Config::getOption<bool>("server.plugins",false))return E_NOINTERFACE;
+    auto* stream=new(std::nothrow) ldb_extension::Stream<Direct3DDevice9Ex_LSS>(this);
+    if(!stream)return E_OUTOFMEMORY;
+    *ppvObj=static_cast<ldb_extension::IStream*>(stream);
+    return S_OK;
+  }
+'''+key)
+    key='// Always instantiate non-syncable variant'
+    return swap(s,key,(HERE/'m129_submit.inc').read_text()+key)
+
+
+def bracket(s,needle,prefix,before,after,end):
+    if s.count(needle)!=1: raise ValueError(needle)
+    i=s.index(needle)
+    a=s.rindex(prefix,0,i)
+    b=s.index(end,i)+len(end)
+    return s[:a]+before+'\n'+s[a:b]+'\n'+after+s[b:]
+
+
+def host(s):
+    key='#include "steam_availability_diagnostics.h"'
+    s=swap(s,key+'\n',key+'\n#include "m129_host.h"\n')
+    key='\n  Logger::init();'
+    s=swap(s,key,key+'''
+  ldb_host::initialize(Config::getOption<bool>("server.plugins", false),
+                       [](const char* message) { Logger::info(message); });''')
+    for cast in ('','(IDirect3DDevice9Ex*) '):
+        key='          gpD3DDevices[pHandle] = '+cast+'pD3DDevice;'
+        s=swap(s,key,key+'\n          ldb_host::dispatch(ldb_host::DeviceCreated,pHandle,pD3DDevice,currentUID);')
+    key='        safeDestroy(pD3DDevice, pD3DDeviceHandle);'
+    s=swap(s,key,'''        ldb_host::dispatch(ldb_host::DeviceDestroy,pD3DDeviceHandle,pD3DDevice,currentUID);
+        if(ldb_host::messagesActive())ldb_host::streams().erase(pD3DDeviceHandle);
+'''+key)
+    for method,flag in [('Reset',''),('ResetEx',',ldb_host::ResetEx')]:
+        s=bracket(s,'->'+method+'(&PresentationParameters','        const auto resetStart =',
+            '        ldb_host::dispatch(ldb_host::BeforeReset,pD3DDeviceHandle,pD3DDevice,currentUID,S_OK'+flag+');',
+            '        ldb_host::dispatch(ldb_host::AfterReset,pD3DDeviceHandle,pD3DDevice,currentUID,hresult'+flag+');','});')
+    prefix='        const auto hresult = l4d2_api_wait::backend([&]() {'
+    s=bracket(s,'return pD3DDevice->Present(',prefix,
+        '        ldb_host::dispatch(ldb_host::BeforePresent,pD3DDeviceHandle,pD3DDevice,currentUID);',
+        '        ldb_host::dispatch(ldb_host::AfterPresent,pD3DDeviceHandle,pD3DDevice,currentUID,hresult);','});')
+    s=bracket(s,'return pSwapChain->Present(',prefix,'''        IDirect3DDevice9* extensionDevice=nullptr;
+        uint32_t extensionId=0;
+        if(ldb_host::active() && SUCCEEDED(pSwapChain->GetDevice(&extensionDevice)) && extensionDevice){
+          for(const auto& entry:gpD3DDevices)
+            if(entry.second==extensionDevice){extensionId=entry.first;break;}
+          ldb_host::dispatch(ldb_host::BeforePresent,extensionId,extensionDevice,currentUID,S_OK,ldb_host::SwapChain,pSwapChain);
+        }''','''        if(extensionDevice){
+          ldb_host::dispatch(ldb_host::AfterPresent,extensionId,extensionDevice,currentUID,hresult,ldb_host::SwapChain,pSwapChain);
+          extensionDevice->Release();
+        }''','});')
+    key='      // NV-DXVK start: Forced readback writes only an independent experiment section.'
+    return swap(s,key,(HERE/'m129_dispatch.inc').read_text()+key)
+
+
+def stage(root):
+    # Only edit generated sources. Leave upstream fingerprints and the M100 wire intact.
+    outputs={}
+    for name,fn in [('util/util_commands.h',commands),('client/d3d9_device.h',client_header),
+                    ('client/d3d9_device.cpp',client),('server/main.cpp',host)]:
+        path=root/name
+        outputs[path]=fn(path.read_text(encoding='utf8')).encode()
+    for name in ('host_extension_api.h','host_extension_client_api.h'):
+        outputs[root/'util'/name]=(SDK/name).read_bytes()
+    for side,name in [('client','m129_stream.h'),('server','m129_host.h')]:
+        outputs[root/side/name]=(HERE/name).read_bytes()
+    for path,data in outputs.items():path.write_bytes(data)
+    print('M129 Host Extension V1 staged')
+
+
+if __name__=='__main__':
+    import sys
+    stage(Path(sys.argv[1]))

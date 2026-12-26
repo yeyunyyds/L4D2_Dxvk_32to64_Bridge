@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT
+// C60: synthetic D3D9 workload against the ACTUAL x86 Bridge Client DLL.
+// The real Client must launch the real Bridge x64 Host; the Host must load
+// the customized x64 DXVK. No simulated Host maps or PSCS packet publisher.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d9.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+#include <inttypes.h>
+
+namespace {
+void require(bool good,const char* reason) {
+  if (!good)throw std::runtime_error(reason);
+}
+void checked(HRESULT h,const char* reason) {
+  if (FAILED(h)) {
+    std::fprintf(stderr,"C60_HRESULT %s 0x%08lx\n",
+                 reason,static_cast<unsigned long>(h));
+    throw std::runtime_error(reason);
+  }
+}
+template<class T> struct Com {
+  T* p=nullptr;
+  ~Com() { if(p)p->Release(); }
+  T** out() { return &p; }
+  T* operator->()const { return p; }
+  operator T*()const { return p; }
+  Com()=default;
+  Com(const Com&)=delete;
+  Com& operator=(const Com&)=delete;
+};
+constexpr unsigned Side=128;
+constexpr D3DCOLOR Background=D3DCOLOR_ARGB(255,2,4,6);
+struct Vertex {float x,y,z,rhw;DWORD color;float u,v;};
+constexpr DWORD Fvf=D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1;
+const Vertex Triangle[3]={
+  {14.5f,14.5f,0.5f,1.f,0xffffffffu,0.f,0.f},
+  {112.5f,14.5f,0.5f,1.f,0xffffffffu,1.f,0.f},
+  {64.5f,111.5f,0.5f,1.f,0xffffffffu,.5f,1.f}
+};
+const uint16_t TriangleIndices[3]={0,1,2};
+void fill(IDirect3DVertexBuffer9* vb){
+  void* dst=nullptr;
+  checked(vb->Lock(0,0,&dst,0),"VB Lock");
+  std::memcpy(dst,Triangle,sizeof(Triangle));
+  checked(vb->Unlock(),"VB Unlock");
+}
+void fill(IDirect3DIndexBuffer9* ib){
+  void* dst=nullptr;
+  checked(ib->Lock(0,0,&dst,0),"IB Lock");
+  std::memcpy(dst,TriangleIndices,sizeof(TriangleIndices));
+  checked(ib->Unlock(),"IB Unlock");
+}
+void fill(IDirect3DTexture9* texture) {
+  D3DLOCKED_RECT locked{};
+  checked(texture->LockRect(0,&locked,nullptr,D3DLOCK_DISCARD),"Texture LockRect");
+  constexpr uint32_t red=0xffe02828u;
+  constexpr uint32_t blue=0xff2250e8u;
+  for(unsigned y=0;y<2;++y) {
+    auto* dst=reinterpret_cast<uint32_t*>(
+        static_cast<uint8_t*>(locked.pBits)+y*locked.Pitch);
+    for(unsigned x=0;x<2;++x)
+      dst[x]=((x+y)&1)?blue:red;
+  }
+  checked(texture->UnlockRect(0),"Texture UnlockRect");
+}
+struct PixelResult {
+  unsigned colored=0,red=0,blue=0;
+  std::uint64_t hash=14695981039346656037ull;
+};
+PixelResult countPixels(IDirect3DDevice9* d,IDirect3DSurface9* rt,
+                     IDirect3DSurface9* sys) {
+  checked(d->GetRenderTargetData(rt,sys),"GetRenderTargetData");
+  D3DLOCKED_RECT lr{};
+  checked(sys->LockRect(&lr,nullptr,D3DLOCK_READONLY),"RT LockRect");
+  PixelResult result{};
+  for(unsigned y=0;y<Side;++y) {
+    const auto* row=reinterpret_cast<const uint8_t*>(lr.pBits)+lr.Pitch*y;
+    for(unsigned x=0;x<Side;++x) {
+      uint32_t px=0;
+      std::memcpy(&px,row+4*x,4);
+      if(px!=Background) {
+        ++result.colored;
+        const unsigned r=(px>>16)&255,b=px&255;
+        if(r>b*2)++result.red;
+        if(b>r*2)++result.blue;
+      }
+      result.hash=(result.hash^std::uint64_t(px))*1099511628211ull;
+    }
+  }
+  checked(sys->UnlockRect(),"RT UnlockRect");
+  return result;
+}
+void cycle(IDirect3DDevice9* d,IDirect3DSurface9* rt,
+           IDirect3DSurface9* sys,bool indexed,unsigned iteration) {
+  Com<IDirect3DVertexBuffer9> vb;
+  Com<IDirect3DIndexBuffer9> ib;
+  Com<IDirect3DTexture9> texture;
+  checked(d->CreateVertexBuffer(sizeof(Triangle),0,Fvf,D3DPOOL_DEFAULT,
+                                vb.out(),nullptr),"CreateVertexBuffer");
+  checked(d->CreateIndexBuffer(sizeof(TriangleIndices),0,D3DFMT_INDEX16,
+                               D3DPOOL_DEFAULT,ib.out(),nullptr),"CreateIndexBuffer");
+  fill(vb.p);fill(ib.p);
+  checked(d->CreateTexture(2,2,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
+          D3DPOOL_DEFAULT,texture.out(),nullptr),"CreateTexture");
+  fill(texture.p);
+  checked(d->SetFVF(Fvf),"SetFVF");
+  checked(d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1),"Texture COLOROP");
+  checked(d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_TEXTURE),"Texture COLORARG");
+  checked(d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1),"Texture ALPHAOP");
+  checked(d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_TEXTURE),"Texture ALPHAARG");
+  checked(d->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP),"Texture clamp U");
+  checked(d->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP),"Texture clamp V");
+  checked(d->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_POINT),"Texture MagFilter");
+  checked(d->Clear(0,nullptr,D3DCLEAR_TARGET,Background,1.f,0),"Clear");
+  checked(d->BeginScene(),"BeginScene");
+  // SetTexture currently takes the original scalar Host path. It breaks
+  // contiguous Native publication; C60 proves coherence but NOT direct
+  // texture binding. C61 adds a separately versioned direct binder.
+  // The remaining state->VB/IB->Draw Native suffix still uses DXVK v3.
+  checked(d->SetRenderState(D3DRS_ZENABLE,FALSE),"ZEnable");
+  checked(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE),"CullMode");
+  checked(d->SetRenderState(D3DRS_LIGHTING,FALSE),"Lighting");
+  checked(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT),"Sampler");
+  checked(d->SetTexture(0,texture.p),"SetTexture original Host path");
+  checked(d->SetStreamSource(0,vb.p,0,sizeof(Vertex)),"SetStreamSource");
+  checked(d->SetIndices(ib.p),"SetIndices");
+  checked(d->SetVertexShader(nullptr),"SetVertexShader");
+  checked(d->SetPixelShader(nullptr),"SetPixelShader");
+  if(indexed)
+    checked(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1),
+            "DrawIndexedPrimitive");
+  else
+    checked(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,1),"DrawPrimitive");
+  checked(d->EndScene(),"EndScene");
+  const auto pix=countPixels(d,rt,sys);
+  require(pix.colored>500 && pix.colored<Side*Side/2 &&
+          pix.red>150 && pix.blue>150,
+          "C60 actual textured Draw missing red/blue checker samples");
+  std::printf("C60_REAL_BRIDGE_TEXTURE_PIXEL_PASS cycle=%u indexed=%u "
+              "colored=%u red=%u blue=%u hash=%016" PRIx64 "\n",
+              iteration,indexed?1u:0u,pix.colored,pix.red,pix.blue,pix.hash);
+  // Explicitly break buffer bindings before the COM objects are released.
+  checked(d->SetStreamSource(0,nullptr,0,0),"unbind VB");
+  checked(d->SetIndices(nullptr),"unbind IB");
+  checked(d->SetTexture(0,nullptr),"unbind texture before Release");
+}
+}
+
+int main(int argc,char** argv) {
+  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+  setvbuf(stdout,nullptr,_IONBF,0);
+  try {
+    require(argc==2,"usage: C60 client.exe <actual Bridge x86 DLL>");
+    HMODULE dll=LoadLibraryExA(argv[1],nullptr,
+               LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if(!dll) {
+      std::fprintf(stderr,"C60_CLIENT_LOAD_ERROR win32=%lu\n",GetLastError());
+      throw std::runtime_error("actual x86 Bridge DLL failed LoadLibrary");
+    }
+    using Factory=IDirect3D9* (WINAPI*)(UINT);
+    auto factory=reinterpret_cast<Factory>(GetProcAddress(dll,"Direct3DCreate9"));
+    require(factory!=nullptr,"real Bridge Client lacks Direct3DCreate9");
+    HWND win=CreateWindowA("STATIC","C60 Bridge-DXVK",WS_OVERLAPPEDWINDOW,
+                           0,0,Side,Side,nullptr,nullptr,
+                           GetModuleHandleA(nullptr),nullptr);
+    require(win!=nullptr,"CreateWindow failed");
+    ShowWindow(win,SW_SHOW);
+    {
+      Com<IDirect3D9> d3d;
+      d3d.p=factory(D3D_SDK_VERSION);
+      require(d3d.p!=nullptr,"real x86 Client D3D9 factory failed");
+      D3DPRESENT_PARAMETERS pp{};
+      pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+      pp.BackBufferWidth=Side;pp.BackBufferHeight=Side;
+      pp.BackBufferFormat=D3DFMT_A8R8G8B8;
+      pp.hDeviceWindow=win;pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
+      Com<IDirect3DDevice9> d;
+      checked(d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,win,
+                                D3DCREATE_SOFTWARE_VERTEXPROCESSING,
+                                &pp,d.out()),"real Bridge Client CreateDevice");
+      std::puts("C60_REAL_BRIDGE_CLIENT_AND_HOST_DEVICE_CREATED");
+      Com<IDirect3DSurface9> rt,sys,backbuffer;
+      checked(d->GetRenderTarget(0,backbuffer.out()),"original backbuffer");
+      auto createTargets=[&]() {
+        checked(d->CreateRenderTarget(Side,Side,D3DFMT_A8R8G8B8,
+                   D3DMULTISAMPLE_NONE,0,FALSE,rt.out(),nullptr),
+                "CreateRenderTarget");
+        checked(d->SetRenderTarget(0,rt.p),"SetRenderTarget");
+        checked(d->CreateOffscreenPlainSurface(Side,Side,D3DFMT_A8R8G8B8,
+                   D3DPOOL_SYSTEMMEM,sys.out(),nullptr),
+                "SystemMemSurface");
+      };
+      createTargets();
+      // Each cycle creates, sends, binds, draws, unbinds, and RELEASES
+      // both D3DPOOL_DEFAULT resources through the real Bridge Host maps.
+      for(unsigned i=0;i<4;++i)
+        cycle(d.p,rt.p,sys.p,bool(i&1),i);
+      checked(d->SetRenderTarget(0,backbuffer.p),"restore backbuffer before Reset");
+      // Reset must not see default-pool user resources (nor held backbuffer
+      // references). Recreate all raster targets after the synchronous barrier.
+      rt.p->Release();rt.p=nullptr;
+      sys.p->Release();sys.p=nullptr;
+      backbuffer.p->Release();backbuffer.p=nullptr;
+      checked(d->Reset(&pp),"real Client/Host D3D9 Reset barrier");
+      std::puts("C60_REAL_BRIDGE_TEXTURE_RESET_BARRIER_PASS");
+      createTargets();
+      for(unsigned i=4;i<8;++i)
+        cycle(d.p,rt.p,sys.p,bool(i&1),i);
+      // RenderTarget release happens after the device exits this scope;
+      // no further Reset follows, so D3D9 default-pool lifetime is valid.
+      checked(d->Present(nullptr,nullptr,nullptr,nullptr),"Present");
+    }
+    DestroyWindow(win);
+    std::puts("C60_REAL_BRIDGE_TEXTURE_CREATE_UPDATE_BIND_RELEASE_RESET_PASS");
+    FreeLibrary(dll);
+    return 0;
+  } catch(const std::exception& err) {
+    std::fprintf(stderr,"C60_REAL_BRIDGE_FAIL reason=%s win32=%lu\n",
+                 err.what(),GetLastError());
+    return 1;
+  }
+}

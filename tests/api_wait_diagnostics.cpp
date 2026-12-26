@@ -226,7 +226,8 @@ int main() {
   char output[24000] {}; DWORD length = 0;
   require(ReadFile(writer.file, output, sizeof(output) - 1, &length, nullptr) != FALSE, "read diagnostic snapshot");
   const std::string text(output, length);
-  require(text.find("schema=2") != std::string::npos
+  require((text.find("schema=2 render_classification=1") != std::string::npos ||
+           text.find("schema=3 render_classification=1 host_buffer_probe=1") != std::string::npos)
     && text.find("render_classification=1") != std::string::npos
     && text.find("api=DrawIndexedPrimitive metric=ipc_submit") != std::string::npos
     && text.find("metric=payload_copy_hash") != std::string::npos

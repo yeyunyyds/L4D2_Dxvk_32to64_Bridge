@@ -1,0 +1,34 @@
+name: Verify and draft LDB v2.0.0
+on:
+  push:
+    branches: [release/v2.0.0-final]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52026618648
+          name: LDB-v2.0.0-RC4-player
+          path: accepted
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52011561595
+          name: LDB-RC4-DXVK-backends
+          path: accepted
+      - run: |
+          python3 scripts/release_v200.py
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Stage verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.0 --draft --target "$GITHUB_SHA" --title "L4D2 DXVK Bridge v2.0.0" --notes-file docs/RELEASE-v2.0.0.md release/*
