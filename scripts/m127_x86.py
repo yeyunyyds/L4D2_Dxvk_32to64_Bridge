@@ -13,9 +13,11 @@ ABI = {
     'c62_upload_receiver.h': [('Update',40,28)],
 }
 
-def local_abi(root):
+def local_abi(root,probe=False):
     for file, layouts in ABI.items():
         p=root/file
+        if probe and file not in ('m103_dxvk_receiver.h','m105_dxvk_uid_v2.h'):
+            continue
         if not p.exists() and file not in list(ABI)[:3]:
             continue
         s=p.read_text(encoding='utf8')

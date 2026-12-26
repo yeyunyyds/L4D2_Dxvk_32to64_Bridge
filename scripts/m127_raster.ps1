@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+$ErrorActionPreference='Stop'
+function Get-CheckedArchive($url,$name,$hash) {
+    Invoke-WebRequest -Uri $url -OutFile $name
+    if ((Get-FileHash $name).Hash -ne $hash) { throw "Unexpected digest for $name" }
+}
+Get-CheckedArchive 'https://sdk.lunarg.com/sdk/download/1.4.328.1/windows/VulkanRT-X64-1.4.328.1-Components.zip' 'rt.zip' '293efbb2c11e60429df7770f40e3c5c811a7fa42af81de0cc41e8718ddb2b373'
+Expand-Archive rt.zip rt
+Copy-Item rt/*/x86/vulkan-1.dll .
+Get-CheckedArchive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' 'mesa.7z' '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c'
+7z x mesa.7z 'x86/*' -omesa | Out-Null
+if ($LASTEXITCODE) { throw 'Mesa extraction failed' }
+$env:VK_DRIVER_FILES=(Resolve-Path 'mesa/x86/lvp_icd.x86.json').Path
+$env:VK_ICD_FILENAMES=$env:VK_DRIVER_FILES
+$env:PATH="$pwd\mesa\x86;$env:PATH"
+& ./m127_render.exe (Resolve-Path d3d9vk_x86.dll).Path m105-original-x86-source.bin
+if ($LASTEXITCODE) { throw 'x86 direct-span raster failed' }

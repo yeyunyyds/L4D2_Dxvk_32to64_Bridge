@@ -2,6 +2,7 @@ name: M127 Win32 Remote-DXVK 2.6.1
 on:
   push:
     branches: [research/m127-host32]
+    paths-ignore: [scripts/m127_fixture.py, scripts/m127_package.py, scripts/m127_raster.ps1, .github/workflows/m127-verify.yml, M127.md]
   workflow_dispatch:
 permissions:
   contents: read

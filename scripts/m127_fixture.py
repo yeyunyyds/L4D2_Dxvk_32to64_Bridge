@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+"""Prepare an independent x86 consumer of the M126 rendering fixture."""
+from pathlib import Path
+import m106_stage as m
+from m127_x86 import local_abi
+from m105_stage_resource_capacity import swap
+
+def prepare(root):
+    src=root/'experiments/ipc-3.0/direct-span'
+    for file,fn in [('m100_contract.h',m.wire),('m105_dxvk_uid_v2.h',m.fingerprint),('m101_direct_writer.h',m.writer)]:
+        p=src/file
+        p.write_bytes(fn(p.read_text(encoding='utf8')).encode())
+    local_abi(src,probe=True)
+    for p in src.glob('m10*.h'):
+        s=p.read_text(encoding='utf8')
+        if '#if !defined(_WIN64)' in s:
+            p.write_bytes(s.replace('#if !defined(_WIN64)','#if !defined(_M_IX86)').encode())
+    p=root/'tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp'
+    s=swap(p.read_text(encoding='utf8'),'#include "m105_dxvk_uid_v2.h"',
+           '#include "m105_dxvk_uid_v2.h"\n#include "m101_direct_writer.h"')
+    a='    require(colored>500,"M103 baseline no real textured triangle");'
+    s=swap(s,a,a+'\n'+m.inc('pixel'))
+    a='    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");'
+    p.write_bytes(swap(s,a,a+"""
+    using Read=void(__cdecl*)(unsigned long long*,unsigned long long*);
+    auto counters=reinterpret_cast<Read>(GetProcAddress(module,"LdbM107ReadThreadCounters"));
+    require(counters!=nullptr,"missing M107 counters");
+    unsigned long long records=0,publicCalls=0;
+    counters(&records,&publicCalls);
+    require(records>=11 && publicCalls==0,"M107 public replay or missing native records");
+    std::printf("M127_NATIVE_PIXEL_PASS records=%llu public_calls=%llu\\n",records,publicCalls);
+""").encode())
+
+if __name__=='__main__':prepare(Path.cwd())
