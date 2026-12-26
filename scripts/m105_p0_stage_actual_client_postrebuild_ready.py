@@ -21,7 +21,7 @@ PREV=ROOT/"work/m105-original-create-device-activation-overlay.json"
 OUT=ROOT/"work/m105-p0-client-postrebuild-ready-fence.json"
 SCHEMA="ldb.m105.p0.actual-original-client32-reset-postrebuild-readiness.v1"
 PINNED={
-  "patches/l4d2-bridge.patch":"cdd599d95f3df9e01b5abf9aab7c8f413b3dfed9",
+  "patches/l4d2-bridge.patch":"e98cff72056a3cfba1e55f3f61b5134b3e15348d",
   "scripts/prepare_m105_original_create_device_runtime.py":"207911aaa3b10fc3d2241b992b3e725f7b553839",
 }
 GUARD=("#if defined(REMIX_BRIDGE_CLIENT) && "

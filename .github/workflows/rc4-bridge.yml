@@ -2,7 +2,7 @@ name: RC4 Bridge
 on:
   push:
     branches: [release/v2.0.0-rc.4]
-    paths: ['scripts/prepare_pscs_*.py', 'scripts/m129*', 'scripts/m126.py', 'patches/**', 'plugins/**', '.github/workflows/rc4-bridge.yml', 'config/bridge.conf', 'tests/*129*']
+    paths: ['scripts/m105*.py', 'scripts/prepare_pscs_*.py', 'scripts/m129*', 'scripts/m126.py', 'patches/**', 'plugins/**', '.github/workflows/rc4-bridge.yml', 'config/bridge.conf', 'tests/*129*']
   workflow_dispatch:
 permissions:
   contents: read
