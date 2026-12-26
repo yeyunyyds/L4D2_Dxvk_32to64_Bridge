@@ -20,6 +20,18 @@ def prepare(root):
            '#include "m105_dxvk_uid_v2.h"\n#include "m101_direct_writer.h"')
     a='    require(colored>500,"M103 baseline no real textured triangle");'
     s=swap(s,a,a+'\n'+m.inc('pixel'))
+    s=s.replace('int wmain(',r"""
+LONG WINAPI diagnose127(EXCEPTION_POINTERS* e){
+  auto pc=e->ExceptionRecord->ExceptionAddress;
+  HMODULE base=nullptr;char name[MAX_PATH]={};
+  GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+      reinterpret_cast<LPCSTR>(pc),&base);
+  GetModuleFileNameA(base,name,MAX_PATH);
+  printf("M127 fault %lx %s offset %lx\n",e->ExceptionRecord->ExceptionCode,name,
+      (unsigned long)pc-(unsigned long)base);
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+int wmain(""").replace('  try{\n    require(argc','  SetUnhandledExceptionFilter(diagnose127);\n  try{\n    require(argc')
     a='    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");'
     p.write_bytes(swap(s,a,a+"""
     using Read=void(__cdecl*)(unsigned long long*,unsigned long long*);

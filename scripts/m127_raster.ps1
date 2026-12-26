@@ -14,4 +14,6 @@ $env:VK_DRIVER_FILES=(Resolve-Path 'mesa/x86/lvp_icd.x86.json').Path
 $env:VK_ICD_FILENAMES=$env:VK_DRIVER_FILES
 $env:PATH="$pwd\mesa\x86;$env:PATH"
 & ./m127_render.exe (Resolve-Path d3d9vk_x86.dll).Path m105-original-x86-source.bin
-if ($LASTEXITCODE) { throw 'x86 direct-span raster failed' }
+$status=$LASTEXITCODE
+Get-ChildItem -Filter "*.log" | ForEach-Object { Get-Content $_.FullName -Tail 40 }
+if ($status) { throw "x86 direct-span raster failed $status" }
