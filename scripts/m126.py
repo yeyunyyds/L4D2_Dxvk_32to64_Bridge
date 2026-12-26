@@ -17,6 +17,7 @@ def specialize(s):
     return selected;
   }
   template<bool Raw> struct Writer126 {
+  using Result=::bridge_util::Result;
   static bool mode120(){return Bridge::mode120();}
   static bool healthy(){return Bridge::healthy();}
   static auto m109Features(){return Bridge::m109Features();}
