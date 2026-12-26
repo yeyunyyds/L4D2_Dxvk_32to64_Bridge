@@ -45,7 +45,7 @@ C68_FILES=("src/util/ipc_full/c68_host_owned_inplace.h",)
 # C49 read-only Client telemetry files exist only in its isolated overlay.
 C49_FILES=("src/util/ipc_full/c49_shader_overlap.h",
            "src/util/util_bridgecommand.cpp")
-FROZEN="70bb218ddc62d4ec70d26ee6470884627195e7a5"
+FROZEN="77c654d4f66bc0b0612460cd0ced8e4a68ca427f"
 def main():
     subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
                     "patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
@@ -104,7 +104,7 @@ def main():
         native_reply_router=False,
         game_tested=False,gameplay_validated=False,
         install_document="docs/IPC-3.0-PSCS-NATIVE-TEST.md",
-        baseline="v1.3.7 70bb218ddc62d4ec70d26ee6470884627195e7a5",
+        baseline="v1.3.7 77c654d4f66bc0b0612460cd0ced8e4a68ca427f",
         fallback_checkpoint="backup/v1.3.8-pscs-compat",
         last_native_ci_success=48519260154)
     receipt["m74_texture_v4_source_locked"]=all((BRIDGE/x).is_file() for x in M74_FILES)

@@ -11,7 +11,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 UTIL=ROOT/".deps/dxvk-remix/bridge/src/util"
 OUT=ROOT/"work/ipc-full-native"
-BASE="70bb218ddc62d4ec70d26ee6470884627195e7a5"
+BASE="77c654d4f66bc0b0612460cd0ced8e4a68ca427f"
 
 def once(s,old,new):
     if s.count(old)!=1:raise RuntimeError("source seam: "+old[:140])

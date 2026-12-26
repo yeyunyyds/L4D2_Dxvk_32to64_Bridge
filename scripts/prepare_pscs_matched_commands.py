@@ -10,7 +10,7 @@ import subprocess
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"work/ipc-full-native"
-BASE="70bb218ddc62d4ec70d26ee6470884627195e7a5"
+BASE="77c654d4f66bc0b0612460cd0ced8e4a68ca427f"
 def main():
     subprocess.run(["git","diff","--exit-code",BASE,"HEAD","--","VERSION","patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
     subprocess.run([sys.executable,str(ROOT/"scripts/generate_ipc_full_test.py")],cwd=ROOT,check=True)
