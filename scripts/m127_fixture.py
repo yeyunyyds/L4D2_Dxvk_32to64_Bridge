@@ -32,6 +32,9 @@ LONG WINAPI diagnose127(EXCEPTION_POINTERS* e){
   return EXCEPTION_EXECUTE_HANDLER;
 }
 int wmain(""").replace('  try{\n    require(argc','  SetUnhandledExceptionFilter(diagnose127);\n  try{\n    require(argc')
+    s=s.replace('    run(module,readGolden(argv[2]));', '    puts("M127 run");run(module,readGolden(argv[2]));').replace('    api.p=factory', '    puts("M127 factory");api.p=factory').replace('    checked(api->CreateDevice','    puts("M127 device");checked(api->CreateDevice')
+    s=s.replace('  }catch(const std::exception& e){', '  }catch(const dxvk::DxvkError& e){puts(e.message().c_str());return 5;}catch(const std::exception& e){')
+    s='#include "util_error.h"\n'+s
     a='    require(direct==original,"M103 direct output vs ordinary full pixel mismatch");'
     p.write_bytes(swap(s,a,a+"""
     using Read=void(__cdecl*)(unsigned long long*,unsigned long long*);

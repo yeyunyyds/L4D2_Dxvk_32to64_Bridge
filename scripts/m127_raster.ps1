@@ -13,6 +13,11 @@ if ($LASTEXITCODE) { throw 'Mesa extraction failed' }
 $env:VK_DRIVER_FILES=(Resolve-Path 'mesa/x86/lvp_icd.x86.json').Path
 $env:VK_ICD_FILENAMES=$env:VK_DRIVER_FILES
 $env:PATH="$pwd\mesa\x86;$env:PATH"
+$env:DXVK_LOG_PATH="$pwd"
+$env:DXVK_LOG_LEVEL="debug"
+$env:VK_LOADER_DEBUG="error,warn"
+$env:LP_NUM_THREADS="2"
+Get-ChildItem vulkan-1.dll,mesa/x86/vulkan_lvp.dll
 & ./m127_render.exe (Resolve-Path d3d9vk_x86.dll).Path m105-original-x86-source.bin
 $status=$LASTEXITCODE
 Get-ChildItem -Filter "*.log" | ForEach-Object { Get-Content $_.FullName -Tail 40 }
