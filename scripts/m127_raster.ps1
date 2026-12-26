@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 $ErrorActionPreference='Stop'
 function Get-CheckedArchive($url,$name,$hash) {
-    Invoke-WebRequest -Uri $url -OutFile $name
+    Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri $url -OutFile $name
     if ((Get-FileHash $name).Hash -ne $hash) { throw "Unexpected digest for $name" }
 }
 Get-CheckedArchive 'https://sdk.lunarg.com/sdk/download/1.4.328.1/windows/VulkanRT-X64-1.4.328.1-Components.zip' 'rt.zip' '293efbb2c11e60429df7770f40e3c5c811a7fa42af81de0cc41e8718ddb2b373'

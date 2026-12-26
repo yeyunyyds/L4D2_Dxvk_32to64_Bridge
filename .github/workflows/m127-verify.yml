@@ -55,7 +55,7 @@ jobs:
             throw 'Original M101 x86 writer not identical to canonical M100 304B'
           }
           Write-Host 'M105_REAL_M101_X86_SOURCE_TO_M103_DXVK261_IDENTICAL_BYTES_PASS'
-          Invoke-WebRequest https://raw.githubusercontent.com/doitsujin/dxvk/2b1a284f8453baa2bd193709b67e5183074c74ba/src/util/util_error.h -OutFile tests/ipc-3.0/direct-span/util_error.h
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 https://raw.githubusercontent.com/doitsujin/dxvk/2b1a284f8453baa2bd193709b67e5183074c74ba/src/util/util_error.h -OutFile tests/ipc-3.0/direct-span/util_error.h
           python scripts/m127_fixture.py
           if ($LASTEXITCODE) { exit 1 }
           cl /nologo /EHsc /O2 /std:c++17 /Fe:m127_render.exe tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp experiments/ipc-3.0/direct-span/m102_registry.cpp /I experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
