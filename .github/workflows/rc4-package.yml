@@ -53,6 +53,11 @@ jobs:
           pattern: RC4-*
           path: inputs
       - run: python3 scripts/package_rc4.py
+      - name: Verify packaged diagnostics and checksum manifests
+        run: |
+          for dir in dist/bridge dist/backends; do (cd "$dir" && sha256sum -c SHA256SUMS.txt); done
+          unzip -q dist/bridge/*.zip -d verify
+          python3 scripts/v2_remove_studio.py verify verify/bin
       - uses: actions/upload-artifact@v4
         with:
           name: LDB-v2.0.0-rc.4
