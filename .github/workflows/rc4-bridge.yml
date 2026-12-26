@@ -125,6 +125,10 @@ jobs:
             if ($LASTEXITCODE) {exit 1}
           }
           python tests/test_m129_plugins.py .deps/dxvk-remix/bridge/src
+      - name: Verify Steam renderer diagnostics
+        if: matrix.role != 'client'
+        shell: powershell
+        run: ./scripts/test_steam_availability_diagnostics.ps1 -Platform ${{ matrix.role == 'host32' && 'x86' || 'x64' }}
       - name: Build matched component
         shell: pwsh
         run: |

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 PATCH=ROOT/"patches/l4d2-bridge.patch"
 PREPARER=ROOT/"scripts/prepare_m105_original_create_device_runtime.py"
-PATCH_BLOB="cdd599d95f3df9e01b5abf9aab7c8f413b3dfed9"
+PATCH_BLOB="e98cff72056a3cfba1e55f3f61b5134b3e15348d"
 SCHEMA="ldb.s1.m105.implicit-swapchain-reset-source-audit.v1"
 
 def must(test,reason):
