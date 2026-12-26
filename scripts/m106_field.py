@@ -10,12 +10,12 @@ import package_m105_original_game_postreset_rearm_lab as lab
 from package_m105_original_game import FILES, require, sha
 
 INFO = 'M125-BUILD-INFO.json'
-GUIDE = """LDB M125 · DXVK 2.6.1 实验包
+GUIDE = """LDB M126 · DXVK 2.6.1 实验包
 
 1. 完全退出游戏和 Bridge，备份 bin/dxvk_d3d9.dll 和 bin/.l4d2bridge。
 2. 合并 bin 到游戏目录。四个二进制必须成套替换。默认关闭实验。
-3. 复制 M125-WRITER1.bridge.conf 为 bin/.l4d2bridge/bridge.conf。其他两份 WRITER 配置仅切换写入策略。
-4. 0 同步写入，1 默认自适应，2 原始单线程 RAW。模式 2 遇到跨线程接管可能主动终止。
+3. 复制 M125-SYNC.bridge.conf 为 bin/.l4d2bridge/bridge.conf。也可选择 M125-RAW.bridge.conf。
+4. False 同步写入，True 原始单线程 RAW。RAW 遇到跨线程接管可能主动终止。
 5. 周期性能统计已关闭，请使用外部帧率工具。
 """
 def build(source, output, commit, run):
@@ -27,7 +27,7 @@ def build(source, output, commit, run):
         for path,data in files.items():
             require(old['files_sha256'][path]==sha(data),'hash mismatch '+path)
         client=files['bin/dxvk_d3d9.dll']
-        require(b'client.m125RawMode' in client and b'client.m120Lease' in client,'missing M125 RAW path')
+        require(b'client.m125Raw' in client and b'client.m120Lease' in client,'missing M125 RAW path')
         require(not any(tag in client for tag in (b'M109_SOURCE',b'M108_LITE',b'M111_CLIENT',b'M125_RAW',b'M120_LEASE',b'M116_DELTA')),'unexpected periodic client counters')
         require(b'LdbM107ReadThreadCounters' in files['bin/.l4d2bridge/d3d9vk_x64.dll'],'missing M107 native receiver')
         require(all(b'M117_WINDOW' in files[k] for k in ('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe')),'missing M125 probes')
@@ -45,8 +45,8 @@ def build(source, output, commit, run):
                 '# M125: 0=baseline, 2=typed state, VB/IB writes and indexed draws.').encode()
     base=files.pop('M125-MODE2.bridge.conf')
     require(all(b'M123_DETAIL' in files[k] for k in ('bin/dxvk_d3d9.dll','bin/.l4d2bridge/L4D2Bridge64.exe')) and b'M118_CLIENT' in files['bin/dxvk_d3d9.dll'],'missing M125 client')
-    for mode in range(3):
-        name=f'WRITER{mode}'
+    for mode in (False,True):
+        name='RAW' if mode else 'SYNC'
         policy=2
         cfg,n=re.subn(rb'(?m)^threadSafetyPolicy[ \t]*=[ \t]*[012][ \t]*(?=\r?$)',
                       f'threadSafetyPolicy = {policy}'.encode(),base)
@@ -54,7 +54,7 @@ def build(source, output, commit, run):
         files[f'M125-{name}.bridge.conf']=cfg+(
             '\nclient.m108Profile = 1\nclient.m109Features = 7\nclient.m111Mode = 2\nclient.m112Mode = 4\n'
             'client.m115Continuous = 0\nclient.m116Mode = 0\neliminateRedundantSetterCalls = False\n'
-            f'client.m118Fast = False\nclient.m119Probe = False\nclient.m120Lease = True\nclient.m121Inline = False\nclient.m122Front = False\nclient.m125RawMode = {mode}\nclient.m117Audit = False\nserver.m117Audit = False\n').encode()
+            f'client.m118Fast = False\nclient.m119Probe = False\nclient.m120Lease = True\nclient.m121Inline = False\nclient.m122Front = False\nclient.m125Raw = {mode}\nclient.m117Audit = False\nserver.m117Audit = False\n').encode()
     files['M125-README.txt']=GUIDE.encode('utf-8-sig')
     info=dict(schema='ldb.m125.field.v1',source_commit=commit,github_actions_run=str(run),
               official_dxvk_upstream=old['official_dxvk_upstream'],gameplay_validated=False,
