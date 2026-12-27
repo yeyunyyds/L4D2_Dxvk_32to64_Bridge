@@ -19,6 +19,21 @@ v2.0.0 的 Remote DXVK 让后端直接处理支持的命令流，减少 Host 逐
 3. 解压完整包，把包内的 `bin` 合并到游戏目录。确认文件位于 `bin/dxvk_d3d9.dll`，避免多套一层 `bin`。
 4. 在 Steam 游戏属性的启动选项中填写 `-vulkan -insecure -windowed`，从 Steam 启动。Host 会自动运行。
 
+### 核对安装目录
+
+```text
+Left 4 Dead 2/
+├── left4dead2.exe
+└── bin/
+    ├── dxvk_d3d9.dll          # 32 位客户端
+    └── .l4d2bridge/
+        ├── bridge.conf
+        ├── L4D2Bridge64.exe   # 默认 Host
+        ├── d3d9vk_x64.dll     # 64 位 Remote DXVK
+        ├── L4D2Bridge32.exe   # 可选 Host
+        └── d3d9vk_x86.dll     # 32 位 Remote DXVK
+```
+
 > **注意**　`-insecure` 会关闭 VAC 安全模式，建议先离线验证。卸载时退出游戏和 Host，仅移除本包安装的文件，恢复备份和原启动选项。请保留游戏的其他 `bin` 文件。
 
 ## 常用配置
