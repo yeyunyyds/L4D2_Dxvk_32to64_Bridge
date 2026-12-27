@@ -2,6 +2,12 @@
 
 大量高精度模型和纹理可能耗尽《求生之路 2》32 位进程的可用地址空间。LDB 把 D3D9 渲染移到独立进程（Host），给游戏和 MOD 留出更多地址空间。游戏仍以 32 位运行，默认由 64 位 Host 通过 Remote DXVK 将渲染命令转为 Vulkan。实际帧率取决于场景、硬件和跨进程通信开销。
 
+## 高负载场景下的优化
+
+v2.0.0 的 Remote DXVK 让后端直接处理支持的命令流，减少 Host 逐条重放 D3D9 调用的工作。游戏端也减少了高频状态设置、资源查找和动态顶点／索引缓冲区更新的开销。这些优化主要针对高精度角色同屏、密集尸潮等每帧提交大量命令的场景。
+
+[相对 v1.3.8 的升级说明](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v2.0.0)
+
 ## 下载与安装
 
 [下载 v2.0.0 完整包](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/download/v2.0.0/l4d2-bridge-v2.0.0.zip) · [后端与开发包](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v2.0.0) · [随包使用指南](README.txt) · [默认配置](config/v2/bridge.conf) · [反馈问题](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues)
