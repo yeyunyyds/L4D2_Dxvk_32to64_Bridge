@@ -1,0 +1,11 @@
+LDB v2.0.0 | M125 RAW NoAbort A | 离线实验
+本包仅替换游戏端。跨线程撤销后，原线程仍可能持有失效的写入权限，
+可能引起命令错乱、花屏、卡死或崩溃。仅用于离线复现。
+
+1. 退出游戏和 Host，备份正式版 bin/dxvk_d3d9.dll 和 bin/.l4d2bridge/bridge.conf。
+2. 把本包 bin 合并到游戏目录。在 bridge.conf 中将 client.m125Raw 改为 True。
+3. 保留原测试条件，使用 -vulkan -insecure -windowed 离线启动。
+4. 复测原来会崩溃的步骤，记录进图、切图、退出情况。
+   在同次运行的 bridge-client.log 中搜索 M125_NOABORT_FOREIGN_REVOKE。
+   标记表示已经过原先主动终止的位置。请保留该会话的 Client 和 Host 日志。
+5. 测试结束后退出游戏和 Host，恢复备份的 DLL 和配置。

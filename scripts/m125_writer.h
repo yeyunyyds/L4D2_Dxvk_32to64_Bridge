@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include <cstdlib>
+#include "log/log.h"
 #include <cstdint>
 #include <thread>
 #include <mutex>
 
-// This build assumes a single Writer between ordinary mutex acquisitions.
-// Fail closed BEFORE a foreign control call can mutate a live span. Never
-// wait with the mutex held for the original producer to make another call.
+// NoAbort A deliberately leaves the original writer's TLS stale on foreign revoke.
+// Diagnostic experiment only. The ordinary FIFO mutex serializes revocations.
 class LdbLease120 {
   std::thread::id primary{};
+  bool reportedForeignRevoke=false;
   bool armed=false; // guarded by normal
 public:
   bool lockedReady=false; // only accessed under the ordinary FIFO mutex
@@ -27,7 +27,10 @@ public:
   }
   void revoke() noexcept {
     if(!armed){lockedReady=false;return;}
-    if(span125!=this)std::abort();
+    if(span125!=this && !reportedForeignRevoke){
+      reportedForeignRevoke=true;
+      bridge_util::Logger::warn("M125_NOABORT_FOREIGN_REVOKE");
+    }
     span125=nullptr;
     armed=false;
   }
