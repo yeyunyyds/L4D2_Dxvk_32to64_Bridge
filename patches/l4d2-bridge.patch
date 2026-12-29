@@ -12447,9 +12447,11 @@ index 86434ec..f403650 100644
    if (bDxvkModuleLoaded) {
      auto queryFeatureVersion = (version::QueryFunc)GetProcAddress(ghModule, version::QueryFuncName);
      if(queryFeatureVersion == NULL) {
-@@ -3343,18 +4023,30 @@ bool InitializeD3D() {
+@@ -3343,18 +4023,32 @@ bool InitializeD3D() {
  }
  
++static bool showClientExitCrashDialog = false;
++
  void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
 +  const HANDLE clientProcess = static_cast<HANDLE>(context);
 +  DWORD exitCode = 0;
@@ -12457,7 +12459,7 @@ index 86434ec..f403650 100644
 +  bridge_exception::logPeerExit("client", GetProcessId(clientProcess), exitCode);
 +  if (bridge_exception::isExceptionExitCode(exitCode)) {
 +    gbBridgeRunning = false;
-+    l4d2_peer_error::show("client", exitCode);
++    l4d2_peer_error::show("client", exitCode, showClientExitCrashDialog);
 +    bridge_exception::terminateAfterPeerException();
 +    return;
 +  }
@@ -12487,16 +12489,17 @@ index 86434ec..f403650 100644
  
    // Give the server some time to shut down, but then force quit so it doesn't hang forever
    uint32_t numRetries = 0;
-@@ -3371,7 +4063,7 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
+@@ -3371,7 +4065,8 @@ void CALLBACK OnClientExited(void* context, BOOLEAN isTimeout) {
  }
  
  bool RegisterExitCallback(const uint32_t hProcess) {
++  showClientExitCrashDialog = Config::getOption<bool>("server.showClientExitCrashDialog", false);
 -  BOOL result = RegisterWaitForSingleObject(&hWait, TRUNCATE_HANDLE(HANDLE, hProcess), OnClientExited, NULL, INFINITE, WT_EXECUTEONLYONCE);
 +  BOOL result = RegisterWaitForSingleObject(&hWait, TRUNCATE_HANDLE(HANDLE, hProcess), OnClientExited, TRUNCATE_HANDLE(HANDLE, hProcess), INFINITE, WT_EXECUTEONLYONCE);
    if (!result) {
      DWORD error = GetLastError();
      Logger::err(format_string("RegisterExitCallback() failed with error code %d", error));
-@@ -3480,30 +4172,73 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3480,30 +4175,73 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      return 1;
    }
  
@@ -12580,7 +12583,7 @@ index 86434ec..f403650 100644
    if (wcscmp(argList[1], BRIDGE_VERSION_W) != 0) {
      Logger::err(format_string("Client (%ls) and server (%s) version numbers do not match. Mixed version runtime execution is currently not supported! Exiting...", argList[1], BRIDGE_VERSION));
      LocalFree(argList);
-@@ -3511,6 +4246,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3511,6 +4249,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    LocalFree(argList);
  
@@ -12593,7 +12596,7 @@ index 86434ec..f403650 100644
    initModuleBridge();
    initDeviceBridge();
  
-@@ -3541,6 +4282,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3541,6 +4285,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12601,7 +12604,7 @@ index 86434ec..f403650 100644
    }
    Logger::info("Registering exit callback in case client exits unexpectedly.");
    RegisterExitCallback(synResponse.pHandle);
-@@ -3554,6 +4296,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3554,6 +4299,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    }
    const SentryShutdownOnExit sentryShutdownOnExit;
  
@@ -12610,7 +12613,7 @@ index 86434ec..f403650 100644
    // (3) Send ACK to Client. Connection has been established
    Logger::info("Sync request received, sending ACK response...");
    ServerMessage { Commands::Bridge_Ack, (uintptr_t) gpClientMessageChannel->getWorkerThreadId() };
-@@ -3576,6 +4320,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3576,6 +4323,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    // Pulling default data sent from client to have the data queue in sync
    {
      PULL_U(uid);
@@ -12618,7 +12621,7 @@ index 86434ec..f403650 100644
    }
    // (5) Ready to listen for incoming commands
    Logger::info("Handshake completed! Now waiting for incoming commands...");
-@@ -3589,12 +4334,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3589,12 +4337,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
    bSignalDone.store(true);
    moduleCmdProcessingThread.join();
  
@@ -12636,7 +12639,7 @@ index 86434ec..f403650 100644
    if (ghModule) {
      // Skip unloading the d3d9.dll for now, since it seems to be doing more harm than good
      // especially with other dependencies loaded by dxvk and threads that may deadlock due
-@@ -3610,6 +4359,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3610,6 +4362,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      hWait = NULL;
    }
  
@@ -12647,7 +12650,7 @@ index 86434ec..f403650 100644
    Logger::info("Shutdown cleanup successful, exiting now!");
  
    const auto timeEnd = std::chrono::high_resolution_clock::now();
-@@ -3624,4 +4377,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
+@@ -3624,4 +4380,4 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance,
      ServerMessage { Commands::Bridge_Ack };
    }
    return 0;
@@ -16016,7 +16019,7 @@ new file mode 100644
 index 0000000..63eb4fa
 --- /dev/null
 +++ b/bridge/src/util/exception_diagnostics.cpp
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,509 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 yeyunyyds.
 +// All newly added implementation code in this fork was generated by OpenAI Codex from prompts and specifications provided by yeyunyyds.
@@ -16078,6 +16081,10 @@ index 0000000..63eb4fa
 +volatile LONG s_reportingThread = 0;
 +INIT_ONCE s_initializeOnce = INIT_ONCE_STATIC_INIT;
 +volatile LONG s_sessionState = 0;
++#ifdef REMIX_BRIDGE_CLIENT
++using ShutdownProbe = BOOLEAN (NTAPI*)();
++static ShutdownProbe shutdownProbe = nullptr;
++#endif
 +bool s_detailed = false;
 +bool s_history = false;
 +wchar_t s_reportDirectory[1024] {};
@@ -16363,6 +16370,9 @@ index 0000000..63eb4fa
 +  append("===== L4D2_BRIDGE_EXCEPTION_BEGIN =====\n");
 +  if (codeAvailable) { append("exception_code_snapshot=0x%08lx\n", code); }
 +  else { append("exception_code_snapshot=unavailable\n"); }
++#ifdef REMIX_BRIDGE_CLIENT
++  if (shutdownProbe && shutdownProbe()) { append("client_process_shutdown=1\n"); }
++#endif
 +  if (!guardedBuild(pointers, code)) { append("report_incomplete=1 reason=secondary_fault_during_report\n"); }
 +  const auto error = GetStdHandle(STD_ERROR_HANDLE);
 +  const auto errorType = error && error != INVALID_HANDLE_VALUE ? GetFileType(error) : FILE_TYPE_UNKNOWN;
@@ -16402,6 +16412,14 @@ index 0000000..63eb4fa
 +BOOL CALLBACK initializeOnce(PINIT_ONCE, PVOID parameter, PVOID*) {
 +  const auto* settings = static_cast<const Settings*>(parameter);
 +  const auto reportDirectory = settings->reportDirectory;
++#ifdef REMIX_BRIDGE_CLIENT
++  // Resolve before a fault so the exception path never performs loader lookups.
++  if (auto ntdll = GetModuleHandleW(L"ntdll.dll")) {
++    auto probe = GetProcAddress(ntdll, "RtlDllShutdownInProgress");
++    static_assert(sizeof(probe) == sizeof(shutdownProbe), "unexpected function pointer size");
++    if (probe) { memcpy(&shutdownProbe, &probe, sizeof(probe)); }
++  }
++#endif
 +  s_detailed = settings->detailed;
 +  s_history = settings->history;
 +  if (reportDirectory && wcslen(reportDirectory) < _countof(s_reportDirectory)) {
@@ -18824,7 +18842,7 @@ new file mode 100644
 index 0000000..dd5df51
 --- /dev/null
 +++ b/bridge/src/util/peer_error_dialog.cpp
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,97 @@
 +// SPDX-License-Identifier: MIT
 +#include "peer_error_dialog.h"
 +
@@ -18891,12 +18909,16 @@ index 0000000..dd5df51
 +}
 +}
 +
-+bool show(const char* peerRole, DWORD exitCode) noexcept {
++bool show(const char* peerRole, DWORD exitCode, bool showDuringShutdown) noexcept {
 +  try {
 +    if (!l4d2_log_session::ready()) { return false; }
 +    const bool client = peerRole && std::string(peerRole) == "client";
 +    const auto reportPath = l4d2_log_session::file(client ? L"exception-client.txt" : L"exception-host.txt");
 +    const auto report = readReport(reportPath);
++    if (client && !showDuringShutdown &&
++        report.find("\nclient_process_shutdown=1\n") != std::string::npos) {
++      return true;
++    }
 +    const auto chain = summarize(report);
 +    wchar_t code[32] {};
 +    _snwprintf_s(code, _countof(code), _TRUNCATE, L"0x%08lX", exitCode);
@@ -18933,7 +18955,7 @@ index 0000000..d052e5a
 +#endif
 +
 +namespace l4d2_peer_error {
-+bool show(const char* peerRole, DWORD exitCode) noexcept;
++bool show(const char* peerRole, DWORD exitCode, bool showDuringShutdown = true) noexcept;
 +#ifdef L4D2_PEER_ERROR_TEST
 +std::string summarizeForTest(const std::string& report);
 +#endif
