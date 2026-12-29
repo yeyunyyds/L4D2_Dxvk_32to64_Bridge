@@ -1,4 +1,4 @@
-LDB v2.0.0 | M125 RAW NoAbort A | 离线实验
+LDB v2.0.0 | M125 RAW NoAbort B 或 C | 离线实验
 本包仅替换游戏端。跨线程撤销后，原线程仍可能持有失效的写入权限，
 可能引起命令错乱、花屏、卡死或崩溃。仅用于离线复现。
 
@@ -9,3 +9,8 @@ LDB v2.0.0 | M125 RAW NoAbort A | 离线实验
    在同次运行的 bridge-client.log 中搜索 M125_NOABORT_FOREIGN_REVOKE。
    标记表示已经过原先主动终止的位置。请保留该会话的 Client 和 Host 日志。
 5. 测试结束后退出游戏和 Host，恢复备份的 DLL 和配置。
+
+先测 B。日志记录前 8 次及后续次数为 2 的幂的撤销。grant 字段是授权时快照。
+C 为额外诊断，增加逐次观测，会影响时序。M125_C_STALE_ATTEMPT 表示撤销后尝试追加，
+M125_C_OVERLAP 表示快速追加与普通临界区的观测窗口重叠。两者均不能直接证明数据损坏。
+发生异常时请同时保留 exception-client.txt，含最近 8 条撤销记录及调用栈地址。

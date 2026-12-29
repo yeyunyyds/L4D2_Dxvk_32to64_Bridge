@@ -1,11 +1,15 @@
-name: M125 NoAbort A client
+name: M125 NoAbort diagnostics
 on:
   push:
-    branches: [experiment/m125-noabort]
+    branches: [experiment/m125-noabort-b]
 permissions:
   contents: read
 jobs:
   client:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [B, C]
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -122,6 +126,8 @@ jobs:
           python scripts/m126.py .deps/dxvk-remix/bridge/src
           if ($LASTEXITCODE) { exit 1 }
 
+          python candidate/scripts/noabort_stage.py .deps/dxvk-remix/bridge/src
+          if ($LASTEXITCODE) { exit 1 }
           python tests/test_m129_plugins.py .deps/dxvk-remix/bridge/src
       - name: Build x86 client
         shell: pwsh
@@ -130,6 +136,7 @@ jobs:
           $options=''
           $target=''
           $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1 /DLDB_M105_INDEX_LOCK_FAILURE_LAB=1'
+          if ('${{ matrix.variant }}' -eq 'C') { $env:CL+=' /DLDB_NOABORT_C=1' }
           Push-Location '.deps/dxvk-remix/bridge'
           $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _rc4 --buildtype release --backend ninja $options -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if (`$LASTEXITCODE) { exit 1 }; Copy-Item Directory.Build.Props _rc4; & meson compile -C _rc4 $target; exit `$LASTEXITCODE"
           & powershell.exe -NoProfile -Command $cmd
@@ -138,11 +145,11 @@ jobs:
           New-Item -ItemType Directory out/bin -Force
           Copy-Item .deps/dxvk-remix/bridge/_rc4/src/client/d3d9.dll out/bin/dxvk_d3d9.dll
           Copy-Item candidate/M125-NoAbort.txt out/
-          python -c "from pathlib import Path; import struct; b=Path('out/bin/dxvk_d3d9.dll').read_bytes(); assert struct.unpack_from('<H',b,struct.unpack_from('<I',b,60)[0]+4)[0]==332 and b'M125_NOABORT_FOREIGN_REVOKE' in b and b'client.m125Raw' in b"
+          python -c "from pathlib import Path; import struct; b=Path('out/bin/dxvk_d3d9.dll').read_bytes(); assert struct.unpack_from('<H',b,struct.unpack_from('<I',b,60)[0]+4)[0]==332 and b'M125_NOABORT_FOREIGN_REVOKE' in b and b'client.m125Raw' in b and b'M125_REVOKE n=' in b and (b'M125_C_STALE_ATTEMPT' in b)==('${{ matrix.variant }}'=='C')"
           if ($LASTEXITCODE) { exit 1 }
           Get-FileHash out/bin/dxvk_d3d9.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: LDB-v2.0.0-M125-NoAbort-A
+          name: LDB-v2.0.0-M125-NoAbort-${{ matrix.variant }}
           path: out/
           if-no-files-found: error
