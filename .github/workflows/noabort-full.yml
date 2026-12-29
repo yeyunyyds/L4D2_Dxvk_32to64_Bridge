@@ -1,0 +1,43 @@
+name: NoAbort complete offline packages
+on:
+  push:
+    branches: [experiment/m125-noabort-full]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: [B, C]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52434082432
+          name: LDB-v2.0.0-M125-NoAbort-${{ matrix.variant }}
+          path: probe
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v2.0.0 -p l4d2-bridge-v2.0.0.zip
+      - run: |
+          python3 scripts/noabort_full.py ${{ matrix.variant }}
+          cd full
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-NoAbort-${{ matrix.variant }}-Full
+          path: full/
+          include-hidden-files: true
+          if-no-files-found: error
+  verify:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          for d in *-Full; do
+            (cd "$d" && sha256sum -c SHA256SUMS.txt && grep -Fx 'client.m125Raw = True' bin/.l4d2bridge/bridge.conf)
+          done
