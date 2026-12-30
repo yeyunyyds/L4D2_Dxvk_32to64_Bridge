@@ -2,8 +2,18 @@
 #pragma once
 #include "hev2_present.h"
 #include <atomic>
+#include <chrono>
 
 namespace ldb_host {
+// Registered only while a Host telemetry consumer is live.
+struct PresentTiming {
+  uint64_t begin=0, end=0, handlerNs=0;
+};
+inline void (*reportTiming)(uint32_t,const PresentTiming&,bool) noexcept = nullptr;
+inline uint64_t hostNs() noexcept {
+  using namespace std::chrono;
+  return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
+}
 inline LDBPresentBatchV2 outputBatch=nullptr;
 // Shared by device and explicit swapchain paths, independent of wrapping IPC UID.
 inline std::atomic<uint64_t> nextPresentId{1};
@@ -11,17 +21,22 @@ inline std::atomic<uint64_t> nextPresentId{1};
 template<class Native, class Fault>
 int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t uid,
                      void* device, void* chain, uint32_t flags, Native native, Fault fault, LDBPresentBatchV2 batch=nullptr) {
-  if (!handler || !deviceId || !device) return native();
+  auto report = reportTiming;
+  if (!deviceId || !device || (!handler && !report)) return native();
+  PresentTiming timing;
   struct Once {
     Native& native;
     LDBPresentBatchV2 batch;
+    PresentTiming* timing;
     bool called = false;
     int32_t result = -2147467259; // E_FAIL during re-entry
     static int32_t run(void* ctx) {
       auto& self = *static_cast<Once*>(ctx);
       if (!self.called) {
         self.called = true;
+        if (self.timing) self.timing->begin=hostNs();
         self.result = self.native();
+        if (self.timing) self.timing->end=hostNs();
       }
       return self.result;
     }
@@ -31,11 +46,26 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
       if (self.called) return self.result;
       return self.batch(count, ctx, run);
     }
-  } once{native,batch};
+  } once{native,batch,report ? &timing : nullptr};
+  if (!handler) {
+    auto result=Once::run(&once);
+    report(deviceId,timing,false);
+    return result;
+  }
   const LDBPresentCallV2 call{sizeof(LDBPresentCallV2), deviceId, uid, flags,
     nextPresentId.fetch_add(1, std::memory_order_relaxed), device, chain, &once, Once::run,
     batch ? Once::repeat : nullptr};
-  try { handler(&call); } catch (...) { fault(); }
-  return Once::run(&once);
+  const auto start=report ? hostNs() : 0;
+  bool failed=false;
+  try { handler(&call); } catch (...) { failed=true; }
+  if (report) {
+    auto elapsed=hostNs()-start;
+    if (timing.end>=timing.begin) elapsed-=timing.end-timing.begin;
+    timing.handlerNs=elapsed;
+  }
+  if (failed) fault();
+  auto result=Once::run(&once);
+  if (report) report(deviceId,timing,true);
+  return result;
 }
 }

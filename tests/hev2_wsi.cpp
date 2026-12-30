@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Standalone provider test. Requires Vulkan headers but neither a loader nor a GPU.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#define VK_NO_PROTOTYPES
+#include "hev2_wsi.h"
+#include "hev2_wsi_exports.inc"
+#include <cassert>
+#include <cstdio>
+
+static unsigned creates, nativePresents, callbacks, destroys, attempts;
+static bool decline, fault;
+static VkSwapchainKHR swap = reinterpret_cast<VkSwapchainKHR>(uintptr_t(1));
+
+static VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice, const VkSwapchainCreateInfoKHR*,
+    const VkAllocationCallbacks*, VkSwapchainKHR* out) {
+  ++creates;
+  *out=swap;
+  return VK_SUCCESS;
+}
+static VKAPI_ATTR void VKAPI_CALL destroy(VkDevice,VkSwapchainKHR s,const VkAllocationCallbacks*) {
+  assert(s==swap);
+  ++destroys;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue,const VkPresentInfoKHR*) {
+  ++nativePresents;
+  return VK_SUCCESS;
+}
+static LdbWsiProviderV2 provider{
+  sizeof(LdbWsiProviderV2),2,nullptr,
+  [](void*,PFN_vkCreateSwapchainKHR f,VkDevice d,const VkSwapchainCreateInfoKHR* info,
+      const VkAllocationCallbacks* a,VkSwapchainKHR* out) {
+    ++attempts;
+    if (decline) return VK_ERROR_FEATURE_NOT_PRESENT;
+    return f(d,info,a,out);
+  },
+  [](void*,PFN_vkGetSwapchainImagesKHR f,VkDevice d,VkSwapchainKHR s,uint32_t* n,VkImage* images) {
+    return f(d,s,n,images);
+  },
+  [](void*,PFN_vkAcquireNextImageKHR f,VkDevice d,VkSwapchainKHR s,uint64_t timeout,
+      VkSemaphore sem,VkFence fence,uint32_t* index) { return f(d,s,timeout,sem,fence,index); },
+  [](void*,PFN_vkQueuePresentKHR f,VkQueue q,const VkPresentInfoKHR* info) {
+    ++callbacks;
+    auto r=f(q,info);
+    if (fault) throw 1;
+    return r;
+  },
+  [](void*,PFN_vkDestroySwapchainKHR f,VkDevice d,VkSwapchainKHR s,const VkAllocationCallbacks* a) {
+    f(d,s,a);
+  }
+};
+int main() {
+  ldb_wsi::Binding a,b;
+  VkSwapchainKHR image{};
+  auto build=[&](auto& binding) {
+    image=VK_NULL_HANDLE;
+    assert(binding.create(create,nullptr,nullptr,nullptr,&image)==VK_SUCCESS && image==swap);
+  };
+  auto drop=[&](auto& binding){binding.destroy(destroy,nullptr,swap,nullptr);};
+  auto show=[&](auto& binding){return binding.present(present,nullptr,nullptr);};
+  auto incomplete=provider;
+  incomplete.present=nullptr;
+  assert(!LdbHev2RegisterWsiV2(1,&incomplete) && !LdbHev2RegisterWsiV2(0,&provider));
+  assert(LdbHev2RegisterWsiV2(1,&provider)==1 && !LdbHev2RegisterWsiV2(2,&provider));
+  decline=true;
+  build(a);
+  assert(show(a)==VK_SUCCESS && !callbacks && nativePresents==1);
+  drop(a);
+  decline=false;
+  build(a);
+  build(b);
+  assert(!LdbHev2ReleaseWsiV2(2) && LdbHev2ReleaseWsiV2(1)==2);
+  drop(a);
+  assert(LdbHev2ReleaseWsiV2(1)==2);
+  build(a);
+  assert(attempts==3 && show(a)==VK_SUCCESS && !callbacks);
+  assert(show(b)==VK_SUCCESS && callbacks==1);
+  drop(b);
+  assert(LdbHev2ReleaseWsiV2(1)==1);
+  drop(a);
+  assert(LdbHev2RegisterWsiV2(3,&provider)==1);
+  build(a);
+  fault=true;
+  assert(show(a)==VK_ERROR_DEVICE_LOST && callbacks==2 && nativePresents==4);
+  drop(a);
+  build(a);
+  assert(show(a)==VK_SUCCESS && callbacks==2 && nativePresents==5);
+  drop(a);
+  assert(LdbHev2ReleaseWsiV2(3)==1 && destroys==creates && creates==6);
+  std::puts("HEV2_WSI_REGISTRY_PASS");
+}

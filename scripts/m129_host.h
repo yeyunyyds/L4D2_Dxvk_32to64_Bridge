@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "host_extension_api.h"
+#include "hev2_route.h"
 #include "hev2_exchange.h"
 #include <optional>
 #include "host_extension_client_api.h"
@@ -28,11 +29,30 @@ struct Plugin {
   bool enabled;
 };
 struct Route { bool shared; std::vector<Plugin*> targets; };
-struct Frame { uint64_t generation, render, draw; bool quarantined=false; };
+struct Frame { uint64_t generation, render, draw; bool quarantined=false;
+  LDBFrameTimingV2 current{}, latest{};
+};
 inline std::deque<Plugin> plugins;
 inline std::unordered_map<uint32_t,Route> routes;
 inline std::array<std::vector<Plugin*>,8> listeners;
 inline std::unordered_map<uint32_t,Frame> frames;
+inline size_t timingReaders=0;
+inline BOOL WINAPI readTiming(uint32_t id,LDBFrameTimingV2* out) noexcept {
+  const auto it=frames.find(id);
+  if (!out || it==frames.end() || it->second.quarantined || !it->second.latest.size) return FALSE;
+  *out=it->second.latest;
+  return TRUE;
+}
+inline const LDBTelemetryV2 telemetry{sizeof(LDBTelemetryV2),1,readTiming};
+inline void recordTiming(uint32_t id,const PresentTiming& t,bool hadHandler) noexcept {
+  const auto it=frames.find(id);
+  if (it==frames.end() || it->second.quarantined) return;
+  auto& s=it->second.current;
+  s.presentBeginNs=t.begin;
+  s.presentEndNs=t.end;
+  s.callbackNs+=t.handlerNs;
+  if (hadHandler) ++s.callbackCount;
+}
 inline uint64_t serial=0;
 inline Plugin *fallback=nullptr,*presenter=nullptr;
 inline size_t live=0,receivers=0;
@@ -52,6 +72,7 @@ inline void disable(Plugin& p) noexcept {
   if (!p.enabled) return;
   p.enabled=false;
   --live;
+  if ((p.services.granted & LDB_CAP_TELEMETRY) && !--timingReaders) reportTiming=nullptr;
   if (p.services.granted & LDB_CAP_ORDERED) --receivers;
   note("disabled after callback exception",p.name);
 }
@@ -67,14 +88,23 @@ inline LDBPresentHandlerV2 presentHandler(uint32_t id) noexcept {
 }
 inline void disablePresent() noexcept { if (presenter) disable(*presenter); }
 
-template<bool gpu,bool exchange>
+template<bool gpu,bool exchange,bool timed>
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) noexcept {
+  if (timed && id==LDB_TELEMETRY_V2 && version==1) return &telemetry;
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
   if (exchange && id==LDB_EXCHANGE_V2 && version==1) return &Exchange::api;
   return gpu ? ldb_gpu::queryInterface(id,version) : nullptr;
 #else
   (void)id; (void)version; return nullptr;
 #endif
+}
+
+template<bool timed>
+inline auto selectQuery(uint64_t caps) noexcept -> decltype(LDBHostV2::queryInterface) {
+  if (caps&LDB_CAP_GPU_QUERY)
+    return caps&LDB_CAP_EXCHANGE ? queryInterface<true,true,timed> : queryInterface<true,false,timed>;
+  if (caps&LDB_CAP_EXCHANGE) return queryInterface<false,true,timed>;
+  return timed ? queryInterface<false,false,true> : nullptr;
 }
 
 struct Entry {
@@ -126,7 +156,7 @@ inline bool bind(const Entry& e,HMODULE module,Query query) {
   }
   for (const auto& p:plugins)
     if (p.api.pluginId==api.pluginId) { note("duplicate plugin ID",e.name); return false; }
-  uint64_t available=LDB_CAP_LIFECYCLE|LDB_CAP_FIFO_DRAW;
+  uint64_t available=LDB_CAP_LIFECYCLE|LDB_CAP_FIFO_DRAW|LDB_CAP_TELEMETRY;
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
   available|=LDB_CAP_GPU_QUERY|LDB_CAP_EXCHANGE;
 #endif
@@ -138,13 +168,15 @@ inline bool bind(const Entry& e,HMODULE module,Query query) {
   if (api.eventMask & LDB_LIFECYCLE_MASK) granted|=LDB_CAP_LIFECYCLE;
   if (api.eventMask & LDB_FIFO_DRAW_MASK) granted|=LDB_CAP_FIFO_DRAW;
   plugins.push_back({e.name,module,api,{sizeof(LDBHostV2),Version,granted,
-                     (granted&LDB_CAP_GPU_QUERY)
-                       ? ((granted&LDB_CAP_EXCHANGE) ? queryInterface<true,true> : queryInterface<true,false>)
-                       : ((granted&LDB_CAP_EXCHANGE) ? queryInterface<false,true> : nullptr)},false});
+                     granted&LDB_CAP_TELEMETRY ? selectQuery<true>(granted) : selectQuery<false>(granted)},false});
   auto& p=plugins.back();
   try { accepted=!api.onStart || api.onStart(&p.services); } catch (...) { accepted=false; }
   if (!accepted) { plugins.pop_back(); note("startup rejected",e.name); return false; }
   p.enabled=true;
+  if (granted&LDB_CAP_TELEMETRY) {
+    ++timingReaders;
+    reportTiming=recordTiming;
+  }
   if (granted&LDB_CAP_EXCHANGE) exchangeEnabled=true;
   ++live;
   if (e.present) presenter=&p;
@@ -203,6 +235,19 @@ inline void initialize(bool enabled,void(*log)(const char*)) noexcept {
 #endif
 }
 
+template<class Call>
+inline void invokeTimed(Plugin& p,Frame& f,Call fn) noexcept {
+  const bool timed=timingReaders!=0;
+  const auto start=timed ? hostNs() : 0;
+  bool failed=false;
+  try { fn(); } catch (...) { failed=true; }
+  if (timed) {
+    f.current.callbackNs+=hostNs()-start;
+    ++f.current.callbackCount;
+  }
+  if (failed) disable(p);
+}
+
 inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid,
                      HRESULT hr=S_OK,uint32_t flags=0,IDirect3DSwapChain9* chain=nullptr) noexcept {
   if (!device || !id || (!active() && !initialized)) return;
@@ -235,7 +280,7 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
   auto invoke=[&](Plugin* p){
     if (!p->enabled) return;
     if (exchange && (p->services.granted&LDB_CAP_EXCHANGE)) exchange->enter(p->api.pluginId);
-    try { p->api.onEvent(&event); } catch (...) { disable(*p); }
+    invokeTimed(*p,f,[&]{p->api.onEvent(&event);});
     if (exchange) exchange->leave(p->enabled);
   };
   const auto& list=listeners[kind-1];
@@ -244,7 +289,20 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
   } else {
     for (auto* p:list) invoke(p);
   }
-  if (kind==AfterPresent) f.render=++serial;
+  if (kind==AfterPresent) {
+    if (timingReaders) {
+      auto& t=f.current;
+      t.size=sizeof(t);
+      t.deviceId=id;
+      t.commandUid=uid;
+      t.result=static_cast<int32_t>(hr);
+      t.renderFrameId=f.render;
+      t.deviceGeneration=f.generation;
+      f.latest=t;
+      t={};
+    }
+    f.render=++serial;
+  }
   if (kind==DeviceDestroy) frames.erase(found);
 }
 
@@ -257,7 +315,7 @@ inline void dispatchMessage(uint32_t id,IDirect3DDevice9* device,uint32_t uid,
   Message m{sizeof(Message),Version,id,uid,channel,type,size,0,device,bytes,
             found->second.render,found->second.generation};
   auto send=[&](Plugin* p){
-    if (p && p->enabled) try { p->api.onMessage(&m); } catch (...) { disable(*p); }
+    if (p && p->enabled) invokeTimed(*p,found->second,[&]{p->api.onMessage(&m);});
   };
   auto route=routes.find(channel);
   if (route==routes.end()) send(fallback);

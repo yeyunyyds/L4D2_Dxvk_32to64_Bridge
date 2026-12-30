@@ -16,6 +16,8 @@
 #define LDB_CAP_PRESENT_ONCE UINT64_C(16)
 #define LDB_CAP_PROVIDER UINT64_C(32)
 #define LDB_CAP_EXCHANGE UINT64_C(64)
+#define LDB_CAP_TELEMETRY UINT64_C(128)
+#define LDB_TELEMETRY_V2 0x54454c32u
 #define LDB_EXCHANGE_V2 0x45584332u
 
 enum LDBEventKind {
@@ -54,6 +56,25 @@ typedef struct LDBExchangeV2 {
   BOOL (WINAPI *publish)(uint32_t topic, IDirect3DResource9* image);
   IDirect3DResource9* (WINAPI *read)(uint64_t pluginId, uint32_t topic);
 } LDBExchangeV2;
+
+// Query LDB_TELEMETRY_V2 revision 1 after requesting LDB_CAP_TELEMETRY.
+// FIFO thread only. Times use monotonic Host nanoseconds, unrelated to GPU
+// timestamps or actual display. A sample is published AFTER all AfterPresent
+// listeners return and replaced on the next attempt, including failed presents.
+// callbackNs sums event, ordered message and presenter callbacks on this
+// device since the previous attempt or reset, excluding nested native Present.
+// latest copies into the caller's storage. FALSE before first sample, after
+// successful Reset, or when a device is retired or quarantined.
+typedef struct LDBFrameTimingV2 {
+  uint32_t size, deviceId, commandUid;
+  int32_t result;
+  uint64_t deviceGeneration, renderFrameId;
+  uint64_t presentBeginNs, presentEndNs, callbackNs, callbackCount;
+} LDBFrameTimingV2;
+typedef struct LDBTelemetryV2 {
+  uint32_t size,version;
+  BOOL (WINAPI *latest)(uint32_t deviceId, LDBFrameTimingV2* out);
+} LDBTelemetryV2;
 
 typedef struct LDBHostV2 {
   uint32_t size,version;

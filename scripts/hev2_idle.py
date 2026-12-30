@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+"""Present an independent, plugin-owned RT without rotating the game's buffers."""
+import sys
+from pathlib import Path
+from hev2_dxvk import replace
+
+def stage(root):
+    folder=Path(root)/'src/d3d9'
+    cpp=folder/'d3d9_swapchain.cpp'
+    header=folder/'d3d9_swapchain.h'
+    defs=folder/'d3d9.def'
+    decl='    D3D9Surface* GetBackBuffer(UINT iBackBuffer);'
+    h=replace(header.read_text(),decl,decl+'\n    HRESULT Hev2Output(D3D9Surface* source);')
+    code=replace(cpp.read_text(),'  thread_local uint32_t hev2Outputs = 1;', '''  thread_local uint32_t hev2Outputs = 1;
+  thread_local dxvk::D3D9Surface* hev2Source = nullptr;''')
+    begin='  void D3D9SwapChainEx::PresentImage(UINT SyncInterval) {'
+    code=replace(code,begin,'''  HRESULT D3D9SwapChainEx::Hev2Output(D3D9Surface* source) {
+    D3D9DeviceLock lock = m_parent->LockDevice();
+    if (!source || hev2Source || !m_wctx || !m_wctx->presenter ||
+        m_backBuffers.empty() || m_partialCopy || m_latencyTracker ||
+        m_parent->IsDeviceLost() || source->GetDevice() != GetDevice())
+      return D3DERR_INVALIDCALL;
+    for (const auto& buffer : m_backBuffers)
+      if (buffer.ptr() == source) return D3DERR_INVALIDCALL;
+    D3DSURFACE_DESC desc{};
+    if (source->GetDesc(&desc) != D3D_OK || desc.Pool != D3DPOOL_DEFAULT ||
+        !(desc.Usage & D3DUSAGE_RENDERTARGET) || desc.MultiSampleType != D3DMULTISAMPLE_NONE ||
+        desc.Width != m_presentParams.BackBufferWidth || desc.Height != m_presentParams.BackBufferHeight ||
+        desc.Format != m_presentParams.BackBufferFormat) return D3DERR_INVALIDCALL;
+    struct Reset { ~Reset() { hev2Source = nullptr; } } reset;
+    try {
+      if (!source->GetCommonTexture()->GetImage() || !source->GetImageView(false))
+        return D3DERR_INVALIDCALL;
+      hev2Source = source;
+      uint64_t before = m_wctx->frameId;
+      PresentImage(0);
+      return before != m_wctx->frameId ? D3D_OK : D3DERR_WASSTILLDRAWING;
+    } catch (...) { return D3DERR_DRIVERINTERNALERROR; }
+  }
+
+  extern "C" HRESULT LdbHev2OutputSurfaceV2(IDirect3DDevice9* device, IDirect3DSurface9* source) {
+    if (!device || !source) return D3DERR_INVALIDCALL;
+    IDirect3DSwapChain9* chain = nullptr;
+    HRESULT hr = device->GetSwapChain(0, &chain);
+    if (FAILED(hr)) return hr;
+    hr = static_cast<D3D9SwapChainEx*>(chain)->Hev2Output(static_cast<D3D9Surface*>(source));
+    chain->Release();
+    return hr;
+  }
+
+'''+begin)
+    code=replace(code,'    Rc<DxvkImage> swapImage = m_backBuffers[0]->GetCommonTexture()->GetImage();',
+        '''    auto* outputSource = hev2Source ? hev2Source : m_backBuffers[0].ptr();
+    Rc<DxvkImage> swapImage = outputSource->GetCommonTexture()->GetImage();''')
+    code=replace(code,'m_backBuffers[0]->GetImageView(false);','outputSource->GetImageView(false);')
+    code=replace(code,'    // Rotate swap chain buffers so that the back','''    if (hev2Source) return;
+    // Rotate swap chain buffers so that the back''')
+    cpp.write_text(code)
+    header.write_text(h)
+    defs.write_text(defs.read_text().rstrip()+'\n  LdbHev2OutputSurfaceV2\n')
+
+if __name__=='__main__':
+    stage(sys.argv[1])
