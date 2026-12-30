@@ -21,8 +21,41 @@
 - LDB_CAP_EXCHANGE 通过 queryInterface(LDB_EXCHANGE_V2, 1) 提供同一 BeforePresent 分发期间的 16 个资源槽。生产者先执行。消费者按生产者 ID 和 topic 读取本设备的只读 D3D9 资源。回调异常撤销本次发布。只接受同一 D3D9 流已排好序的工作。
 - LDB_CAP_PRESENT_ONCE 提供一次性调用。插件未调用时 Host 补调，重复调用返回首次结果。后端导出存在时 repeatFrame 可请求 1 至 4 次 WSI 输出，复用同一颜色源。遇到延迟跟踪、GDI 回退或获取失败时实际次数可能减少。返回值仅表示 D3D9 调用结果。
 
+## 呈现、命令和遥测
+
+- 申请 LDB_CAP_PROVIDER 的插件必须同时声明 @present 和一次性 Present 回调。插件负责通过后端导出注册 WSI 函数表。详细协议见 plugins/sdk/v2/ldb_wsi.h。注册按进程独占，Create、GetImages、Acquire、QueuePresent、Destroy 同属一个 Provider，重建会重新协商。要求真实 Vulkan Swapchain 及原有信号语义。主动释放时保留代码和状态，直到所有交换链退役且 Release 返回 1。转发过的 Present 不能重试。
+- 在隐式交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行，若要求独立于高负载命令流的恒定刷新，仍需后续工作。空闲间隔不等于显示刷新周期。
+- plugins/sdk/v2/ldb_pass.h 提供每设备一个最终 Blit 前的 secondary 命令缓冲入口。record 运行于 CS 线程，禁止调用 D3D9 或自行提交。只能按图像用途访问并恢复布局。retired(token,1) 表示 GPU 工作已完成。未完成的工作限制在 64 项。注册、卸载和终止语义见头文件。
+- LDB_CAP_TELEMETRY 开启按设备的前一帧 CPU 耗时快照。通过 queryInterface(LDB_TELEMETRY_V2,1) 查询。时间单位为纳秒，排除回调中嵌套的原生 Present 耗时。Reset 成功后清除前一代数据。
+- 两个诊断插件在 plugins/examples/hev2_field.cpp。它们测试资源发布、读取、遥测和透传。WSI 和 GPU Pass 验证由 tests/hev2_raster.cpp 通过软件 Vulkan 完成。
+
 ## 边界和验证
 
-renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。当前没有独立无输入帧调度、完整 WSI Provider、跨队列租约、历史帧保留、完整 GPU 阶段事件和实际显示时间反馈。插件不得根据预留常量假设能力可用。
+renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。当前没有跨队列租约、长期历史帧保留、完整 GPU 阶段事件和实际显示时间反馈。插件不得根据预留常量假设能力可用。
 
 运行 bash tests/hev2_offline.sh 可验证本地逻辑。传入完整生成目录 .deps/dxvk-remix/bridge/src 可同时验证源码接入。Windows 原生检查、匹配的 Client 和 Host 构建由 hev2.yml 执行。hev2-dxvk.yml 生成真实 Remote DXVK，检查导出及 DirectSpan 软件光栅结果。hev2-probe.yml 使用指定构建的后端做颜色像素、深度映射、队列、Fence、Present 和 Reset 验证。软件验证不能证明硬件性能或显示节奏。
+
+## 已交付版本与验收证据
+
+[下载固定版本 ZIP](https://raw.githubusercontent.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/da33fc977cf65a2b3e1dcec7a498ea80c828542f/LDB-HEV2-x64-validation.zip) · [实机操作说明](HEV2-FIELD.txt)
+
+| 组件 | 验证来源 |
+|---|---|
+| x86 Client、x64 Host | [452d672b 构建](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52700446417) |
+| x64 DXVK 2.6.1、诊断插件和 ZIP | [c8507fdb 联合验证](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52701467037) |
+| 同版本 Host、Client、Windows DLL 和跨位宽测试 | [c8507fdb 离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52701467032) |
+
+软件 Vulkan 验证使用独立测试进程加载实际后端和两枚插件。DirectSpan 测试核对了 5882 个着色像素。互操作测试获取深度资源并复制颜色像素，读回 0xff112233。4 次 WSI 呈现对应 4 次 GPU Pass 录制和退役。两个诊断插件各报告一次资源共享、零次失败，Observer 报告一次路由。测试进程只在一次 Present 上使用 Host 回调，其他输出由后端测试直接调用。没有运行完整游戏，也没有得到帧时间分布。
+
+### 本地复核
+
+在本分支源码根目录用 Python 3 运行。第一条只读 ZIP，不解压或执行文件。第二条读取一次新启动生成的两份日志。测试前备份并移出旧的 HEV2-*.log，避免日志追加导致跨次混合。
+
+```text
+python scripts/hev2_verify.py --zip LDB-HEV2-x64-validation.zip
+python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
+```
+
+检查包括整包 SHA-256、CRC、BUILD.json 内各文件摘要、架构、插件顺序和默认配置。日志检查要求所有设备正常销毁，Reset 后代次前进，两个插件快照一致，资源共享数和路由数与回调数一致。timings 为零时不能推断性能。此检查不读取或发送任何游戏目录以外的用户信息。
+
+后续 CI 仅做检查，已移除一次性分支上传步骤和构件上传。后端工作流在同一任务内验证生成的 DLL，不再下载历史 Client 和 Host 进行打包。验证包未承诺 LDGF 或 AsyncWarp 二进制兼容性。仍需在目标硬件上分别测量插件关闭、单插件和双插件场景，并完成长时运行、切图、窗口变化及真实插件联调。

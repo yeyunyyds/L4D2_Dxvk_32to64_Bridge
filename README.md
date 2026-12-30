@@ -51,7 +51,7 @@ Left 4 Dead 2/
 
 - **Remote DXVK**　建议先用 2.6.1。需要对照兼容性时，可从配套后端包选择 2.3.1 或 3.2.1，退出游戏和 Host 后成对替换两份 DLL。上游原版 DLL 缺少 LDB 接收接口。
 - **Steam**　在 Steam 客户端和游戏属性中启用游戏内界面。邀请或创意工坊异常时，先检查 Shift + Tab 能否打开界面，再按[随包指南](README.txt)排查。
-- **插件**　64 位插件放在 `bin/.l4d2bridge/HostPlugins/`，32 位插件放在其 `x86/` 子目录。插件与 Host 权限相同。[接口说明](docs/HOST-EXTENSION-V1.md) · [开发头文件](plugins/host/)
+- **HEV2 开发分支**　[验证包与实机验收](docs/HEV2.md) · [V2 头文件](plugins/host/) · [后端接口](plugins/sdk/v2/)。仅 x64 Host，默认关闭插件。上方 v2.0.0 下载属于历史稳定版，不能与 HEV2 混用。
 
 ## 致谢与许可
 
