@@ -147,10 +147,15 @@ typedef struct LDBGpuBorrowApi {
 // handles. Copy identities only. uploadSerial counts D3D9 staging uploads,
 // not arbitrary GPU writes. Drain any nonzero token even on unknown failure.
 #define LDB_GPU_BUFFER_V2 0x42465532u
+// Revision 2 additionally accepts unlocked direct dynamic inputs up to 1 MiB.
+// A snapshot is a separate transfer source. Identity and uploadSerial describe
+// the original. Only consume initialized ranges. Direct serial counts accepted
+// writable locks. No concurrent CPU writes or outstanding GPU writes allowed.
+#define LDB_GPU_BUFFER_SNAPSHOT 1u
 typedef struct LDBGpuBuffer {
   uint64_t buffer, offset, length, usage;
   uint64_t bufferId, storageGeneration, uploadSerial, deviceGeneration;
-  uint32_t resourceType, reserved;
+  uint32_t resourceType, flags;
 } LDBGpuBuffer;
 typedef void* (WINAPI *LDBGpuBufferRecord)(void*,const LDBGpuContext*,const LDBGpuBuffer*,uint32_t);
 typedef struct LDBGpuBufferApi {

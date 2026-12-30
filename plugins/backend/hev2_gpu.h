@@ -40,6 +40,10 @@ struct BufferDevice : GuardDevice {
   virtual void* STDMETHODCALLTYPE pinBuffer(IDirect3DResource9*,uint64_t*) = 0;
 };
 constexpr GUID bufferId = {0x9e350c38,0x8811,0x47a2,{0xa2,0xed,0x88,0x15,0x3d,0xbf,0x67,0xab}};
+struct SnapshotDevice : BufferDevice {
+  virtual void* STDMETHODCALLTYPE snapshotBuffer(IDirect3DResource9*,uint64_t*) = 0;
+};
+constexpr GUID snapshotId = {0x2f0e6352,0x05a3,0x402d,{0xbf,0x49,0x75,0x72,0x4e,0xcd,0xf6,0x86}};
 struct Pins {
   PinDevice* api;
   void* handles[LDB_GPU_MAX_IMAGES];
@@ -220,7 +224,7 @@ struct ReadScope {
 inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs,
     uint32_t count, LDBGpuRecord record, void* user, uint64_t* token, const LDBGpuChain* chain, const LDBGpuRoundTrip* trip,
     LDBGpuIdentity* identities=nullptr,LDBGpuOutcome* outcome=nullptr,void* rescue=nullptr,
-    LDBGpuBufferRecord buffers=nullptr) {
+    LDBGpuBufferRecord buffers=nullptr,bool snapshots=false) {
   if (!token) return E_INVALIDARG;
   *token=0;
   if (!inputs || (!record && !buffers) || !count || count>LDB_GPU_MAX_IMAGES || !d) return E_INVALIDARG;
@@ -286,7 +290,7 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
     return E_NOINTERFACE;
   Ref<BufferDevice> native;
   if (buffers) {
-    if (FAILED(native.query(d,bufferId))) return E_NOINTERFACE;
+    if (FAILED(native.query(d,snapshots ? snapshotId : bufferId))) return E_NOINTERFACE;
     guard.pins.api=native.p;
     native.p->AddRef();
   }
@@ -301,11 +305,13 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
       bool match=owner==d;
       owner->Release();
       if (!match) return E_INVALIDARG;
-      uint64_t fields[7]{};
-      guard.pins.handles[i]=native.p->pinBuffer(inputs[i],fields);
+      uint64_t fields[8]{};
+      guard.pins.handles[i]=snapshots ?
+        static_cast<SnapshotDevice*>(native.p)->snapshotBuffer(inputs[i],fields) :
+        native.p->pinBuffer(inputs[i],fields);
       if (!guard.pins.handles[i]) return E_NOINTERFACE;
       slices[i]={fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],
-                 readGeneration,uint32_t(inputs[i]->GetType()),0};
+                 readGeneration,uint32_t(inputs[i]->GetType()),uint32_t(fields[7])};
       continue;
     }
     hr=imageInfo(d,inputs[i],images[i]);
@@ -468,14 +474,16 @@ inline HRESULT WINAPI enableBuffers(IDirect3DDevice9* d) {
   api.p->enableBuffers();
   return S_OK;
 }
-inline HRESULT WINAPI submitBuffers(IDirect3DDevice9* d,IDirect3DResource9* const* inputs,
+template<bool Snapshots> inline HRESULT WINAPI submitBuffers(IDirect3DDevice9* d,IDirect3DResource9* const* inputs,
     uint32_t count,LDBGpuBufferRecord record,void* user,uint64_t* token,uint64_t generation) {
   if (token) *token=0;
   if (!generation || generation!=readGeneration || !record) return E_INVALIDARG;
-  return submitImpl(d,inputs,count,nullptr,user,token,nullptr,nullptr,nullptr,nullptr,nullptr,record);
+  return submitImpl(d,inputs,count,nullptr,user,token,nullptr,nullptr,nullptr,nullptr,nullptr,record,Snapshots);
 }
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) {
-  static const LDBGpuBufferApi buffer{sizeof(LDBGpuBufferApi),1,enableBuffers,submitBuffers};
+  static const LDBGpuBufferApi buffer{sizeof(LDBGpuBufferApi),1,enableBuffers,submitBuffers<false>};
+  static const LDBGpuBufferApi snapshot{sizeof(LDBGpuBufferApi),2,enableBuffers,submitBuffers<true>};
+  if (id==LDB_GPU_BUFFER_V2 && version==2) return &snapshot;
   if (id==LDB_GPU_BUFFER_V2 && version==1) return &buffer;
   static const LDBGpuBorrowApi borrowed{sizeof(LDBGpuBorrowApi),1,borrow};
   if (id==LDB_GPU_BORROW_V2 && version==1) return &borrowed;

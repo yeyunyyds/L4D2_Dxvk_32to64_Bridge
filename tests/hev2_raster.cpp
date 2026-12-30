@@ -26,6 +26,7 @@ struct Capture {
   VkCommandPool pool{};
   VkBuffer buffer{};
   VkDeviceMemory memory{};
+  bool dynamic=false;
   uint64_t ids[2]{},uploads[2]{},storage[2]{};
 };
 static void* capture(void* user,const LDBGpuContext* c,const LDBGpuImage* images,
@@ -74,6 +75,7 @@ static void* capture(void* user,const LDBGpuContext* c,const LDBGpuImage* images
         0,1,&barrier,0,nullptr,0,nullptr);
     for (uint32_t i=0;i<2;++i) {
       const auto& v=buffers[i];
+      CHECK(v.flags==(dst.dynamic ? LDB_GPU_BUFFER_SNAPSHOT : 0u));
       CHECK(v.resourceType==uint32_t(i ? D3DRTYPE_INDEXBUFFER : D3DRTYPE_VERTEXBUFFER));
       CHECK(v.buffer && v.length==64 && v.bufferId && v.storageGeneration && v.uploadSerial);
       CHECK(v.deviceGeneration==ldb_gpu::readGeneration && (v.usage&VK_BUFFER_USAGE_TRANSFER_SRC_BIT));
@@ -167,24 +169,30 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
 static void* WINAPI recordBuffers(void* user,const LDBGpuContext* c,const LDBGpuBuffer* buffers,uint32_t n) {
   return capture(user,c,nullptr,buffers,n);
 }
-static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t epoch) {
-  auto api=static_cast<const LDBGpuBufferApi*>(ldb_gpu::queryInterface(LDB_GPU_BUFFER_V2,1));
+static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t epoch,bool dynamic=false) {
+  auto api=static_cast<const LDBGpuBufferApi*>(ldb_gpu::queryInterface(LDB_GPU_BUFFER_V2,dynamic ? 2 : 1));
   CHECK(api && api->enable(dev)==S_OK);
   IDirect3DVertexBuffer9* vb=nullptr;
   IDirect3DIndexBuffer9* ib=nullptr;
-  CHECK(dev->CreateVertexBuffer(64,0,0,D3DPOOL_DEFAULT,&vb,nullptr)==S_OK);
-  CHECK(dev->CreateIndexBuffer(64,0,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)==S_OK);
+  const DWORD usage=dynamic ? D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY : 0;
+  CHECK(dev->CreateVertexBuffer(64,usage,0,D3DPOOL_DEFAULT,&vb,nullptr)==S_OK);
+  CHECK(dev->CreateIndexBuffer(64,usage,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)==S_OK);
   IDirect3DResource9* pair[]={vb,ib};
   Capture dst[2]{};
+  dst[0].dynamic=dst[1].dynamic=dynamic;
   uint64_t token[2]{};
   ldb_gpu::ReadScope scope(dev,epoch);
   CHECK(api->submit(dev,pair,2,recordBuffers,dst,token,epoch+1)==E_INVALIDARG && !*token);
   for (unsigned i=0;i<2;++i) {
     void* data=nullptr;
-    CHECK(vb->Lock(16,4,&data,0)==S_OK);
+    CHECK(vb->Lock(0,64,&data,dynamic ? D3DLOCK_DISCARD : 0)==S_OK);
+    std::memset(data,0,64);
+    data=static_cast<char*>(data)+16;
     *static_cast<uint32_t*>(data)=0x1234abcd+i;
     CHECK(vb->Unlock()==S_OK);
-    CHECK(ib->Lock(16,4,&data,0)==S_OK);
+    CHECK(ib->Lock(0,64,&data,dynamic ? D3DLOCK_DISCARD : 0)==S_OK);
+    std::memset(data,0,64);
+    data=static_cast<char*>(data)+16;
     CHECK(api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch)==E_NOINTERFACE && !token[i]);
     *static_cast<uint32_t*>(data)=0x98765432u+i;
     CHECK(ib->Unlock()==S_OK);
@@ -198,6 +206,7 @@ static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t e
   for (unsigned i=0;i<2;++i) {
     CHECK(dst[0].ids[i]==dst[1].ids[i] && dst[0].uploads[i]<dst[1].uploads[i]);
     CHECK(dst[0].storage[i]<=dst[1].storage[i]);
+    if (dynamic) CHECK(dst[0].storage[i]<dst[1].storage[i]);
     void* data=nullptr;
     CHECK(!VK(vkMapMemory)(d,dst[i].memory,0,8,0,&data));
     auto words=static_cast<uint32_t*>(data);
@@ -207,7 +216,8 @@ static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t e
     VK(vkDestroyBuffer)(d,dst[i].buffer,nullptr);
     VK(vkFreeMemory)(d,dst[i].memory,nullptr);
   }
-  std::puts("HEV2_BUFFER_PASS VB+IB offset=16 two uploads, stale and locked rejected");
+  if (dynamic) std::puts("HEV2_DYNAMIC_BUFFER_PASS VB+IB discard storage changed and snapshots preserved");
+  else std::puts("HEV2_BUFFER_PASS VB+IB offset=16 two uploads, stale and locked rejected");
 }
 int main() {
   HMODULE mod=LoadLibraryW(L".\\d3d9vk_x64.dll");
@@ -236,6 +246,7 @@ int main() {
   CHECK(ldb_gpu::context(dev,&context)==S_OK);
   const auto* c=&context;
   probeBuffers(dev,c,ldb_host::frames.at(1).generation);
+  probeBuffers(dev,c,ldb_host::frames.at(1).generation,true);
   QueueProbe queueProbe;
   queueProbe.start(mod,c->device);
   LdbHev2DeviceGrant grant{sizeof(grant)};

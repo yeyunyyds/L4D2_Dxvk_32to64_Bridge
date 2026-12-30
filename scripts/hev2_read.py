@@ -42,7 +42,11 @@ def stage(root):
     virtual void STDMETHODCALLTYPE EnableBuffers() = 0;
     virtual void* STDMETHODCALLTYPE PinBuffer(IDirect3DResource9*,uint64_t*) = 0;
   };
-  class D3D9VkInteropDevice final : public Hev2BufferDevice {''')
+  inline constexpr GUID hev2SnapshotId = {0x2f0e6352,0x05a3,0x402d,{0xbf,0x49,0x75,0x72,0x4e,0xcd,0xf6,0x86}};
+  struct Hev2SnapshotDevice : public Hev2BufferDevice {
+    virtual void* STDMETHODCALLTYPE SnapshotBuffer(IDirect3DResource9*,uint64_t*) = 0;
+  };
+  class D3D9VkInteropDevice final : public Hev2SnapshotDevice {''')
     anchor = '    void STDMETHODCALLTYPE FlushRenderingCommands();'
     edit('d3d9/d3d9_interop.h', anchor, anchor + '''
     void STDMETHODCALLTYPE PrepareRead() override;
@@ -51,9 +55,10 @@ def stage(root):
     bool STDMETHODCALLTYPE GuardQueue(bool) override;
     bool STDMETHODCALLTYPE CanTransfer(void*) override;
     void STDMETHODCALLTYPE EnableBuffers() override;
-    void* STDMETHODCALLTYPE PinBuffer(IDirect3DResource9*,uint64_t*) override;''')
+    void* STDMETHODCALLTYPE PinBuffer(IDirect3DResource9*,uint64_t*) override;
+    void* STDMETHODCALLTYPE SnapshotBuffer(IDirect3DResource9*,uint64_t*) override;''')
     edit('d3d9/d3d9_device.cpp', 'if (riid == __uuidof(ID3D9VkInteropDevice))',
-         'if (riid == __uuidof(ID3D9VkInteropDevice) || riid == hev2ReadId || riid == hev2PinId || riid == hev2GuardId || riid == hev2BufferId)')
+         'if (riid == __uuidof(ID3D9VkInteropDevice) || riid == hev2ReadId || riid == hev2PinId || riid == hev2GuardId || riid == hev2BufferId || riid == hev2SnapshotId)')
     anchor = '  void STDMETHODCALLTYPE D3D9VkInteropDevice::FlushRenderingCommands() {'
     edit('d3d9/d3d9_interop.cpp', anchor, '''
   struct Hev2Pin {
@@ -91,6 +96,48 @@ def stage(root):
     fields[5]=buffer->hev2StorageGeneration();
     fields[6]=common->hev2Upload;
     return pin;
+  }
+
+  void* STDMETHODCALLTYPE D3D9VkInteropDevice::SnapshotBuffer(IDirect3DResource9* r,uint64_t* fields) {
+    if (auto pin=PinBuffer(r,fields)) return pin;
+    if (!r || !fields || !m_device->hev2Buffers.load()) return nullptr;
+    D3D9CommonBuffer* common=nullptr;
+    switch (r->GetType()) {
+      case D3DRTYPE_VERTEXBUFFER: common=static_cast<D3D9VertexBuffer*>(r)->GetCommonBuffer(); break;
+      case D3DRTYPE_INDEXBUFFER: common=static_cast<D3D9IndexBuffer*>(r)->GetCommonBuffer(); break;
+      default: return nullptr;
+    }
+    if (common->Desc()->Pool!=D3DPOOL_DEFAULT || common->GetLockCount() || common->NeedsReadback() ||
+        common->GetMapMode()!=D3D9_COMMON_BUFFER_MAP_MODE_DIRECT ||
+        !(common->Desc()->Usage & D3DUSAGE_DYNAMIC) || !common->hev2Upload ||
+        common->Desc()->Size>1024u*1024u) return nullptr;
+    auto original=common->GetBuffer<D3D9_COMMON_BUFFER_TYPE_REAL>();
+    auto src=common->GetMappedSlice();
+    if (!original || !src || !src->mapPtr() || src!=original->storage() ||
+        (original->info().usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) return nullptr;
+    try {
+      DxvkBufferCreateInfo ci{};
+      ci.size=common->Desc()->Size;
+      ci.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+      ci.stages=VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT;
+      ci.access=VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_HOST_WRITE_BIT;
+      auto copy=m_device->GetDXVKDevice()->createBuffer(ci,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+      if (!copy || !copy->mapPtr(0)) return nullptr;
+      std::memcpy(copy->mapPtr(0),src->mapPtr(),size_t(ci.size));
+      auto slice=copy->getSliceHandle();
+      auto pin=new (std::nothrow) Hev2Pin{nullptr,copy->storage(),copy};
+      if (!pin) return nullptr;
+      fields[0]=uint64_t(slice.handle);
+      fields[1]=slice.offset;
+      fields[2]=slice.length;
+      fields[3]=ci.usage;
+      fields[4]=original->hev2BufferId();
+      fields[5]=original->hev2StorageGeneration();
+      fields[6]=common->hev2Upload;
+      fields[7]=1;
+      return pin;
+    } catch (...) { return nullptr; }
   }
 
   bool STDMETHODCALLTYPE D3D9VkInteropDevice::GuardQueue(bool stop) {
@@ -139,6 +186,9 @@ def stage(root):
         info.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;''')
     key = '    inline uint32_t GetLockCount() const { return m_lockCount; }'
     edit('d3d9/d3d9_common_buffer.h', key, key + '\n    uint64_t hev2Upload = 0;')
+    key = '    pResource->IncrementLockCount();'
+    edit('d3d9/d3d9_device.cpp', key, key + '''
+    if (directMapping && updateDirtyRange && hev2Buffers.load()) ++pResource->hev2Upload;''')
     key = '    pResource->DirtyRange().Clear();'
     edit('d3d9/d3d9_device.cpp', key, key + '''
     if (m_dxvkDevice && hev2Buffers.load()) ++pResource->hev2Upload;''')
