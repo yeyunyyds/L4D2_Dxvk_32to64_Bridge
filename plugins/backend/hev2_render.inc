@@ -69,6 +69,14 @@ inline int32_t invoke(void* device,const State& state,uint32_t kind,uint32_t ind
     for (unsigned i=0;i<4;++i) e.targets[i]=state.renderTargets[i].ptr();
     e.textureCount=21;
     for (unsigned i=0;i<21;++i) e.textures[i]=state.textures[i];
+    e.vertexDecl=state.vertexDecl.ptr();
+    e.vertexShader=state.vertexShader.ptr();
+    e.pixelShader=state.pixelShader.ptr();
+    e.indices=state.indices.ptr();
+    for (unsigned i=0;i<16;++i) {
+      const auto& v=state.vertexBuffers[i];
+      e.streams[i]={v.vertexBuffer.ptr(),v.offset,v.stride,state.streamFreq[i]};
+    }
     pair.send(e);
   };
   emit(0,0);

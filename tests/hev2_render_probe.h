@@ -5,12 +5,18 @@
 struct RenderProbe {
   IDirect3DDevice9* device;
   IDirect3DSurface9 *color,*depth,*other;
+  IDirect3DVertexBuffer9* vb=nullptr;
+  IDirect3DIndexBuffer9* ib=nullptr;
   uint64_t skipped=0,drawn=0;
   uint64_t pending[LDB_R_COUNT]{};
   unsigned calls[LDB_R_COUNT]{};
   static void event(void* p,const LdbRenderEvent* e) {
     auto& s=*static_cast<RenderProbe*>(p);
     CHECK(e->device==s.device && e->generation==9 && e->operation && e->kind<LDB_R_COUNT);
+    if (e->kind==LDB_R_CLEAR) {
+      CHECK(e->size>=sizeof(*e) && e->streams[2].buffer==s.vb && e->indices==s.ib);
+      CHECK(e->streams[2].offset==16 && e->streams[2].stride==16 && e->streams[2].frequency==1);
+    }
     auto& id=s.pending[e->kind];
     if (e->after) {
       CHECK(id==e->operation);
@@ -48,8 +54,14 @@ struct RenderProbe {
     CHECK(device->SetRenderTarget(0,other)==D3D_OK);
     CHECK(device->SetDepthStencilSurface(nullptr)==D3D_OK);
     CHECK(device->SetDepthStencilSurface(depth)==D3D_OK);
+    CHECK(device->CreateVertexBuffer(128,0,0,D3DPOOL_DEFAULT,&vb,nullptr)==S_OK);
+    CHECK(device->CreateIndexBuffer(32,0,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)==S_OK);
+    CHECK(device->SetStreamSource(2,vb,16,16)==S_OK && device->SetIndices(ib)==S_OK);
     CHECK(device->BeginScene()==D3D_OK);
     CHECK(device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff122334,1.f,0)==D3D_OK);
+    CHECK(device->SetStreamSource(2,nullptr,0,0)==S_OK && device->SetIndices(nullptr)==S_OK);
+    vb->Release(); ib->Release();
+    std::puts("HEV2_STREAM_BINDINGS_PASS offset=16 stride=16");
     CHECK(device->SetFVF(D3DFVF_XYZRHW)==D3D_OK);
     const float triangle[]={1,1,0,1, 1,30,0,1, 30,1,0,1};
     CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,0,triangle,16)==D3D_OK);

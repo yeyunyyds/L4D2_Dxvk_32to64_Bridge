@@ -19,6 +19,10 @@ typedef struct LdbRenderEvent {
   uint32_t textureCount;
   void *device, *source, *destination, *depth;
   void *targets[4], *textures[21]; // DXVK sampler order
+  // Optional tail. Check size before accessing. D3D9 bindings, not UP data.
+  // These are opaque observations, never retained COM references.
+  void *vertexDecl, *vertexShader, *pixelShader, *indices;
+  struct { void* buffer; uint32_t offset, stride, frequency; } streams[16];
 } LdbRenderEvent;
 typedef struct LdbRenderSink {
   uint32_t size, version, mask, reserved;

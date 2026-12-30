@@ -3,7 +3,12 @@
 #include <cassert>
 #include <thread>
 struct View { void* ptr() const { return nullptr; } };
-struct State { View depthStencil, renderTargets[4]; void* textures[21]{}; };
+struct State {
+  View depthStencil, renderTargets[4],vertexDecl,vertexShader,pixelShader,indices;
+  void* textures[21]{};
+  struct { View vertexBuffer; unsigned offset,stride; } vertexBuffers[16]{};
+  unsigned streamFreq[16]{};
+};
 static State state;
 static std::atomic<int> stage{0};
 static void observe(void*,const LdbRenderEvent* e) {

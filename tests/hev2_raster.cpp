@@ -5,6 +5,8 @@
 #include "m129_host.h"
 #include "ldb_device.h"
 #include "ldb_history.h"
+#include "ldb_timestamp.h"
+#include <vector>
 #include "ldb_ownership.h"
 #include "hev2_present.h"
 #include <cstdio>
@@ -16,6 +18,7 @@
 #include "hev2_render_probe.h"
 #include "hev2_submit_probe.h"
 struct Capture {
+  ldb::TimestampPair* timing=nullptr;
   VkCommandBuffer consumer{},reacquire{};
   VkImage exclusive{};
   VkDeviceMemory imageMemory{};
@@ -63,6 +66,7 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   CHECK(!VK(vkAllocateCommandBuffers)(d,&ai,&cmd));
   VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   CHECK(!VK(vkBeginCommandBuffer)(cmd,&begin));
+  if (dst.timing) dst.timing->begin(cmd,VK(vkCmdResetQueryPool),VK(vkCmdWriteTimestamp));
   VkImageMemoryBarrier image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
   image.image=reinterpret_cast<VkImage>(color.image);
   image.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -128,6 +132,7 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
     VK(vkCmdPipelineBarrier)(dst.consumer,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
     CHECK(!VK(vkEndCommandBuffer)(dst.consumer));
   }
+  if (dst.timing) dst.timing->end(cmd,VK(vkCmdWriteTimestamp));
   CHECK(!VK(vkEndCommandBuffer)(cmd));
   return cmd;
 }
@@ -341,7 +346,24 @@ int main() {
     IDirect3DResource9* pair[]={fresh,z};
     ldb_gpu::ReadScope scope(dev,current);
     LDBGpuIdentity ids[2]{};
+    auto timingGet=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
+    auto physical=static_cast<VkPhysicalDevice>(c->physicalDevice);
+    VkPhysicalDeviceProperties props{};
+    auto instance=static_cast<VkInstance>(c->instance);
+    reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(timingGet(instance,"vkGetPhysicalDeviceProperties"))(physical,&props);
+    auto families=reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(timingGet(instance,"vkGetPhysicalDeviceQueueFamilyProperties"));
+    uint32_t n=0;
+    families(physical,&n,nullptr);
+    std::vector<VkQueueFamilyProperties> q(n);
+    families(physical,&n,q.data());
+    CHECK(c->queueFamily<n);
+    ldb::TimestampPair timer;
     Capture dst{};
+    if (q[c->queueFamily].timestampValidBits) {
+      CHECK(timer.create(static_cast<VkDevice>(c->device),q[c->queueFamily],props,
+        reinterpret_cast<PFN_vkCreateQueryPool>(timingGet(instance,"vkCreateQueryPool")))==VK_SUCCESS);
+      dst.timing=&timer;
+    } else std::puts("HEV2_GPU_TIME_SKIP no timestamp bits");
     uint64_t token=0;
     CHECK(pin->submit(dev,pair,2,record,&dst,&token,beforeReset,ids)==E_INVALIDARG && !token && !dst.pool);
     CHECK(pin->submit(dev,pair,2,record,&dst,&token,current,ids)==S_OK && token);
@@ -353,6 +375,12 @@ int main() {
     void* data=nullptr;
     CHECK(!VK(vkMapMemory)(d,dst.memory,0,4,0,&data));
     CHECK(*static_cast<uint32_t*>(data)==0xff789abc);
+    if (dst.timing) {
+      double ns=-1;
+      CHECK(timer.read(d,VK(vkGetQueryPoolResults),ns)==VK_SUCCESS && ns>=0);
+      std::printf("HEV2_GPU_TIME_PASS bits=%u ns=%.1f\n",timer.bits,ns);
+      timer.destroy(d,VK(vkDestroyQueryPool));
+    }
     VK(vkUnmapMemory)(d,dst.memory);
     VK(vkDestroyCommandPool)(d,dst.pool,nullptr);
     VK(vkDestroyBuffer)(d,dst.buffer,nullptr);
