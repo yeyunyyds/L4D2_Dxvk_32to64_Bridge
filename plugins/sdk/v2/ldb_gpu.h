@@ -109,7 +109,8 @@ typedef struct LDBGpuPinApi {
 // UNKNOWN: keep objects isolated until completion or confirmed device loss.
 // A nonzero token must be retired even on a failed HRESULT.
 enum LDBGpuDisposition {
-  LDB_GPU_UNTOUCHED, LDB_GPU_RETURN_QUEUED, LDB_GPU_DISCARD, LDB_GPU_LOST, LDB_GPU_UNKNOWN
+  LDB_GPU_UNTOUCHED, LDB_GPU_RETURN_QUEUED, LDB_GPU_DISCARD, LDB_GPU_LOST, LDB_GPU_UNKNOWN,
+  LDB_GPU_RESCUED, LDB_GPU_ISOLATED
 };
 typedef struct LDBGpuOutcome {
   uint32_t disposition, retries;
@@ -121,4 +122,22 @@ typedef struct LDBGpuRecoveryApi {
     uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuRoundTrip*,
     uint64_t, LDBGpuIdentity*, LDBGpuOutcome*);
 } LDBGpuRecoveryApi;
+// Optional trusted x64 original-image transfer, BeforePresent only.
+// One exclusive non-shared single-sample color RT. Distinct granted compute
+// family required. Allocate four distinct primaries before calling. In record,
+// encode graphics release (return it), consumer acquire + read + release,
+// rescue acquire + release WITHOUT reads, and graphics reacquire.
+// Use identical full ranges and family/layout pairs on each side, restore
+// original layout, ALL_COMMANDS semaphore dependencies supplied by Host.
+// No other access until graphics reacquire. No retained raw image handles.
+// S_FALSE + RESCUED: no read ran. Wait for token before reusing commands.
+// ISOLATED/UNKNOWN/LOST: terminal device teardown, no fallback on this device.
+// Retire any nonzero token including on failed HRESULT. See HEV2.md.
+#define LDB_GPU_BORROW_V2 0x42525732u
+typedef struct LDBGpuBorrowApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9*, LDBGpuRecord,
+    void*, uint64_t*, const LDBGpuRoundTrip*, void* rescue, uint64_t,
+    LDBGpuIdentity*, LDBGpuOutcome*);
+} LDBGpuBorrowApi;
 #pragma pack(pop)

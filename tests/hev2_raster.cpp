@@ -360,6 +360,26 @@ int main() {
     std::puts("HEV2_PIN_RESET_PASS stale rejected fresh pixel ff789abc");
   }
   ldb_host::dispatch(ldb_host::DeviceDestroy,1,dev,4);
+  {
+    // Trip the real backend latch only after the plugin test finishes.
+    ldb_gpu::Ref<ldb_gpu::GuardDevice> gate;
+    CHECK(gate.query(dev,ldb_gpu::guardId)==S_OK);
+    auto g=gate.p;
+    CHECK(g->guardQueue(false));
+    g->lockQueue();
+    CHECK(!g->guardQueue(true));
+    g->unlockQueue();
+    CHECK(!g->guardQueue(false));
+    CHECK(dev->TestCooperativeLevel()==D3DERR_DEVICELOST);
+    CHECK(dev->Present(nullptr,nullptr,nullptr,nullptr)==D3DERR_DEVICELOST);
+    CHECK(dev->Reset(&pp)==D3DERR_DEVICELOST);
+    // Force a CS flush to exercise the submission thread after isolation.
+    g->prepareRead();
+    g->lockQueue();
+    CHECK(!g->guardQueue(false));
+    g->unlockQueue();
+    std::puts("HEV2_ISOLATION_PASS blocked Present Reset and queue reentry");
+  }
   dev->Release(); api->Release(); hev2_wsi_probe::finish(); DestroyWindow(w);
   std::puts("HEV2_NATIVE_RASTER_PASS");
 }

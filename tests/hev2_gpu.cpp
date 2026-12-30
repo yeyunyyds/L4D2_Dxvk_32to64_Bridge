@@ -13,7 +13,14 @@ static int waitRc,waits,createRc,created;
 static uint32_t waited;
 static bool supported;
 static unsigned pinned,epoch=1;
-struct Vk : PinDevice {
+static bool stopped=false,eligible=true;
+static unsigned recoveries=0;
+struct Vk : GuardDevice {
+  bool guardQueue(bool stop) override {
+    if (stop) { assert(locked); stopped=true; }
+    return !stopped;
+  }
+  bool canTransfer(void* pin) override {return eligible && pin==this;}
   void* pin(IDirect3DSurface9*,uint64_t h,uint64_t* id,uint64_t* gen) override {
     assert(h==123 && !locked && flushed);
     *id=99; *gen=epoch; ++pinned; return this;
@@ -33,7 +40,7 @@ struct Vk : PinDevice {
 } vk;
 struct Dev : IDirect3DDevice9 {
   HRESULT QueryInterface(const GUID& id,void** result) override {
-    assert(!locked && (id.a==pinId.a || id.a==deviceId.a || id.a==readId.a));
+    assert(!locked && (id.a==guardId.a || id.a==pinId.a || id.a==deviceId.a || id.a==readId.a));
     if (id.a==readId.a && !supported) { *result=nullptr; return E_NOINTERFACE; }
     *result=static_cast<Device*>(&vk); vk.AddRef(); return S_OK;
   }
@@ -82,6 +89,7 @@ static int32_t submit(void* queue,uint32_t,const SubmitInfo* info,uint64_t fence
     assert(*info->stages==0x10000);
     if (info->signalCount) {
       assert(queue==&another && *info->waits==77 && *info->signals==88 && fence+1==uint64_t(created));
+      if (*info->commands==&another) ++recoveries;
       if (failSecond) { --failSecond; return -1; }
       return secondRc;
     }
@@ -263,6 +271,30 @@ int main() {
   thirdRc=-13; waitRc=2;
   assert(retry()==E_FAIL && t && result.disposition==LDB_GPU_UNKNOWN && !result.retries);
   assert(!retire(&dev) && waited==3 && pinned==1);
+  ready=-4; poll();
+  assert(!pinned && created==destroyed && surface.refs==1 && vk.refs==1);
+  ready=waitRc=thirdRc=0;
+  auto native=static_cast<const LDBGpuBorrowApi*>(queryInterface(LDB_GPU_BORROW_V2,1));
+  auto transfer=[&]{return native->submit(&dev,in,record,nullptr,&t,&r,&another,7,&id,&result);};
+  eligible=false;
+  assert(native && transfer()==E_NOINTERFACE && !t && !pinned);
+  eligible=true;
+  assert(transfer()==S_OK && result.disposition==LDB_GPU_RETURN_QUEUED && retire(&dev));
+  failSecond=1;
+  assert(transfer()==S_FALSE && result.disposition==LDB_GPU_RESCUED && recoveries==1 && !stopped);
+  assert(retire(&dev) && waited==3);
+  failSecond=2;
+  assert(transfer()==E_FAIL && stopped && result.disposition==LDB_GPU_ISOLATED && recoveries==2);
+  assert(retire(&dev) && waited==1);
+  auto before=submitted;
+  assert(send(t)==D3DERR_DEVICELOST && !t && before==submitted);
+  stopped=false; failThird=2;
+  assert(transfer()==E_FAIL && stopped && result.disposition==LDB_GPU_ISOLATED);
+  assert(retire(&dev) && waited==2 && !pinned);
+  stopped=false; thirdRc=-13;
+  assert(transfer()==E_FAIL && stopped && result.disposition==LDB_GPU_UNKNOWN);
+  waitRc=2;
+  assert(!retire(&dev) && waited==3 && pinned);
   ready=-4; poll();
   assert(!pinned && created==destroyed && surface.refs==1 && vk.refs==1);
 }

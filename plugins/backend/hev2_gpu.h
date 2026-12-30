@@ -30,6 +30,11 @@ struct PinDevice : ReadDevice {
   virtual void STDMETHODCALLTYPE drop(void*) = 0;
 };
 constexpr GUID pinId = {0xc875436b,0x6f2b,0x427c,{0xba,0xdf,0xd1,0xd3,0x8a,0x47,0xed,0x12}};
+struct GuardDevice : PinDevice {
+  virtual bool STDMETHODCALLTYPE guardQueue(bool) = 0;
+  virtual bool STDMETHODCALLTYPE canTransfer(void*) = 0;
+};
+constexpr GUID guardId = {0x4736e1ca,0x29b4,0x4e60,{0x94,0x3e,0x5a,0x48,0x06,0xeb,0xde,0x47}};
 struct Pins {
   PinDevice* api;
   void* handles[LDB_GPU_MAX_IMAGES];
@@ -209,7 +214,7 @@ struct ReadScope {
 
 inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs,
     uint32_t count, LDBGpuRecord record, void* user, uint64_t* token, const LDBGpuChain* chain, const LDBGpuRoundTrip* trip,
-    LDBGpuIdentity* identities=nullptr,LDBGpuOutcome* outcome=nullptr) {
+    LDBGpuIdentity* identities=nullptr,LDBGpuOutcome* outcome=nullptr,void* rescue=nullptr) {
   if (!token) return E_INVALIDARG;
   *token=0;
   if (!inputs || !record || !count || count>LDB_GPU_MAX_IMAGES || !d) return E_INVALIDARG;
@@ -262,6 +267,11 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
   auto create=proc<int32_t (WINAPI *)(void*,const FenceInfo*,const void*,uint64_t*)>(fn("vkCreateFence"));
   auto submit=proc<int32_t (WINAPI *)(void*,uint32_t,const SubmitInfo*,uint64_t)>(fn("vkQueueSubmit"));
   if (!create || !submit || !pending.status || !pending.wait || !pending.destroy) return E_NOINTERFACE;
+  Ref<GuardDevice> gate;
+  if (FAILED(gate.query(d,guardId)) && rescue) return E_NOINTERFACE;
+  if (gate.p && !gate.p->guardQueue(false)) return D3DERR_DEVICELOST;
+  if (rescue && (!trip || !request.owner || family==ctx.queueFamily ||
+      request.consumer==rescue || back.reacquire==rescue)) return E_INVALIDARG;
   Ref<ReadDevice> reader;
   if (FAILED(reader.query(d,readId))) return E_NOINTERFACE;
   struct Guard { Pins pins{}; ~Guard(){ pins.reset(); } } guard;
@@ -282,11 +292,12 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
       images[i].image,&ids[i].imageId,&ids[i].storageGeneration);
     if (!guard.pins.handles[i]) return E_FAIL;
   }
+  if (rescue && !gate.p->canTransfer(guard.pins.handles[0])) return E_NOINTERFACE;
   void* command=nullptr;
   try { command=record(user,&ctx,images,count); }
   catch (...) { return E_ABORT; }
   if (!command) return E_ABORT;
-  if (trip && (command==back.reacquire || command==request.consumer)) return E_INVALIDARG;
+  if (trip && (command==rescue || command==back.reacquire || command==request.consumer)) return E_INVALIDARG;
   FenceInfo fence{8,nullptr,0}; // VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
   int32_t rc=create(ctx.device,&fence,nullptr,&pending.fence);
   if (rc) return rc==-4 ? D3DERR_DEVICELOST : E_FAIL;
@@ -321,25 +332,42 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
     return result;
   };
   vk.p->lockQueue();
+  if (gate.p && !gate.p->guardQueue(false)) {
+    vk.p->unlockQueue();
+    pending.clear();
+    return D3DERR_DEVICELOST;
+  }
+  bool rescued=false;
   rc=submit(ctx.queue,1,&info,pending.fence);
   int32_t second=0,third=0;
   if (!rc && chain) {
     const uint32_t allCommands=0x10000u;
     SubmitInfo consume{4,nullptr,1,&request.semaphore,&allCommands,1,&request.consumer,0,nullptr};
     if (trip) { consume.signalCount=1; consume.signals=&back.returned; }
-    second=leg(target,consume,pending.consumerFence);
+    if (rescue) {
+      second=submit(target,1,&consume,pending.consumerFence);
+      if (oom(second)) {
+        ++outcome->retries;
+        consume.commands=&rescue;
+        second=submit(target,1,&consume,pending.consumerFence);
+        rescued=!second;
+      }
+    } else second=leg(target,consume,pending.consumerFence);
     if (!second && trip) {
       SubmitInfo acquire{4,nullptr,1,&back.returned,&allCommands,1,&back.reacquire,0,nullptr};
       third=leg(ctx.queue,acquire,pending.returnFence);
     }
   }
-  vk.p->unlockQueue();
   const int32_t failure=rc ? rc : second ? second : third;
   const bool uncertain=outcome && failure && failure!=-4 && !oom(failure);
+  const bool isolate=rescue && failure && !(rc && oom(rc));
+  if (isolate) gate.p->guardQueue(true);
+  vk.p->unlockQueue();
   if (outcome) {
     outcome->result=failure;
     outcome->disposition=uncertain ? LDB_GPU_UNKNOWN : failure==-4 ? LDB_GPU_LOST :
-      rc ? LDB_GPU_UNTOUCHED : failure ? LDB_GPU_DISCARD : LDB_GPU_RETURN_QUEUED;
+      isolate ? LDB_GPU_ISOLATED : rc ? LDB_GPU_UNTOUCHED : failure ? LDB_GPU_DISCARD :
+      rescued ? LDB_GPU_RESCUED : LDB_GPU_RETURN_QUEUED;
   }
   if (rc && !uncertain) {
     pending.clear();
@@ -362,7 +390,8 @@ inline HRESULT submitImpl(IDirect3DDevice9* d, IDirect3DResource9* const* inputs
   pending.token=nextToken++;
   *slot=pending;
   *token=pending.token;
-  if (uncertain) return E_FAIL;
+  if (uncertain || (isolate && failure!=-4)) return E_FAIL;
+  if (rescued && !failure) return S_FALSE;
   if (outcome && failure==-4) return D3DERR_DEVICELOST;
   return second || third ? S_FALSE : S_OK;
 }
@@ -395,7 +424,19 @@ inline HRESULT WINAPI submitRecoverable(IDirect3DDevice9* d,IDirect3DResource9* 
   if (hr==D3DERR_DEVICELOST) outcome->disposition=LDB_GPU_LOST;
   return hr;
 }
+inline HRESULT WINAPI borrow(IDirect3DDevice9* d,IDirect3DResource9* input,LDBGpuRecord record,
+    void* user,uint64_t* token,const LDBGpuRoundTrip* trip,void* rescue,uint64_t generation,
+    LDBGpuIdentity* id,LDBGpuOutcome* outcome) {
+  if (token) *token=0;
+  if (outcome) *outcome={};
+  if (!trip || !rescue || !outcome || !id || !generation || generation!=readGeneration) return E_INVALIDARG;
+  auto hr=submitImpl(d,&input,1,record,user,token,&trip->outbound,trip,id,outcome,rescue);
+  if (hr==D3DERR_DEVICELOST) outcome->disposition=LDB_GPU_LOST;
+  return hr;
+}
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) {
+  static const LDBGpuBorrowApi borrowed{sizeof(LDBGpuBorrowApi),1,borrow};
+  if (id==LDB_GPU_BORROW_V2 && version==1) return &borrowed;
   static const LDBGpuRecoveryApi recovery{sizeof(LDBGpuRecoveryApi),3,submitRecoverable};
   if (id==LDB_GPU_CHAIN_V2 && version==3) return &recovery;
   static const LDBGpuPinApi pin{sizeof(LDBGpuPinApi),1,submitPinned};
