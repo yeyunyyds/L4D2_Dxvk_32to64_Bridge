@@ -156,7 +156,7 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 |---|---|---|
 | 加载与 IPC | 多插件、能力查询、有序流、最新状态 | 真实游戏中的并发与退出压力 |
 | 设备协商 | 原生上下文、队列和预定义能力申请 | 通用实例扩展与设备特性链协商 |
-| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史 | 原图跨族硬件验证、通用 Buffer、子资源和材质状态访问 |
+| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史、分离存储 VB/IB 读取 | 原图跨族硬件验证、直接映射 Buffer、子资源和材质状态访问 |
 | 渲染与命令 | D3D9、DirectSpan、批处理事件、Draw 关联、提交与完成、最终 Blit 前 Pass | 任意阶段注入及完整绑定状态，跨 Client、Acquire、生成帧与显示的统一追踪 |
 | 呈现 | 独占 Provider、重复输出、独立线程和动态源 | 真实窗口切换、异常回退和物理显示节奏 |
 | 遥测与性能 | Host CPU 时间与提交事件 | 全帧 GPU Timestamp、实际显示反馈、原生与空插件及透传组的平均值和 P95/P99 |
@@ -184,3 +184,17 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 - 从 1d5f877e 起，LdbRenderEvent 可选尾部包含 16 路流、偏移、步长、频率、索引、顶点声明和着色器绑定。检查 size。仅限同步观察，不保留指针，不代表 UP 顶点内容或底层 VkBuffer 访问权。
 - ldb_timestamp.h 提供插件自有 TimestampPair。每个在途主命令一个查询对，在渲染通道外调用 begin 和 end，提交成功且令牌完成后 read。检查 timestampValidBits 和 timestampPeriod，不使用 WAIT 位。单次间隔短于计数器回绕周期。只测量被包围的图形队列工作，不是全帧或上屏耗时。
 - 从 ab98aca7 起，ldb_display.h 的 DisplayTracker 由 WSI Provider 持有，最多同时跟踪 16 条交换链，每条 32 个图像索引。成功创建后 created，获取成功或 SUBOPTIMAL 后 acquired，转发前对每个图像 presenting，销毁前 retiring。零表示未知。可携带明确的设备代次、来源帧和输出帧。没有可靠映射时留零。呈现失败仍消耗此次身份，不能据此重放。尚未自动贯通 Client 和物理显示。
+
+## 原生顶点与索引缓冲区
+
+开发提交 53fc477b 增加 LDB_GPU_BUFFER_V2 第 1 版。要求同版 x64 Host 和 DXVK，首期 ZIP 不含此功能。现有图片读取与 CHAIN 接口不变。
+
+1. 声明 GPU 能力。通过 queryInterface(LDB_GPU_BUFFER_V2,1) 获取 LDBGpuBufferApi。在 DeviceCreated 调用 enable(device)，检查 S_OK。仅在该设备之后创建的独立 GPU 存储默认池顶点和索引缓冲区上增加 VK_BUFFER_USAGE_TRANSFER_SRC_BIT。未开启时沿用原生用途。未开启、旧后端和不支持的资源允许降级。
+2. 在 BeforePresent 使用该事件的 deviceGeneration，传入同一设备的有效 D3D9 资源数组和 record 回调。最多 8 项。回调须同步返回当前图形队列族的可执行主命令缓冲区。按 usage 只读，使用绝对字节范围 [offset,offset+length)。禁止假设 VkBuffer 起点就是 D3D9 资源起点。记录先前写入到读取、读取到后续写入的屏障。禁止自行提交、回调重入、跨队列移交和保存原生句柄。
+3. 设备代次与 bufferId 标识逻辑缓冲区。storageGeneration 来自 DXVK 分配版本，使用底层 32 位计数，不能推断回绕。uploadSerial 仅跟踪 D3D9 暂存上传，不覆盖任意 GPU 写入。Host 固定 COM 引用、DxvkBuffer 和对应分配，直到提交完成或真实设备丢失。固定分配不冻结内容。若需历史数据，在该命令内复制到独立快照。
+4. 通过 LDB_GPU_V2 的 completion 和 release 管理每个非零令牌。失败且返回非零令牌仍需安全退役，禁止发布结果。超时不代表 GPU 已完成。主动放弃令牌后插件仍负责自己的在途资源。
+5. 未解锁、尚有脏区、直接映射、系统池、托管池和非 VB/IB 资源不可用。直接映射时游戏可能继续通过 CPU 写入，同一分配上的异步读取没有可靠排他保证。事件中观察到的指针不得保留到 BeforePresent，调用者必须另有合法的资源引用。
+
+复现入口为 tests/hev2_raster.cpp 的 probeBuffers。两轮读回使用相同的两个对象，每轮在偏移 16 处写入不同的 32 位值。第二次提交前不等待第一次令牌，释放调用者引用后再统一退役并检查四个值，同时核对上传序号和资源标识。测试不强制底层存储更换，也不证明不同队列族上的 GPU 行为。
+
+[53fc477b 桥接与离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52844937155) 四项通过。[Windows DXVK 软件光栅](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52844937135/job/163587699992) 记录 HEV2_BUFFER_PASS、HEV2_NATIVE_RASTER_PASS。旧设备代次与锁定中的第二项均被拒绝。
