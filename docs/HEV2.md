@@ -156,7 +156,7 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 |---|---|---|
 | 加载与 IPC | 多插件、能力查询、有序流、最新状态 | 真实游戏中的并发与退出压力 |
 | 设备协商 | 原生上下文、队列和预定义能力申请 | 通用实例扩展与设备特性链协商 |
-| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史、分离存储 VB/IB 读取 | 原图跨族硬件验证、直接映射 Buffer、子资源和材质状态访问 |
+| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史、分离存储 VB/IB 读取 | 原图跨族硬件验证、大型直接映射 Buffer、子资源和材质状态访问 |
 | 渲染与命令 | D3D9、DirectSpan、批处理事件、Draw 关联、提交与完成、Draw 前后及最终 Blit 前 Pass | 任意阶段注入及完整绑定状态，跨 Client、Acquire、生成帧与显示的统一追踪 |
 | 呈现 | 独占 Provider、重复输出、独立线程和动态源 | 真实窗口切换、异常回退和物理显示节奏 |
 | 遥测与性能 | Host CPU 时间与提交事件 | 全帧 GPU Timestamp、实际显示反馈、原生与空插件及透传组的平均值和 P95/P99 |
@@ -193,7 +193,7 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 2. 在 BeforePresent 使用该事件的 deviceGeneration，传入同一设备的有效 D3D9 资源数组和 record 回调。最多 8 项。回调须同步返回当前图形队列族的可执行主命令缓冲区。按 usage 只读，使用绝对字节范围 [offset,offset+length)。禁止假设 VkBuffer 起点就是 D3D9 资源起点。记录先前写入到读取、读取到后续写入的屏障。禁止自行提交、回调重入、跨队列移交和保存原生句柄。
 3. 设备代次与 bufferId 标识逻辑缓冲区。storageGeneration 来自 DXVK 分配版本，使用底层 32 位计数，不能推断回绕。uploadSerial 仅跟踪 D3D9 暂存上传，不覆盖任意 GPU 写入。Host 固定 COM 引用、DxvkBuffer 和对应分配，直到提交完成或真实设备丢失。固定分配不冻结内容。若需历史数据，在该命令内复制到独立快照。
 4. 通过 LDB_GPU_V2 的 completion 和 release 管理每个非零令牌。失败且返回非零令牌仍需安全退役，禁止发布结果。超时不代表 GPU 已完成。主动放弃令牌后插件仍负责自己的在途资源。
-5. 未解锁、尚有脏区、直接映射、系统池、托管池和非 VB/IB 资源不可用。直接映射时游戏可能继续通过 CPU 写入，同一分配上的异步读取没有可靠排他保证。事件中观察到的指针不得保留到 BeforePresent，调用者必须另有合法的资源引用。
+5. 第 1 版不接受未解锁、尚有脏区、直接映射、系统池、托管池和非 VB/IB 资源。直接映射时游戏可能继续通过 CPU 写入，同一分配上的异步读取没有可靠排他保证。事件中观察到的指针不得保留到 BeforePresent，调用者必须另有合法的资源引用。
 
 复现入口为 tests/hev2_raster.cpp 的 probeBuffers。两轮读回使用相同的两个对象，每轮在偏移 16 处写入不同的 32 位值。第二次提交前不等待第一次令牌，释放调用者引用后再统一退役并检查四个值，同时核对上传序号和资源标识。测试不强制底层存储更换，也不证明不同队列族上的 GPU 行为。
 
@@ -210,3 +210,23 @@ x64 开发分支沿用 LdbHev2RegisterPassV2 导出。以下版本号仅指 Pass
 - tests/hev2_pass_probe.h 和 tests/hev2_raster.cpp 在 Draw 前写两个相同的字，Draw 后只覆盖第二个字。读回同时核验顺序、两个退役令牌和渲染事件的操作号。该探针覆盖 DrawPrimitiveUP，不能代替对所有游戏着色器、MSAA 目标和实际硬件性能的验证。
 
 开发代码 c80b7a44 的 [桥接与离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52856667995) 四项通过。[Windows 软件 Vulkan 集成](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52856667903/job/163627572371) 记录 operation=8 对应 list=6，两个阶段标记和两次退役均通过，原有最终 Blit 路径录制与退役均为 19 次。具体序号和次数仅代表这次运行。
+
+## Host 至 WSI 的输出身份
+
+在同版 x64 Host 和 Remote DXVK 上，Pass 结构版本 4 起可以从最终 Blit 回调读取 LdbOutputFrameV2。原有结构版本 2 和 3 仍按各自的长度读取。设备号、Client 命令 UID、Host 设备代次、渲染帧号和调度 Present ID 在 Host 调用时确定，按值传入 CS 线程。mode 为 1 表示原生或重复呈现，2 表示空闲输出，3 表示独立工作线程输出。动态源 revision 随实际消费的计划切换，初始值为零。commandUid 可以回绕，不可独立用作长期标识。
+
+使用版本 5 的 LdbStagePassV2 注册时，将最终回调参数视为 LdbLinkedFrameV2 的首成员。只允许用 target 核对图像身份，不得录制访问该交换链图像的命令。需要 WSI 关联的插件在同一个 DisplayTracker 上依次调用以下方法。
+
+1. 创建成功后调用 created，GetImages 返回完整图像数组后调用 images。
+2. 成功 Acquire 或 SUBOPTIMAL 时调用 acquired，最终 Blit 录制回调中同步调用 link。关联以设备和真实目标 VkImage 为键，不匹配、重复、歧义或缺失时不推断来源。
+3. 转发 QueuePresent 前逐图调用 presenting。每次关联只消耗一次。销毁前 retiring，下一次获取清除旧关联。
+
+这些字段描述调度来源。独立生成图像的内容来源需生产者自行标记。未经过 Host 路由的直接 D3D9 调用没有 Host 身份。未引入新的 Client 端 64 位帧计数器，也未提供物理扫描输出时间。使用原有命令流，无额外逐 Draw IPC。
+
+## 动态 Buffer 快照
+
+查询 LDB_GPU_BUFFER_V2 第 2 版并在资源创建前调用 enable。分离存储资源复用第 1 版路径。对于直接映射且已解锁的默认池动态顶点和索引缓冲区，Host 在帧边界复制内容到独立的主机可见、一致性内存，提供只读传输源。flags 中的 LDB_GPU_BUFFER_SNAPSHOT 表示快照。回调只可访问初始化过的字节范围。原始存储代次与缓冲区 ID 不代表该快照的原生句柄。直接映射的 uploadSerial 统计被接受的写锁，不能视为完成时间。
+
+单次快照最多 1 MiB，进程内在途快照逻辑数据总计最多 16 MiB，不含分配对齐等开销。拒绝锁定中、未记录写入、待回读或带 STORAGE_BUFFER 用途的直接映射输入。调用者必须保证没有并发 CPU 写入。此路径有 CPU 复制开销。失败时按未获得资源处理，不得改读原映射地址。快照与提交令牌一起退役。
+
+开发验证入口包括 tests/hev2_dynamic.cpp 的计划切换、tests/hev2_wsi.cpp 的乱序获取与重用、tests/hev2_raster.cpp 的两次 DISCARD、快照上限与归还，以及 tests/hev2_wsi_probe.h 的独立输出关联。具体通过状态以相应提交的 CI 结果为准。
