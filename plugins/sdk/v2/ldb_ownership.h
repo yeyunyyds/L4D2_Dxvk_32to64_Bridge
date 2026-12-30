@@ -31,3 +31,40 @@ struct ImageHandoff {
   }
 };
 }
+
+// LDB_GPU_BORROW_V2. Record begin before the consumer read, end afterwards.
+// All four distinct primary command buffers must be recording. Submit only
+// one consumer path. Rescue uses identical layout transitions without a read.
+namespace ldb {
+class BorrowBarriers {
+  ImageHandoff outbound, inbound;
+  static constexpr VkImageSubresourceRange full{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+  static void emit(PFN_vkCmdPipelineBarrier fn,VkCommandBuffer cmd,const VkImageMemoryBarrier& b) {
+    constexpr auto all=VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    fn(cmd,all,all,0,0,nullptr,0,nullptr,1,&b);
+  }
+public:
+  BorrowBarriers(VkImage image,VkImageLayout original,uint32_t graphics,uint32_t compute)
+  : outbound(image,full,graphics,compute),inbound(image,full,compute,graphics) {
+    outbound.release.oldLayout=outbound.acquire.oldLayout=original;
+    inbound.release.newLayout=inbound.acquire.newLayout=original;
+    outbound.acquire.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT;
+    inbound.release.srcAccessMask=VK_ACCESS_MEMORY_READ_BIT;
+  }
+  bool begin(PFN_vkCmdPipelineBarrier fn,VkCommandBuffer graphics,VkCommandBuffer consumer,
+             VkCommandBuffer rescue) const {
+    if (!outbound.transfer || !outbound.release.image || !outbound.release.oldLayout ||
+        !fn || !graphics || !consumer || !rescue ||
+        graphics==consumer || graphics==rescue || consumer==rescue) return false;
+    outbound.record(fn,graphics,consumer);
+    emit(fn,rescue,outbound.acquire);
+    return true;
+  }
+  // Consumer read uses GENERAL. Do not change layout in the read commands.
+  void end(PFN_vkCmdPipelineBarrier fn,VkCommandBuffer consumer,VkCommandBuffer rescue,
+           VkCommandBuffer reacquire) const {
+    emit(fn,rescue,inbound.release);
+    inbound.record(fn,consumer,reacquire);
+  }
+};
+}

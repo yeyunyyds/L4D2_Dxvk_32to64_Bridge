@@ -16,7 +16,7 @@
 在包含 plugins/host/hev2.h 之前定义 LDB_BUILD_PLUGIN。导出 LDBHostExtensionGetApiV2。声明唯一非零 pluginId、requiredCaps、optionalCaps 和 eventMask。onStart 通过持久服务表检查 granted，返回 FALSE 时必须自行撤销已注册的请求。订阅事件按清单顺序执行，后置与销毁事件反序执行。事件、消息及其数据指针仅在回调内借用。不得阻塞、重入桥或把 D3D9 调用转移到其他线程。
 
 - plugins/host/host_extension_client_api.h 定义 V2 Ordered Stream。Activate(2) 确认有接收者，Submit 成功仅代表发布。实时状态见 [Latest State](HEV2-LATEST.md)。
-- plugins/sdk/v2/ldb_device.h 定义后端可选导出。onStart 注册，DeviceCreated 后按实际 VkDevice 查询。额外队列仅可使用自有资源。无空闲队列时查询结果不含 COMPUTE。
+- plugins/sdk/v2/ldb_device.h 定义后端可选导出。onStart 注册，DeviceCreated 后按实际 VkDevice 查询。普通链的额外队列仅可使用自有资源。原图须使用下文独立的 BORROW 接口。无空闲队列时查询结果不含 COMPUTE。
 - plugins/sdk/v2/ldb_gpu.h 定义 Host 服务。通过 queryInterface(LDB_GPU_V2, LDB_GPU_REVISION) 获取。只在 BeforePresent 中提交同队列只读命令。插件负责布局恢复、屏障及自有命令缓冲生命周期。最多 64 个在途提交。Reset 或销毁时一次排空限时一秒。超时后隔离该设备，保留在途引用直到后续轮询确认完成，最迟可能保留至进程结束。
 - LDB_CAP_EXCHANGE 通过 queryInterface(LDB_EXCHANGE_V2, 1) 提供同一 BeforePresent 分发期间的 16 个资源槽。生产者先执行。消费者按生产者 ID 和 topic 读取本设备的只读 D3D9 资源。回调异常撤销本次发布。只接受同一 D3D9 流已排好序的工作。
 - LDB_CAP_PRESENT_ONCE 提供一次性调用。插件未调用时 Host 补调，重复调用返回首次结果。后端导出存在时 repeatFrame 可请求 1 至 4 次 WSI 输出，复用同一颜色源。遇到延迟跟踪、GDI 回退或获取失败时实际次数可能减少。返回值仅表示 D3D9 调用结果。
@@ -31,7 +31,7 @@
 
 ## 边界和验证
 
-renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。插件自有快照支持跨队列交接和有界历史租约。尚未提供原生独占图像跨族转移、完整 GPU 阶段事件和实际显示时间反馈。插件不得根据预留常量假设能力可用。
+renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。插件自有快照支持跨队列交接和有界历史租约。原图跨族仅开放受限 RT 接口，完整 GPU 阶段事件和实际显示时间反馈仍未覆盖。插件不得根据预留常量假设能力可用。
 
 运行 bash tests/hev2_offline.sh 可验证本地逻辑。传入完整生成目录 .deps/dxvk-remix/bridge/src 可同时验证源码接入。Windows 原生检查、匹配的 Client 和 Host 构建由 hev2.yml 执行。hev2-dxvk.yml 生成真实 Remote DXVK，检查导出及 DirectSpan 软件光栅结果。hev2-probe.yml 使用指定构建的后端做颜色像素、深度映射、队列、Fence、Present 和 Reset 验证。软件验证不能证明硬件性能或显示节奏。
 
@@ -130,7 +130,7 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 2. 消费端等待第一个信号量，使用快照，恢复 GENERAL，反向记录 release 和图形端 acquire，发出第二个信号量。同族路径省略所有权屏障，保留两个信号量。交接范围必须相同。
 3. 图形队列等待第二个信号量并执行归还命令。仅在提交返回 S_OK 且 completion 返回 S_OK 后允许按图形族所有权复用。S_FALSE 表示只提交了前缀，必须排空令牌并销毁私有快照和信号量，不得重新发布或复用。设备丢失和未知状态沿用设备退役约定。
 
-禁止将 DXVK 借用原图直接传给消费队列。原图的跨族零拷贝仍需后端在部分提交失败时隔离并恢复资源。测试 HEV2_BARRIER_MOCK_PASS 检查模拟的双向族索引及范围，HEV2_EXCLUSIVE_PASS 记录实际使用的族和回读像素。同族结果不证明不同队列族硬件行为。
+CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 HEV2_BARRIER_MOCK_PASS 检查模拟的双向族索引及范围，HEV2_EXCLUSIVE_PASS 记录实际使用的族和回读像素。同族结果不证明不同队列族硬件行为。
 
 ## 原图分配与失败恢复核对表
 
@@ -148,7 +148,7 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 | UNKNOWN | 同时保留不确定提交的 Fence，禁止复用，完成后仅销毁。超时继续隔离，禁止推断已归还 |
 | LOST | 停用该设备，走设备丢失清理，禁止重试 |
 
-不论 HRESULT 如何，非零令牌均需退役。令牌释放只放弃查询权。Host 仅在确认完成或设备丢失后释放分配。插件自有命令和资源也必须保留至对应证明成立。原图没有离开图形族。若未来开放原图转移，消费提交失败后必须能独立执行空消费交还，归还无法确认时还必须阻断 DXVK 对原图的所有后续访问，包括已排队的工作。单独保留分配或禁用插件不足以实现此保证。
+不论 HRESULT 如何，非零令牌均需退役。令牌释放只放弃查询权。Host 仅在确认完成或设备丢失后释放分配。插件自有命令和资源也必须保留至对应证明成立。上述 CHAIN 接口的原图没有离开图形族。原图转移的额外约束是消费提交失败后必须能独立执行空消费交还，归还无法确认时还必须阻断 DXVK 对原图的所有后续访问，包括已排队的工作。单独保留分配或禁用插件不足以实现此保证。
 
 ### 对照两份提案
 
@@ -156,12 +156,31 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 |---|---|---|
 | 加载与 IPC | 多插件、能力查询、有序流、最新状态 | 真实游戏中的并发与退出压力 |
 | 设备协商 | 原生上下文、队列和预定义能力申请 | 通用实例扩展与设备特性链协商 |
-| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史 | 原图跨族恢复、通用 Buffer、子资源和材质状态访问 |
+| 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史 | 原图跨族硬件验证、通用 Buffer、子资源和材质状态访问 |
 | 渲染与命令 | D3D9、DirectSpan、批处理事件、Draw 关联、提交与完成、最终 Blit 前 Pass | 任意阶段注入及完整绑定状态，跨 Client、Acquire、生成帧与显示的统一追踪 |
 | 呈现 | 独占 Provider、重复输出、独立线程和动态源 | 真实窗口切换、异常回退和物理显示节奏 |
-| 遥测与性能 | Host CPU 时间与提交事件 | GPU Timestamp、实际显示反馈、原生与空插件及透传组的平均值和 P95/P99 |
+| 遥测与性能 | Host CPU 时间与提交事件 | 全帧 GPU Timestamp、实际显示反馈、原生与空插件及透传组的平均值和 P95/P99 |
 | 后续扩展 | 可选模块 | 光追资源、几何和骨骼数据仍属预留 |
 
 运行 bash tests/hev2_offline.sh 覆盖模拟故障和引用计数。Windows DXVK 软件光栅工作流验证实际图像、队列和 Reset。独立队列需看 separate，跨族需核对两个不同的 family 值。软件结果不覆盖物理 GPU 故障和游戏实机。
 
 本轮 [桥接与离线回归](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52824440406) 四项通过。[Reset 集成日志](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52824594710/job/163518630765) 显示颜色与深度固定分配 81 次，80 次更新读回正确，Reset 后拒绝旧代并读回新图 ff789abc。私有快照 separate=1、families=0/0，归还后像素 ff468ace。故障注入来自模拟提交函数，没有在驱动中制造设备丢失。
+
+## 受限原图交接与可选观测
+
+以下能力仅在开发分支，首期验证 ZIP 不包含这些变更。加载可信插件，先查询所需接口并检查返回值。
+
+### 原图交接
+
+从 48a681c0 起，LDB_GPU_BORROW_V2 第 1 版要求匹配的 DXVK Guard IID、BeforePresent 当前代次、独立计算族授权和一个非共享单采样单层单 mip 颜色 RT，图像须允许传输源用途。缺少这些条件时应在提交前选择图形队列读取或私有快照。普通 GPU 与 CHAIN 的契约不变。
+
+1. 使用两个全新二进制信号量和四个互异的主命令缓冲。插件在 record 中用本次返回的原图、真实布局和队列族构造 ldb::BorrowBarriers。调用 begin，在消费命令的 GENERAL 布局下只读，再调用 end。结束全部录制，返回图形释放命令。禁止直接提交。Host 无法检查不透明命令内的屏障，插件必须严格遵守协议。
+2. Host 在同一队列锁内提交释放、消费、归还。若消费提交因 Vulkan 主机或设备内存不足且未生效，改交一次只含成对屏障的救援命令。若图形归还提交遇到同类错误，重试一次。无全局 GPU 等待。开始前失败且 UNTOUCHED 可原生回退。RETURN_QUEUED 需令牌完成才可使用结果。S_FALSE 且 RESCUED 只恢复所有权，消费没有执行，禁止发布结果。
+3. 释放生效后仍不能安排归还时返回 ISOLATED。无法确定提交结果时为 UNKNOWN。实际设备丢失为 LOST。这些状态均终止本设备的后续使用，禁止同设备回退或 Reset，需重建设备。无论 HRESULT 如何，保留命令和引用并退役非零令牌。未知提交的 Fence 未确认时继续隔离。外层 D3D9 的 DEVICELOST 也可能表示软件隔离，不能作为物理设备丢失或 Fence 完成的证明。
+4. 隔离在释放队列锁之前生效。后续 Host 提交、DXVK 队列待提交项及 D3D9 Present 和 Reset 受阻。被拒命令列表只清理和通知，不产生 GPU 完成事件。隔离以前已提交的列表仍等待实际时间线。
+
+### 观测边界
+
+- 从 1d5f877e 起，LdbRenderEvent 可选尾部包含 16 路流、偏移、步长、频率、索引、顶点声明和着色器绑定。检查 size。仅限同步观察，不保留指针，不代表 UP 顶点内容或底层 VkBuffer 访问权。
+- ldb_timestamp.h 提供插件自有 TimestampPair。每个在途主命令一个查询对，在渲染通道外调用 begin 和 end，提交成功且令牌完成后 read。检查 timestampValidBits 和 timestampPeriod，不使用 WAIT 位。单次间隔短于计数器回绕周期。只测量被包围的图形队列工作，不是全帧或上屏耗时。
+- 从 ab98aca7 起，ldb_display.h 的 DisplayTracker 由 WSI Provider 持有，最多同时跟踪 16 条交换链，每条 32 个图像索引。成功创建后 created，获取成功或 SUBOPTIMAL 后 acquired，转发前对每个图像 presenting，销毁前 retiring。零表示未知。可携带明确的设备代次、来源帧和输出帧。没有可靠映射时留零。呈现失败仍消耗此次身份，不能据此重放。尚未自动贯通 Client 和物理显示。

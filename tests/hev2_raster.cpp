@@ -394,6 +394,9 @@ int main() {
     CHECK(gate.query(dev,ldb_gpu::guardId)==S_OK);
     auto g=gate.p;
     CHECK(g->guardQueue(false));
+    // Pending D3D9 work must still be rejected when the CS later flushes.
+    CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xffbadbad,1.f,0)==D3D_OK);
+    queueProbe.start(mod,c->device);
     g->lockQueue();
     CHECK(!g->guardQueue(true));
     g->unlockQueue();
@@ -406,6 +409,19 @@ int main() {
     g->lockQueue();
     CHECK(!g->guardQueue(false));
     g->unlockQueue();
+    LdbSubmitEvent events[32]{};
+    uint32_t n=0;
+    uint64_t missed=0;
+    CHECK(queueProbe.read(56,c->device,events,32,&n,&missed) && !missed);
+    unsigned rejected=0;
+    for (uint32_t i=0;i<n;++i) {
+      if (events[i].phase==LDB_Q_RESULT && events[i].result==VK_ERROR_DEVICE_LOST) {
+        CHECK(!events[i].graphics && !events[i].transfer);
+        ++rejected;
+      }
+    }
+    CHECK(rejected && queueProbe.stop(56,c->device));
+    std::printf("HEV2_PENDING_REJECT_PASS lists=%u\n",rejected);
     std::puts("HEV2_ISOLATION_PASS blocked Present Reset and queue reentry");
   }
   dev->Release(); api->Release(); hev2_wsi_probe::finish(); DestroyWindow(w);
