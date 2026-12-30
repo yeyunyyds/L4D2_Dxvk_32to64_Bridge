@@ -20,7 +20,13 @@ static void WINAPI eventB(const Event*) { calls+='B'; }
 static void WINAPI first(const Message* m) { calls+='1'; if (m->channel==4) throw 1; }
 static void WINAPI second(const Message*) { calls+='2'; }
 static void WINAPI last(const Message*) { calls+='3'; }
-static void present(const LDBPresentCallV2*) {}
+static bool schedule=false;
+static std::atomic<unsigned> emitted{}, held{};
+static void present(const LDBPresentCallV2* call) {
+  if (!schedule) return;
+  void* surfaces[]={call->device};
+  assert(call->scheduleWorker && call->scheduleWorker(call->scheduleContext,1,surfaces,1));
+}
 static const LDBTelemetryV2* stats=nullptr;
 static BOOL WINAPI startTiming(const LDBHostV2* host) {
   assert(host->granted & LDB_CAP_TELEMETRY);
@@ -111,7 +117,29 @@ int main() {
   assert(stats->latest(7,&t) && t.commandUid==2 && t.renderFrameId==frame);
   assert(t.callbackCount==6 && t.presentBeginNs && t.presentEndNs>=t.presentBeginNs);
   assert(presented==2 && faults==1);
+  // Continuous ordered messages through the actual Host manager, with no
+  // timeout/idle invocation. BeforeReset must drain and drop before reuse.
+  pinOutput=[](void*,void*)->int32_t { ++held; return 1; };
+  dropOutput=[](void*){ --held; };
+  outputSurface=[](void* d,void* s)->int32_t {
+    assert(d==s && held==1);
+    ++emitted;
+    return 0;
+  };
+  schedule=true;
+  assert(routePresent(presentHandler(7),7,3,device,nullptr,0,[]{return 0;},fault)==0);
+  assert(workerArmed && held==1);
+  auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+  unsigned messages=0;
+  do {
+    calls.clear();
+    send(3);
+    assert(calls=="12");
+    ++messages;
+  } while (emitted<5 && std::chrono::steady_clock::now()<until);
+  assert(messages && emitted>=5);
   dispatch(BeforeReset,7,device,1);
+  assert(!workerArmed && !held);
   dispatch(AfterReset,7,device,1,E_FAIL);
   assert(frames.at(7).generation==generation);
   assert(stats->latest(7,&t));
@@ -123,11 +151,14 @@ int main() {
   send(3); send(8); send(4); send(4); send(3); send(0);
   assert(calls=="12312" && receivers==2);
   assert(presentHandler(7)==present && !presentHandler(8));
+  assert(routePresent(presentHandler(7),7,4,device,nullptr,0,[]{return 0;},fault)==0);
+  assert(workerArmed && held==1);
   frames.at(7).quarantined=true;
   send(3);
   dispatch(AfterReset,7,device,1);
   dispatch(BeforePresent,7,device,1);
   assert(calls=="12312" && !presentHandler(7));
+  assert(!workerArmed && !held);
   disablePresent();
   assert(!reportTiming && !timingReaders);
   assert(!presentHandler() && live==1);

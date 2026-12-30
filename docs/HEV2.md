@@ -24,7 +24,7 @@
 ## 呈现、命令和遥测
 
 - 申请 LDB_CAP_PROVIDER 的插件必须同时声明 @present 和一次性 Present 回调。插件负责通过后端导出注册 WSI 函数表。详细协议见 plugins/sdk/v2/ldb_wsi.h。注册按进程独占，Create、GetImages、Acquire、QueuePresent、Destroy 同属一个 Provider，重建会重新协商。要求真实 Vulkan Swapchain 及原有信号语义。主动释放时保留代码和状态，直到所有交换链退役且 Release 返回 1。转发过的 Present 不能重试。
-- 在隐式交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行，若要求独立于高负载命令流的恒定刷新，仍需后续工作。空闲间隔不等于显示刷新周期。
+- 在隐式交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行。需要在 FIFO 忙时继续输出的插件可选择下文的 scheduleWorker。空闲间隔不等于显示刷新周期。
 - plugins/sdk/v2/ldb_pass.h 提供每设备一个最终 Blit 前的 secondary 命令缓冲入口。record 运行于 CS 线程，禁止调用 D3D9 或自行提交。只能按图像用途访问并恢复布局。retired(token,1) 表示 GPU 工作已完成。未完成的工作限制在 64 项。注册、卸载和终止语义见头文件。
 - LDB_CAP_TELEMETRY 开启按设备的前一帧 CPU 耗时快照。通过 queryInterface(LDB_TELEMETRY_V2,1) 查询。时间单位为纳秒，排除回调中嵌套的原生 Present 耗时。Reset 成功后清除前一代数据。
 - 两个诊断插件在 plugins/examples/hev2_field.cpp。它们测试资源发布、读取、遥测和透传。WSI 和 GPU Pass 验证由 tests/hev2_raster.cpp 通过软件 Vulkan 完成。
@@ -45,7 +45,7 @@ renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D
 | x64 DXVK 2.6.1、诊断插件和 ZIP | [c8507fdb 联合验证](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52701467037) |
 | 同版本 Host、Client、Windows DLL 和跨位宽测试 | [c8507fdb 离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52701467032) |
 
-软件 Vulkan 验证使用独立测试进程加载实际后端和两枚插件。DirectSpan 测试核对了 5882 个着色像素。互操作测试获取深度资源并复制颜色像素，读回 0xff112233。4 次 WSI 呈现对应 4 次 GPU Pass 录制和退役。两个诊断插件各报告一次资源共享、零次失败，Observer 报告一次路由。测试进程只在一次 Present 上使用 Host 回调，其他输出由后端测试直接调用。没有运行完整游戏，也没有得到帧时间分布。
+软件 Vulkan 验证使用独立测试进程加载实际后端和两枚插件。DirectSpan 测试核对了 5882 个着色像素。互操作测试获取深度资源并复制颜色像素，读回 0xff112233。早期探针的 4 次 WSI 呈现对应 4 次 GPU Pass 录制和退役。启用独立调度后次数随测试时序变化。两个诊断插件各报告一次资源共享、零次失败，Observer 报告一次路由。测试进程只在一次 Present 上使用 Host 回调，其他输出由后端测试直接调用。没有运行完整游戏，也没有得到帧时间分布。
 
 ### 本地复核
 
@@ -95,3 +95,15 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 - 未订阅时不采集绑定和时间线事件，不追加 GPU 等待或 IPC。订阅使用有界内存和短临界区，实际性能需在游戏中测量。
 
 离线复现使用 `bash tests/hev2_offline.sh`。开发分支软件 Vulkan 工作流通过 `HEV2_SPAN_PASS` 检查普通调用、真实 DirectSpan 绘制和被拒批次，通过 `HEV2_QUEUE_PASS` 核对提交结果、等待终态和时间线值。两类序号暂未建立逐 Draw 至命令列表的对应关系。
+
+## 独立输出工作线程
+
+适用于 x64 Remote DXVK 的隐式交换链。只有清单指定的唯一 `@present` 插件通过 onPresent 获得调度入口。
+
+1. 在 onStart 用 `LdbHev2RequestDeviceV2` 把 `LDB_DEVICE_WORKER` 与需要的其他标志合并申请。授权后 DXVK 在设备创建时开启 D3D9 多线程锁。未申请时沿用原始创建标志。已开启多线程保护的设备也可直接使用。设备锁有开销，默认不添加。
+2. 通过 `call->size >= sizeof(LDBPresentCallV2)` 和非空函数指针检查匹配的 Host。仅在 onPresent 内调用 `call->scheduleWorker(call->scheduleContext, intervalMs, surfaces, count)`。参数为 1 至 1000 毫秒，以及 1 至 4 张同设备、与后缓冲同尺寸和格式、非多采样的独立默认池渲染目标。提交后视为只读。禁止传入游戏交换链图像。返回 1 表示 Host 接受并持有 COM 引用。返回 0 时保留原生路径。与 scheduleIdle 互斥。
+3. 仅当本次原生 Present 成功且插件正常返回后，Host 才启动定时输出。独立线程循环使用指定表面，错过周期时跳过追赶。它不依赖 FIFO 等待超时，不轮转游戏后缓冲，也不代表新的游戏帧。仍走 DXVK 原有 WSI 和 GPU Pass 路径，不另建交换链。工作线程没有调用游戏侧插件的入口。GPU Pass 和 WSI 回调仍须遵守各自的线程约定。
+4. 下一次 Present、BeforeReset、DeviceDestroy 或呈现插件停用时，Host 先取消定时器，等待在途输出返回，再由 FIFO 线程释放表面。工作线程在空闲时休眠。准备阶段失败会回滚引用，运行时输出失败会停止调度，留到上述边界回收。Host 不补发已经执行过的原生 Present。COM 引用释放不表示 GPU 已完成，插件自有的 Vulkan 工作仍按最终凭证退役。
+5. 不支持部分复制和延迟跟踪交换链。设备锁竞争、显卡驱动或 WSI 阻塞仍会推迟输出及交还控制权。此版本仅在两次原生 Present 之间轮换预先准备的表面，不提供异步替换表面列表或绕过原生首帧的模式。
+
+运行 `bash tests/hev2_offline.sh` 检查持续有序消息、失败回退、部分申请回滚、反复启动撤销及 Reset 隔离。Windows 软件 Vulkan 探针使用持续就绪的模拟 FIFO 和真实 DXVK 状态读取，再完全停止新输入，分别检查 WSI 成功计数，最后恢复一次原生调用。HEV2_WORKER_PASS 的计数反映队列呈现请求被接受，不能推断物理屏幕刷新或游戏帧时间。
