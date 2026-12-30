@@ -12,6 +12,7 @@ struct PassProbe {
   VkCommandPool pool{};
   VkCommandBuffer secondary{},after{};
   uint64_t operation=0;
+  std::atomic<uint64_t> nativeRender{0};
   bool draw=false;
   VkBuffer buffer{};
   VkDeviceMemory memory{};
@@ -34,7 +35,14 @@ struct PassProbe {
         CHECK(e.stage==LDB_PASS_AFTER_DRAW && e.operation==p.operation && p.recorded==1);
         cmd=p.after;
       }
-    } else CHECK(f->frameId);
+    } else {
+      CHECK(f->frameId);
+      const auto& o=reinterpret_cast<const LdbOutputFrameV2*>(f)->origin;
+      if (o.mode==1) {
+        CHECK(o.deviceId==1 && o.commandUid==2 && o.presentId && o.deviceGeneration);
+        p.nativeRender=o.renderFrameId;
+      }
+    }
     CHECK(f->format != VK_FORMAT_UNDEFINED && f->layout != VK_IMAGE_LAYOUT_UNDEFINED);
     CHECK(f->extent.width == 64 && f->extent.height == 64);
     p.submittedTokens.fetch_xor(f->token);
@@ -112,7 +120,10 @@ struct PassProbe {
       CHECK(!attach(owner,device,&ext.base));
       ext.stages=LDB_PASS_BEFORE_DRAW|LDB_PASS_AFTER_DRAW;
       CHECK(attach(owner,device,&ext.base)==1);
-    } else CHECK(attach(owner,device,&api) == 1);
+    } else {
+      LdbStagePassV2 linked{{sizeof(LdbStagePassV2),4,this,record,retired},LDB_PASS_FINAL,0};
+      CHECK(attach(owner,device,&linked.base)==1);
+    }
     CHECK(attach(owner+1,device,&api) == 0);
     CHECK(detach(owner+1,device) == 0);
   }

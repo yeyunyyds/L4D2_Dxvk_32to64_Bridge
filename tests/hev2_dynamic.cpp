@@ -16,7 +16,15 @@ static void awaitStage(int n) {
   while (stage<n && std::chrono::steady_clock::now()<end) std::this_thread::yield();
   assert(stage>=n);
 }
+static thread_local uint64_t mode,revision,sourceId;
 int main(){
+  resolveOrigin=[](OutputOrigin& o){o.generation=23;o.render=89;};
+  setOrigin=[](const uint64_t* f) {
+    if (f) {
+      assert(!mode && f[0]==1 && f[1]==1 && f[2]==23 && f[3]==89);
+      mode=f[6]; revision=f[5]; sourceId=f[4];
+    } else mode=0;
+  };
   pinOutput=[](void*,void* s)->int32_t {
     ++static_cast<Surface*>(s)->refs;
     if (stage==5) {stage=6; awaitStage(7);}
@@ -24,14 +32,15 @@ int main(){
   };
   dropOutput=[](void* s){assert(--static_cast<Surface*>(s)->refs>=0);};
   outputSurface=[](void*,void* s)->int32_t {
+    assert(mode==3 && sourceId==token);
     if (stage==0) {
-      assert(s==&a); stage=1; awaitStage(2); assert(a.refs==1);
+      assert(s==&a && !revision); stage=1; awaitStage(2); assert(a.refs==1);
     } else if (stage==2) {
-      assert(s==&c && c.refs==1); stage=3;
+      assert(s==&c && c.refs==1 && revision==2); stage=3;
     }
     return 0;
   };
-  auto start=[] {assert(routePresent(arm,1,1,&a,nullptr,0,[]{return 0;},[]{assert(false);})==0);};
+  auto start=[] {assert(routePresent(arm,1,1,&a,nullptr,0,[]{assert(mode==1 && sourceId==token);return 0;},[]{assert(false);})==0);};
   start();
   awaitStage(1);
   void* first[]={&b,nullptr};

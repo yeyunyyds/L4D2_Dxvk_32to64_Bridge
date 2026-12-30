@@ -5,7 +5,24 @@
 namespace ldb_host {
 // Host device FIFO thread only. The next consumed command disarms the request
 // before it can alter or destroy any of the current D3D9 objects.
+using SetOrigin = void (*)(const uint64_t*);
+inline SetOrigin setOrigin=nullptr;
+struct OutputOrigin {
+  uint64_t device=0,uid=0,generation=0,render=0,present=0,revision=0;
+};
+inline void (*resolveOrigin)(OutputOrigin&)=nullptr;
+struct OriginScope {
+  SetOrigin set;
+  OriginScope(const OutputOrigin& o,uint64_t mode):set(setOrigin) {
+    if (set) {
+      const uint64_t fields[]={o.device,o.uid,o.generation,o.render,o.present,o.revision,mode};
+      set(fields);
+    }
+  }
+  ~OriginScope(){ if (set) set(nullptr); }
+};
 struct IdleRequest {
+  OutputOrigin origin{};
   LDBIdleFrameV2 callback=nullptr;
   void* state=nullptr;
   void* device=nullptr;
@@ -28,6 +45,7 @@ inline void tickIdle() noexcept {
   if (!idle.callback || !outputSurface) return;
   try {
     auto* surface=idle.callback(idle.state,idle.device,idle.source,++idle.ordinal);
+    OriginScope scope(idle.origin,2);
     if (!surface || outputSurface(idle.device,surface)!=0) idle={};
   } catch (...) {
     idle={};
@@ -70,6 +88,7 @@ struct OutputPlan {
   void* surfaces[4]{};
   uint32_t count=0,ms=0;
   LDBOutputSurfaceV2 output=nullptr;
+  OutputOrigin origin{};
   DropOutput drop=nullptr;
   void clear() noexcept {
     while (count) drop(surfaces[--count]);
@@ -107,7 +126,7 @@ class OutputWorker {
         auto surface=plan.surfaces[index];
         lock.unlock();
         bool ok=false;
-        try { ok=plan.output(plan.device,surface)==0; } catch (...) {}
+        try { OriginScope scope(plan.origin,3); ok=plan.output(plan.device,surface)==0; } catch (...) {}
         lock.lock();
         inside=false;
         wake.notify_all();
@@ -127,6 +146,8 @@ public:
     if (!running || updating || owner!=id || seq<=revision) return 0;
     updating=true;
     OutputPlan next{};
+    next.origin=plan.origin;
+    next.origin.revision=seq;
     next.device=plan.device;
     next.ms=plan.ms;
     next.drop=plan.drop;

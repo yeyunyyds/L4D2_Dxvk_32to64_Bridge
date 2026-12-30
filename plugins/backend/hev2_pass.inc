@@ -4,6 +4,10 @@
 #include <mutex>
 
 namespace dxvk::hev2pass {
+  static thread_local LdbOutputOrigin currentOrigin{};
+  extern "C" void LdbHev2SetOriginV2(const uint64_t* f) {
+    currentOrigin=f ? LdbOutputOrigin{f[0],f[1],f[2],f[3],f[4],f[5],f[6]} : LdbOutputOrigin{};
+  }
   struct Slot {
     VkDevice device = VK_NULL_HANDLE;
     uint64_t owner = 0;
@@ -61,7 +65,7 @@ namespace dxvk::hev2pass {
 
   static void insert(DxvkDevice* device, DxvkCommandList* cmd, DxvkImage* src, uint64_t frame,
                      DxvkContext* ctx=nullptr, uint64_t operation=0, uint32_t stage=LDB_PASS_FINAL,
-                     uint64_t selected=0) {
+                     uint64_t selected=0, LdbOutputOrigin origin={}) {
     if (!registered.load(std::memory_order_acquire)) return;
     const auto vk = device->vkd()->device();
     Slot* slot = nullptr;
@@ -83,10 +87,10 @@ namespace dxvk::hev2pass {
       cmd->track(src,DxvkAccess::Read);
     }
     const auto& i = src->info();
-    const LdbStageFrameV2 call{{token, frame, vk, src->handle(), i.format,
-      i.extent, i.layout, i.usage, i.sampleCount},operation,stage,0};
+    const LdbOutputFrameV2 call{{{token, frame, vk, src->handle(), i.format,
+      i.extent, i.layout, i.usage, i.sampleCount},operation,stage,0},origin};
     VkCommandBuffer secondary = VK_NULL_HANDLE;
-    try { secondary = slot->api.record(slot->api.context, &call.base); }
+    try { secondary = slot->api.record(slot->api.context, &call.pass.base); }
     catch (...) {
       std::lock_guard<std::mutex> lock(gate);
       slot->draining = true;
@@ -128,10 +132,10 @@ namespace dxvk::hev2pass {
 
 extern "C" uint32_t LdbHev2RegisterPassV2(uint64_t owner, VkDevice device, const LdbPassV2* api) {
   using namespace dxvk::hev2pass;
-  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3) ||
+  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3 && api->version != 4) ||
       !api->record || !api->retired) return 0;
   uint32_t stages=LDB_PASS_FINAL;
-  if (api->version==3) {
+  if (api->version>=3) {
     if (api->size<sizeof(LdbStagePassV2)) return 0;
     const auto* ext=reinterpret_cast<const LdbStagePassV2*>(api);
     if (!ext->stages || (ext->stages & ~7u) || ext->reserved) return 0;

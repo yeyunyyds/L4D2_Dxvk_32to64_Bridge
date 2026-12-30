@@ -387,6 +387,8 @@ int main() {
   source->Release(); color->Release(); depth->Release();
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;
+  ldb_host::setOrigin=reinterpret_cast<ldb_host::SetOrigin>(GetProcAddress(mod,"LdbHev2SetOriginV2"));
+  CHECK(ldb_host::setOrigin);
   pass.start(mod,c);
   ldb_host::dispatch(ldb_host::BeforePresent,1,dev,2);
   auto hr=ldb_host::routePresent(ldb_host::presentHandler(1),1,2,dev,nullptr,0,
@@ -396,6 +398,7 @@ int main() {
   queueProbe.verify(renderProbe.drawn);
   LDBFrameTimingV2 latest{};
   CHECK(ldb_host::readTiming(1,&latest) && latest.commandUid==2 && latest.presentBeginNs);
+  const auto expectedRender=latest.renderFrameId;
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==D3D_OK);
   CHECK(batch(2,dev,[](void* p)->int32_t {
     return static_cast<IDirect3DDevice9*>(p)->Present(nullptr,nullptr,nullptr,nullptr);
@@ -419,6 +422,8 @@ int main() {
   CHECK(!ldb_host::readTiming(1,&latest));
   pass.finish();
   CHECK(pass.recorded.load()>=2);
+  CHECK(pass.nativeRender && pass.nativeRender.load()==expectedRender);
+  std::puts("HEV2_ORIGIN_PASS native Host to final blit");
   std::puts("HEV2_INDEPENDENT_OUTPUT_PASS");
   {
     auto current=ldb_host::frames.at(1).generation;

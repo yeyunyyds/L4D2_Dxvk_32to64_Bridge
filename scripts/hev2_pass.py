@@ -18,15 +18,19 @@ def stage(root):
             'LdbHev2PresentBatchV2' not in defs or 'LdbHev2RegisterPassV2' in defs):
         raise ValueError('Unexpected DXVK 2.6.1 HEV2 output stage or duplicate pass overlay')
     code = code.replace(head, '#include "hev2_pass.inc"\n' + head)
+    capture='cFrameId        = m_wctx->frameId,'
+    if code.count(capture)!=1:
+        raise ValueError('Unexpected output identity capture')
+    code=code.replace(capture,'cOrigin = hev2pass::currentOrigin, '+capture)
     code = code.replace(anchor, anchor.replace('\n\n', '''
-        hev2pass::insert(cDevice.ptr(), contextObjects.cmd.ptr(), cSrcView->image(), cFrameId);
+        hev2pass::insert(cDevice.ptr(), contextObjects.cmd.ptr(), cSrcView->image(), cFrameId, nullptr, 0, LDB_PASS_FINAL, 0, cOrigin);
 
 '''))
     for name in ('backend/hev2_pass.inc', 'sdk/v2/ldb_pass.h'):
         src = ROOT / 'plugins' / name
         (folder / src.name).write_bytes(src.read_bytes())
     unit.write_text(code)
-    exports.write_text(defs.rstrip() + '\n  LdbHev2RegisterPassV2\n  LdbHev2ReleasePassV2\n')
+    exports.write_text(defs.rstrip() + '\n  LdbHev2SetOriginV2\n  LdbHev2RegisterPassV2\n  LdbHev2ReleasePassV2\n')
 
 
 if __name__ == '__main__':

@@ -267,6 +267,13 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
   ldb_gpu::ReadScope gpuScope(kind==BeforePresent ? device : nullptr);
 #endif
   if (kind==DeviceCreated && active()) {
+    resolveOrigin=[](OutputOrigin& o) {
+      auto it=frames.find(uint32_t(o.device));
+      if (it!=frames.end() && !it->second.quarantined) {
+        o.generation=it->second.generation;
+        o.render=it->second.render;
+      }
+    };
     try { frames[id]={++serial,++serial,0}; }
     catch (...) { note("frame registration failed"); return; }
   }

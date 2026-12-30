@@ -24,12 +24,17 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
   disarmOutput();
   idle={};
   auto report = reportTiming;
-  if (!deviceId || !device || (!handler && !report)) return native();
+  if (!deviceId || !device || (!handler && !report && !(setOrigin && resolveOrigin))) return native();
+  OutputOrigin origin{deviceId,uid};
+  if (resolveOrigin) resolveOrigin(origin);
+  if (!handler && !report && !origin.generation) return native();
+  origin.present=nextPresentId.fetch_add(1,std::memory_order_relaxed);
   PresentTiming timing;
   struct Once {
     Native& native;
     LDBPresentBatchV2 batch;
     PresentTiming* timing;
+    OutputOrigin origin;
     bool called = false;
     int32_t result = -2147467259; // E_FAIL during re-entry
     static int32_t run(void* ctx) {
@@ -37,6 +42,7 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
       if (!self.called) {
         self.called = true;
         if (self.timing) self.timing->begin=hostNs();
+        OriginScope scope(self.origin,1);
         self.result = self.native();
         if (self.timing) self.timing->end=hostNs();
       }
@@ -48,16 +54,17 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
       if (self.called) return self.result;
       return self.batch(count, ctx, run);
     }
-  } once{native,batch,report ? &timing : nullptr};
+  } once{native,batch,report ? &timing : nullptr,origin};
   if (!handler) {
     auto result=Once::run(&once);
-    report(deviceId,timing,false);
+    if (report) report(deviceId,timing,false);
     return result;
   }
   ScheduleRequest pending{};
   pending.plan.device=device;
+  pending.plan.origin=pending.idlePlan.origin=origin;
   const LDBPresentCallV2 call{sizeof(LDBPresentCallV2), deviceId, uid, flags,
-    nextPresentId.fetch_add(1, std::memory_order_relaxed), device, chain, &once, Once::run,
+    origin.present, device, chain, &once, Once::run,
     batch ? Once::repeat : nullptr,&pending,
     outputSurface && !chain ? ScheduleRequest::armIdle : nullptr,
     outputSurface && !chain && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr,

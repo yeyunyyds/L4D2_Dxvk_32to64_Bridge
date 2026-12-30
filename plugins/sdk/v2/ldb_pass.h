@@ -61,3 +61,14 @@ typedef struct LdbStageFrameV2 {
   uint64_t operation;
   uint32_t stage, reserved;
 } LdbStageFrameV2;
+
+// Version 4 uses the same LdbStagePassV2 registration. Final blit only:
+// mode 1 native/repeat, 2 idle, 3 worker. Zero means unavailable.
+// Host scheduling ancestry is not the pixel provenance of a generated RT.
+typedef struct LdbOutputOrigin {
+  uint64_t deviceId, commandUid, deviceGeneration, renderFrameId, presentId, revision, mode;
+} LdbOutputOrigin;
+typedef struct LdbOutputFrameV2 {
+  LdbStageFrameV2 pass;
+  LdbOutputOrigin origin;
+} LdbOutputFrameV2;

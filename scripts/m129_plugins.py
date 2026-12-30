@@ -65,6 +65,8 @@ def host(s):
       ldb_host::dropOutput = [](void* surface) { static_cast<IDirect3DSurface9*>(surface)->Release(); };
       ldb_host::outputSurface = reinterpret_cast<LDBOutputSurfaceV2>(
         GetProcAddress(ghModule, "LdbHev2OutputSurfaceV2"));
+      ldb_host::setOrigin = reinterpret_cast<ldb_host::SetOrigin>(
+        GetProcAddress(ghModule, "LdbHev2SetOriginV2"));
       ldb_host::outputBatch = reinterpret_cast<LDBPresentBatchV2>(
         GetProcAddress(ghModule, "LdbHev2PresentBatchV2"));
     }
