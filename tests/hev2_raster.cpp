@@ -12,6 +12,7 @@
 #include "hev2_wsi_probe.h"
 #include "hev2_pass_probe.h"
 #include "hev2_render_probe.h"
+#include "hev2_submit_probe.h"
 struct Capture {
   VkCommandBuffer consumer{};
   uint32_t family{};
@@ -113,6 +114,8 @@ int main() {
   LDBGpuContext context{};
   CHECK(ldb_gpu::context(dev,&context)==S_OK);
   const auto* c=&context;
+  QueueProbe queueProbe;
+  queueProbe.start(mod,c->device);
   LdbHev2DeviceGrant grant{sizeof(grant)};
   CHECK(query(123,c->device,&grant) && (grant.flags&LDB_DEVICE_TIMELINE));
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0xff112233,1.f,0)==S_OK);
@@ -148,6 +151,7 @@ int main() {
     auto pixel=*static_cast<uint32_t*>(data);
     std::printf("HEV2 software pixel %08x, grants %u\n",pixel,grant.flags);
     CHECK(pixel==expected);
+    if (frame==4) queueProbe.verify();
     VK(vkUnmapMemory)(d,dst.memory);
     VK(vkDestroyCommandPool)(d,dst.pool,nullptr);
     VK(vkDestroyBuffer)(d,dst.buffer,nullptr);

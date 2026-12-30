@@ -11,6 +11,10 @@ on:
       - 'scripts/hev2_pass.py'
       - 'scripts/hev2_read.py'
       - 'scripts/hev2_render.py'
+      - 'scripts/hev2_submit.py'
+      - 'scripts/hev2_span_probe.py'
+      - 'plugins/backend/hev2_submit.h'
+      - 'plugins/sdk/v2/ldb_submit.h'
       - 'plugins/backend/hev2_render.inc'
       - 'plugins/sdk/v2/ldb_render.h'
       - 'plugins/backend/hev2_wsi*'
@@ -110,12 +114,14 @@ jobs:
           Move-Item stage/dxvk-s1 dxvk-s1
           python port/scripts/hev2_dxvk.py dxvk-s1
           if ($LASTEXITCODE) { throw 'HEV2 queue negotiation overlay failed' }
-          foreach ($stage in @('output','idle','wsi','pass','read','render')) {
+          foreach ($stage in @('output','idle','wsi','pass','read','render','submit')) {
             python "port/scripts/hev2_$stage.py" dxvk-s1
             if ($LASTEXITCODE) { throw "HEV2 $stage overlay failed" }
           }
           Copy-Item stage/ldb/experiments/ipc-3.0/direct-span/*.h ldb/experiments/ipc-3.0/direct-span/ -Force
           Copy-Item stage/ldb/tests/ipc-3.0/direct-span/*.cpp ldb/tests/ipc-3.0/direct-span/ -Force
+          python port/scripts/hev2_span_probe.py ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp
+          if ($LASTEXITCODE) { throw 'DirectSpan event probe failed' }
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
@@ -154,7 +160,7 @@ jobs:
           foreach ($entry in @('LdbDxvkM105QueryDirectSpanReceiverV2','LdbHev2RequestDeviceV2','LdbHev2QueryDeviceV2','LdbHev2PresentBatchV2','LdbHev2OutputSurfaceV2','LdbHev2RegisterWsiV2','LdbHev2ReleaseWsiV2','LdbHev2RegisterPassV2','LdbHev2ReleasePassV2')) {
             if (!($exports -match ("\b" + $entry + "\b"))) { throw "Missing export $entry" }
           }
-          cl /nologo /EHsc /O2 /std:c++17 /Fe:m127_render.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
+          cl /nologo /EHsc /O2 /std:c++17 /Iport/plugins/sdk/v2 /Fe:m127_render.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
           if ($LASTEXITCODE) {exit 1}
           & ./port/scripts/m127_raster.ps1 -Arch $arch
       - name: Check real HEV2 interop and plugin chain

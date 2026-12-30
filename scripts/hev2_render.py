@@ -20,12 +20,15 @@ def stage(root):
                    DrawPrimitive='DRAW', DrawIndexedPrimitive='INDEXED',
                    DrawPrimitiveUP='UP', DrawIndexedPrimitiveUP='INDEXED_UP')
     for method, kind in methods.items():
-        key = 'HRESULT STDMETHODCALLTYPE D3D9DeviceEx::' + method + '('
+        # Public and batched draws converge here under the existing device lock.
+        shared = kind in ('DRAW','INDEXED')
+        key = ('HRESULT D3D9DeviceEx::C50' + method + 'Unlocked(' if shared else
+               'HRESULT STDMETHODCALLTYPE D3D9DeviceEx::' + method + '(')
         if code.count(key) != 1:
             raise ValueError(method)
         start = code.index(key)
         end = code.index('\n  }', start)
-        lock = 'D3D9DeviceLock lock = LockDevice();'
+        lock = ') {' if shared else 'D3D9DeviceLock lock = LockDevice();'
         pos = code.index(lock, start, end) + len(lock)
         args = dict(TARGET='RenderTargetIndex,nullptr,pRenderTarget',
                     DEPTH='0,nullptr,pNewZStencil',
