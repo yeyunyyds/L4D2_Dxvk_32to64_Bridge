@@ -5,6 +5,7 @@
 #include "m129_host.h"
 #include "ldb_device.h"
 #include "ldb_history.h"
+#include "ldb_ownership.h"
 #include "hev2_present.h"
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +16,9 @@
 #include "hev2_render_probe.h"
 #include "hev2_submit_probe.h"
 struct Capture {
-  VkCommandBuffer consumer{};
+  VkCommandBuffer consumer{},reacquire{};
+  VkImage exclusive{};
+  VkDeviceMemory imageMemory{};
   uint32_t family{};
   VkCommandPool pool{};
   VkBuffer buffer{};
@@ -33,7 +36,7 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   pool.queueFamilyIndex=c->queueFamily;
   CHECK(!VK(vkCreateCommandPool)(d,&pool,nullptr,&dst.pool));
   VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-  b.size=8; b.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+  b.size=12; b.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
   uint32_t families[]={c->queueFamily,dst.family};
   if (dst.consumer && families[0]!=families[1]) {
     b.sharingMode=VK_SHARING_MODE_CONCURRENT;
@@ -73,20 +76,59 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   region.imageExtent={1,1,1};
   region.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
   VK(vkCmdCopyImageToBuffer)(cmd,image.image,image.newLayout,dst.buffer,1,&region);
+  if (dst.reacquire) {
+    VkImageCreateInfo spec{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    spec.imageType=VK_IMAGE_TYPE_2D;
+    spec.format=static_cast<VkFormat>(color.format);
+    spec.extent={1,1,1}; spec.mipLevels=spec.arrayLayers=1;
+    spec.samples=VK_SAMPLE_COUNT_1_BIT;
+    spec.tiling=VK_IMAGE_TILING_OPTIMAL;
+    spec.usage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    spec.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
+    CHECK(!VK(vkCreateImage)(d,&spec,nullptr,&dst.exclusive));
+    VK(vkGetImageMemoryRequirements)(d,dst.exclusive,&req);
+    alloc.memoryTypeIndex=0; alloc.allocationSize=req.size;
+    while (alloc.memoryTypeIndex<mem.memoryTypeCount &&
+           !(req.memoryTypeBits&(1u<<alloc.memoryTypeIndex))) ++alloc.memoryTypeIndex;
+    CHECK(alloc.memoryTypeIndex<mem.memoryTypeCount);
+    CHECK(!VK(vkAllocateMemory)(d,&alloc,nullptr,&dst.imageMemory));
+    CHECK(!VK(vkBindImageMemory)(d,dst.exclusive,dst.imageMemory,0));
+    VkImageMemoryBarrier init{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    init.image=dst.exclusive;
+    init.subresourceRange=image.subresourceRange;
+    init.srcQueueFamilyIndex=init.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+    init.newLayout=VK_IMAGE_LAYOUT_GENERAL;
+    init.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+    VK(vkCmdPipelineBarrier)(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+      0,0,nullptr,0,nullptr,1,&init);
+    VkImageCopy copy{};
+    copy.extent=region.imageExtent;
+    copy.srcSubresource=copy.dstSubresource=region.imageSubresource;
+    VK(vkCmdCopyImage)(cmd,image.image,image.newLayout,dst.exclusive,VK_IMAGE_LAYOUT_GENERAL,1,&copy);
+  }
   image.oldLayout=image.newLayout; image.newLayout=static_cast<VkImageLayout>(color.layout);
   image.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
   image.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
   VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
   host.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
   VK(vkCmdPipelineBarrier)(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,1,&image);
-  CHECK(!VK(vkEndCommandBuffer)(cmd));
   if (dst.consumer) {
     CHECK(!VK(vkBeginCommandBuffer)(dst.consumer,&begin));
-    VkBufferCopy region{0,4,4};
-    VK(vkCmdCopyBuffer)(dst.consumer,dst.buffer,dst.buffer,1,&region);
+    CHECK(!VK(vkBeginCommandBuffer)(dst.reacquire,&begin));
+    ldb::ImageHandoff outbound(dst.exclusive,image.subresourceRange,c->queueFamily,dst.family);
+    ldb::ImageHandoff inbound(dst.exclusive,image.subresourceRange,dst.family,c->queueFamily);
+    outbound.record(VK(vkCmdPipelineBarrier),cmd,dst.consumer);
+    region.bufferOffset=4;
+    VK(vkCmdCopyImageToBuffer)(dst.consumer,dst.exclusive,VK_IMAGE_LAYOUT_GENERAL,dst.buffer,1,&region);
+    inbound.record(VK(vkCmdPipelineBarrier),dst.consumer,dst.reacquire);
+    region.bufferOffset=8;
+    VK(vkCmdCopyImageToBuffer)(dst.reacquire,dst.exclusive,VK_IMAGE_LAYOUT_GENERAL,dst.buffer,1,&region);
+    VK(vkCmdPipelineBarrier)(dst.reacquire,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
+    CHECK(!VK(vkEndCommandBuffer)(dst.reacquire));
     VK(vkCmdPipelineBarrier)(dst.consumer,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
     CHECK(!VK(vkEndCommandBuffer)(dst.consumer));
   }
+  CHECK(!VK(vkEndCommandBuffer)(cmd));
   return cmd;
 }
 int main() {
@@ -175,9 +217,16 @@ int main() {
     ai.commandPool=pool; ai.commandBufferCount=1;
     CHECK(!VK(vkAllocateCommandBuffers)(d,&ai,&snapshot.consumer));
     VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    VkSemaphore sem{};
+    VkCommandPool graphicsPool{};
+    pi.queueFamilyIndex=c->queueFamily;
+    CHECK(!VK(vkCreateCommandPool)(d,&pi,nullptr,&graphicsPool));
+    ai.commandPool=graphicsPool;
+    CHECK(!VK(vkAllocateCommandBuffers)(d,&ai,&snapshot.reacquire));
+    VkSemaphore sem{},returned{};
+    CHECK(!VK(vkCreateSemaphore)(d,&si,nullptr,&returned));
     CHECK(!VK(vkCreateSemaphore)(d,&si,nullptr,&sem));
     LDBGpuChain chain{separate ? 123ull : 0ull,reinterpret_cast<uint64_t>(sem),snapshot.consumer};
+    LDBGpuRoundTrip trip{chain,reinterpret_cast<uint64_t>(returned),snapshot.reacquire,c->queueFamily,snapshot.family};
     ldb::History<1> history;
     unsigned slot=0;
     CHECK(history.advance(1) && history.reserve(1,81,slot));
@@ -185,7 +234,7 @@ int main() {
     uint64_t proof=0;
     {
       ldb_gpu::ReadScope scope(dev);
-      CHECK(ldb_gpu::submitChain(dev,inputs,2,record,&snapshot,&proof,&chain)==S_OK);
+      CHECK(ldb_gpu::submitRoundTrip(dev,inputs,2,record,&snapshot,&proof,&trip)==S_OK);
     }
     CHECK(history.commit(slot,1,81,proof,true));
     CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xffabcdef,1.f,0)==S_OK);
@@ -206,12 +255,18 @@ int main() {
     collect();
     CHECK(!freed);
     void* data=nullptr;
-    CHECK(!VK(vkMapMemory)(d,snapshot.memory,0,8,0,&data));
+    CHECK(!VK(vkMapMemory)(d,snapshot.memory,0,12,0,&data));
     CHECK(static_cast<uint32_t*>(data)[1]==0xff468ace);
+    CHECK(static_cast<uint32_t*>(data)[2]==0xff468ace);
     VK(vkUnmapMemory)(d,snapshot.memory);
     CHECK(history.release(lease,0));
     collect();
     CHECK(freed && ldb_gpu::retire(dev));
+    VK(vkDestroySemaphore)(d,returned,nullptr);
+    VK(vkDestroyCommandPool)(d,graphicsPool,nullptr);
+    VK(vkDestroyImage)(d,snapshot.exclusive,nullptr);
+    VK(vkFreeMemory)(d,snapshot.imageMemory,nullptr);
+    std::printf("HEV2_EXCLUSIVE_PASS queues=%u/%u pixel=ff468ace\n",c->queueFamily,snapshot.family);
     VK(vkDestroySemaphore)(d,sem,nullptr);
     VK(vkDestroyCommandPool)(d,pool,nullptr);
     VK(vkDestroyCommandPool)(d,snapshot.pool,nullptr);

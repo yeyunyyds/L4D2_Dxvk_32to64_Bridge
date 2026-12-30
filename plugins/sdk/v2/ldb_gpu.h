@@ -70,4 +70,21 @@ typedef struct LDBGpuChainApi {
   HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
     uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuChain*);
 } LDBGpuChainApi;
+// LDB_GPU_CHAIN_V2 revision 2. A plugin-owned exclusive image may
+// leave graphics only with a matching return submission. Record paired
+// release/acquire barriers (ldb_ownership.h) in the three command buffers.
+// Never transfer a borrowed DXVK image. Both binary semaphores are fresh.
+// S_FALSE means partial submission: drain the token, then DESTROY the
+// private snapshot and semaphores. No ownership or re-use is guaranteed.
+typedef struct LDBGpuRoundTrip {
+  LDBGpuChain outbound;
+  uint64_t returned;
+  void* reacquire;
+  uint32_t graphicsFamily, consumerFamily;
+} LDBGpuRoundTrip;
+typedef struct LDBGpuRoundTripApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
+    uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuRoundTrip*);
+} LDBGpuRoundTripApi;
 #pragma pack(pop)

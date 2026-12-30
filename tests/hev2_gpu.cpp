@@ -50,7 +50,8 @@ struct Surface : IDirect3DSurface9 {
     *result=static_cast<Texture*>(&tex); tex.AddRef(); return S_OK;
   }
 } surface;
-static int secondRc;
+static int secondRc,thirdRc;
+static bool roundMode;
 static uint64_t busy;
 static int32_t status(void*,uint64_t f) {return f==busy ? 1 : ready;}
 static int32_t waitFence(void*,uint32_t n,const uint64_t* fences,uint32_t all,uint64_t timeout) {
@@ -65,6 +66,21 @@ static int32_t create(void*,const FenceInfo* info,const void*,uint64_t* out) {
   *out=++created; return 0;
 }
 static int32_t submit(void* queue,uint32_t,const SubmitInfo* info,uint64_t fence) {
+  if (roundMode) {
+    assert(locked);
+    ++submitted;
+    if (!info->waitCount) {
+      assert(queue==&vk && *info->signals==77 && fence+2==uint64_t(created));
+      return 0;
+    }
+    assert(*info->stages==0x10000);
+    if (info->signalCount) {
+      assert(queue==&another && *info->waits==77 && *info->signals==88 && fence+1==uint64_t(created));
+      return secondRc;
+    }
+    assert(queue==&vk && *info->waits==88 && *info->commands==&tex && fence==uint64_t(created));
+    return thirdRc;
+  }
   if (info->signalCount) {
     assert(locked && queue==&vk && *info->signals==77 && fence+1==uint64_t(created));
     ++submitted;
@@ -193,4 +209,23 @@ int main() {
   assert(recycled==2 && surface.refs==1);
   secondRc=0;
   assert(run()==S_OK && retire(&dev) && waited==2 && submitted==destroyed);
+  roundMode=true;
+  auto round=static_cast<const LDBGpuRoundTripApi*>(queryInterface(LDB_GPU_CHAIN_V2,2));
+  LDBGpuRoundTrip r{chain,88,&tex,3,6};
+  auto trip=[&]{return round->submit(&dev,&in,1,record,nullptr,&t,&r);};
+  assert(round && trip()==E_INVALIDARG && !t);
+  r.consumerFamily=5;
+  r.returned=77;
+  assert(trip()==E_INVALIDARG && !t);
+  r.returned=88;
+  assert(trip()==S_OK);
+  busy=created;
+  assert(completion(&dev,t)==S_FALSE && surface.refs==2);
+  busy=0;
+  assert(completion(&dev,t)==S_OK && retire(&dev) && waited==3);
+  thirdRc=-1;
+  assert(trip()==S_FALSE && t && retire(&dev) && waited==2);
+  secondRc=-1;
+  assert(trip()==S_FALSE && t && retire(&dev) && waited==1);
+  assert(created==destroyed && surface.refs==1);
 }
