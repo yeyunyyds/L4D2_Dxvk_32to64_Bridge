@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Late Win32/Win64 stage for the LDB Host Extension V1 ABI used by LDGF."""
+"""HEV2 x86 Client and x64 Host source overlay."""
 from pathlib import Path
 from m105_stage_resource_capacity import swap
 
@@ -61,7 +61,7 @@ def host(s):
         s=swap(s,key,key+'\n          ldb_host::dispatch(ldb_host::DeviceCreated,pHandle,pD3DDevice,currentUID);')
     key='        safeDestroy(pD3DDevice, pD3DDeviceHandle);'
     s=swap(s,key,'''        ldb_host::dispatch(ldb_host::DeviceDestroy,pD3DDeviceHandle,pD3DDevice,currentUID);
-        if(ldb_host::messagesActive())ldb_host::streams().erase(pD3DDeviceHandle);
+        if(ldb_host::initialized)ldb_host::streams().erase(pD3DDeviceHandle);
 '''+key)
     for method,flag in [('Reset',''),('ResetEx',',ldb_host::ResetEx')]:
         s=bracket(s,'->'+method+'(&PresentationParameters','        const auto resetStart =',
@@ -81,6 +81,12 @@ def host(s):
           ldb_host::dispatch(ldb_host::AfterPresent,extensionId,extensionDevice,currentUID,hresult,ldb_host::SwapChain,pSwapChain);
           extensionDevice->Release();
         }''','});')
+    for method in ('DrawPrimitive','DrawIndexedPrimitive','DrawPrimitiveUP','DrawIndexedPrimitiveUP'):
+        s=bracket(s,'pD3DDevice->'+method+'(','        const auto hresult =',
+            '        if (ldb_host::drawsActive()) ldb_host::dispatch(ldb_host::BeforeDraw,pD3DDeviceHandle,pD3DDevice,currentUID);',
+            '        if (ldb_host::drawsActive()) ldb_host::dispatch(ldb_host::AfterDraw,pD3DDeviceHandle,pD3DDevice,currentUID,hresult);',';')
+    from hev2_route import route
+    s=route(s)
     key='      // NV-DXVK start: Forced readback writes only an independent experiment section.'
     return swap(s,key,(HERE/'m129_dispatch.inc').read_text()+key)
 
@@ -92,12 +98,14 @@ def stage(root):
                     ('client/d3d9_device.cpp',client),('server/main.cpp',host)]:
         path=root/name
         outputs[path]=fn(path.read_text(encoding='utf8')).encode()
-    for name in ('host_extension_api.h','host_extension_client_api.h'):
+    for name in ('host_extension_api.h','host_extension_client_api.h','hev2.h','hev2_latest.h','hev2_present.h'):
         outputs[root/'util'/name]=(SDK/name).read_bytes()
-    for side,name in [('client','m129_stream.h'),('server','m129_host.h')]:
+    outputs[root/'server'/'hev2_gpu.h']=(SDK.parent/'backend'/'hev2_gpu.h').read_bytes()
+    outputs[root/'server'/'ldb_gpu.h']=(SDK.parent/'sdk'/'v2'/'ldb_gpu.h').read_bytes()
+    for side,name in [('client','m129_stream.h'),('server','m129_host.h'),('server','hev2_route.h')]:
         outputs[root/side/name]=(HERE/name).read_bytes()
     for path,data in outputs.items():path.write_bytes(data)
-    print('M129 Host Extension V1 staged')
+    print('M129 Host Extension V2 staged')
 
 
 if __name__=='__main__':

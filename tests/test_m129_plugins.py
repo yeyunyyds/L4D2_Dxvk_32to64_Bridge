@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Source-only checks. Run with python -B tests/test_m129_plugins.py [staged src]."""
 from pathlib import Path
-import hashlib
 import sys
 import unittest
 
@@ -13,12 +12,13 @@ SRC=Path(sys.argv.pop()) if __name__=='__main__' and len(sys.argv)==2 and Path(s
 
 
 class Plugin(unittest.TestCase):
-    def test_sdk_exact_ldgf(self):
-        for name,digest in [
-            ('host_extension_api.h','189468f5682c909b4fd7db8e55f02d31552950f200e9f6d89458bfe83852d856'),
-            ('host_extension_client_api.h','bbdd7526666c7377e21b8716b0302364f9b5ec06c07f40af94c503b8af39de93')]:
-            data=(plugin.SDK/name).read_text(encoding='utf8').encode()
-            self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
+    def test_sdk_v2(self):
+        sdk=(plugin.SDK/'hev2.h').read_text(encoding='utf8')
+        self.assertIn('LDBHostExtensionGetApiV2',sdk)
+        impl=(plugin.HERE/'m129_host.h').read_text(encoding='utf8')
+        self.assertNotIn('LDBHostExtensionGetApiV1',impl)
+        self.assertNotIn('LDBHostExtension.dll',impl)
+        self.assertIn('Version=2,',(plugin.SDK/'host_extension_client_api.h').read_text())
         self.assertEqual((ROOT/'config/bridge.conf').read_text(encoding='utf8').count('server.plugins = False'),1)
 
     def test_no_opcode_reuse(self):
@@ -54,7 +54,10 @@ class Plugin(unittest.TestCase):
                 self.assertEqual(host.count('ldb_host::dispatch(ldb_host::'+when+event),2)
         self.assertIn('ldb_host::streams().count(pHandle)',host)
         self.assertIn('ldb_host::streams().erase(pD3DDeviceHandle)',host)
-        for name in ('host_extension_api.h','host_extension_client_api.h'):
+        self.assertEqual(host.count('ldb_host::routePresent('),2)
+        for when in ('Before','After'):
+            self.assertEqual(host.count('ldb_host::dispatch(ldb_host::'+when+'Draw'),4)
+        for name in ('host_extension_api.h','host_extension_client_api.h','hev2.h','hev2_present.h','hev2_latest.h'):
             self.assertEqual(read(util/name),read(plugin.SDK/name))
 
 if __name__=='__main__':unittest.main()

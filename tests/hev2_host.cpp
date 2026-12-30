@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Portable unit test for the actual Host manager, without DLL loading or GPU.
+#define LDB_HOST_TEST
+#include "m129_host.h"
+#include <cassert>
+using namespace ldb_host;
+static std::string calls;
+static uint64_t frame,draw,generation;
+static void WINAPI eventA(const Event* e) {
+  calls+='A';
+  if (e->kind==DeviceCreated) {
+    frame=e->renderFrameId; generation=e->deviceGeneration;
+    assert(frame && generation);
+  }
+  if (e->kind==BeforeDraw) draw=e->drawId;
+  if (e->kind==AfterDraw) assert(draw && e->drawId==draw);
+  if (e->kind==BeforePresent || e->kind==AfterPresent) assert(e->renderFrameId==frame);
+}
+static void WINAPI eventB(const Event*) { calls+='B'; }
+static void WINAPI first(const Message* m) { calls+='1'; if (m->channel==4) throw 1; }
+static void WINAPI second(const Message*) { calls+='2'; }
+static void WINAPI last(const Message*) { calls+='3'; }
+static void present(const LDBPresentCallV2*) {}
+static Api descriptor;
+static BOOL WINAPI query(uint32_t v,Api* out) {
+  assert(v==2 && out->size==sizeof(Api)); *out=descriptor; return TRUE;
+}
+static bool install(const char* line) {
+  Entry entry;
+  return parse(line,entry) && ldb_host::bind(entry,nullptr,query);
+}
+int main() {
+  descriptor={sizeof(Api),2,1,LDB_CAP_ORDERED,0,255,nullptr,eventA,first,nullptr};
+  for (auto bad:{"../bad.dll","A.dll 0","A.dll +","A.dll 4294967296","A.dll 4 +4",
+                 "A.dll * 4","A.dll @present","A.dll","A.dll 12x"}) assert(!install(bad));
+  assert(install("A.dll +3 4 # comment"));
+  assert(!install("B.dll 5")); // duplicate ID
+  descriptor={sizeof(Api),2,2,LDB_CAP_PRESENT_ONCE,0,255,nullptr,eventB,second,present};
+  assert(!install("a.DLL +3 @present"));
+  assert(!install("B.dll 3 @present"));
+  assert(!install("B.dll +4 @present"));
+  assert(!install("B.dll +3"));
+  assert(install("B.dll +3 @present"));
+  assert(presentHandler()==present);
+  descriptor={sizeof(Api),2,3,LDB_CAP_PROVIDER,0,0,nullptr,nullptr,last,nullptr};
+  assert(!install("C.dll *")); // never advertise an unavailable service
+  descriptor.requiredCaps=0;
+  assert(!install("C.dll * @present"));
+  assert(install("C.dll *"));
+  assert(!install("D.dll *"));
+  assert(live==3 && receivers==3 && drawsActive());
+  auto device=reinterpret_cast<IDirect3DDevice9*>(uintptr_t(1));
+  auto send=[&](uint32_t ch){dispatchMessage(7,device,1,ch,1,"X",1);};
+  for (Kind k:{DeviceCreated,BeforeDraw,AfterDraw,BeforePresent,AfterPresent})
+    dispatch(k,7,device,1);
+  assert(calls=="ABABBAABBA" && frames.at(7).render!=frame);
+  dispatch(BeforeReset,7,device,1);
+  dispatch(AfterReset,7,device,1,E_FAIL);
+  assert(frames.at(7).generation==generation);
+  dispatch(BeforeReset,7,device,1);
+  dispatch(AfterReset,7,device,1);
+  assert(frames.at(7).generation!=generation);
+  calls.clear();
+  send(3); send(8); send(4); send(4); send(3); send(0);
+  assert(calls=="12312" && receivers==2);
+  disablePresent();
+  assert(!presentHandler() && live==1);
+  dispatch(DeviceDestroy,7,device,2);
+  assert(frames.empty());
+  send(8);
+  assert(calls=="12312");
+}

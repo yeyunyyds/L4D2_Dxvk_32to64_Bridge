@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <stdint.h>
+#include <windows.h>
+#include <d3d9.h>
+
+#define LDB_GPU_V2 0x47505532u
+#define LDB_GPU_REVISION 1u
+#define LDB_GPU_MAX_IMAGES 8u
+
+// x64 only. Handles are borrowed, represented here without requiring Vulkan SDK.
+// Cast getInstanceProcAddr to PFN_vkGetInstanceProcAddr. Queue access is
+// restricted to the Host submission service. No independent queue operations.
+#pragma pack(push,8)
+typedef struct LDBGpuContext {
+  void *instance, *physicalDevice, *device, *queue;
+  uint32_t queueIndex, queueFamily;
+  FARPROC getInstanceProcAddr;
+} LDBGpuContext;
+
+typedef struct LDBGpuImage {
+  uint64_t image;
+  uint32_t layout, format, width, height, depth, samples, usage, mipLevels, layers;
+} LDBGpuImage;
+
+// Called synchronously after flushing the producer. Return an executable
+// primary VkCommandBuffer from this graphics family, or NULL to cancel.
+// Record read-only access to the indicated full images. Insert both barriers
+// (previous writes -> read, read -> following DXVK work) and restore layouts.
+// No D3D, queue calls, reentrancy or retained image handles. Keep command
+// buffers, descriptors and plugin-owned resources alive until completion.
+typedef void* (WINAPI *LDBGpuRecord)(void*, const LDBGpuContext*, const LDBGpuImage*, uint32_t);
+
+// Host dispatch thread only. submitRead is valid during BeforePresent only.
+// Accepts default-pool standalone surfaces and whole 2D textures. One fence
+// token per submission, pins all inputs. Never cache the image across calls.
+// completion returns S_FALSE while pending, S_OK when complete. Call release
+// once after observing completion or to abandon a token (deferred reclaim).
+// Reset / Destroy drain outstanding work BEFORE callbacks, invalidating tokens.
+// No historical content retention or cross-queue ownership is implied.
+typedef struct LDBGpuApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *context)(IDirect3DDevice9*, LDBGpuContext*);
+  HRESULT (WINAPI *submitRead)(IDirect3DDevice9*, IDirect3DResource9* const*,
+    uint32_t, LDBGpuRecord, void*, uint64_t*);
+  HRESULT (WINAPI *completion)(IDirect3DDevice9*, uint64_t);
+  HRESULT (WINAPI *release)(IDirect3DDevice9*, uint64_t);
+} LDBGpuApi;
+#pragma pack(pop)
