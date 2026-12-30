@@ -30,6 +30,27 @@ static bool install(const char* line) {
   return parse(line,entry) && ldb_host::bind(entry,nullptr,query);
 }
 int main() {
+#ifdef MOCK_EXCHANGE
+  IDirect3DDevice9 local,foreign;
+  IDirect3DResource9 a{&local},b{&foreign};
+  assert(!Exchange::api.publish(3,&a));
+  {
+    Exchange x(&local);
+    x.enter(1);
+    assert(!Exchange::api.publish(1,&b));
+    assert(Exchange::api.publish(3,&a) && a.refs==2);
+    assert(!Exchange::api.publish(3,&a));
+    x.leave(true);
+    x.enter(2);
+    assert(Exchange::api.read(1,3)==&a);
+    assert(Exchange::api.publish(3,&a) && a.refs==3);
+    x.leave(false);
+    x.enter(3);
+    assert(!Exchange::api.read(2,3) && a.refs==2);
+    x.leave(true);
+  }
+  assert(!Exchange::api.read(1,3) && a.refs==1);
+#endif
   descriptor={sizeof(Api),2,1,LDB_CAP_ORDERED,0,255,nullptr,eventA,first,nullptr};
   for (auto bad:{"../bad.dll","A.dll 0","A.dll +","A.dll 4294967296","A.dll 4 +4",
                  "A.dll * 4","A.dll @present","A.dll","A.dll 12x"}) assert(!install(bad));

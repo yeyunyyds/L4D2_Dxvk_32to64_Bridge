@@ -2,6 +2,7 @@
 // x64 loader smoke test: install DLL next to test exe as HostPlugins/Probe.dll,
 // with a one-line HostPlugins/plugins.txt containing "Probe.dll 3".
 #ifdef BUILD_PLUGIN
+#define LDB_BUILD_PLUGIN
 #include "host_extension_api.h"
 using namespace ldb_host;
 static uint64_t frame;

@@ -27,7 +27,22 @@ typedef void* HMODULE;
 typedef int32_t HRESULT;
 typedef struct GUID { uint32_t a; uint16_t b,c; uint8_t d[8]; } GUID;
 """)
-            (p/'d3d9.h').write_text('typedef struct IDirect3DDevice9 IDirect3DDevice9; typedef struct IDirect3DSwapChain9 IDirect3DSwapChain9;')
+            (p/'d3d9.h').write_text("""#pragma once
+typedef struct IDirect3DDevice9 IDirect3DDevice9;
+typedef struct IDirect3DResource9 IDirect3DResource9;
+typedef struct IDirect3DSwapChain9 IDirect3DSwapChain9;
+#ifdef __cplusplus
+#define MOCK_EXCHANGE
+struct IDirect3DDevice9 {void Release() {}};
+struct IDirect3DResource9 {
+  IDirect3DDevice9* device;
+  int refs=1;
+  int GetDevice(IDirect3DDevice9** out){*out=device;return 0;}
+  void AddRef(){++refs;}
+  void Release(){--refs;}
+};
+#endif
+""")
             (p/'unknwn.h').write_text('struct IUnknown {};')
             includes=['-I'+str(x) for x in (p,ROOT/'plugins/host',ROOT/'scripts')]
             subprocess.run(['gcc','-std=c11',*includes,'-fsyntax-only','-x','c','-'],

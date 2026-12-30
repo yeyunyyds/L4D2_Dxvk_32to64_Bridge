@@ -15,6 +15,8 @@
 #define LDB_CAP_GPU_QUERY UINT64_C(8)
 #define LDB_CAP_PRESENT_ONCE UINT64_C(16)
 #define LDB_CAP_PROVIDER UINT64_C(32)
+#define LDB_CAP_EXCHANGE UINT64_C(64)
+#define LDB_EXCHANGE_V2 0x45584332u
 
 enum LDBEventKind {
   LDB_DEVICE_CREATED=1, LDB_DEVICE_DESTROY=2, LDB_BEFORE_PRESENT=3,
@@ -43,6 +45,16 @@ typedef struct LDBMessageV2 {
   uint64_t renderFrameId,deviceGeneration;
 } LDBMessageV2;
 
+// Query LDB_EXCHANGE_V2, revision 1. Host-thread BeforePresent only.
+// Publish immutable resources produced on this device's D3D9 stream.
+// A later callback may borrow until return. No foreign queue writes.
+// The Host releases its references at the end of this dispatch.
+typedef struct LDBExchangeV2 {
+  uint32_t size,version;
+  BOOL (WINAPI *publish)(uint32_t topic, IDirect3DResource9* image);
+  IDirect3DResource9* (WINAPI *read)(uint64_t pluginId, uint32_t topic);
+} LDBExchangeV2;
+
 typedef struct LDBHostV2 {
   uint32_t size,version;
   uint64_t granted;
@@ -66,6 +78,9 @@ typedef BOOL (WINAPI *LDBQueryV2)(uint32_t,LDBPluginV2*);
 #pragma pack(pop)
 #ifdef __cplusplus
 extern "C" {
+#endif
+#if defined(LDB_BUILD_PLUGIN)
+__declspec(dllexport)
 #endif
 BOOL WINAPI LDBHostExtensionGetApiV2(uint32_t version,LDBPluginV2* out);
 #ifdef __cplusplus

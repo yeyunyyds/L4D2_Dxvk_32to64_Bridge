@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "host_extension_api.h"
+#include "hev2_exchange.h"
+#include <optional>
 #include "host_extension_client_api.h"
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
 #include "hev2_gpu.h"
@@ -34,7 +36,7 @@ inline std::unordered_map<uint32_t,Frame> frames;
 inline uint64_t serial=0;
 inline Plugin *fallback=nullptr,*presenter=nullptr;
 inline size_t live=0,receivers=0;
-inline bool initialized=false;
+inline bool initialized=false, exchangeEnabled=false;
 inline void (*logger)(const char*)=nullptr;
 inline bool active() noexcept { return live!=0; }
 inline bool messagesActive() noexcept { return receivers!=0; }
@@ -65,9 +67,11 @@ inline LDBPresentHandlerV2 presentHandler(uint32_t id) noexcept {
 }
 inline void disablePresent() noexcept { if (presenter) disable(*presenter); }
 
+template<bool gpu,bool exchange>
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) noexcept {
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
-  return ldb_gpu::queryInterface(id,version);
+  if (exchange && id==LDB_EXCHANGE_V2 && version==1) return &Exchange::api;
+  return gpu ? ldb_gpu::queryInterface(id,version) : nullptr;
 #else
   (void)id; (void)version; return nullptr;
 #endif
@@ -124,7 +128,7 @@ inline bool bind(const Entry& e,HMODULE module,Query query) {
     if (p.api.pluginId==api.pluginId) { note("duplicate plugin ID",e.name); return false; }
   uint64_t available=LDB_CAP_LIFECYCLE|LDB_CAP_FIFO_DRAW;
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
-  available|=LDB_CAP_GPU_QUERY;
+  available|=LDB_CAP_GPU_QUERY|LDB_CAP_EXCHANGE;
 #endif
   if (e.receive()) available|=LDB_CAP_ORDERED;
   if (e.present) available|=LDB_CAP_PRESENT_ONCE;
@@ -134,11 +138,14 @@ inline bool bind(const Entry& e,HMODULE module,Query query) {
   if (api.eventMask & LDB_LIFECYCLE_MASK) granted|=LDB_CAP_LIFECYCLE;
   if (api.eventMask & LDB_FIFO_DRAW_MASK) granted|=LDB_CAP_FIFO_DRAW;
   plugins.push_back({e.name,module,api,{sizeof(LDBHostV2),Version,granted,
-                     granted&LDB_CAP_GPU_QUERY ? queryInterface : nullptr},false});
+                     (granted&LDB_CAP_GPU_QUERY)
+                       ? ((granted&LDB_CAP_EXCHANGE) ? queryInterface<true,true> : queryInterface<true,false>)
+                       : ((granted&LDB_CAP_EXCHANGE) ? queryInterface<false,true> : nullptr)},false});
   auto& p=plugins.back();
   try { accepted=!api.onStart || api.onStart(&p.services); } catch (...) { accepted=false; }
   if (!accepted) { plugins.pop_back(); note("startup rejected",e.name); return false; }
   p.enabled=true;
+  if (granted&LDB_CAP_EXCHANGE) exchangeEnabled=true;
   ++live;
   if (e.present) presenter=&p;
   if (e.receive()) ++receivers;
@@ -223,8 +230,13 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
   if (kind==BeforeDraw) f.draw=++serial;
   Event event{sizeof(Event),Version,kind,id,uid,static_cast<int32_t>(hr),flags,0,
               device,chain,f.render,(kind==BeforeDraw || kind==AfterDraw) ? f.draw : 0,f.generation};
+  std::optional<Exchange> exchange;
+  if (exchangeEnabled && kind==BeforePresent) exchange.emplace(device);
   auto invoke=[&](Plugin* p){
-    if (p->enabled) try { p->api.onEvent(&event); } catch (...) { disable(*p); }
+    if (!p->enabled) return;
+    if (exchange && (p->services.granted&LDB_CAP_EXCHANGE)) exchange->enter(p->api.pluginId);
+    try { p->api.onEvent(&event); } catch (...) { disable(*p); }
+    if (exchange) exchange->leave(p->enabled);
   };
   const auto& list=listeners[kind-1];
   if (kind==AfterPresent || kind==AfterReset || kind==DeviceDestroy || kind==AfterDraw) {
