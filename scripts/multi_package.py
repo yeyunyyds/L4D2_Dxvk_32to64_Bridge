@@ -20,7 +20,7 @@ for bits, machine, subdir in [(32,332,'x86'),(64,34404,'')]:
     folder.mkdir(exist_ok=True,parents=True)
     (folder/'plugins.example.txt').write_text('LDBHostExtension.dll *\n# Capture.dll\n# Metrics.dll 101 102\n')
 conf = root/'bridge.conf'
-text = conf.read_text()
+text = conf.read_text().replace('加载本地插件。默认关闭。','加载本地插件。本实验包默认开启，清单见 MULTI-HOST.md。')
 assert text.count('server.plugins = False') == 1
 conf.write_text(text.replace('server.plugins = False','server.plugins = True'))
 (out/'MULTI-HOST.md').write_bytes(Path('docs/MULTI-HOST.md').read_bytes())

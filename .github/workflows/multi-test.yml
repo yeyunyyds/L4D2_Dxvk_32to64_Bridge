@@ -46,6 +46,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           gh run watch "$HOST_RUN" --exit-status --interval 10
+          host_sha=$(gh api repos/{owner}/{repo}/actions/runs/$HOST_RUN --jq .head_sha)
+          git fetch --depth=1 origin "$host_sha"
+          git diff --exit-code "$host_sha" HEAD -- scripts/m129_host.h scripts/m129_plugins.py
           gh release download v2.0.0 -p l4d2-bridge-v2.0.0.zip
           gh run download "$HOST_RUN" -D hosts
           python3 scripts/multi_package.py
@@ -55,3 +58,16 @@ jobs:
           path: full/
           include-hidden-files: true
           if-no-files-found: error
+  verify:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LDB-v2.0.0-MultiHost-Full
+      - run: |
+          cd bin/.l4d2bridge
+          test -s ../dxvk_d3d9.dll
+          for file in L4D2Bridge32.exe L4D2Bridge64.exe d3d9vk_x86.dll d3d9vk_x64.dll HostPlugins/{,x86/}plugins.example.txt; do test -s "$file"; done
+          grep -Fx 'server.plugins = True' bridge.conf
+          grep -Fx 'client.m125Raw = False' bridge.conf
