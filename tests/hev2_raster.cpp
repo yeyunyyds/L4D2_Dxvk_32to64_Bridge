@@ -216,6 +216,33 @@ static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t e
     VK(vkDestroyBuffer)(d,dst[i].buffer,nullptr);
     VK(vkFreeMemory)(d,dst[i].memory,nullptr);
   }
+  if (dynamic) {
+    // Exercise the pin budget through the private backend interface,
+    // without submitting GPU reads or manufacturing queue failures.
+    ldb_gpu::Ref<ldb_gpu::SnapshotDevice> reader;
+    CHECK(reader.query(dev,ldb_gpu::snapshotId)==S_OK);
+    IDirect3DIndexBuffer9* large=nullptr;
+    constexpr uint32_t bytes=1024u*1024u;
+    CHECK(dev->CreateIndexBuffer(bytes,usage,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&large,nullptr)==S_OK);
+    void* mapped=nullptr;
+    CHECK(large->Lock(0,bytes,&mapped,D3DLOCK_DISCARD)==S_OK);
+    std::memset(mapped,11,bytes);
+    CHECK(large->Unlock()==S_OK);
+    reader.p->prepareRead();
+    uint64_t fields[8]{};
+    void* holds[16]{};
+    for (auto& h:holds) {
+      h=reader.p->snapshotBuffer(large,fields);
+      CHECK(h && fields[7]==1);
+    }
+    CHECK(!reader.p->snapshotBuffer(large,fields));
+    reader.p->drop(holds[0]);
+    holds[0]=reader.p->snapshotBuffer(large,fields);
+    CHECK(holds[0]);
+    for (auto h:holds) reader.p->drop(h);
+    large->Release();
+    std::puts("HEV2_SNAPSHOT_BUDGET_PASS capped=16MiB reclaimed=1MiB");
+  }
   if (dynamic) std::puts("HEV2_DYNAMIC_BUFFER_PASS VB+IB discard storage changed and snapshots preserved");
   else std::puts("HEV2_BUFFER_PASS VB+IB offset=16 two uploads, stale and locked rejected");
 }

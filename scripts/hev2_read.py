@@ -61,10 +61,25 @@ def stage(root):
          'if (riid == __uuidof(ID3D9VkInteropDevice) || riid == hev2ReadId || riid == hev2PinId || riid == hev2GuardId || riid == hev2BufferId || riid == hev2SnapshotId)')
     anchor = '  void STDMETHODCALLTYPE D3D9VkInteropDevice::FlushRenderingCommands() {'
     edit('d3d9/d3d9_interop.cpp', anchor, '''
+  // Process-wide logical byte cap, independent of allocator padding.
+  static std::atomic<uint64_t> hev2LiveBytes{0};
+  struct Hev2Reservation {
+    uint64_t bytes=0;
+    bool take(uint64_t size) {
+      auto used=hev2LiveBytes.load();
+      do {
+        if (!size || size>16u*1024u*1024u-used) return false;
+      } while (!hev2LiveBytes.compare_exchange_weak(used,used+size));
+      bytes=size;
+      return true;
+    }
+    ~Hev2Reservation() { if (bytes) hev2LiveBytes.fetch_sub(bytes); }
+  };
   struct Hev2Pin {
     Rc<DxvkImage> image;
     Rc<DxvkResourceAllocation> storage;
     Rc<DxvkBuffer> buffer = nullptr;
+    Hev2Reservation budget{};
   };
 
   void STDMETHODCALLTYPE D3D9VkInteropDevice::EnableBuffers() {
@@ -116,6 +131,8 @@ def stage(root):
     if (!original || !src || !src->mapPtr() || src!=original->storage() ||
         (original->info().usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) return nullptr;
     try {
+      Hev2Reservation budget;
+      if (!budget.take(common->Desc()->Size)) return nullptr;
       DxvkBufferCreateInfo ci{};
       ci.size=common->Desc()->Size;
       ci.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -128,6 +145,8 @@ def stage(root):
       auto slice=copy->getSliceHandle();
       auto pin=new (std::nothrow) Hev2Pin{nullptr,copy->storage(),copy};
       if (!pin) return nullptr;
+      pin->budget.bytes=budget.bytes;
+      budget.bytes=0;
       fields[0]=uint64_t(slice.handle);
       fields[1]=slice.offset;
       fields[2]=slice.length;
