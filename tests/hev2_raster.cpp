@@ -11,6 +11,7 @@
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"HEV2 failure line %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
 #include "hev2_wsi_probe.h"
 #include "hev2_pass_probe.h"
+#include "hev2_render_probe.h"
 struct Capture {
   VkCommandBuffer consumer{};
   uint32_t family{};
@@ -212,6 +213,7 @@ int main() {
     VK(vkFreeMemory)(d,snapshot.memory,nullptr);
     std::printf("HEV2_HISTORY_PASS separate=%d families=%u/%u\n",int(separate),c->queueFamily,snapshot.family);
   }
+  RenderProbe{dev,color,depth,source}.run(mod);
   source->Release(); color->Release(); depth->Release();
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;

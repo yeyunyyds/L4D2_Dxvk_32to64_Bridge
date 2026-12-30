@@ -10,6 +10,9 @@ on:
       - 'scripts/hev2_wsi.py'
       - 'scripts/hev2_pass.py'
       - 'scripts/hev2_read.py'
+      - 'scripts/hev2_render.py'
+      - 'plugins/backend/hev2_render.inc'
+      - 'plugins/sdk/v2/ldb_render.h'
       - 'plugins/backend/hev2_wsi*'
       - 'plugins/backend/hev2_pass*'
       - 'plugins/sdk/v2/ldb_wsi.h'
@@ -107,7 +110,7 @@ jobs:
           Move-Item stage/dxvk-s1 dxvk-s1
           python port/scripts/hev2_dxvk.py dxvk-s1
           if ($LASTEXITCODE) { throw 'HEV2 queue negotiation overlay failed' }
-          foreach ($stage in @('output','idle','wsi','pass','read')) {
+          foreach ($stage in @('output','idle','wsi','pass','read','render')) {
             python "port/scripts/hev2_$stage.py" dxvk-s1
             if ($LASTEXITCODE) { throw "HEV2 $stage overlay failed" }
           }
