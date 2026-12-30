@@ -57,9 +57,9 @@ template<class State,class Call>
 inline int32_t invoke(void* device,const State& state,uint32_t kind,uint32_t index,
                       void* src,void* dst,Call call) {
   const auto bit=LDB_RENDER_BIT(kind);
-  if (!(mask.load(std::memory_order_acquire)&bit)) return call();
+  if (!(mask.load(std::memory_order_acquire)&bit)) return call(0);
   Pair pair(device,bit);
-  if (!pair.count) return call();
+  if (!pair.count) return call(0);
   auto emit=[&](uint32_t after,int32_t result){
     LdbRenderEvent e{};
     e.size=sizeof(e); e.kind=kind; e.index=index; e.device=device;
@@ -72,7 +72,7 @@ inline int32_t invoke(void* device,const State& state,uint32_t kind,uint32_t ind
     pair.send(e);
   };
   emit(0,0);
-  const auto hr=call();
+  const auto hr=call(pair.id);
   emit(1,hr);
   return hr;
 }

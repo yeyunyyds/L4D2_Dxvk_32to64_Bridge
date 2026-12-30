@@ -5,6 +5,7 @@
 struct RenderProbe {
   IDirect3DDevice9* device;
   IDirect3DSurface9 *color,*depth,*other;
+  uint64_t skipped=0,drawn=0;
   uint64_t pending[LDB_R_COUNT]{};
   unsigned calls[LDB_R_COUNT]{};
   static void event(void* p,const LdbRenderEvent* e) {
@@ -28,6 +29,10 @@ struct RenderProbe {
       }
     }
     if (e->kind==LDB_R_UP) {
+      if (e->after) {
+        if (!s.skipped) s.skipped=e->operation;
+        else s.drawn=e->operation;
+      }
       CHECK(e->targets[0]==s.other && e->depth==s.depth && e->textureCount==21);
       CHECK(!e->after || e->result==D3D_OK);
     }
@@ -47,6 +52,7 @@ struct RenderProbe {
     CHECK(device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff122334,1.f,0)==D3D_OK);
     CHECK(device->SetFVF(D3DFVF_XYZRHW)==D3D_OK);
     const float triangle[]={1,1,0,1, 1,30,0,1, 30,1,0,1};
+    CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,0,triangle,16)==D3D_OK);
     CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,1,triangle,16)==D3D_OK);
     CHECK(device->EndScene()==D3D_OK);
     CHECK(device->SetRenderTarget(0,color)==D3D_OK);
@@ -57,7 +63,7 @@ struct RenderProbe {
     CHECK(device->ColorFill(ms,nullptr,0xff334455)==D3D_OK);
     CHECK(device->StretchRect(ms,nullptr,other,nullptr,D3DTEXF_NONE)==D3D_OK);
     ms->Release();
-    CHECK(calls[LDB_R_RESOLVE]==1 && calls[LDB_R_STRETCH]==2 && calls[LDB_R_UP]==1);
+    CHECK(calls[LDB_R_RESOLVE]==1 && calls[LDB_R_STRETCH]==2 && calls[LDB_R_UP]==2 && skipped && drawn && skipped!=drawn);
     CHECK(calls[LDB_R_TARGET]==3 && calls[LDB_R_DEPTH]==2 && calls[LDB_R_CLEAR]==1);
     CHECK(calls[LDB_R_BEGIN]==1 && calls[LDB_R_END]==1);
     for (auto id:pending) CHECK(!id);

@@ -41,5 +41,18 @@ int main() {
   }
   read(1); assert(n==191 && missed==1 && events[190].token==tickets[63].token);
   read(2); assert(n==192 && missed==1 && events[191].phase==LDB_Q_FINISH);
+  DrawLog log;
+  for (unsigned i=0;i<DrawLog::limit+2;++i) log.record(i+1);
+  auto recorded=begin(&device,44,&log);
+  LdbDrawLink links[3]{};
+  assert(readLinks(1,&device,links,3,&n,&missed) && n==3 && missed==2);
+  assert(links[0].operation==1 && links[2].token==recorded.token && links[2].epoch==3);
+  log.reset();
+  assert(!log.count && !log.missed);
+  log.record(12345);
+  begin(&device,45,&log);
+  assert(readLinks(2,&device,links,3,&n,&missed) && n==3 && missed==3);
+  assert(stop(1,&device) && watch(1,&device,4));
+  assert(readLinks(1,&device,links,3,&n,&missed) && !n && !missed);
   assert(stop(1,&device) && stop(2,&device) && !active.load());
 }

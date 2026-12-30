@@ -17,13 +17,15 @@ def stage(root):
         if s.count(key) != 1 or new in s:
             raise ValueError(path + ' unexpected queue stage: ' + key)
         p.write_text(s.replace(key, new))
+    import hev2_links
+    hev2_links.stage(src)
     h = 'dxvk/dxvk_queue.h'
     cpp = 'dxvk/dxvk_queue.cpp'
     insert(h, 'namespace dxvk {', '#include "hev2_submit.h"\nnamespace dxvk {')
     insert(h, 'struct DxvkSubmitEntry {', 'struct DxvkSubmitEntry {\n    hev2submit::Ticket hev2Ticket{};')
     key = '// Submit command buffer to device'
     insert(cpp, key, '''if (entry.submit.cmdList != nullptr && hev2submit::active.load(std::memory_order_acquire))
-        entry.hev2Ticket = hev2submit::begin(m_device->vkd()->device(),entry.latency.frameId);
+        entry.hev2Ticket = hev2submit::begin(m_device->vkd()->device(),entry.latency.frameId,&entry.submit.cmdList->hev2Draws);
 
       ''' + key)
     key = '      if (entry.status)\n        entry.status->result = entry.result;'
@@ -48,12 +50,15 @@ extern "C" uint32_t LdbHev2WatchQueueV2(uint64_t o,void* d,uint64_t g) {
 extern "C" uint32_t LdbHev2ReadQueueV2(uint64_t o,void* d,LdbSubmitEvent* e,uint32_t n,uint32_t* c,uint64_t* m) {
   return dxvk::hev2submit::readEvents(o,d,e,n,c,m);
 }
+extern "C" uint32_t LdbHev2ReadDrawLinksV2(uint64_t o,void* d,LdbDrawLink* e,uint32_t n,uint32_t* c,uint64_t* m) {
+  return dxvk::hev2submit::readLinks(o,d,e,n,c,m);
+}
 extern "C" uint32_t LdbHev2StopQueueV2(uint64_t o,void* d) {
   return dxvk::hev2submit::stop(o,d);
 }
 """)
     p = src / 'd3d9/d3d9.def'
-    p.write_text(p.read_text().rstrip()+'\n  LdbHev2WatchQueueV2\n  LdbHev2ReadQueueV2\n  LdbHev2StopQueueV2\n')
+    p.write_text(p.read_text().rstrip()+'\n  LdbHev2WatchQueueV2\n  LdbHev2ReadQueueV2\n  LdbHev2StopQueueV2\n  LdbHev2ReadDrawLinksV2\n')
 
 
 if __name__ == '__main__':

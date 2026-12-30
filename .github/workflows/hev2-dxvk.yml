@@ -12,6 +12,7 @@ on:
       - 'scripts/hev2_read.py'
       - 'scripts/hev2_render.py'
       - 'scripts/hev2_submit.py'
+      - 'scripts/hev2_links.py'
       - 'scripts/hev2_span_probe.py'
       - 'plugins/backend/hev2_submit.h'
       - 'plugins/sdk/v2/ldb_submit.h'

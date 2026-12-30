@@ -60,7 +60,8 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
     nextPresentId.fetch_add(1, std::memory_order_relaxed), device, chain, &once, Once::run,
     batch ? Once::repeat : nullptr,&pending,
     outputSurface && !chain ? ScheduleRequest::armIdle : nullptr,
-    outputSurface && !chain && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr};
+    outputSurface && !chain && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr,
+    outputSurface && !chain && pinOutput && dropOutput ? updateWorker : nullptr};
   const auto start=report ? hostNs() : 0;
   bool failed=false;
   try { handler(&call); } catch (...) { failed=true; }
@@ -76,7 +77,7 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
     pending.idlePlan.source=call.presentId;
     idle=pending.idlePlan;
   } else if (!failed && result==0 && pending.plan.count) {
-    try { worker().start(pending.plan); workerArmed=true; }
+    try { worker().start(pending.plan,call.presentId); workerArmed=true; }
     catch (...) { /* Native Present already ran. Never retry it. */ }
   }
   if (report) report(deviceId,timing,true);

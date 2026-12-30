@@ -219,7 +219,9 @@ int main() {
     VK(vkFreeMemory)(d,snapshot.memory,nullptr);
     std::printf("HEV2_HISTORY_PASS separate=%d families=%u/%u\n",int(separate),c->queueFamily,snapshot.family);
   }
-  RenderProbe{dev,color,depth,source}.run(mod);
+  queueProbe.start(mod,c->device);
+  RenderProbe renderProbe{dev,color,depth,source};
+  renderProbe.run(mod);
   source->Release(); color->Release(); depth->Release();
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;
@@ -229,6 +231,7 @@ int main() {
     [&]{return dev->Present(nullptr,nullptr,nullptr,nullptr);},ldb_host::disablePresent);
   CHECK(hr==D3D_OK);
   ldb_host::dispatch(ldb_host::AfterPresent,1,dev,2,hr);
+  queueProbe.verify(renderProbe.drawn);
   LDBFrameTimingV2 latest{};
   CHECK(ldb_host::readTiming(1,&latest) && latest.commandUid==2 && latest.presentBeginNs);
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==D3D_OK);

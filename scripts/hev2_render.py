@@ -33,13 +33,21 @@ def stage(root):
         args = dict(TARGET='RenderTargetIndex,nullptr,pRenderTarget',
                     DEPTH='0,nullptr,pNewZStencil',
                     STRETCH='0,pSourceSurface,pDestSurface').get(kind,'0,nullptr,nullptr')
-        wrap = f'\n    return hev2render::invoke(this,m_state,LDB_R_{kind},{args},[&]() -> HRESULT {{'
-        code = code[:pos] + wrap + code[pos:end] + '\n    });' + code[end:]
+        body = code[pos:end]
+        arg = 'uint64_t'
+        if shared or kind in ('UP','INDEXED_UP'):
+            if body.count('EmitCs([this,') != 1 or body.count('(1u, &draw);') != 1:
+                raise ValueError('Unsupported draw recording: ' + method)
+            arg += ' hev2Operation'
+            body = body.replace('EmitCs([this,','EmitCs([this, hev2Operation,')
+            body = body.replace('(1u, &draw);','(1u, &draw, hev2Operation);')
+        wrap = f'\n    return hev2render::invoke(this,m_state,LDB_R_{kind},{args},[&]({arg}) -> HRESULT {{'
+        code = code[:pos] + wrap + body + '\n    });' + code[end:]
     start = code.index('auto EmitResolveCS =')
     end = code.index('\n    };', start)
     pos = code.index('EmitCs([', start, end)
     code = code[:pos] + '''hev2render::invoke(this,m_state,LDB_R_RESOLVE,intermediate,pSourceSurface,
-        intermediate ? nullptr : pDestSurface,[&]() -> HRESULT {
+        intermediate ? nullptr : pDestSurface,[&](uint64_t) -> HRESULT {
       ''' + code[pos:end] + '\n      return D3D_OK;\n      });' + code[end:]
     for name in ('backend/hev2_render.inc','sdk/v2/ldb_render.h'):
         src = ROOT / 'plugins' / name

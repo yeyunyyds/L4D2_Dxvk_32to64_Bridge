@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
-trap 'rm -f "$dir"/{device,gpu,latest,present,render,submit}; rmdir "$dir"' EXIT
+trap 'rm -f "$dir"/{device,gpu,latest,present,render,submit,dynamic}; rmdir "$dir"' EXIT
 python3 -B tests/test_m129_plugins.py "$@"
 python3 -B tests/test_hev2_host.py
 build() {
@@ -17,3 +17,4 @@ build submit -Iplugins/backend -Iplugins/sdk/v2
 build gpu -Itests/hev2_gpu_mocks -Iplugins/sdk/v2
 build latest
 build present -Iscripts -Iplugins/host
+build dynamic -Iscripts -Iplugins/host

@@ -22,7 +22,7 @@ int main() {
   sink.observe=[](void*,const LdbRenderEvent*){throw 1;};
   assert(LdbHev2RegisterRenderV2(2,&state,&sink));
   auto call=[](unsigned k){
-    return dxvk::hev2render::invoke(&state,state,k,0,nullptr,nullptr,[]{return -42;});
+    return dxvk::hev2render::invoke(&state,state,k,0,nullptr,nullptr,[](uint64_t){return -42;});
   };
   assert(call(LDB_R_CLEAR)==-42 && !stage);
   std::thread t([&]{assert(call(LDB_R_DRAW)==-42);});

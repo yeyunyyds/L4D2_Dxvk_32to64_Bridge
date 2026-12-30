@@ -18,4 +18,12 @@ typedef uint32_t (*LdbWatchQueueFn)(uint64_t owner,void* device,uint64_t epoch);
 // capacity records and reports cumulative omitted attempts since registration.
 typedef uint32_t (*LdbReadQueueFn)(uint64_t owner,void* device,LdbSubmitEvent* out,
     uint32_t capacity,uint32_t* count,uint64_t* missed);
+// Join operation from LdbRenderEvent to the DXVK command list token.
+// A link only means recorded. Require successful FINISH for execution.
+// Read on the same watch, independently of the phase event cursor.
+typedef struct LdbDrawLink {
+  uint64_t operation, token, epoch;
+} LdbDrawLink;
+typedef uint32_t (*LdbReadDrawLinksFn)(uint64_t owner,void* device,LdbDrawLink* out,
+    uint32_t capacity,uint32_t* count,uint64_t* missed);
 typedef uint32_t (*LdbStopQueueFn)(uint64_t owner,void* device);

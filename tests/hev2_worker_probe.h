@@ -7,15 +7,23 @@ namespace worker_probe {
 inline void* surfaces[2]{};
 inline std::atomic<unsigned> calls{0};
 inline DWORD fifo=0;
+inline decltype(LDBPresentCallV2::updateWorker) publish=nullptr;
+inline uint64_t sourceId=0;
+inline std::atomic<void*> replacement{nullptr};
+inline std::atomic<unsigned> switched{0};
 inline LDBOutputSurfaceV2 nativeOutput=nullptr;
 inline int32_t output(void* device,void* rt) {
   CHECK(GetCurrentThreadId()!=fifo);
-  CHECK(rt==surfaces[calls.load()%2]);
+  const bool updated=rt==replacement.load();
+  if (!updated) CHECK(!switched.load() && rt==surfaces[calls.load()%2]);
   auto hr=nativeOutput(device,rt);
-  if (!hr) ++calls;
+  if (!hr) { ++calls; if (updated) ++switched; }
   return hr;
 }
 inline void owner(const LDBPresentCallV2* call) {
+  publish=call->updateWorker;
+  sourceId=call->presentId;
+  CHECK(publish);
   CHECK(call->scheduleWorker && call->scheduleWorker(call->scheduleContext,5,surfaces,2));
   CHECK(!call->scheduleWorker(call->scheduleContext,5,surfaces,2));
   CHECK(call->presentOnce(call->context)==S_OK);
@@ -55,11 +63,24 @@ inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOu
   }
   const unsigned busy=counter.load()-start;
   CHECK(busy>=8 && calls.load()>=4 && consumed>0);
+  IDirect3DSurface9* fresh=nullptr;
+  CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&fresh,nullptr)==S_OK);
+  CHECK(dev->ColorFill(fresh,nullptr,0xff13579b)==S_OK);
+  replacement=fresh;
+  std::thread producer([&]{
+    void* list[]={fresh,back};
+    CHECK(!publish(sourceId+1,1,list,1));
+    CHECK(!publish(sourceId,1,list,2));
+    CHECK(publish(sourceId,2,list,1));
+    CHECK(!publish(sourceId,2,list,1) && !publish(sourceId,1,list,1));
+  });
+  producer.join();
+  fresh->Release(); // Host now owns the live reference
   const unsigned quietStart=counter.load();
   deadline=GetTickCount64()+8000;
   while (counter.load()<quietStart+6 && GetTickCount64()<deadline) Sleep(1);
   const unsigned quiet=counter.load()-quietStart;
-  CHECK(quiet>=6 && native==1);
+  CHECK(quiet>=6 && native==1 && switched.load()>=3);
   IDirect3DSurface9* next=nullptr;
   CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==back);
   next->Release(); back->Release();
@@ -67,6 +88,8 @@ inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOu
   const unsigned finalCount=calls.load();
   Sleep(25);
   CHECK(!workerArmed && native==2 && finalCount==calls.load());
+  CHECK(!publish(sourceId,3,surfaces,2));
+  std::printf("HEV2_DYNAMIC_PASS fresh=%u stale=0 native=%u\n",switched.load(),native);
   second->Release();
   std::printf("HEV2_WORKER_PASS ready=%u busyWSI=%u quietWSI=%u worker=%u native=%u\n",
               consumed,busy,quiet,finalCount,native);

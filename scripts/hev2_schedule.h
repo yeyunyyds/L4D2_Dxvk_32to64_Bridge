@@ -59,7 +59,7 @@ auto idlePeek(uint32_t timeout,Peek peek,Clock now,Continue running) {
 #include <chrono>
 
 namespace ldb_host {
-// The FIFO owns all transitions. The worker never dispatches plugin code
+// The FIFO owns startup and cancellation. The worker never dispatches plugin code
 // directly, touches FIFO state, or releases the last COM reference.
 using PinOutput=int32_t (*)(void*,void*);
 using DropOutput=void (*)(void*);
@@ -78,7 +78,9 @@ struct OutputPlan {
 class OutputWorker {
   std::mutex gate;
   std::condition_variable wake;
-  OutputPlan plan{};
+  OutputPlan plan{},pending{},retired{};
+  uint64_t owner=0,revision=0;
+  bool updating=false;
   bool running=false, inside=false, quit=false;
   std::thread thread;
   void loop() noexcept {
@@ -93,6 +95,14 @@ class OutputWorker {
       while (running) {
         const auto ticket=generation;
         if (wake.wait_until(lock,deadline,[&]{return !running || generation!=ticket;})) break;
+        if (pending.count) {
+          // No consumer from the previous tick can still be inside output.
+          // The publisher drains retired before queuing another replacement.
+          retired=plan;
+          plan=pending;
+          pending={};
+          index=0;
+        }
         inside=true;
         auto surface=plan.surfaces[index];
         lock.unlock();
@@ -111,9 +121,49 @@ class OutputWorker {
   }
   uint64_t generation=0;
 public:
-  void start(OutputPlan& source) {
+  int32_t update(uint64_t id,uint64_t seq,void* const* surfaces,uint32_t n) noexcept {
+    if (!id || !seq || !surfaces || !n || n>4) return 0;
+    std::unique_lock<std::mutex> lock(gate);
+    if (!running || updating || owner!=id || seq<=revision) return 0;
+    updating=true;
+    OutputPlan next{};
+    next.device=plan.device;
+    next.ms=plan.ms;
+    next.drop=plan.drop;
+    next.output=plan.output;
+    lock.unlock();
+    // Pinning may take the DXVK device lock. Never nest it under gate.
+    try {
+      for (uint32_t i=0;i<n;++i) {
+        if (!surfaces[i] || !pinOutput(next.device,surfaces[i])) break;
+        next.surfaces[next.count++]=surfaces[i];
+      }
+    } catch (...) {}
+    lock.lock();
+    const bool accept=running && owner==id && next.count==n;
+    OutputPlan displaced{};
+    if (accept) {
+      displaced=pending;
+      pending=next;
+      next={};
+      revision=seq;
+    }
+    auto old=retired;
+    retired={};
+    lock.unlock();
+    old.clear();
+    displaced.clear();
+    next.clear();
+    lock.lock();
+    updating=false;
+    wake.notify_all();
+    return accept ? 1 : 0;
+  }
+  void start(OutputPlan& source,uint64_t id) {
     std::lock_guard<std::mutex> lock(gate);
     if (!thread.joinable()) thread=std::thread([this]{loop();});
+    owner=id;
+    revision=0;
     plan=source;
     source.count=0;
     running=true;
@@ -124,10 +174,16 @@ public:
     std::unique_lock<std::mutex> lock(gate);
     running=false;
     wake.notify_all();
-    wake.wait(lock,[&]{return !inside;});
+    owner=0;
+    wake.wait(lock,[&]{return !inside && !updating;});
+    auto queued=pending,previous=retired;
+    pending={};
+    retired={};
     auto old=plan;
     plan={};
     lock.unlock();
+    queued.clear();
+    previous.clear();
     old.clear();
   }
   ~OutputWorker() {
@@ -137,6 +193,9 @@ public:
   }
 };
 inline OutputWorker& worker() { static OutputWorker service; return service; }
+inline int32_t updateWorker(uint64_t id,uint64_t seq,void* const* surfaces,uint32_t n) {
+  return worker().update(id,seq,surfaces,n);
+}
 inline bool workerArmed=false; // FIFO only
 inline void disarmOutput() noexcept {
   if (workerArmed) { worker().stop(); workerArmed=false; }

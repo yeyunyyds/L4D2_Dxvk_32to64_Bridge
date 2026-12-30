@@ -31,5 +31,11 @@ typedef struct LDBPresentCallV2 {
     // the next Present, BeforeReset, device teardown or owner disable.
     // Mutually exclusive with scheduleIdle. Zero means unavailable/rejected.
     int32_t (*scheduleWorker)(void*,uint32_t intervalMs,void* const* surfaces,uint32_t count);
+    // Only the owner may copy this function pointer and presentId. After
+    // arming, publish a ready immutable replacement set from a producer
+    // thread (never a backend callback). Nonzero revisions strictly increase.
+    // 1 = queued, 0 = inactive/stale/busy/invalid. Latest queued set wins.
+    // Admission does not imply display, GPU completion or safe reuse.
+    int32_t (*updateWorker)(uint64_t presentId,uint64_t revision,void* const* surfaces,uint32_t count);
 } LDBPresentCallV2;
 typedef void (*LDBPresentHandlerV2)(const LDBPresentCallV2*);
