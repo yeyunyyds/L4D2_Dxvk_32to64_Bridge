@@ -170,6 +170,8 @@ int main() {
   CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&source,nullptr)==S_OK);
   auto pin=static_cast<const LDBGpuPinApi*>(ldb_gpu::queryInterface(LDB_GPU_PIN_V2,1));
   CHECK(pin);
+  const auto beforeReset=ldb_host::frames.at(1).generation;
+  CHECK(beforeReset);
   LDBGpuIdentity previous[2]{};
   // No intervening Present, layout marker or D3D readback.
   for (uint32_t frame=0;frame<=80;++frame) {
@@ -183,13 +185,13 @@ int main() {
     Capture dst{};
     uint64_t token=0;
     {
-      ldb_gpu::ReadScope scope(dev,17);
+      ldb_gpu::ReadScope scope(dev,beforeReset);
       LDBGpuIdentity ids[2]{};
-      CHECK(pin->submit(dev,inputs,2,record,&dst,&token,16,ids)==E_INVALIDARG && !token);
-      auto hr=pin->submit(dev,inputs,2,record,&dst,&token,17,ids);
+      CHECK(pin->submit(dev,inputs,2,record,&dst,&token,beforeReset+1,ids)==E_INVALIDARG && !token);
+      auto hr=pin->submit(dev,inputs,2,record,&dst,&token,beforeReset,ids);
       CHECK(ids[0].imageId!=ids[1].imageId);
       for (unsigned i=0;i<2;++i) {
-        CHECK(ids[i].deviceGeneration==17 && ids[i].imageId && ids[i].storageGeneration);
+        CHECK(ids[i].deviceGeneration==beforeReset && ids[i].imageId && ids[i].storageGeneration);
         if (frame) CHECK(previous[i].imageId==ids[i].imageId &&
                          previous[i].storageGeneration<=ids[i].storageGeneration);
         previous[i]=ids[i];
@@ -246,11 +248,11 @@ int main() {
     CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff468ace,1.f,0)==S_OK);
     uint64_t proof=0;
     {
-      ldb_gpu::ReadScope scope(dev,17);
+      ldb_gpu::ReadScope scope(dev,beforeReset);
       LDBGpuIdentity ids[2]{};
       LDBGpuOutcome result{};
       auto recovery=static_cast<const LDBGpuRecoveryApi*>(ldb_gpu::queryInterface(LDB_GPU_CHAIN_V2,3));
-      CHECK(recovery && recovery->submit(dev,inputs,2,record,&snapshot,&proof,&trip,17,ids,&result)==S_OK);
+      CHECK(recovery && recovery->submit(dev,inputs,2,record,&snapshot,&proof,&trip,beforeReset,ids,&result)==S_OK);
       CHECK(ids[0].imageId==previous[0].imageId && result.disposition==LDB_GPU_RETURN_QUEUED);
     }
     CHECK(history.commit(slot,1,81,proof,true));
@@ -330,6 +332,33 @@ int main() {
   pass.finish();
   CHECK(pass.recorded.load()>=2);
   std::puts("HEV2_INDEPENDENT_OUTPUT_PASS");
+  {
+    auto current=ldb_host::frames.at(1).generation;
+    CHECK(current>beforeReset);
+    IDirect3DSurface9 *fresh=nullptr,*z=nullptr;
+    CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&fresh,nullptr)==S_OK);
+    CHECK(dev->ColorFill(fresh,nullptr,0xff789abc)==S_OK && dev->GetDepthStencilSurface(&z)==S_OK);
+    IDirect3DResource9* pair[]={fresh,z};
+    ldb_gpu::ReadScope scope(dev,current);
+    LDBGpuIdentity ids[2]{};
+    Capture dst{};
+    uint64_t token=0;
+    CHECK(pin->submit(dev,pair,2,record,&dst,&token,beforeReset,ids)==E_INVALIDARG && !token && !dst.pool);
+    CHECK(pin->submit(dev,pair,2,record,&dst,&token,current,ids)==S_OK && token);
+    CHECK(ids[0].deviceGeneration==current && ids[0].imageId!=previous[0].imageId);
+    fresh->Release(); z->Release();
+    CHECK(ldb_gpu::retire(dev));
+    auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
+    auto d=static_cast<VkDevice>(c->device);
+    void* data=nullptr;
+    CHECK(!VK(vkMapMemory)(d,dst.memory,0,4,0,&data));
+    CHECK(*static_cast<uint32_t*>(data)==0xff789abc);
+    VK(vkUnmapMemory)(d,dst.memory);
+    VK(vkDestroyCommandPool)(d,dst.pool,nullptr);
+    VK(vkDestroyBuffer)(d,dst.buffer,nullptr);
+    VK(vkFreeMemory)(d,dst.memory,nullptr);
+    std::puts("HEV2_PIN_RESET_PASS stale rejected fresh pixel ff789abc");
+  }
   ldb_host::dispatch(ldb_host::DeviceDestroy,1,dev,4);
   dev->Release(); api->Release(); hev2_wsi_probe::finish(); DestroyWindow(w);
   std::puts("HEV2_NATIVE_RASTER_PASS");
