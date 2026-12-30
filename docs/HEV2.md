@@ -80,6 +80,18 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 - 每次调用的前后事件共用 operation，after=1 时 result 有效。失败调用也会报告。operation 是后端局部序号，不能直接当作 Host drawId、帧 ID 或 GPU 完成凭证。BeginScene 和 EndScene 表示场景边界，一帧可能包含多组。
 - targets 为 4 个当前颜色目标，depth 为深度，textures 的 0 至 15 为像素纹理，16 为位移贴图，17 至 20 为顶点纹理。SetRenderTarget 的 index 为槽号，destination 为请求绑定对象。使用前后目标和返回值判断是否真正发生变更。
 - StretchRect 报告源和目的表面。仅在其内部发出 Resolve 命令时嵌套 LDB_R_RESOLVE。index=1 表示中间图像，此时 destination 为空。普通拷贝不触发 Resolve。回调在 D3D9 前端同步执行，不能据此判断 GPU 已执行。最终输出前的 GPU 插入仍使用 ldb_pass.h。
-- 仅覆盖经过被插桩 D3D9 入口的调用，不能推断绕过这些入口的批处理、隐式绑定变化或所有内部 Resolve。回调在设备锁内运行，只可读取本次提供的元数据，不可调用 COM、保存借用对象、阻塞或重入。不同线程的回调可能并发。
+- DrawPrimitive 和 DrawIndexedPrimitive 在 C50 共用绘制函数中配对。普通调用和通过 M107 到达该函数的 DirectSpan 绘制都能观察到。UP 绘制仍在 D3D9 入口配对。没有为批次解码或预检生成绘制事件，不能据此推断批次内全部状态变化、隐式绑定变化或所有内部 Resolve。回调在设备锁内运行，只可读取本次提供的元数据，不可调用 COM、保存借用对象、阻塞或重入。不同线程的回调可能并发。
 
 运行 `bash tests/hev2_offline.sh` 检查订阅过滤、回调在途注销和异常隔离。开发分支的 HEV2 DXVK x64 software raster 使用 tests/hev2_render_probe.h 检查真实 D3D9 入口、绑定变化、无效目标、普通拷贝和四倍多采样 Resolve。
+
+## DXVK 命令列表提交和完成
+
+从匹配的 x64 Remote DXVK 查询 `LdbHev2WatchQueueV2`、`LdbHev2ReadQueueV2`、`LdbHev2StopQueueV2`。函数类型和事件见 `plugins/sdk/v2/ldb_submit.h`。缺少导出时关闭观测，继续原生提交。
+
+- Watch 使用插件 ID、VkDevice 和非零订阅代次。每个插件在同一设备最多一项，整个模块最多 32 项。Reset 前和设备销毁前 Stop，重新注册使用新代次。停止订阅丢弃旧队列，旧提交的迟到结果不会写入复用槽。
+- 调用 Read 批量拉取。每项最多 192 条记录。空间不足时跳过整次尝试并累计 missed，已接收的尝试预留结果与终态空间。使用 token 配对，允许多个提交交错。插件不会在提交线程上收到同步回调。
+- BEGIN 表示提交线程准备处理命令列表，设备丢失时可能跳过实际提交。RESULT 报告 DXVK 命令列表的提交结果，非零时此序列终止，不能据此释放资源。成功时 graphics 和 transfer 对应 DXVK 内部两条时间线的目标值。
+- FINISH 报告完成线程原有的双时间线等待结果。只有该阶段 result 为 0 才能确认这次命令列表已执行完成。非零状态、缺失事件或停止订阅都不能证明完成。帧提示 frameHint 可为零，不保证对应 Host 帧号。命令列表与 Vulkan 单次提交、Draw、Present 和物理显示均无一一映射。该服务不追踪插件自行提交的命令，也不替代快照提交凭证。
+- 未订阅时不采集绑定和时间线事件，不追加 GPU 等待或 IPC。订阅使用有界内存和短临界区，实际性能需在游戏中测量。
+
+离线复现使用 `bash tests/hev2_offline.sh`。开发分支软件 Vulkan 工作流通过 `HEV2_SPAN_PASS` 检查普通调用、真实 DirectSpan 绘制和被拒批次，通过 `HEV2_QUEUE_PASS` 核对提交结果、等待终态和时间线值。两类序号暂未建立逐 Draw 至命令列表的对应关系。
