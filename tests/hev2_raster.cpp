@@ -373,8 +373,17 @@ int main() {
     std::printf("HEV2_HISTORY_PASS separate=%d families=%u/%u\n",int(separate),c->queueFamily,snapshot.family);
   }
   queueProbe.start(mod,c->device);
+  PassProbe staged;
+  staged.start(mod,c,true);
   RenderProbe renderProbe{dev,color,depth,source};
   renderProbe.run(mod);
+  {
+    ldb_gpu::Ref<ldb_gpu::ReadDevice> boundary;
+    CHECK(boundary.query(dev,ldb_gpu::readId)==S_OK);
+    boundary.p->prepareRead();
+  }
+  staged.finish();
+  CHECK(staged.operation==renderProbe.drawn);
   source->Release(); color->Release(); depth->Release();
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;

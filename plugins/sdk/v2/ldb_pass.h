@@ -40,3 +40,24 @@ typedef struct LdbPassV2 {
 // Do not unload callbacks or free context until fully detached.
 typedef uint32_t (*LdbHev2RegisterPassFn)(uint64_t, VkDevice, const LdbPassV2*);
 typedef uint32_t (*LdbHev2ReleasePassFn)(uint64_t, VkDevice);
+
+// Extension of the same registration entry. Pass &stages.base with version=3
+// and size=sizeof(LdbStagePassV2). The record argument then points to the
+// first member of LdbStageFrameV2. Legacy version 2 remains final-blit only.
+// Draw boundaries require a matching subscribed D3D9 render operation.
+// operation is its ID. frameId is zero outside the final blit. A boundary
+// denotes a draw attempt, not proof that the driver executed a draw.
+// Draw RT0 is borrowed read-only. Single-layer, single-mip color targets
+// only. Run outside a render pass. Restore layout and never retain handles.
+enum LdbPassStage {
+  LDB_PASS_FINAL=1, LDB_PASS_BEFORE_DRAW=2, LDB_PASS_AFTER_DRAW=4
+};
+typedef struct LdbStagePassV2 {
+  LdbPassV2 base;
+  uint32_t stages, reserved;
+} LdbStagePassV2;
+typedef struct LdbStageFrameV2 {
+  LdbPassFrameV2 base;
+  uint64_t operation;
+  uint32_t stage, reserved;
+} LdbStageFrameV2;

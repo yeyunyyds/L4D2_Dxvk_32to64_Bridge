@@ -10,11 +10,24 @@ namespace dxvk::hev2pass {
     LdbPassV2 api = {};
     uint32_t pending = 0;
     bool draining = false;
+    uint32_t stages = LDB_PASS_FINAL;
+    uint64_t epoch = 0;
   };
   static Slot slots[32];
   static std::mutex gate;
   static std::atomic<uint32_t> registered{0};
   static uint64_t serial = 0;
+  static uint64_t epoch = 0;
+  static std::atomic<uint32_t> drawUsers{0};
+
+  uint64_t selectDraw(DxvkDevice* device) {
+    if (!drawUsers.load(std::memory_order_acquire)) return 0;
+    std::lock_guard<std::mutex> lock(gate);
+    for (const auto& s : slots)
+      if (s.device==device->vkd()->device() && !s.draining && (s.stages & 6u))
+        return s.epoch;
+    return 0;
+  }
 
   static void finish(Slot* s, uint64_t token, bool complete) {
     bool disable = false;
@@ -46,7 +59,9 @@ namespace dxvk::hev2pass {
     }
   };
 
-  static void insert(DxvkDevice* device, DxvkCommandList* cmd, DxvkImage* src, uint64_t frame) {
+  static void insert(DxvkDevice* device, DxvkCommandList* cmd, DxvkImage* src, uint64_t frame,
+                     DxvkContext* ctx=nullptr, uint64_t operation=0, uint32_t stage=LDB_PASS_FINAL,
+                     uint64_t selected=0) {
     if (!registered.load(std::memory_order_acquire)) return;
     const auto vk = device->vkd()->device();
     Slot* slot = nullptr;
@@ -54,17 +69,24 @@ namespace dxvk::hev2pass {
     {
       std::lock_guard<std::mutex> lock(gate);
       for (auto& s : slots)
-        if (s.device == vk && !s.draining && s.pending < 64) { slot = &s; break; }
+        if (s.device == vk && !s.draining && s.pending < 64 &&
+            (s.stages & stage) && (!ctx || s.epoch==selected)) { slot = &s; break; }
       if (!slot) return;
       ++slot->pending;
       token = ++serial;
     }
 
+    if (ctx) {
+      ctx->prepareHev2Read();
+      auto objects=ctx->beginExternalRendering();
+      cmd=objects.cmd.ptr();
+      cmd->track(src,DxvkAccess::Read);
+    }
     const auto& i = src->info();
-    const LdbPassFrameV2 call{token, frame, vk, src->handle(), i.format,
-      i.extent, i.layout, i.usage, i.sampleCount};
+    const LdbStageFrameV2 call{{token, frame, vk, src->handle(), i.format,
+      i.extent, i.layout, i.usage, i.sampleCount},operation,stage,0};
     VkCommandBuffer secondary = VK_NULL_HANDLE;
-    try { secondary = slot->api.record(slot->api.context, &call); }
+    try { secondary = slot->api.record(slot->api.context, &call.base); }
     catch (...) {
       std::lock_guard<std::mutex> lock(gate);
       slot->draining = true;
@@ -94,16 +116,35 @@ namespace dxvk::hev2pass {
     // beginExternalRendering invalidates DXVK state. The blitter binds
     // its own pipeline and descriptors after the secondary is executed.
   }
+
+  void drawBoundary(DxvkDevice* device,DxvkContext* ctx,uint64_t op,uint64_t selected,bool after) {
+    auto* image=ctx->hev2Target();
+    if (!image) return;
+    const auto& i=image->info();
+    if (i.numLayers!=1 || i.mipLevels!=1 || !i.layout || i.shared) return;
+    insert(device,nullptr,image,0,ctx,op,after ? LDB_PASS_AFTER_DRAW : LDB_PASS_BEFORE_DRAW,selected);
+  }
 }
 
 extern "C" uint32_t LdbHev2RegisterPassV2(uint64_t owner, VkDevice device, const LdbPassV2* api) {
   using namespace dxvk::hev2pass;
-  if (!owner || !device || !api || api->size < sizeof(*api) || api->version != 2 ||
+  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3) ||
       !api->record || !api->retired) return 0;
+  uint32_t stages=LDB_PASS_FINAL;
+  if (api->version==3) {
+    if (api->size<sizeof(LdbStagePassV2)) return 0;
+    const auto* ext=reinterpret_cast<const LdbStagePassV2*>(api);
+    if (!ext->stages || (ext->stages & ~7u) || ext->reserved) return 0;
+    stages=ext->stages;
+  }
   std::lock_guard<std::mutex> lock(gate);
+  if (epoch==UINT64_MAX) return 0;
   for (const auto& s : slots) if (s.device == device) return 0;
   for (auto& s : slots) if (!s.device) {
     s = {device, owner, *api};
+    s.epoch=++epoch;
+    s.stages=stages;
+    if (stages & 6u) drawUsers.fetch_add(1,std::memory_order_release);
     registered.fetch_add(1, std::memory_order_release);
     return 1;
   }
@@ -117,6 +158,7 @@ extern "C" uint32_t LdbHev2ReleasePassV2(uint64_t owner, VkDevice device) {
   for (auto& s : slots) if (s.device == device && s.owner == owner) {
     s.draining = true;
     if (s.pending) return 2;
+    if (s.stages & 6u) drawUsers.fetch_sub(1,std::memory_order_release);
     s = {};
     registered.fetch_sub(1, std::memory_order_release);
     return 1;

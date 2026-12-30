@@ -16,7 +16,11 @@ def stage(root):
     anchor = '    DxvkContextObjects beginExternalRendering();'
     edit('dxvk/dxvk_context.h', anchor, anchor + '''
     // Finish suspended attachments and materialize non-shared deferred clears.
-    void prepareHev2Read() { spillRenderPass(false); }''')
+    void prepareHev2Read() { spillRenderPass(false); }
+    DxvkImage* hev2Target() const {
+      const auto& view=m_state.om.renderTargets.color[0].view;
+      return view ? view->image() : nullptr;
+    }''')
     edit('d3d9/d3d9_interop.h', '  class D3D9VkInteropDevice final : public ID3D9VkInteropDevice {', '''
   inline constexpr GUID hev2ReadId = {0xd8639064,0xfd42,0x4900,{0x97,0x20,0xb0,0x0a,0x43,0x85,0x21,0x88}};
   struct Hev2ReadDevice : public ID3D9VkInteropDevice {

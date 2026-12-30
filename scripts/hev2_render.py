@@ -15,6 +15,11 @@ def stage(root):
     if code.count('namespace dxvk {') != 1 or 'hev2_render.inc' in code:
         raise ValueError('Unexpected or duplicate HEV2 render stage')
     code = code.replace('namespace dxvk {', '#include "hev2_render.inc"\nnamespace dxvk {')
+    code = code.replace('namespace dxvk {', """namespace dxvk {
+  namespace hev2pass {
+    uint64_t selectDraw(DxvkDevice*);
+    void drawBoundary(DxvkDevice*,DxvkContext*,uint64_t,uint64_t,bool);
+  }""",1)
     methods = dict(BeginScene='BEGIN', EndScene='END', SetRenderTarget='TARGET',
                    SetDepthStencilSurface='DEPTH', Clear='CLEAR', StretchRect='STRETCH',
                    DrawPrimitive='DRAW', DrawIndexedPrimitive='INDEXED',
@@ -39,8 +44,12 @@ def stage(root):
             if body.count('EmitCs([this,') != 1 or body.count('(1u, &draw);') != 1:
                 raise ValueError('Unsupported draw recording: ' + method)
             arg += ' hev2Operation'
-            body = body.replace('EmitCs([this,','EmitCs([this, hev2Operation,')
-            body = body.replace('(1u, &draw);','(1u, &draw, hev2Operation);')
+            body = body.replace('EmitCs([this,','EmitCs([this, hev2Operation, hev2Selected = hev2Operation ? hev2pass::selectDraw(m_dxvkDevice.ptr()) : 0,')
+            draw = 'ctx->draw' + ('Indexed' if 'INDEXED' in kind else '') + '(1u, &draw);'
+            if body.count(draw)!=1:
+                raise ValueError(draw)
+            hook = 'if (unlikely(hev2Selected != 0)) hev2pass::drawBoundary(m_dxvkDevice.ptr(),ctx,hev2Operation,hev2Selected,'
+            body = body.replace(draw,hook+'false);\n      '+draw[:-2]+', hev2Operation);\n      '+hook+'true);')
         wrap = f'\n    return hev2render::invoke(this,m_state,LDB_R_{kind},{args},[&]({arg}) -> HRESULT {{'
         code = code[:pos] + wrap + body + '\n    });' + code[end:]
     start = code.index('auto EmitResolveCS =')
