@@ -2,12 +2,14 @@
 // Offline only. Execute against the staged x64 backend and a software Vulkan ICD.
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
-#include "hev2_gpu.h"
+#include "m129_host.h"
 #include "ldb_device.h"
 #include "hev2_present.h"
 #include <cstdio>
 #include <cstdlib>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"HEV2 failure line %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
+#include "hev2_wsi_probe.h"
+#include "hev2_pass_probe.h"
 struct Capture {
   VkCommandPool pool{};
   VkBuffer buffer{};
@@ -71,6 +73,9 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
 int main() {
   HMODULE mod=LoadLibraryW(L".\\d3d9vk_x64.dll");
   CHECK(mod);
+  hev2_wsi_probe::start(mod);
+  ldb_host::initialize(true,[](const char* msg){std::puts(msg);});
+  CHECK(ldb_host::live==2 && ldb_host::presentHandler());
   auto request=reinterpret_cast<LdbHev2RequestDeviceFn>(GetProcAddress(mod,"LdbHev2RequestDeviceV2"));
   auto query=reinterpret_cast<LdbHev2QueryDeviceFn>(GetProcAddress(mod,"LdbHev2QueryDeviceV2"));
   auto create=reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(mod,"Direct3DCreate9"));
@@ -87,6 +92,7 @@ int main() {
   pp.EnableAutoDepthStencil=TRUE; pp.AutoDepthStencilFormat=D3DFMT_D24S8;
   IDirect3DDevice9* dev=nullptr;
   CHECK(SUCCEEDED(api->CreateDevice(0,D3DDEVTYPE_HAL,w,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&dev)));
+  ldb_host::dispatch(ldb_host::DeviceCreated,1,dev,1);
   LDBGpuContext context{};
   CHECK(ldb_gpu::context(dev,&context)==S_OK);
   const auto* c=&context;
@@ -120,10 +126,38 @@ int main() {
   VK(vkDestroyBuffer)(d,dst.buffer,nullptr);
   VK(vkFreeMemory)(d,dst.memory,nullptr);
   CHECK(ldb_gpu::release(dev,token)==S_OK && ldb_gpu::retire(dev));
+  PassProbe pass;
+  pass.start(mod,c);
+  ldb_host::dispatch(ldb_host::BeforePresent,1,dev,2);
+  auto hr=ldb_host::routePresent(ldb_host::presentHandler(1),1,2,dev,nullptr,0,
+    [&]{return dev->Present(nullptr,nullptr,nullptr,nullptr);},ldb_host::disablePresent);
+  CHECK(hr==D3D_OK);
+  ldb_host::dispatch(ldb_host::AfterPresent,1,dev,2,hr);
+  LDBFrameTimingV2 latest{};
+  CHECK(ldb_host::readTiming(1,&latest) && latest.commandUid==2 && latest.presentBeginNs);
+  CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==D3D_OK);
   CHECK(batch(2,dev,[](void* p)->int32_t {
     return static_cast<IDirect3DDevice9*>(p)->Present(nullptr,nullptr,nullptr,nullptr);
   })==D3D_OK);
+  auto output=reinterpret_cast<LDBOutputSurfaceV2>(GetProcAddress(mod,"LdbHev2OutputSurfaceV2"));
+  CHECK(output);
+  IDirect3DSurface9* extra=nullptr;
+  CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&extra,nullptr)==D3D_OK);
+  CHECK(dev->ColorFill(extra,nullptr,0xffaabbcc)==D3D_OK);
+  IDirect3DSurface9 *prev=nullptr,*next=nullptr;
+  CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&prev)==S_OK);
+  CHECK(output(dev,prev)==D3DERR_INVALIDCALL);
+  CHECK(output(dev,extra)==S_OK);
+  CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==prev);
+  next->Release(); prev->Release(); extra->Release();
+  ldb_host::dispatch(ldb_host::BeforeReset,1,dev,3);
   CHECK(dev->Reset(&pp)==D3D_OK);
-  dev->Release(); api->Release(); DestroyWindow(w);
+  ldb_host::dispatch(ldb_host::AfterReset,1,dev,3);
+  CHECK(!ldb_host::readTiming(1,&latest));
+  pass.finish();
+  CHECK(pass.recorded.load()>=2);
+  std::puts("HEV2_INDEPENDENT_OUTPUT_PASS");
+  ldb_host::dispatch(ldb_host::DeviceDestroy,1,dev,4);
+  dev->Release(); api->Release(); hev2_wsi_probe::finish(); DestroyWindow(w);
   std::puts("HEV2_NATIVE_RASTER_PASS");
 }

@@ -1,0 +1,19 @@
+LDB HEV2 x64 离线实机验证包
+
+本包仅含 x86 游戏 Client、x64 Host、Remote DXVK 2.6.1 和两枚 HEV2 诊断插件。
+不含 LDGF、AsyncWarp 或任何插帧算法。请勿混用旧 DLL 或原有配置。没有 32 位 Host。
+
+1. 退出游戏和 Host，保存原启动选项。将游戏目录下原 bin/dxvk_d3d9.dll、bin/.l4d2bridge
+   以及另装的根目录 d3d9.dll 移出备份。把本包 bin 合并至 left4dead2.exe 所在目录。
+   保留其余游戏文件。Steam 启动参数用 -vulkan -insecure -windowed，仅本地离线运行。
+   -insecure 会关闭 VAC 安全模式。请勿连接受保护服务器。
+2. 同一场景、分辨率、画质及限帧设置下先跑默认配置。再退出全部进程，将
+   bin/.l4d2bridge/bridge.conf 的 server.plugins = False 改成 True 后复测。
+   清单顺序须为 Producer.dll 和 Observer.dll @present。插件与 Host 权限相同。
+3. 比较帧时间、P95、P99、低帧和卡顿。覆盖切图、切分辨率、最小化、Alt+Tab、恢复和正常退出。
+   插件仅观察和透传。首帧、Reset 和正常销毁时写入 bin/.l4d2bridge/HEV2-*.log。
+   正常退出的最后一条应见 event=2，vk=1，failed=0。两个文件的 shared 应与 callbacks
+   相同，Observer 的 routed 应一致。timed 统计前一帧样本，Reset 后首帧没有前帧数据。
+   native_ns 为 D3D9 Present 总耗时，不代表物理显示时间。异常时保留两份日志和 Host 日志。
+4. 回退时先退出，移走本包的 bin/dxvk_d3d9.dll 与 bin/.l4d2bridge，恢复备份及启动参数。
+   切勿删除整个 bin。BUILD.json 记录源码、构建及文件校验值。

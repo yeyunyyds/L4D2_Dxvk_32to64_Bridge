@@ -20,8 +20,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   backend:
+    # One push only. No dispatch, retries, later pushes or unrelated branches.
+    if: github.repository == 'yeyunyyds/L4D2_Dxvk_32to64_Bridge' && github.event_name == 'push' && github.ref == 'refs/heads/feature/host-extension-v2' && github.event.before == '452d672b1acd219c11e098c9440ab24e67b6a0d8' && github.run_attempt == 1
+    permissions:
+      actions: read
+      contents: write
     strategy:
       matrix:
         arch: [x64]
@@ -105,6 +111,8 @@ jobs:
             python "port/scripts/hev2_$stage.py" dxvk-s1
             if ($LASTEXITCODE) { throw "HEV2 $stage overlay failed" }
           }
+          Copy-Item stage/ldb/experiments/ipc-3.0/direct-span/*.h ldb/experiments/ipc-3.0/direct-span/ -Force
+          Copy-Item stage/ldb/tests/ipc-3.0/direct-span/*.cpp ldb/tests/ipc-3.0/direct-span/ -Force
       - name: Prepare legacy D3D8 headers used by pinned public DXVK
         shell: pwsh
         working-directory: dxvk-s1
@@ -112,6 +120,18 @@ jobs:
           foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
             Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/61827822ad945fac5acb3123ab00c378654bfcd7/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
           }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52700446417
+          name: HEV2-offline-client
+          path: bridge-client
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52700446417
+          name: HEV2-offline-host64
+          path: bridge-host
       - name: Build and test matching native backend
         shell: pwsh
         run: |
@@ -146,8 +166,43 @@ jobs:
           cl /nologo /EHsc /O2 /std:c++17 /Fe:m127_render.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
           if ($LASTEXITCODE) {exit 1}
           & ./port/scripts/m127_raster.ps1 -Arch $arch
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HEV2-offline-${{ matrix.version }}-${{ matrix.arch }}
-          path: d3d9vk_${{ matrix.arch }}.dll
-          if-no-files-found: error
+      - name: Check real HEV2 interop and plugin chain
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          cl /EHsc /std:c++17 /Iupstream/include/vulkan/include /Iport/plugins/backend /Iport/plugins/sdk/v2 port/tests/hev2_wsi.cpp /Fe:hev2_wsi.exe || exit /b 1
+          hev2_wsi.exe || exit /b 1
+          mkdir HostPlugins || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iport/plugins/host /Iport/plugins/sdk/v2 /DHEV2_PRODUCER port/plugins/examples/hev2_field.cpp /Fe:HostPlugins/Producer.dll || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iport/plugins/host /Iport/plugins/sdk/v2 port/plugins/examples/hev2_field.cpp /Fe:HostPlugins/Observer.dll || exit /b 1
+          echo Producer.dll>HostPlugins\plugins.txt
+          echo Observer.dll @present>>HostPlugins\plugins.txt
+          cl /EHsc /O2 /std:c++17 /Iport/scripts /Iupstream/include/vulkan/include /Iport/plugins/backend /Iport/plugins/host /Iport/plugins/sdk/v2 port/tests/hev2_raster.cpp /Fe:hev2_raster.exe /link user32.lib || exit /b 1
+      - name: Verify the tested components before packaging
+        shell: pwsh
+        run: |
+          ./port/scripts/m127_raster.ps1 -Arch x64 -Hev2Probe -ReuseRuntime
+          $reports = @(Get-ChildItem HEV2-*.log)
+          if ($reports.Count -ne 2) { throw 'Missing plugin logs' }
+          foreach ($report in $reports) {
+            $data = Get-Content $report.FullName -Raw
+            Write-Host $data
+            if ($data -notmatch 'event=2 .*vk=1 .*shared=1 ') { throw 'Resource exchange failed' }
+          }
+          python port/scripts/hev2_field.py
+          if ($LASTEXITCODE) { throw 'Validation ZIP rejected' }
+      - name: Create the authorized ZIP branch once, only if absent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=LDB-HEV2-x64-validation.zip
+          branch=refs/heads/downloads/hev2-zip
+          git init -q validation-only
+          cd validation-only
+          blob=$(git hash-object -w "../$name")
+          tree=$(printf '100644 blob %s\t%s\n' "$blob" "$name" | git mktree)
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m "HEV2 x64 offline validation kit from $GITHUB_SHA")
+          git -c credential.helper='!gh auth git-credential' push --force-with-lease="$branch:" "https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge.git" "$commit:$branch"
+          echo "HEV2_VALIDATION_COMMIT=$commit"

@@ -1,8 +1,5 @@
 name: HEV2 software Vulkan interop
 on:
-  push:
-    branches: [feature/host-extension-v2]
-    paths: ['tests/hev2_raster.cpp', 'scripts/m127_raster.ps1', '.github/workflows/hev2-probe.yml']
   workflow_dispatch:
     inputs:
       backend_run:
@@ -29,11 +26,26 @@ jobs:
       - shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
-          cl /EHsc /O2 /std:c++17 /Iheaders/include /Iplugins/backend /Iplugins/host /Iplugins/sdk/v2 tests/hev2_raster.cpp /Fe:hev2_raster.exe /link user32.lib || exit /b 1
+          cl /EHsc /std:c++17 /Iheaders/include /Iplugins/backend /Iplugins/sdk/v2 tests/hev2_wsi.cpp /Fe:hev2_wsi.exe || exit /b 1
+          hev2_wsi.exe || exit /b 1
+          mkdir HostPlugins || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iplugins/host /Iplugins/sdk/v2 /DHEV2_PRODUCER plugins/examples/hev2_field.cpp /Fe:HostPlugins/Producer.dll || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iplugins/host /Iplugins/sdk/v2 plugins/examples/hev2_field.cpp /Fe:HostPlugins/Observer.dll || exit /b 1
+          echo Producer.dll> HostPlugins\plugins.txt
+          echo Observer.dll @present>> HostPlugins\plugins.txt
+          cl /EHsc /O2 /std:c++17 /Iscripts /Iheaders/include /Iplugins/backend /Iplugins/host /Iplugins/sdk/v2 tests/hev2_raster.cpp /Fe:hev2_raster.exe /link user32.lib || exit /b 1
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.backend_run || '52658815991' }}
+          run-id: ${{ inputs.backend_run }}
           name: HEV2-offline-v2.6.1-x64
       - shell: pwsh
-        run: ./scripts/m127_raster.ps1 -Arch x64 -Hev2Probe
+        run: |
+          ./scripts/m127_raster.ps1 -Arch x64 -Hev2Probe
+          $reports = @(Get-ChildItem HEV2-*.log)
+          if ($reports.Count -ne 2) { throw 'Missing plugin logs' }
+          foreach ($report in $reports) {
+            $data = Get-Content $report.FullName -Raw
+            Write-Host $data
+            if ($data -notmatch 'event=2 .*vk=1 .*shared=1 ') { throw 'Resource exchange failed' }
+          }
