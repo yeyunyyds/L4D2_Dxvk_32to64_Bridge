@@ -117,6 +117,7 @@ def stage(root):
         outputs[root/'util'/name]=(SDK/name).read_bytes()
     outputs[root/'server'/'hev2_gpu.h']=(SDK.parent/'backend'/'hev2_gpu.h').read_bytes()
     outputs[root/'server'/'ldb_gpu.h']=(SDK.parent/'sdk'/'v2'/'ldb_gpu.h').read_bytes()
+    outputs[root/'server'/'ldb_device.h']=(SDK.parent/'sdk'/'v2'/'ldb_device.h').read_bytes()
     for side,name in [('client','m129_stream.h'),('server','m129_host.h'),('server','hev2_route.h'),('server','hev2_exchange.h')]:
         outputs[root/side/name]=(HERE/name).read_bytes()
     for path,data in outputs.items():path.write_bytes(data)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "ldb_gpu.h"
+#include "ldb_device.h"
 #include <cstring>
 
 // DXVK 2.6.1 src/d3d9/d3d9_interfaces.h, COM prefixes only.
@@ -80,7 +81,7 @@ inline HRESULT WINAPI context(IDirect3DDevice9* device, LDBGpuContext* out) {
 }
 struct Job {
   IDirect3DDevice9* owner;
-  uint64_t token, fence;
+  uint64_t token, fence, consumerFence;
   bool abandoned;
   IDirect3DResource9* resources[LDB_GPU_MAX_IMAGES];
   void* device;
@@ -89,10 +90,12 @@ struct Job {
   void (WINAPI *destroy)(void*,uint64_t,const void*);
   HRESULT check() {
     int32_t rc = status(device,fence);
+    if (!rc && consumerFence) rc=status(device,consumerFence);
     if (rc == -4) return D3DERR_DEVICELOST;
     return rc == 0 ? S_OK : rc == 1 || rc == 2 ? S_FALSE : E_FAIL;
   }
   void clear() {
+    if (consumerFence) destroy(device,consumerFence,nullptr);
     destroy(device,fence,nullptr);
     for (auto* r : resources) if (r) r->Release();
     *this = {};
@@ -125,12 +128,13 @@ inline void poll() {
 }
 inline bool retire(IDirect3DDevice9* d) {
   // One bounded wait per device rather than one timeout per outstanding job.
-  uint64_t fences[sizeof(jobs)/sizeof(jobs[0])];
+  uint64_t fences[2*sizeof(jobs)/sizeof(jobs[0])];
   uint32_t count=0;
   Job* first=nullptr;
   for (auto& j : jobs) if (j.owner && j.owner==d) {
     first=&j;
     fences[count++]=j.fence;
+    if (j.consumerFence) fences[count++]=j.consumerFence;
     j.abandoned=true;
   }
   if (!first) return true;
@@ -181,8 +185,8 @@ struct ReadScope {
   ReadScope& operator=(const ReadScope&)=delete;
 };
 
-inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const* inputs,
-    uint32_t count, LDBGpuRecord record, void* user, uint64_t* token) {
+inline HRESULT WINAPI submitChain(IDirect3DDevice9* d, IDirect3DResource9* const* inputs,
+    uint32_t count, LDBGpuRecord record, void* user, uint64_t* token, const LDBGpuChain* chain) {
   if (!token) return E_INVALIDARG;
   *token=0;
   if (!inputs || !record || !count || count>LDB_GPU_MAX_IMAGES || !d) return E_INVALIDARG;
@@ -198,6 +202,22 @@ inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const*
   LDBGpuContext ctx{};
   HRESULT hr=get(d,&ctx,vk);
   if (FAILED(hr)) return hr;
+  void* target=ctx.queue;
+  LDBGpuChain request{};
+  if (chain) {
+    request=*chain;
+    if (!request.consumer || !request.semaphore) return E_INVALIDARG;
+    if (request.owner) {
+      auto mod=GetModuleHandleW(L"d3d9vk_x64.dll");
+      if (!mod) return E_NOINTERFACE;
+      auto query=proc<LdbHev2QueryDeviceFn>(GetProcAddress(mod,"LdbHev2QueryDeviceV2"));
+      LdbHev2DeviceGrant grant{};
+      grant.size=sizeof(grant);
+      if (!query || !query(request.owner,ctx.device,&grant) ||
+          !(grant.flags & LDB_DEVICE_COMPUTE) || !grant.queue) return E_NOINTERFACE;
+      target=grant.queue;
+    }
+  }
   using Lookup = FARPROC (WINAPI *)(void*,const char*);
   auto lookup=proc<Lookup>(ctx.getInstanceProcAddr);
   auto fn=[&](const char* name){ return lookup(ctx.instance,name); };
@@ -226,21 +246,49 @@ inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const*
   FenceInfo fence{8,nullptr,0}; // VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
   int32_t rc=create(ctx.device,&fence,nullptr,&pending.fence);
   if (rc) return rc==-4 ? D3DERR_DEVICELOST : E_FAIL;
+  if (chain) {
+    rc=create(ctx.device,&fence,nullptr,&pending.consumerFence);
+    if (rc) {
+      pending.destroy(ctx.device,pending.fence,nullptr);
+      return rc==-4 ? D3DERR_DEVICELOST : E_FAIL;
+    }
+  }
   for (auto* r : pending.resources) if (r) r->AddRef();
   SubmitInfo info{4,nullptr,0,nullptr,nullptr,1,&command,0,nullptr}; // VK_STRUCTURE_TYPE_SUBMIT_INFO
+  if (chain) {
+    info.signalCount=1;
+    info.signals=&request.semaphore;
+  }
   vk.p->lockQueue();
   rc=submit(ctx.queue,1,&info,pending.fence);
+  int32_t second=0;
+  if (!rc && chain) {
+    const uint32_t allCommands=0x10000u;
+    SubmitInfo consume{4,nullptr,1,&request.semaphore,&allCommands,1,&request.consumer,0,nullptr};
+    second=submit(target,1,&consume,pending.consumerFence);
+  }
   vk.p->unlockQueue();
   if (rc) {
     pending.clear();
     return rc==-4 ? D3DERR_DEVICELOST : E_FAIL;
   }
+  if (second) {
+    // The first submission is live. Never wait on an unsubmitted fence.
+    pending.destroy(ctx.device,pending.consumerFence,nullptr);
+    pending.consumerFence=0;
+  }
   pending.token=nextToken++;
   *slot=pending;
   *token=pending.token;
-  return S_OK;
+  return second ? S_FALSE : S_OK;
+}
+inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const* inputs,
+    uint32_t count, LDBGpuRecord record, void* user, uint64_t* token) {
+  return submitChain(d,inputs,count,record,user,token,nullptr);
 }
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) {
+  static const LDBGpuChainApi chain{sizeof(LDBGpuChainApi),1,submitChain};
+  if (id==LDB_GPU_CHAIN_V2 && version==1) return &chain;
   static const LDBGpuApi api{sizeof(LDBGpuApi),LDB_GPU_REVISION,context,submitRead,completion,release};
   return id==LDB_GPU_V2 && version==LDB_GPU_REVISION ? &api : nullptr;
 }

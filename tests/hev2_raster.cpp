@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 #include "m129_host.h"
 #include "ldb_device.h"
+#include "ldb_history.h"
 #include "hev2_present.h"
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,8 @@
 #include "hev2_wsi_probe.h"
 #include "hev2_pass_probe.h"
 struct Capture {
+  VkCommandBuffer consumer{};
+  uint32_t family{};
   VkCommandPool pool{};
   VkBuffer buffer{};
   VkDeviceMemory memory{};
@@ -27,7 +30,13 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   pool.queueFamilyIndex=c->queueFamily;
   CHECK(!VK(vkCreateCommandPool)(d,&pool,nullptr,&dst.pool));
   VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-  b.size=4; b.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  b.size=8; b.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+  uint32_t families[]={c->queueFamily,dst.family};
+  if (dst.consumer && families[0]!=families[1]) {
+    b.sharingMode=VK_SHARING_MODE_CONCURRENT;
+    b.queueFamilyIndexCount=2;
+    b.pQueueFamilyIndices=families;
+  }
   CHECK(!VK(vkCreateBuffer)(d,&b,nullptr,&dst.buffer));
   VkMemoryRequirements req{};
   VK(vkGetBufferMemoryRequirements)(d,dst.buffer,&req);
@@ -68,6 +77,13 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   host.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
   VK(vkCmdPipelineBarrier)(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT|VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,1,&image);
   CHECK(!VK(vkEndCommandBuffer)(cmd));
+  if (dst.consumer) {
+    CHECK(!VK(vkBeginCommandBuffer)(dst.consumer,&begin));
+    VkBufferCopy region{0,4,4};
+    VK(vkCmdCopyBuffer)(dst.consumer,dst.buffer,dst.buffer,1,&region);
+    VK(vkCmdPipelineBarrier)(dst.consumer,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
+    CHECK(!VK(vkEndCommandBuffer)(dst.consumer));
+  }
   return cmd;
 }
 int main() {
@@ -138,6 +154,64 @@ int main() {
     CHECK(ldb_gpu::release(dev,token)==S_OK && ldb_gpu::retire(dev));
   }
   std::puts("HEV2 ordered reads 80/80 (40 Clear + 40 ColorFill/StretchRect)");
+  {
+    auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
+    auto d=static_cast<VkDevice>(c->device);
+    bool separate=(grant.flags & LDB_DEVICE_COMPUTE)!=0;
+    Capture snapshot{};
+    snapshot.family=separate ? grant.family : c->queueFamily;
+    VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    pi.queueFamilyIndex=snapshot.family;
+    VkCommandPool pool{};
+    CHECK(!VK(vkCreateCommandPool)(d,&pi,nullptr,&pool));
+    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    ai.commandPool=pool; ai.commandBufferCount=1;
+    CHECK(!VK(vkAllocateCommandBuffers)(d,&ai,&snapshot.consumer));
+    VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    VkSemaphore sem{};
+    CHECK(!VK(vkCreateSemaphore)(d,&si,nullptr,&sem));
+    LDBGpuChain chain{separate ? 123ull : 0ull,reinterpret_cast<uint64_t>(sem),snapshot.consumer};
+    ldb::History<1> history;
+    unsigned slot=0;
+    CHECK(history.advance(1) && history.reserve(1,81,slot));
+    CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff468ace,1.f,0)==S_OK);
+    uint64_t proof=0;
+    {
+      ldb_gpu::ReadScope scope(dev);
+      CHECK(ldb_gpu::submitChain(dev,inputs,2,record,&snapshot,&proof,&chain)==S_OK);
+    }
+    CHECK(history.commit(slot,1,81,proof,true));
+    CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xffabcdef,1.f,0)==S_OK);
+    bool freed=false;
+    auto collect=[&]{
+      history.poll([&](uint64_t t){
+        return ldb_gpu::completion(dev,t)==S_OK && ldb_gpu::release(dev,t)==S_OK;
+      },[](uint64_t){return false;},[&](unsigned){freed=true;});
+    };
+    auto deadline=GetTickCount64()+5000;
+    uint64_t lease=0;
+    do {
+      collect();
+      lease=history.acquire(1,81,slot);
+      if (!lease) Sleep(1);
+    } while (!lease && GetTickCount64()<deadline);
+    CHECK(lease && history.advance(2));
+    collect();
+    CHECK(!freed);
+    void* data=nullptr;
+    CHECK(!VK(vkMapMemory)(d,snapshot.memory,0,8,0,&data));
+    CHECK(static_cast<uint32_t*>(data)[1]==0xff468ace);
+    VK(vkUnmapMemory)(d,snapshot.memory);
+    CHECK(history.release(lease,0));
+    collect();
+    CHECK(freed && ldb_gpu::retire(dev));
+    VK(vkDestroySemaphore)(d,sem,nullptr);
+    VK(vkDestroyCommandPool)(d,pool,nullptr);
+    VK(vkDestroyCommandPool)(d,snapshot.pool,nullptr);
+    VK(vkDestroyBuffer)(d,snapshot.buffer,nullptr);
+    VK(vkFreeMemory)(d,snapshot.memory,nullptr);
+    std::printf("HEV2_HISTORY_PASS separate=%d families=%u/%u\n",int(separate),c->queueFamily,snapshot.family);
+  }
   source->Release(); color->Release(); depth->Release();
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;

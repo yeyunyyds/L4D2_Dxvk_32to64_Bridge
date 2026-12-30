@@ -52,4 +52,22 @@ typedef struct LDBGpuApi {
   HRESULT (WINAPI *completion)(IDirect3DDevice9*, uint64_t);
   HRESULT (WINAPI *release)(IDirect3DDevice9*, uint64_t);
 } LDBGpuApi;
+// Optional snapshot chain. Query by its own ID. Same scope as submitRead.
+// Supply a fresh unsignalled binary semaphore and an executable consumer.
+// owner=0 uses graphics, otherwise the owner's exclusive compute grant.
+// Serialize all access to that grant. Use plugin-owned concurrent resources
+// across families. Never reference DXVK images from the consumer. Keep both
+// commands, semaphore and snapshot alive until completion(token)==S_OK.
+// S_FALSE with nonzero token means only the producer ran. Drain that token,
+// discard the snapshot and destroy (do not reuse) the signalled semaphore.
+#define LDB_GPU_CHAIN_V2 0x43484e32u
+typedef struct LDBGpuChain {
+  uint64_t owner, semaphore;
+  void* consumer;
+} LDBGpuChain;
+typedef struct LDBGpuChainApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
+    uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuChain*);
+} LDBGpuChainApi;
 #pragma pack(pop)

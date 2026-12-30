@@ -5,6 +5,7 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include "ldb_history.h"
 using namespace ldb_gpu;
 static bool locked,flushed;
 static int ready=1,submitted,destroyed,submitRc;
@@ -49,7 +50,9 @@ struct Surface : IDirect3DSurface9 {
     *result=static_cast<Texture*>(&tex); tex.AddRef(); return S_OK;
   }
 } surface;
-static int32_t status(void*,uint64_t) {return ready;}
+static int secondRc;
+static uint64_t busy;
+static int32_t status(void*,uint64_t f) {return f==busy ? 1 : ready;}
 static int32_t waitFence(void*,uint32_t n,const uint64_t* fences,uint32_t all,uint64_t timeout) {
   assert(!locked && n>0 && all==1 && timeout && timeout!=UINT64_MAX);
   for (uint32_t i=0;i<n;i++)
@@ -61,7 +64,18 @@ static int32_t create(void*,const FenceInfo* info,const void*,uint64_t* out) {
   if (createRc) return createRc;
   *out=++created; return 0;
 }
-static int32_t submit(void*,uint32_t,const SubmitInfo* info,uint64_t fence) {
+static int32_t submit(void* queue,uint32_t,const SubmitInfo* info,uint64_t fence) {
+  if (info->signalCount) {
+    assert(locked && queue==&vk && *info->signals==77 && fence+1==uint64_t(created));
+    ++submitted;
+    return 0;
+  }
+  if (info->waitCount) {
+    assert(locked && queue==&another && *info->waits==77 && *info->stages==0x10000);
+    assert(*info->commands==&dev && fence==uint64_t(created));
+    ++submitted;
+    return secondRc;
+  }
   assert(locked && fence==uint64_t(created) && info->type==4 && info->count==1 && *info->commands==&surface);
   ++submitted; return submitRc;
 }
@@ -74,7 +88,17 @@ static FARPROC lookup(void*,const char* n) {
   if (!strcmp(n,"vkDestroyFence")) return reinterpret_cast<FARPROC>(destroy);
   return nullptr;
 }
-FARPROC GetProcAddress(HMODULE,const char*) {return reinterpret_cast<FARPROC>(lookup);}
+static uint32_t grant(uint64_t owner,void* d,LdbHev2DeviceGrant* g) {
+  if (owner!=42 || d!=&vk) return 0;
+  g->queue=&another;
+  g->flags=LDB_DEVICE_COMPUTE;
+  g->family=5;
+  return 1;
+}
+FARPROC GetProcAddress(HMODULE,const char* name) {
+  if (!strcmp(name,"LdbHev2QueryDeviceV2")) return reinterpret_cast<FARPROC>(grant);
+  return reinterpret_cast<FARPROC>(lookup);
+}
 static void* record(void*,const LDBGpuContext* ctx,const LDBGpuImage* images,uint32_t n) {
   assert(!locked && ctx->queueFamily==3 && n==1 && images->image==123);
   return &surface;
@@ -126,4 +150,47 @@ int main() {
   waitRc=-4;
   assert(retire(&dev) && surface.refs==1 && completion(&dev,t)==E_INVALIDARG);
   assert(submitted==destroyed && surface.refs==1 && dev.refs==1 && tex.refs==1 && vk.refs==1);
+  auto api=static_cast<const LDBGpuChainApi*>(queryInterface(LDB_GPU_CHAIN_V2,1));
+  LDBGpuChain chain{41,77,&dev};
+  auto run=[&]{return api->submit(&dev,&in,1,record,nullptr,&t,&chain);};
+  assert(api && run()==E_NOINTERFACE && !t);
+  chain.owner=42;
+  ready=waitRc=0;
+  ldb::History<1,2> h;
+  unsigned i=99;
+  assert(h.advance(1) && h.reserve(1,1,i) && i==0);
+  assert(run()==S_OK && t && h.commit(i,1,1,t,true));
+  busy=created;
+  int recycled=0;
+  bool done=false;
+  auto collect=[&]{
+    h.poll([](uint64_t proof){
+      return completion(&dev,proof)==S_OK && release(&dev,proof)==S_OK;
+    },[&](uint64_t proof){assert(proof==91); return done;},
+    [&](unsigned slot){assert(slot==0); ++recycled;});
+    poll();
+  };
+  collect();
+  assert(!h.acquire(1,1,i) && surface.refs==2);
+  busy=0;
+  collect();
+  auto a=h.acquire(1,1,i), b=h.acquire(1,1,i);
+  assert(a && b && a!=b && !h.acquire(1,1,i));
+  assert(h.advance(2) && !h.advance(1) && !h.acquire(1,1,i));
+  assert(h.release(a,91) && !h.release(a,0) && h.release(b,0));
+  collect();
+  assert(!recycled && !h.reserve(2,1,i));
+  done=true;
+  collect();
+  assert(recycled==1 && h.reserve(2,1,i) && !h.commit(i,1,1,t,true));
+  secondRc=-1;
+  ready=1;
+  assert(run()==S_FALSE && t && h.commit(i,2,1,t,false));
+  collect();
+  assert(recycled==1 && !h.acquire(2,1,i) && surface.refs==2);
+  ready=0;
+  collect();
+  assert(recycled==2 && surface.refs==1);
+  secondRc=0;
+  assert(run()==S_OK && retire(&dev) && waited==2 && submitted==destroyed);
 }
