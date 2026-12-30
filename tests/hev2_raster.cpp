@@ -102,30 +102,44 @@ int main() {
   IDirect3DSurface9 *color=nullptr,*depth=nullptr;
   CHECK(dev->GetRenderTarget(0,&color)==S_OK && dev->GetDepthStencilSurface(&depth)==S_OK);
   IDirect3DResource9* inputs[]={color,depth};
-  Capture dst{};
-  uint64_t token=0;
-  {
-    ldb_gpu::ReadScope scope(dev);
-    auto hr=ldb_gpu::submitRead(dev,inputs,2,record,&dst,&token);
-    std::printf("read result %08lx token %llu\n",hr,token);
-    CHECK(hr==S_OK && token);
+  IDirect3DSurface9* source=nullptr;
+  CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&source,nullptr)==S_OK);
+  // No intervening Present, layout marker or D3D readback.
+  for (uint32_t frame=0;frame<=80;++frame) {
+    uint32_t expected=0xff112233u+frame*0x010101u;
+    if (frame&1) {
+      CHECK(dev->ColorFill(source,nullptr,expected)==S_OK);
+      CHECK(dev->StretchRect(source,nullptr,color,nullptr,D3DTEXF_NONE)==S_OK);
+    } else if (frame) {
+      CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,expected,1.f,0)==S_OK);
+    }
+    Capture dst{};
+    uint64_t token=0;
+    {
+      ldb_gpu::ReadScope scope(dev);
+      auto hr=ldb_gpu::submitRead(dev,inputs,2,record,&dst,&token);
+      std::printf("read result %08lx token %llu\n",hr,token);
+      CHECK(hr==S_OK && token);
+    }
+    auto end=GetTickCount64()+5000;
+    while (ldb_gpu::completion(dev,token)==S_FALSE && GetTickCount64()<end) Sleep(1);
+    CHECK(ldb_gpu::completion(dev,token)==S_OK);
+    auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
+    auto d=static_cast<VkDevice>(c->device);
+    void* data=nullptr;
+    CHECK(!VK(vkMapMemory)(d,dst.memory,0,4,0,&data));
+    auto pixel=*static_cast<uint32_t*>(data);
+    std::printf("HEV2 software pixel %08x, grants %u\n",pixel,grant.flags);
+    CHECK(pixel==expected);
+    VK(vkUnmapMemory)(d,dst.memory);
+    VK(vkDestroyCommandPool)(d,dst.pool,nullptr);
+    VK(vkDestroyBuffer)(d,dst.buffer,nullptr);
+    VK(vkFreeMemory)(d,dst.memory,nullptr);
+    CHECK(ldb_gpu::release(dev,token)==S_OK && ldb_gpu::retire(dev));
   }
-  color->Release(); depth->Release();
-  auto end=GetTickCount64()+5000;
-  while (ldb_gpu::completion(dev,token)==S_FALSE && GetTickCount64()<end) Sleep(1);
-  CHECK(ldb_gpu::completion(dev,token)==S_OK);
-  auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
-  auto d=static_cast<VkDevice>(c->device);
-  void* data=nullptr;
-  CHECK(!VK(vkMapMemory)(d,dst.memory,0,4,0,&data));
-  auto pixel=*static_cast<uint32_t*>(data);
-  std::printf("HEV2 software pixel %08x, grants %u\n",pixel,grant.flags);
-  CHECK(pixel==0xff112233);
-  VK(vkUnmapMemory)(d,dst.memory);
-  VK(vkDestroyCommandPool)(d,dst.pool,nullptr);
-  VK(vkDestroyBuffer)(d,dst.buffer,nullptr);
-  VK(vkFreeMemory)(d,dst.memory,nullptr);
-  CHECK(ldb_gpu::release(dev,token)==S_OK && ldb_gpu::retire(dev));
+  std::puts("HEV2 ordered reads 80/80 (40 Clear + 40 ColorFill/StretchRect)");
+  source->Release(); color->Release(); depth->Release();
+  CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff112233,1.f,0)==S_OK);
   PassProbe pass;
   pass.start(mod,c);
   ldb_host::dispatch(ldb_host::BeforePresent,1,dev,2);

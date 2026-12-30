@@ -32,6 +32,9 @@ typedef struct LDBGpuImage {
 typedef void* (WINAPI *LDBGpuRecord)(void*, const LDBGpuContext*, const LDBGpuImage*, uint32_t);
 
 // Host dispatch thread only. submitRead is valid during BeforePresent only.
+// Requires the HEV2 read overlay (E_NOINTERFACE if unavailable). Before
+// recording, DXVK ends suspended passes and materializes deferred clears in
+// command-stream order. Queue locking orders submissions, not GPU completion.
 // Accepts default-pool standalone surfaces and whole 2D textures. One fence
 // token per submission, pins all inputs. Never cache the image across calls.
 // completion returns S_FALSE while pending, S_OK when complete. Call release

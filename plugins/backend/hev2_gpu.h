@@ -16,6 +16,15 @@ struct Device : IUnknown {
   virtual void STDMETHODCALLTYPE lockQueue() = 0;
   virtual void STDMETHODCALLTYPE unlockQueue() = 0;
 };
+// Only query this extended vtable by its own IID.
+struct ReadDevice : Device {
+  virtual void STDMETHODCALLTYPE lockDevice() = 0;
+  virtual void STDMETHODCALLTYPE unlockDevice() = 0;
+  virtual bool STDMETHODCALLTYPE waitResource(IDirect3DResource9*,uint32_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE createImage(const void*,IDirect3DResource9**) = 0;
+  virtual void STDMETHODCALLTYPE prepareRead() = 0;
+};
+constexpr GUID readId = {0xd8639064,0xfd42,0x4900,{0x97,0x20,0xb0,0x0a,0x43,0x85,0x21,0x88}};
 struct ImageInfo {
   uint32_t type; const void* next;
   uint32_t flags, dimension, format, width, height, depth, mips, layers,
@@ -201,7 +210,9 @@ inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const*
   auto create=proc<int32_t (WINAPI *)(void*,const FenceInfo*,const void*,uint64_t*)>(fn("vkCreateFence"));
   auto submit=proc<int32_t (WINAPI *)(void*,uint32_t,const SubmitInfo*,uint64_t)>(fn("vkQueueSubmit"));
   if (!create || !submit || !pending.status || !pending.wait || !pending.destroy) return E_NOINTERFACE;
-  vk.p->flush();
+  Ref<ReadDevice> reader;
+  if (FAILED(reader.query(d,readId))) return E_NOINTERFACE;
+  reader.p->prepareRead();
   LDBGpuImage images[LDB_GPU_MAX_IMAGES]{};
   for (uint32_t i=0;i<count;++i) {
     pending.resources[i]=inputs[i];

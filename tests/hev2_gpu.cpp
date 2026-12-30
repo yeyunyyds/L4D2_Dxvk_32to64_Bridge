@@ -10,17 +10,24 @@ static bool locked,flushed;
 static int ready=1,submitted,destroyed,submitRc;
 static int waitRc,waits,createRc,created;
 static uint32_t waited;
-struct Vk : Device {
+static bool supported;
+struct Vk : ReadDevice {
+  void lockDevice() override {assert(false);}
+  void unlockDevice() override {assert(false);}
+  bool waitResource(IDirect3DResource9*,uint32_t) override {assert(false); return false;}
+  HRESULT createImage(const void*,IDirect3DResource9**) override {return E_ABORT;}
+  void flush() override {assert(false);}
   void handles(void** i,void** p,void** d) override { *i=*p=*d=this; }
   void queue(void** q,uint32_t* i,uint32_t* f) override {*q=this; *i=0; *f=3;}
   void transition(void*,const void*,uint32_t,uint32_t) override {assert(false);}
-  void flush() override {assert(!locked); flushed=true;}
+  void prepareRead() override {assert(!locked); flushed=true;}
   void lockQueue() override {assert(!locked && flushed); locked=true;}
   void unlockQueue() override {assert(locked); locked=false; flushed=false;}
 } vk;
 struct Dev : IDirect3DDevice9 {
   HRESULT QueryInterface(const GUID& id,void** result) override {
-    assert(!locked && id.a==0x2eaa4b89);
+    assert(!locked && (id.a==deviceId.a || id.a==readId.a));
+    if (id.a==readId.a && !supported) { *result=nullptr; return E_NOINTERFACE; }
     *result=static_cast<Device*>(&vk); vk.AddRef(); return S_OK;
   }
 } dev,another;
@@ -79,6 +86,8 @@ int main() {
   uint64_t t=0,t2=0;
   assert(send(t)==E_UNEXPECTED);
   ReadScope scope(&dev);
+  assert(send(t)==E_NOINTERFACE && !t && !flushed && !submitted);
+  supported=true;
   surface.pool=2;
   assert(send(t)==E_NOINTERFACE && !t);
   surface.pool=0;
