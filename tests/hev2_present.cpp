@@ -23,6 +23,15 @@ static void request(const LDBPresentCallV2* c) {
   assert(c->presentOnce(c->context)==17);
   assert(c->repeatFrame(c->context,2)==17);
 }
+static unsigned outputs=0;
+static void* source(void*,void* device,uint64_t id,uint32_t ordinal) {
+  assert(id && ordinal==outputs+1);
+  return device;
+}
+static void schedule(const LDBPresentCallV2* c) {
+  assert(c->scheduleIdle && !c->scheduleIdle(c->scheduleContext,0,source,nullptr));
+  assert(c->scheduleIdle(c->scheduleContext,4,source,nullptr));
+}
 int main() {
   for (mode=0; mode!=6; ++mode) {
     unsigned calls=0, faults=0;
@@ -35,4 +44,19 @@ int main() {
   assert(ldb_host::routePresent(request,1,42,&count,nullptr,0,
     [&]{++count;return 17;},[]{assert(false);},batch)==17);
   assert(count==1);
+  using namespace ldb_host;
+  outputSurface=[](void* device,void* surface)->int32_t {
+    assert(device==surface); ++outputs; return 0;
+  };
+  assert(routePresent(schedule,1,0,&count,nullptr,0,[]{return -1;},[]{assert(false);})==-1);
+  assert(!idle.callback);
+  assert(routePresent(schedule,1,0,&count,nullptr,0,[]{return 0;},[]{assert(false);})==0);
+  uint64_t ms=0;
+  auto peek=[&](uint32_t wait){ms+=wait; return ms;};
+  assert(idlePeek(20,peek,[&]{return ms;},[&]{return ms<12;})==12);
+  assert(outputs==2 && !idle.callback);
+  assert(routePresent(schedule,1,0,&count,nullptr,0,[]{return 0;},[]{assert(false);})==0);
+  assert(idlePeek(3,peek,[&]{return ms;},[]{return true;})==15);
+  assert(outputs==2);
+  idle={};
 }

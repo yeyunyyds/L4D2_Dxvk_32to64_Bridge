@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "hev2_present.h"
+#include "hev2_schedule.h"
 #include <atomic>
 #include <chrono>
 
@@ -52,9 +52,11 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
     report(deviceId,timing,false);
     return result;
   }
+  IdleRequest pending{};
   const LDBPresentCallV2 call{sizeof(LDBPresentCallV2), deviceId, uid, flags,
     nextPresentId.fetch_add(1, std::memory_order_relaxed), device, chain, &once, Once::run,
-    batch ? Once::repeat : nullptr};
+    batch ? Once::repeat : nullptr,&pending,
+    outputSurface && !chain ? IdleRequest::arm : nullptr};
   const auto start=report ? hostNs() : 0;
   bool failed=false;
   try { handler(&call); } catch (...) { failed=true; }
@@ -65,6 +67,11 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
   }
   if (failed) fault();
   auto result=Once::run(&once);
+  if (!failed && result==0 && pending.callback) {
+    pending.device=device;
+    pending.source=call.presentId;
+    idle=pending;
+  }
   if (report) report(deviceId,timing,true);
   return result;
 }

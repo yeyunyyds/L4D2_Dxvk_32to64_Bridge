@@ -45,6 +45,8 @@ class Plugin(unittest.TestCase):
         self.assertIn('m_hostExtensionThread!=tid',client)
         self.assertIn('bytes>ldb_extension::MaxPayload',client)
         self.assertNotIn('HostExtension',read(SRC/'client/lockable_buffer.h'))
+        self.assertIn('ldb_host::idlePeek(',read(util/'util_bridgecommand.cpp'))
+        self.assertEqual(read(util/'hev2_schedule.h'),read(plugin.HERE/'hev2_schedule.h'))
         host=read(SRC/'server/main.cpp')
         self.assertEqual(host.count('ldb_host::initialize('),1)
         self.assertLess(host.index('GetProcAddress(ghModule, "Direct3DCreate9")'),host.index('ldb_host::initialize('))

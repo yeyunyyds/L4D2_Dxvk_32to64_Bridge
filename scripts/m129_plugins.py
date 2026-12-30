@@ -56,8 +56,15 @@ def host(s):
     # loaded but must not have created its D3D9/Vulkan instance yet.
     key='    if (nullptr == (gpD3D = Direct3DCreate9(D3D_SDK_VERSION))) {'
     s=swap(s,key,'''    if (Config::getOption<bool>("server.plugins", false))
+    {
+      ldb_host::wsiAvailable = GetProcAddress(ghModule, "LdbHev2RegisterWsiV2") &&
+        GetProcAddress(ghModule, "LdbHev2ReleaseWsiV2");
+      ldb_host::idleFault = ldb_host::disablePresent;
+      ldb_host::outputSurface = reinterpret_cast<LDBOutputSurfaceV2>(
+        GetProcAddress(ghModule, "LdbHev2OutputSurfaceV2"));
       ldb_host::outputBatch = reinterpret_cast<LDBPresentBatchV2>(
         GetProcAddress(ghModule, "LdbHev2PresentBatchV2"));
+    }
     ldb_host::initialize(Config::getOption<bool>("server.plugins", false),
                          [](const char* message) { Logger::info(message); });
 '''+key)
@@ -98,7 +105,10 @@ def host(s):
 
 def stage(root):
     # Only edit generated sources. Leave upstream fingerprints and the M100 wire intact.
-    outputs={}
+    from hev2_schedule import patch_wait
+    wait=root/'util'/'util_bridgecommand.cpp'
+    outputs={wait:patch_wait(wait.read_text(encoding='utf8')).encode(),
+             root/'util'/'hev2_schedule.h':(HERE/'hev2_schedule.h').read_bytes()}
     for name,fn in [('util/util_commands.h',commands),('client/d3d9_device.h',client_header),
                     ('client/d3d9_device.cpp',client),('server/main.cpp',host)]:
         path=root/name

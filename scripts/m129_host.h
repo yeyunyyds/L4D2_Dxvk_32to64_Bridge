@@ -54,6 +54,7 @@ inline void recordTiming(uint32_t id,const PresentTiming& t,bool hadHandler) noe
   if (hadHandler) ++s.callbackCount;
 }
 inline uint64_t serial=0;
+inline bool wsiAvailable=false;
 inline Plugin *fallback=nullptr,*presenter=nullptr;
 inline size_t live=0,receivers=0;
 inline bool initialized=false, exchangeEnabled=false;
@@ -70,6 +71,7 @@ inline void note(const char* reason,const std::string& name={}) noexcept {
 
 inline void disable(Plugin& p) noexcept {
   if (!p.enabled) return;
+  if (&p==presenter) idle={};
   p.enabled=false;
   --live;
   if ((p.services.granted & LDB_CAP_TELEMETRY) && !--timingReaders) reportTiming=nullptr;
@@ -161,7 +163,7 @@ inline bool bind(const Entry& e,HMODULE module,Query query) {
   available|=LDB_CAP_GPU_QUERY|LDB_CAP_EXCHANGE;
 #endif
   if (e.receive()) available|=LDB_CAP_ORDERED;
-  if (e.present) available|=LDB_CAP_PRESENT_ONCE;
+  if (e.present) available|=LDB_CAP_PRESENT_ONCE | (wsiAvailable ? LDB_CAP_PROVIDER : 0);
   if (api.requiredCaps & ~available) { note("required capability unavailable",e.name); return false; }
   uint64_t granted=available & (api.requiredCaps|api.optionalCaps);
   if (e.receive()) granted|=LDB_CAP_ORDERED;

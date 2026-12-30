@@ -7,6 +7,11 @@
 // Calling it again returns the cached HRESULT. If omitted, Host calls it.
 // No asynchronous retention, recursive D3D9 Present or direct WSI ownership.
 typedef int32_t (*LDBPresentBatchV2)(uint32_t, void*, int32_t (*)(void*));
+// On the device FIFO thread after an implicit Present and before the next
+// command. Return an owned, same-size non-MSAA RT or NULL to stop. Keep the
+// RT alive until the next callback; do not return a game swapchain buffer.
+typedef void* (*LDBIdleFrameV2)(void* state,void* device,uint64_t sourcePresentId,uint32_t ordinal);
+typedef int32_t (*LDBOutputSurfaceV2)(void* device,void* surface);
 typedef struct LDBPresentCallV2 {
     uint32_t size, deviceId, commandUid, flags;
     uint64_t presentId;
@@ -16,5 +21,9 @@ typedef struct LDBPresentCallV2 {
     // Exclusive with presentOnce. Returns D3D9 HRESULT, not output count.
     // GDI, latency tracking and acquisition failures may reduce the count.
     int32_t (*repeatFrame)(void* context, uint32_t count);
+    // Arm only during onPresent. The Host schedules idle work after a successful
+    // native Present. Keep state valid until the next FIFO command or shutdown.
+    void* scheduleContext;
+    int32_t (*scheduleIdle)(void*,uint32_t intervalMs,LDBIdleFrameV2,void* state);
 } LDBPresentCallV2;
 typedef void (*LDBPresentHandlerV2)(const LDBPresentCallV2*);
