@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <atomic>
-#include "ldb_wsi.h"
+#include "ldb_display.h"
 
 // Real pass-through provider used only in the software raster test.
 namespace hev2_wsi_probe {
@@ -9,6 +9,8 @@ struct Counters {
   std::atomic<unsigned> created{}, enumerated{}, acquired{}, presented{}, destroyed{};
 };
 inline Counters counts;
+inline ldb::DisplayTracker tracker;
+inline std::atomic<unsigned> linked{};
 inline LdbHev2ReleaseWsiFn releaseWsi;
 constexpr uint64_t owner=123;
 inline void start(HMODULE module) {
@@ -20,7 +22,10 @@ inline void start(HMODULE module) {
     [](void* arg,PFN_vkCreateSwapchainKHR f,VkDevice d,const VkSwapchainCreateInfoKHR* info,
        const VkAllocationCallbacks* a,VkSwapchainKHR* out) {
       auto result=f(d,info,a,out);
-      if (result==VK_SUCCESS) ++static_cast<Counters*>(arg)->created;
+      if (result==VK_SUCCESS) {
+        CHECK(tracker.created(*out));
+        ++static_cast<Counters*>(arg)->created;
+      }
       return result;
     },
     [](void* arg,PFN_vkGetSwapchainImagesKHR f,VkDevice d,VkSwapchainKHR s,
@@ -32,15 +37,24 @@ inline void start(HMODULE module) {
     [](void* arg,PFN_vkAcquireNextImageKHR f,VkDevice d,VkSwapchainKHR s,uint64_t timeout,
        VkSemaphore sem,VkFence fence,uint32_t* index) {
       auto result=f(d,s,timeout,sem,fence,index);
-      if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR) ++static_cast<Counters*>(arg)->acquired;
+      if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR) {
+        CHECK(tracker.acquired(s,*index).acquireId);
+        ++static_cast<Counters*>(arg)->acquired;
+      }
       return result;
     },
     [](void* arg,PFN_vkQueuePresentKHR f,VkQueue q,const VkPresentInfoKHR* info) {
+      for (uint32_t i=0;i<info->swapchainCount;++i) {
+        auto id=tracker.presenting(info->pSwapchains[i],info->pImageIndices[i]);
+        CHECK(id.presentId>id.acquireId && id.acquireId>id.swapchainGeneration);
+        ++linked;
+      }
       auto result=f(q,info);
       if (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR) ++static_cast<Counters*>(arg)->presented;
       return result;
     },
     [](void* arg,PFN_vkDestroySwapchainKHR f,VkDevice d,VkSwapchainKHR s,const VkAllocationCallbacks* a) {
+      tracker.retiring(s);
       f(d,s,a);
       if (s) ++static_cast<Counters*>(arg)->destroyed;
     }
@@ -61,6 +75,8 @@ inline void finish() {
   CHECK(rc==1 && counts.created.load() && counts.enumerated.load());
   CHECK(counts.created.load()==counts.destroyed.load());
   CHECK(counts.acquired.load()>=counts.presented.load() && counts.presented.load()>0);
+  CHECK(linked.load()>=counts.presented.load());
+  std::printf("HEV2_DISPLAY_ID_PASS attempts=%u\n",linked.load());
   std::puts("HEV2_WSI_PASS");
 }
 }

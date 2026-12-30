@@ -5,6 +5,7 @@
 #endif
 #define VK_NO_PROTOTYPES
 #include "hev2_wsi.h"
+#include "ldb_display.h"
 #include "hev2_wsi_exports.inc"
 #include <cassert>
 #include <cstdio>
@@ -51,6 +52,19 @@ static LdbWsiProviderV2 provider{
   }
 };
 int main() {
+  ldb::DisplayTracker tracker;
+  auto generation=tracker.created(swap);
+  assert(generation && !tracker.created(swap));
+  auto acquiredA=tracker.acquired(swap,1);
+  auto acquiredB=tracker.acquired(swap,0);
+  auto first=tracker.presenting(swap,0,{9,17,101});
+  auto second=tracker.presenting(swap,1,{9,17,102});
+  assert(first.acquireId==acquiredB.acquireId && second.acquireId==acquiredA.acquireId);
+  assert(first.presentId!=second.presentId && first.source.renderFrameId==second.source.renderFrameId);
+  assert(!tracker.presenting(swap,1).presentId && !tracker.acquired(swap,32).acquireId);
+  assert(tracker.acquired(swap,1).acquireId);
+  tracker.retiring(swap);
+  assert(tracker.created(swap)>generation && !tracker.presenting(swap,1).presentId);
   ldb_wsi::Binding a,b;
   VkSwapchainKHR image{};
   auto build=[&](auto& binding) {
