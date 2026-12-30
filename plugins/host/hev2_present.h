@@ -2,10 +2,10 @@
 #pragma once
 #include <stdint.h>
 
-// x64 Host thread only. All pointers expire when onPresent returns.
+// x64 Host thread only. Except updateWorker, pointers expire on return.
 // Finish writes to the current backbuffer before calling presentOnce.
 // Calling it again returns the cached HRESULT. If omitted, Host calls it.
-// No asynchronous retention, recursive D3D9 Present or direct WSI ownership.
+// No retention of borrowed objects, recursive D3D9 Present or direct WSI ownership.
 typedef int32_t (*LDBPresentBatchV2)(uint32_t, void*, int32_t (*)(void*));
 // On the device FIFO thread after an implicit Present and before the next
 // command. Return an owned, same-size non-MSAA RT or NULL to stop. Keep the
@@ -28,7 +28,7 @@ typedef struct LDBPresentCallV2 {
     // Check size before reading. Only the @present owner may arm this
     // during onPresent. Cycle 1..4 immutable, plugin-owned RTs at 1..1000 ms
     // after successful implicit Present. The Host pins each surface until
-    // the next Present, BeforeReset, device teardown or owner disable.
+    // replacement retirement, Present, BeforeReset, teardown or disable.
     // Mutually exclusive with scheduleIdle. Zero means unavailable/rejected.
     int32_t (*scheduleWorker)(void*,uint32_t intervalMs,void* const* surfaces,uint32_t count);
     // Only the owner may copy this function pointer and presentId. After

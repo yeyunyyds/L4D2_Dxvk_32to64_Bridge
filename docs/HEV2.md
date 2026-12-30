@@ -94,7 +94,7 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 - FINISH 报告完成线程原有的双时间线等待结果。只有该阶段 result 为 0 才能确认这次命令列表已执行完成。非零状态、缺失事件或停止订阅都不能证明完成。帧提示 frameHint 可为零，不保证对应 Host 帧号。命令列表与 Vulkan 单次提交、Draw、Present 和物理显示均无一一映射。该服务不追踪插件自行提交的命令，也不替代快照提交凭证。
 - 未订阅时不采集绑定和时间线事件，不追加 GPU 等待或 IPC。订阅使用有界内存和短临界区，实际性能需在游戏中测量。
 
-离线复现使用 `bash tests/hev2_offline.sh`。开发分支软件 Vulkan 工作流通过 `HEV2_SPAN_PASS` 检查普通调用、真实 DirectSpan 绘制和被拒批次，通过 `HEV2_QUEUE_PASS` 核对提交结果、等待终态和时间线值。两类序号暂未建立逐 Draw 至命令列表的对应关系。
+离线复现使用 `bash tests/hev2_offline.sh`。开发分支软件 Vulkan 工作流通过 `HEV2_SPAN_PASS` 检查普通调用、真实 DirectSpan 绘制和被拒批次，通过 `HEV2_QUEUE_PASS` 核对提交结果、等待终态和时间线值。使用下文的关联表将实际录制的 Draw 对应到提交。
 
 ## 独立输出工作线程
 
@@ -104,6 +104,30 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 2. 通过 `call->size >= sizeof(LDBPresentCallV2)` 和非空函数指针检查匹配的 Host。仅在 onPresent 内调用 `call->scheduleWorker(call->scheduleContext, intervalMs, surfaces, count)`。参数为 1 至 1000 毫秒，以及 1 至 4 张同设备、与后缓冲同尺寸和格式、非多采样的独立默认池渲染目标。提交后视为只读。禁止传入游戏交换链图像。返回 1 表示 Host 接受并持有 COM 引用。返回 0 时保留原生路径。与 scheduleIdle 互斥。
 3. 仅当本次原生 Present 成功且插件正常返回后，Host 才启动定时输出。独立线程循环使用指定表面，错过周期时跳过追赶。它不依赖 FIFO 等待超时，不轮转游戏后缓冲，也不代表新的游戏帧。仍走 DXVK 原有 WSI 和 GPU Pass 路径，不另建交换链。工作线程没有调用游戏侧插件的入口。GPU Pass 和 WSI 回调仍须遵守各自的线程约定。
 4. 下一次 Present、BeforeReset、DeviceDestroy 或呈现插件停用时，Host 先取消定时器，等待在途输出返回，再由 FIFO 线程释放表面。工作线程在空闲时休眠。准备阶段失败会回滚引用，运行时输出失败会停止调度，留到上述边界回收。Host 不补发已经执行过的原生 Present。COM 引用释放不表示 GPU 已完成，插件自有的 Vulkan 工作仍按最终凭证退役。
-5. 不支持部分复制和延迟跟踪交换链。设备锁竞争、显卡驱动或 WSI 阻塞仍会推迟输出及交还控制权。此版本仅在两次原生 Present 之间轮换预先准备的表面，不提供异步替换表面列表或绕过原生首帧的模式。
+5. 不支持部分复制和延迟跟踪交换链。设备锁竞争、显卡驱动或 WSI 阻塞仍会推迟输出及交还控制权。两次原生 Present 之间可以异步发布新的表面列表。仍需一次成功的原生 Present 启动。
 
 运行 `bash tests/hev2_offline.sh` 检查持续有序消息、失败回退、部分申请回滚、反复启动撤销及 Reset 隔离。Windows 软件 Vulkan 探针使用持续就绪的模拟 FIFO 和真实 DXVK 状态读取，再完全停止新输入，分别检查 WSI 成功计数，最后恢复一次原生调用。HEV2_WORKER_PASS 的计数反映队列呈现请求被接受，不能推断物理屏幕刷新或游戏帧时间。
+
+## 输出源动态发布
+
+匹配当前头文件的唯一呈现插件检查 `call->size >= sizeof(LDBPresentCallV2)`，只复制 `updateWorker` 函数指针和 `presentId`，其余上下文仍在回调返回时失效。首次 scheduleWorker 成功且对应原生 Present 完成后，生产线程可以调用 `updateWorker(presentId,revision,surfaces,count)`。不能在 GPU、WSI、后端回调或持有设备锁时发布。
+
+- 提交 1 至 4 个已就绪且只读的独立 RT，要求同初次调度。以非零、严格递增的 revision 发布完整替换列表。重复、过期、并发、失效代次以及部分固定失败返回 0，保留原计划。返回 1 表示已经固定并排队，允许发布者释放自己的 COM 引用。
+- 在下一次输出边界切换，待处理列表只保留最新版。工作线程不会释放最后一个 COM 引用。旧列表由下一次发布者或 FIFO 停止路径回收。取消时先关闭入口，等待在途更新和输出退出后释放。输出线程继续按原间隔运行。回收 COM 引用不能作为 GPU 最终完成证明。
+- 列表发布不承诺每个版本都会显示。不能重写仍在使用的资源，停止插件前必须先结束自己的发布线程。后端失败会停止额外输出并保留下一次原生 Present。
+
+## Draw 与 GPU 命令列表
+
+同时启用渲染事件和队列订阅。通过 `LdbHev2ReadDrawLinksV2` 读取 `LdbDrawLink`，用 operation 匹配已观察到的渲染事件，再用 epoch 和 token 匹配同一队列订阅的 RESULT 和 FINISH。epoch 是队列订阅代次，渲染代次由渲染订阅单独提供。不要凭帧号、顺序或最近一次事件猜测关联。只有匹配的 FINISH 成功才表示该列表已完成。
+
+支持共用 C50 绘制路径和两类 UP 直接绘制。实际发出单次 cmdDraw 或 cmdDrawIndexed 后才记录，零图元或未提交的调用不生成链接。未订阅时不为命令列表分配 ID 数组。每个录制列表和每个订阅读取队列各有 4096 条上限。独立读取两个游标，并检查各自的累计 missed。过载时可能缺失链接，不可把缺失解释为执行失败。取消订阅会丢弃积压，重新订阅后只匹配本次收到的 operation。
+
+## 独占快照的双向交接
+
+使用 `queryInterface(LDB_GPU_CHAIN_V2,2)` 获取 `LDBGpuRoundTripApi`。revision 1 的双提交接口仍可用于并发共享资源。revision 2 使用两个不同的全新二进制信号量和三个命令缓冲区。Host 核对实际授权队列族，在提交前创建三个 Fence，同一令牌覆盖已提交的全部工作。
+
+1. 图形生产命令将 DXVK 同帧输入复制到插件私有的 VK_SHARING_MODE_EXCLUSIVE 图像，恢复原图，私有图像置于 GENERAL。用 `ldb::ImageHandoff` 记录图形端 release 和消费端 acquire。
+2. 消费端等待第一个信号量，使用快照，恢复 GENERAL，反向记录 release 和图形端 acquire，发出第二个信号量。同族路径省略所有权屏障，保留两个信号量。交接范围必须相同。
+3. 图形队列等待第二个信号量并执行归还命令。仅在提交返回 S_OK 且 completion 返回 S_OK 后允许按图形族所有权复用。S_FALSE 表示只提交了前缀，必须排空令牌并销毁私有快照和信号量，不得重新发布或复用。设备丢失和未知状态沿用设备退役约定。
+
+禁止将 DXVK 借用原图直接传给消费队列。原图的跨族零拷贝仍需后端在部分提交失败时隔离并恢复资源。测试 HEV2_BARRIER_MOCK_PASS 检查模拟的双向族索引及范围，HEV2_EXCLUSIVE_PASS 记录实际使用的族和回读像素。同族结果不证明不同队列族硬件行为。
