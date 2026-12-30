@@ -87,4 +87,38 @@ typedef struct LDBGpuRoundTripApi {
   HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
     uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuRoundTrip*);
 } LDBGpuRoundTripApi;
+// BeforePresent only. Same read contract as submitRead, standalone surfaces
+// only. The Host pins each precise allocation through fence retirement.
+// Pass Event.deviceGeneration (nonzero). Identities are returned on S_OK,
+// never handles or permission to sample prior content. Compare all fields.
+// No foreign-family ownership transfer of the originals is authorized.
+#define LDB_GPU_PIN_V2 0x50494e32u
+typedef struct LDBGpuIdentity {
+  uint64_t deviceGeneration, imageId, storageGeneration;
+} LDBGpuIdentity;
+typedef struct LDBGpuPinApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
+    uint32_t, LDBGpuRecord, void*, uint64_t*, uint64_t, LDBGpuIdentity*);
+} LDBGpuPinApi;
+// CHAIN revision 3 combines pinned graphics inputs with revision 2
+// private-image barriers. Retry the failed consumer or return exactly once
+// only for Vulkan OOM (no submitted work). Never replay a successful leg.
+// RETURN_QUEUED requires completion()==S_OK before reuse. DISCARD means
+// drain token then destroy private objects. LOST requires device teardown.
+// UNKNOWN: keep objects isolated until completion or confirmed device loss.
+// A nonzero token must be retired even on a failed HRESULT.
+enum LDBGpuDisposition {
+  LDB_GPU_UNTOUCHED, LDB_GPU_RETURN_QUEUED, LDB_GPU_DISCARD, LDB_GPU_LOST, LDB_GPU_UNKNOWN
+};
+typedef struct LDBGpuOutcome {
+  uint32_t disposition, retries;
+  int32_t result;
+} LDBGpuOutcome;
+typedef struct LDBGpuRecoveryApi {
+  uint32_t size, version;
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*, IDirect3DResource9* const*,
+    uint32_t, LDBGpuRecord, void*, uint64_t*, const LDBGpuRoundTrip*,
+    uint64_t, LDBGpuIdentity*, LDBGpuOutcome*);
+} LDBGpuRecoveryApi;
 #pragma pack(pop)

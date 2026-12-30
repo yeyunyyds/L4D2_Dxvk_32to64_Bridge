@@ -278,6 +278,9 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
     return;
   }
   if (kind==AfterReset && SUCCEEDED(hr)) f={++serial,++serial,0};
+#if defined(_WIN64) && !defined(LDB_HOST_TEST)
+  if (kind==BeforePresent) ldb_gpu::readGeneration=f.generation;
+#endif
   if (kind==BeforeDraw) f.draw=++serial;
   Event event{sizeof(Event),Version,kind,id,uid,static_cast<int32_t>(hr),flags,0,
               device,chain,f.render,(kind==BeforeDraw || kind==AfterDraw) ? f.draw : 0,f.generation};

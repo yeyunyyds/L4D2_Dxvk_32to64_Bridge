@@ -12,7 +12,13 @@ static int ready=1,submitted,destroyed,submitRc;
 static int waitRc,waits,createRc,created;
 static uint32_t waited;
 static bool supported;
-struct Vk : ReadDevice {
+static unsigned pinned,epoch=1;
+struct Vk : PinDevice {
+  void* pin(IDirect3DSurface9*,uint64_t h,uint64_t* id,uint64_t* gen) override {
+    assert(h==123 && !locked && flushed);
+    *id=99; *gen=epoch; ++pinned; return this;
+  }
+  void drop(void* p) override { assert(p==this && pinned && !locked); --pinned; }
   void lockDevice() override {assert(false);}
   void unlockDevice() override {assert(false);}
   bool waitResource(IDirect3DResource9*,uint32_t) override {assert(false); return false;}
@@ -27,7 +33,7 @@ struct Vk : ReadDevice {
 } vk;
 struct Dev : IDirect3DDevice9 {
   HRESULT QueryInterface(const GUID& id,void** result) override {
-    assert(!locked && (id.a==deviceId.a || id.a==readId.a));
+    assert(!locked && (id.a==pinId.a || id.a==deviceId.a || id.a==readId.a));
     if (id.a==readId.a && !supported) { *result=nullptr; return E_NOINTERFACE; }
     *result=static_cast<Device*>(&vk); vk.AddRef(); return S_OK;
   }
@@ -50,7 +56,7 @@ struct Surface : IDirect3DSurface9 {
     *result=static_cast<Texture*>(&tex); tex.AddRef(); return S_OK;
   }
 } surface;
-static int secondRc,thirdRc;
+static int secondRc,thirdRc,failSecond,failThird;
 static bool roundMode;
 static uint64_t busy;
 static int32_t status(void*,uint64_t f) {return f==busy ? 1 : ready;}
@@ -71,14 +77,16 @@ static int32_t submit(void* queue,uint32_t,const SubmitInfo* info,uint64_t fence
     ++submitted;
     if (!info->waitCount) {
       assert(queue==&vk && *info->signals==77 && fence+2==uint64_t(created));
-      return 0;
+      return submitRc;
     }
     assert(*info->stages==0x10000);
     if (info->signalCount) {
       assert(queue==&another && *info->waits==77 && *info->signals==88 && fence+1==uint64_t(created));
+      if (failSecond) { --failSecond; return -1; }
       return secondRc;
     }
     assert(queue==&vk && *info->waits==88 && *info->commands==&tex && fence==uint64_t(created));
+    if (failThird) { --failThird; return -2; }
     return thirdRc;
   }
   if (info->signalCount) {
@@ -228,4 +236,33 @@ int main() {
   secondRc=-1;
   assert(trip()==S_FALSE && t && retire(&dev) && waited==1);
   assert(created==destroyed && surface.refs==1);
+  ReadScope genScope(&dev,7);
+  auto api3=static_cast<const LDBGpuRecoveryApi*>(queryInterface(LDB_GPU_CHAIN_V2,3));
+  LDBGpuIdentity id{};
+  LDBGpuOutcome result{};
+  auto retry=[&](uint64_t gen=7){return api3->submit(&dev,&in,1,record,nullptr,&t,&r,gen,&id,&result);};
+  secondRc=thirdRc=0;
+  assert(api3 && retry(6)==E_INVALIDARG && !t && !pinned);
+  submitRc=-2;
+  assert(retry()==E_FAIL && result.disposition==LDB_GPU_UNTOUCHED && !pinned && !t);
+  submitRc=0;
+  failSecond=failThird=1;
+  assert(retry()==S_OK && result.retries==2 && result.disposition==LDB_GPU_RETURN_QUEUED);
+  assert(id.imageId==99 && id.deviceGeneration==7 && id.storageGeneration==1 && pinned==1);
+  busy=created; ++epoch;
+  assert(release(&dev,t)==S_OK); poll(); assert(pinned==1);
+  busy=0; poll(); assert(!pinned);
+  secondRc=-1;
+  assert(retry()==S_FALSE && result.disposition==LDB_GPU_DISCARD && result.retries==1);
+  assert(id.storageGeneration==2 && retire(&dev) && waited==1 && !pinned);
+  secondRc=0; thirdRc=-2;
+  assert(retry()==S_FALSE && result.disposition==LDB_GPU_DISCARD && retire(&dev) && waited==2);
+  thirdRc=-4; waitRc=-4;
+  assert(retry()==D3DERR_DEVICELOST && result.disposition==LDB_GPU_LOST && !result.retries);
+  assert(retire(&dev) && !pinned);
+  thirdRc=-13; waitRc=2;
+  assert(retry()==E_FAIL && t && result.disposition==LDB_GPU_UNKNOWN && !result.retries);
+  assert(!retire(&dev) && waited==3 && pinned==1);
+  ready=-4; poll();
+  assert(!pinned && created==destroyed && surface.refs==1 && vk.refs==1);
 }

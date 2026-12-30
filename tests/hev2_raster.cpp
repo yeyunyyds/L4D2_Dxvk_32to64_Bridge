@@ -168,6 +168,9 @@ int main() {
   IDirect3DResource9* inputs[]={color,depth};
   IDirect3DSurface9* source=nullptr;
   CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&source,nullptr)==S_OK);
+  auto pin=static_cast<const LDBGpuPinApi*>(ldb_gpu::queryInterface(LDB_GPU_PIN_V2,1));
+  CHECK(pin);
+  LDBGpuIdentity previous[2]{};
   // No intervening Present, layout marker or D3D readback.
   for (uint32_t frame=0;frame<=80;++frame) {
     uint32_t expected=0xff112233u+frame*0x010101u;
@@ -180,8 +183,17 @@ int main() {
     Capture dst{};
     uint64_t token=0;
     {
-      ldb_gpu::ReadScope scope(dev);
-      auto hr=ldb_gpu::submitRead(dev,inputs,2,record,&dst,&token);
+      ldb_gpu::ReadScope scope(dev,17);
+      LDBGpuIdentity ids[2]{};
+      CHECK(pin->submit(dev,inputs,2,record,&dst,&token,16,ids)==E_INVALIDARG && !token);
+      auto hr=pin->submit(dev,inputs,2,record,&dst,&token,17,ids);
+      CHECK(ids[0].imageId!=ids[1].imageId);
+      for (unsigned i=0;i<2;++i) {
+        CHECK(ids[i].deviceGeneration==17 && ids[i].imageId && ids[i].storageGeneration);
+        if (frame) CHECK(previous[i].imageId==ids[i].imageId &&
+                         previous[i].storageGeneration<=ids[i].storageGeneration);
+        previous[i]=ids[i];
+      }
       std::printf("read result %08lx token %llu\n",hr,token);
       CHECK(hr==S_OK && token);
     }
@@ -202,6 +214,7 @@ int main() {
     VK(vkFreeMemory)(d,dst.memory,nullptr);
     CHECK(ldb_gpu::release(dev,token)==S_OK && ldb_gpu::retire(dev));
   }
+  std::puts("HEV2_PIN_PASS color+depth 81 stale epochs rejected");
   std::puts("HEV2 ordered reads 80/80 (40 Clear + 40 ColorFill/StretchRect)");
   {
     auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
@@ -233,8 +246,12 @@ int main() {
     CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff468ace,1.f,0)==S_OK);
     uint64_t proof=0;
     {
-      ldb_gpu::ReadScope scope(dev);
-      CHECK(ldb_gpu::submitRoundTrip(dev,inputs,2,record,&snapshot,&proof,&trip)==S_OK);
+      ldb_gpu::ReadScope scope(dev,17);
+      LDBGpuIdentity ids[2]{};
+      LDBGpuOutcome result{};
+      auto recovery=static_cast<const LDBGpuRecoveryApi*>(ldb_gpu::queryInterface(LDB_GPU_CHAIN_V2,3));
+      CHECK(recovery && recovery->submit(dev,inputs,2,record,&snapshot,&proof,&trip,17,ids,&result)==S_OK);
+      CHECK(ids[0].imageId==previous[0].imageId && result.disposition==LDB_GPU_RETURN_QUEUED);
     }
     CHECK(history.commit(slot,1,81,proof,true));
     CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xffabcdef,1.f,0)==S_OK);
