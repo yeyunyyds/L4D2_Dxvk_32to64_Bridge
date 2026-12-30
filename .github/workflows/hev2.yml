@@ -2,6 +2,12 @@ name: HEV2 offline checks
 on:
   push:
     branches: [feature/host-extension-v2]
+    paths-ignore:
+      - 'docs/**'
+      - 'tests/hev2_raster.cpp'
+      - 'scripts/m127_raster.ps1'
+      - '.github/workflows/hev2-probe.yml'
+      - '.github/workflows/hev2-dxvk.yml'
   workflow_dispatch:
 permissions:
   contents: read

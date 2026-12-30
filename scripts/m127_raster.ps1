@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-param([ValidateSet('x86','x64')][string]$Arch='x86')
+param([ValidateSet('x86','x64')][string]$Arch='x86',[switch]$Hev2Probe)
 $view=if($Arch -eq 'x86'){32}else{64}
 $icd=if($Arch -eq 'x86'){'lvp_icd.x86.json'}else{'lvp_icd.x86_64.json'}
 $ErrorActionPreference='Stop'
@@ -27,10 +27,14 @@ $key='HKLM\SOFTWARE\Khronos\Vulkan\Drivers'
 reg.exe add $key /v $env:VK_DRIVER_FILES /t REG_DWORD /d 0 /reg:$view /f
 if ($LASTEXITCODE) { throw 'Vulkan ICD registration failed' }
 try {
-    & ./m127_render.exe (Resolve-Path d3d9vk_$Arch.dll).Path m105-original-x86-source.bin
+    if ($Hev2Probe) {
+        & ./hev2_raster.exe
+    } else {
+        & ./m127_render.exe (Resolve-Path d3d9vk_$Arch.dll).Path m105-original-x86-source.bin
+    }
     $status=$LASTEXITCODE
 } finally {
     reg.exe delete $key /v $env:VK_DRIVER_FILES /reg:$view /f
 }
 Get-ChildItem -Filter "*.log" | ForEach-Object { Get-Content $_.FullName -Tail 40 }
-if ($status) { throw "$Arch direct-span raster failed $status" }
+if ($status) { throw "$Arch raster failed $status" }
