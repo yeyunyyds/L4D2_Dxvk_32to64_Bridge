@@ -10,7 +10,8 @@ struct Counters {
 };
 inline Counters counts;
 inline ldb::DisplayTracker tracker;
-inline std::atomic<unsigned> linked{},nativeLinks{};
+inline std::atomic<unsigned> linked{},nativeLinks{},workerLinks{},replacementLinks{};
+inline std::atomic<uint64_t> workerParent{0},workerRender{0};
 inline LdbHev2ReleaseWsiFn releaseWsi;
 constexpr uint64_t owner=123;
 inline void start(HMODULE module) {
@@ -51,8 +52,21 @@ inline void start(HMODULE module) {
         auto id=tracker.presenting(info->pSwapchains[i],info->pImageIndices[i]);
         CHECK(id.presentId>id.acquireId && id.acquireId>id.swapchainGeneration);
         if (id.origin.mode==1) {
-          CHECK(id.origin.commandUid==2 && id.origin.presentId && id.source.outputFrameId && id.source.renderFrameId);
+          CHECK(id.origin.presentId && id.source.outputFrameId && id.source.renderFrameId);
+          CHECK(id.origin.commandUid==2 || id.origin.commandUid==55 || id.origin.commandUid==56);
+          if (id.origin.commandUid==55) {
+            workerParent=id.origin.presentId;
+            workerRender=id.source.renderFrameId;
+          }
           ++nativeLinks;
+        }
+        if (id.origin.mode==3) {
+          CHECK(id.origin.commandUid==55 && id.origin.presentId==workerParent.load());
+          CHECK(id.source.renderFrameId==workerRender.load() && id.source.outputFrameId);
+          CHECK(id.origin.revision==0 || id.origin.revision==2);
+          if (id.origin.revision==2) ++replacementLinks;
+          else CHECK(!replacementLinks.load());
+          ++workerLinks;
         }
         ++linked;
       }
@@ -84,7 +98,8 @@ inline void finish() {
   CHECK(counts.acquired.load()>=counts.presented.load() && counts.presented.load()>0);
   CHECK(linked.load()>=counts.presented.load());
   std::printf("HEV2_DISPLAY_ID_PASS attempts=%u\n",linked.load());
-  CHECK(nativeLinks.load());
+  CHECK(nativeLinks.load()>=3 && workerLinks.load()>replacementLinks.load() && replacementLinks.load());
+  std::printf("HEV2_WORKER_ORIGIN_PASS linked=%u replacements=%u\n",workerLinks.load(),replacementLinks.load());
   std::printf("HEV2_WSI_ORIGIN_PASS native=%u\n",nativeLinks.load());
   std::puts("HEV2_WSI_PASS");
 }

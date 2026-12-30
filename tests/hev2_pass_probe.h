@@ -38,10 +38,10 @@ struct PassProbe {
     } else {
       CHECK(f->frameId);
       const auto& o=reinterpret_cast<const LdbOutputFrameV2*>(f)->origin;
-      if (o.mode==1) {
-        CHECK(o.deviceId==1 && o.commandUid==2 && o.presentId && o.deviceGeneration);
+      if (o.mode) {
+        CHECK(o.deviceId==1 && o.presentId && o.deviceGeneration && o.renderFrameId);
         CHECK(hev2_wsi_probe::tracker.link(*reinterpret_cast<const LdbLinkedFrameV2*>(f)));
-        p.nativeRender=o.renderFrameId;
+        if (o.commandUid==2 && o.mode==1) p.nativeRender=o.renderFrameId;
       }
     }
     CHECK(f->format != VK_FORMAT_UNDEFINED && f->layout != VK_IMAGE_LAYOUT_UNDEFINED);
