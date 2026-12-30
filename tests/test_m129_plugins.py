@@ -46,6 +46,9 @@ class Plugin(unittest.TestCase):
         self.assertIn('bytes>ldb_extension::MaxPayload',client)
         self.assertNotIn('HostExtension',read(SRC/'client/lockable_buffer.h'))
         host=read(SRC/'server/main.cpp')
+        self.assertEqual(host.count('ldb_host::initialize('),1)
+        self.assertLess(host.index('GetProcAddress(ghModule, "Direct3DCreate9")'),host.index('ldb_host::initialize('))
+        self.assertLess(host.index('ldb_host::initialize('),host.index('gpD3D = Direct3DCreate9('))
         for op in ('Activate','Message'):
             self.assertEqual(client.count('Commands::Bridge_HostExtension'+op),1)
             self.assertEqual(host.count('case Bridge_HostExtension'+op+':'),1)

@@ -102,7 +102,10 @@ int main(int argc,char** argv) {
   }
   Reader r;
   assert(!r.open(42,7,9,&e,sizeof(e)));
-  assert(r.open(42,7,1,&e,sizeof(e)));
+  if (!r.open(42,7,1,&e,sizeof(e))) {
+    std::fprintf(stderr,"Open Latest mapping failed: %lu\n",GetLastError());
+    return 2;
+  }
   Snapshot s{};
   assert(r.read(s) && s.sequence==1 && s.bytes==4 && s.qpc && !std::memcmp(s.payload,"LDB2",4));
 #else
@@ -123,6 +126,13 @@ int main(int argc,char** argv) {
   assert(GetExitCodeProcess(pi.hProcess,&code) && !code);
   CloseHandle(pi.hThread);
   CloseHandle(pi.hProcess);
+  Reader late;
+  assert(late.open(42,7,1,&stream.e,sizeof(stream.e)));
+  w.close();
+  Snapshot copy{};
+  assert(late.read(copy) && copy.sequence==1 && copy.bytes==4);
+  late.close();
+  assert(!late.open(42,7,1,&stream.e,sizeof(stream.e)));
 #endif
 }
 #endif

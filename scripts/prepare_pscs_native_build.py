@@ -6,7 +6,7 @@ Run *after* the native hotpath overlay and *before* any fixture extraction/build
 import hashlib
 import json
 from pathlib import Path
-import subprocess
+from pscs_baseline import identify
 
 ROOT=Path(__file__).resolve().parents[1]
 BRIDGE=ROOT/".deps/dxvk-remix/bridge"
@@ -45,10 +45,8 @@ C68_FILES=("src/util/ipc_full/c68_host_owned_inplace.h",)
 # C49 read-only Client telemetry files exist only in its isolated overlay.
 C49_FILES=("src/util/ipc_full/c49_shader_overlap.h",
            "src/util/util_bridgecommand.cpp")
-FROZEN="77c654d4f66bc0b0612460cd0ced8e4a68ca427f"
 def main():
-    subprocess.run(["git","diff","--exit-code",FROZEN,"HEAD","--","VERSION",
-                    "patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
+    baseline = identify(ROOT)
     overlay=json.loads(MANIFEST.read_text(encoding="utf-8"))
     source_hashes={}
     extra=tuple(x for x in C46_FILES if (BRIDGE/x).is_file())
@@ -104,7 +102,7 @@ def main():
         native_reply_router=False,
         game_tested=False,gameplay_validated=False,
         install_document="docs/IPC-3.0-PSCS-NATIVE-TEST.md",
-        baseline="v1.3.7 77c654d4f66bc0b0612460cd0ced8e4a68ca427f",
+        baseline=" ".join(baseline),
         fallback_checkpoint="backup/v1.3.8-pscs-compat",
         last_native_ci_success=48519260154)
     receipt["m74_texture_v4_source_locked"]=all((BRIDGE/x).is_file() for x in M74_FILES)

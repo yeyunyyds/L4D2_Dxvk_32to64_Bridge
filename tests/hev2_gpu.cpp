@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: MIT
 // g++ -std=c++17 -Itests/hev2_gpu_mocks -Iplugins/sdk/v2 tests/hev2_gpu.cpp
 #include "../plugins/backend/hev2_gpu.h"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 using namespace ldb_gpu;
 static bool locked,flushed;
 static int ready=1,submitted,destroyed,submitRc;
+static int waitRc,waits,createRc,created;
+static uint32_t waited;
 struct Vk : Device {
   void handles(void** i,void** p,void** d) override { *i=*p=*d=this; }
   void queue(void** q,uint32_t* i,uint32_t* f) override {*q=this; *i=0; *f=3;}
@@ -38,12 +43,19 @@ struct Surface : IDirect3DSurface9 {
   }
 } surface;
 static int32_t status(void*,uint64_t) {return ready;}
-static int32_t waitFence(void*,uint32_t,const uint64_t*,uint32_t,uint64_t) {return 0;}
+static int32_t waitFence(void*,uint32_t n,const uint64_t* fences,uint32_t all,uint64_t timeout) {
+  assert(!locked && n>0 && all==1 && timeout && timeout!=UINT64_MAX);
+  for (uint32_t i=0;i<n;i++)
+    for (uint32_t k=0;k<i;k++) assert(fences[i]!=fences[k]);
+  ++waits; waited=n; return waitRc;
+}
 static int32_t create(void*,const FenceInfo* info,const void*,uint64_t* out) {
-  assert(!locked && info->type==8); *out=11; return 0;
+  assert(!locked && info->type==8);
+  if (createRc) return createRc;
+  *out=++created; return 0;
 }
 static int32_t submit(void*,uint32_t,const SubmitInfo* info,uint64_t fence) {
-  assert(locked && fence==11 && info->type==4 && info->count==1 && *info->commands==&surface);
+  assert(locked && fence==uint64_t(created) && info->type==4 && info->count==1 && *info->commands==&surface);
   ++submitted; return submitRc;
 }
 static void destroy(void*,uint64_t,const void*) {assert(!locked); ++destroyed;}
@@ -70,16 +82,39 @@ int main() {
   surface.pool=2;
   assert(send(t)==E_NOINTERFACE && !t);
   surface.pool=0;
+  auto bad=[](void*,const LDBGpuContext*,const LDBGpuImage*,uint32_t)->void* {throw 1;};
+  assert(submitRead(&dev,&in,1,bad,nullptr,&t)==E_ABORT && !t && !locked);
+  auto nested=[](void*,const LDBGpuContext*,const LDBGpuImage*,uint32_t)->void* {
+    IDirect3DResource9* inner=&surface;
+    uint64_t token=42;
+    assert(submitRead(&dev,&inner,1,record,nullptr,&token)==E_UNEXPECTED && !token);
+    return nullptr;
+  };
+  assert(submitRead(&dev,&in,1,nested,nullptr,&t)==E_ABORT && !t && !locked);
+  createRc=-1;
+  assert(send(t)==E_FAIL && !created && !submitted && !t && surface.refs==1);
+  createRc=0;
   assert(send(t)==S_OK && send(t2)==S_OK && t!=t2 && surface.refs==3);
   assert(completion(&another,t)==E_INVALIDARG && completion(&dev,t)==S_FALSE);
   assert(release(&dev,t)==S_OK && release(&dev,t)==E_INVALIDARG);
-  poll(&dev); assert(surface.refs==3);
-  ready=0; poll(&dev); assert(surface.refs==2 && completion(&dev,t2)==S_OK);
-  retire(&dev); assert(surface.refs==1 && completion(&dev,t2)==E_INVALIDARG);
+  poll(); assert(surface.refs==3);
+  ready=0; poll(); assert(surface.refs==2 && completion(&dev,t2)==S_OK);
+  assert(retire(&another) && !waits && surface.refs==2);
+  assert(retire(&dev) && waited==1 && surface.refs==1 && completion(&dev,t2)==E_INVALIDARG);
   submitRc=-4; assert(send(t)==D3DERR_DEVICELOST && !t && surface.refs==1);
   submitRc=0; ready=1;
   for(int i=0;i<64;i++) assert(send(t)==S_OK);
+  t2=t;
   assert(send(t)==D3DERR_WASSTILLDRAWING && surface.refs==65);
-  retire(&dev);
+  waitRc=2;
+  assert(!retire(&dev) && waits==2 && waited==64 && surface.refs==65);
+  assert(completion(&dev,t2)==E_INVALIDARG);
+  ready=-1;
+  poll(); assert(surface.refs==65);
+  ready=0;
+  poll(); assert(surface.refs==1);
+  assert(send(t)==S_OK);
+  waitRc=-4;
+  assert(retire(&dev) && surface.refs==1 && completion(&dev,t)==E_INVALIDARG);
   assert(submitted==destroyed && surface.refs==1 && dev.refs==1 && tex.refs==1 && vk.refs==1);
 }

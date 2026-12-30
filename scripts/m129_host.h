@@ -26,7 +26,7 @@ struct Plugin {
   bool enabled;
 };
 struct Route { bool shared; std::vector<Plugin*> targets; };
-struct Frame { uint64_t generation, render, draw; };
+struct Frame { uint64_t generation, render, draw; bool quarantined=false; };
 inline std::deque<Plugin> plugins;
 inline std::unordered_map<uint32_t,Route> routes;
 inline std::array<std::vector<Plugin*>,8> listeners;
@@ -56,6 +56,12 @@ inline void disable(Plugin& p) noexcept {
 
 inline LDBPresentHandlerV2 presentHandler() noexcept {
   return presenter && presenter->enabled ? presenter->api.onPresent : nullptr;
+}
+inline LDBPresentHandlerV2 presentHandler(uint32_t id) noexcept {
+  auto handler=presentHandler();
+  if (!handler) return nullptr;
+  auto it=frames.find(id);
+  return it!=frames.end() && !it->second.quarantined ? handler : nullptr;
 }
 inline void disablePresent() noexcept { if (presenter) disable(*presenter); }
 
@@ -194,8 +200,12 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
                      HRESULT hr=S_OK,uint32_t flags=0,IDirect3DSwapChain9* chain=nullptr) noexcept {
   if (!device || !id || (!active() && !initialized)) return;
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
-  if (kind==BeforeReset || kind==DeviceDestroy) ldb_gpu::retire(device);
-  if (kind==BeforePresent && active()) ldb_gpu::poll(device);
+  if ((kind==BeforeReset || kind==DeviceDestroy) && !ldb_gpu::retire(device)) {
+    auto entry=frames.find(id);
+    if (entry!=frames.end()) entry->second.quarantined=true;
+    note("GPU drain incomplete; retaining resources and suspending callbacks for device");
+  }
+  if (kind==BeforePresent) ldb_gpu::poll();
   ldb_gpu::ReadScope gpuScope(kind==BeforePresent ? device : nullptr);
 #endif
   if (kind==DeviceCreated && active()) {
@@ -205,6 +215,10 @@ inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid
   auto found=frames.find(id);
   if (found==frames.end()) return;
   auto& f=found->second;
+  if (f.quarantined) {
+    if (kind==DeviceDestroy) frames.erase(found);
+    return;
+  }
   if (kind==AfterReset && SUCCEEDED(hr)) f={++serial,++serial,0};
   if (kind==BeforeDraw) f.draw=++serial;
   Event event{sizeof(Event),Version,kind,id,uid,static_cast<int32_t>(hr),flags,0,
@@ -227,7 +241,7 @@ inline void dispatchMessage(uint32_t id,IDirect3DDevice9* device,uint32_t uid,
   if (!messagesActive() || !device || !id || !channel || !type || !bytes ||
       !size || size>ldb_extension::MaxPayload) return;
   auto found=frames.find(id);
-  if (found==frames.end()) return;
+  if (found==frames.end() || found->second.quarantined) return;
   Message m{sizeof(Message),Version,id,uid,channel,type,size,0,device,bytes,
             found->second.render,found->second.generation};
   auto send=[&](Plugin* p){

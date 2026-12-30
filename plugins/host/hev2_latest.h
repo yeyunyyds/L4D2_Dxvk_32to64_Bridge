@@ -75,6 +75,8 @@ static_assert(ldb_extension::Version==2,"Latest requires HEV2 Ordered stream");
 class Mapping {
 protected:
   Page* page=nullptr;
+  // Keep the named section reachable for readers joining after announce().
+  HANDLE section=nullptr;
   Mapping()=default;
   Mapping(const Mapping&)=delete;
   Mapping& operator=(const Mapping&)=delete;
@@ -91,7 +93,8 @@ protected:
     if (!h) return false;
     if (!create || GetLastError()!=ERROR_ALREADY_EXISTS)
       page=static_cast<Page*>(MapViewOfFile(h,FILE_MAP_WRITE,0,0,sizeof(Page)));
-    CloseHandle(h);
+    if (!page) { CloseHandle(h); return false; }
+    section=h;
     if (page && create) ::new(page) Page{};
     return page!=nullptr;
   }
@@ -100,6 +103,8 @@ public:
   void close() noexcept {
     if (page) UnmapViewOfFile(page);
     page=nullptr;
+    if (section) CloseHandle(section);
+    section=nullptr;
   }
 };
 

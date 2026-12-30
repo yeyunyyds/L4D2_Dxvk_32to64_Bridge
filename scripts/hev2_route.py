@@ -14,8 +14,8 @@ def route(s):
         pattern = r'return (' + obj + r'->Present\([^;]+\));'
         def wrap(match):
             return ('return static_cast<HRESULT>(ldb_host::routePresent('
-                    'ldb_host::presentHandler(),' + args + ',[&](){return ' +
-                    match[1] + ';},ldb_host::disablePresent));')
+                    'ldb_host::presentHandler(' + args.split(',')[0] + '),' + args + ',[&](){return ' +
+                    match[1] + ';},ldb_host::disablePresent,ldb_host::outputBatch));')
         s, n = re.subn(pattern, wrap, s)
         if n != 1:
             raise ValueError((obj, n))

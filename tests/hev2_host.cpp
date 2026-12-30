@@ -63,6 +63,12 @@ int main() {
   calls.clear();
   send(3); send(8); send(4); send(4); send(3); send(0);
   assert(calls=="12312" && receivers==2);
+  assert(presentHandler(7)==present && !presentHandler(8));
+  frames.at(7).quarantined=true;
+  send(3);
+  dispatch(AfterReset,7,device,1);
+  dispatch(BeforePresent,7,device,1);
+  assert(calls=="12312" && !presentHandler(7));
   disablePresent();
   assert(!presentHandler() && live==1);
   dispatch(DeviceDestroy,7,device,2);

@@ -36,7 +36,10 @@ typedef void* (WINAPI *LDBGpuRecord)(void*, const LDBGpuContext*, const LDBGpuIm
 // token per submission, pins all inputs. Never cache the image across calls.
 // completion returns S_FALSE while pending, S_OK when complete. Call release
 // once after observing completion or to abandon a token (deferred reclaim).
-// Reset / Destroy drain outstanding work BEFORE callbacks, invalidating tokens.
+// Reset / Destroy invalidate tokens and drain outstanding work before callbacks.
+// A timeout or indeterminate drain result suppresses further plugin callbacks
+// for that device. The Host retains inputs until verified completion or loss.
+// A record callback returning NULL or throwing causes E_ABORT without a submit.
 // No historical content retention or cross-queue ownership is implied.
 typedef struct LDBGpuApi {
   uint32_t size, version;

@@ -78,8 +78,8 @@ struct Job {
   int32_t (WINAPI *status)(void*,uint64_t);
   int32_t (WINAPI *wait)(void*,uint32_t,const uint64_t*,uint32_t,uint64_t);
   void (WINAPI *destroy)(void*,uint64_t,const void*);
-  HRESULT check(bool drain) {
-    int32_t rc = drain ? wait(device,1,&fence,1,UINT64_MAX) : status(device,fence);
+  HRESULT check() {
+    int32_t rc = status(device,fence);
     if (rc == -4) return D3DERR_DEVICELOST;
     return rc == 0 ? S_OK : rc == 1 || rc == 2 ? S_FALSE : E_FAIL;
   }
@@ -98,7 +98,7 @@ inline Job* find(IDirect3DDevice9* d, uint64_t t) {
 }
 inline HRESULT WINAPI completion(IDirect3DDevice9* d,uint64_t t) {
   auto* j = find(d,t);
-  return j ? j->check(false) : E_INVALIDARG;
+  return j ? j->check() : E_INVALIDARG;
 }
 inline HRESULT WINAPI release(IDirect3DDevice9* d,uint64_t t) {
   auto* j = find(d,t);
@@ -106,18 +106,29 @@ inline HRESULT WINAPI release(IDirect3DDevice9* d,uint64_t t) {
   j->abandoned = true;
   return S_OK;
 }
-inline void poll(IDirect3DDevice9* d) {
-  for (auto& j : jobs) if (j.owner && j.owner==d && j.abandoned) {
-    auto hr = j.check(false);
+inline void poll() {
+  // Include retired devices whose last Reset/Destroy timed out. Their COM
+  // references must stay pinned until completion, even across device changes.
+  for (auto& j : jobs) if (j.owner && j.abandoned) {
+    auto hr = j.check();
     if (hr==S_OK || hr==D3DERR_DEVICELOST) j.clear();
   }
 }
-inline void retire(IDirect3DDevice9* d) {
+inline bool retire(IDirect3DDevice9* d) {
+  // One bounded wait per device rather than one timeout per outstanding job.
+  uint64_t fences[sizeof(jobs)/sizeof(jobs[0])];
+  uint32_t count=0;
+  Job* first=nullptr;
   for (auto& j : jobs) if (j.owner && j.owner==d) {
-    auto hr = j.check(true);
-    if (hr==S_OK || hr==D3DERR_DEVICELOST) j.clear();
-    else j.abandoned=true; // never free on an indeterminate completion
+    first=&j;
+    fences[count++]=j.fence;
+    j.abandoned=true;
   }
+  if (!first) return true;
+  auto rc=first->wait(first->device,count,fences,1,1000000000ull);
+  if (rc!=0 && rc!=-4) return false;
+  for (auto& j : jobs) if (j.owner==d) j.clear();
+  return true;
 }
 
 inline HRESULT imageInfo(IDirect3DDevice9* d,IDirect3DResource9* resource,LDBGpuImage& out) {
@@ -170,7 +181,7 @@ inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const*
   if (recording || readDevice!=d) return E_UNEXPECTED;
   struct Scope { bool& flag; ~Scope() {flag=false;} } scope{recording};
   recording=true;
-  poll(d);
+  poll();
   Job* slot=nullptr;
   for (auto& j : jobs) if (!j.owner) {slot=&j; break;}
   if (!slot || !nextToken) return D3DERR_WASSTILLDRAWING;
@@ -197,7 +208,9 @@ inline HRESULT WINAPI submitRead(IDirect3DDevice9* d, IDirect3DResource9* const*
     hr=imageInfo(d,inputs[i],images[i]);
     if (FAILED(hr)) return hr;
   }
-  void* command=record(user,&ctx,images,count);
+  void* command=nullptr;
+  try { command=record(user,&ctx,images,count); }
+  catch (...) { return E_ABORT; }
   if (!command) return E_ABORT;
   FenceInfo fence{8,nullptr,0}; // VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
   int32_t rc=create(ctx.device,&fence,nullptr,&pending.fence);

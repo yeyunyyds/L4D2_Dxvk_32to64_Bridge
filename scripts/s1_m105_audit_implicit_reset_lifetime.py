@@ -11,10 +11,11 @@ import hashlib
 import json
 from pathlib import Path
 
+from pscs_baseline import patch_blob
 ROOT=Path(__file__).resolve().parents[1]
+PATCH_BLOB=patch_blob(ROOT)
 PATCH=ROOT/"patches/l4d2-bridge.patch"
 PREPARER=ROOT/"scripts/prepare_m105_original_create_device_runtime.py"
-PATCH_BLOB="e98cff72056a3cfba1e55f3f61b5134b3e15348d"
 SCHEMA="ldb.s1.m105.implicit-swapchain-reset-source-audit.v1"
 
 def must(test,reason):

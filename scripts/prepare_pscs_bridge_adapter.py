@@ -8,18 +8,17 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
+from pscs_baseline import identify
 
 ROOT=Path(__file__).resolve().parents[1]
 UTIL=ROOT/".deps/dxvk-remix/bridge/src/util"
-BASE="77c654d4f66bc0b0612460cd0ced8e4a68ca427f"
 OUT=ROOT/"work/pscs-bridge-adapter"
 def once(s,old,new):
     if s.count(old)!=1:raise RuntimeError("adapter seam: "+old[:150])
     return s.replace(old,new,1)
 
 def main():
-    subprocess.run(["git","diff","--exit-code",BASE,"HEAD","--","VERSION","patches/l4d2-bridge.patch"],cwd=ROOT,check=True)
+    baseline = identify(ROOT)
     p=UTIL/"ipc_full/message_queue.h"
     old=p.read_text(encoding="utf-8")
     s=once(old,'#include "upload_pool.h"','#include "upload_pool.h"\n#include "pscs_stream.h"\n#define LDB_PSCS_BRIDGE_ADAPTER 1')
@@ -154,7 +153,7 @@ public:
     p.write_text(s,encoding="utf-8",newline="\n")
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/"adapter-manifest.json").write_text(json.dumps({
-      "frozen_base":BASE,"compatibility_wire":True,
+      "frozen_base":baseline[1],"compatibility_wire":True,
       "before":hashlib.sha256(old.encode()).hexdigest(),
       "after":hashlib.sha256(s.encode()).hexdigest(),
       "core":hashlib.sha256(target.read_bytes()).hexdigest()

@@ -21,7 +21,6 @@ PREV=ROOT/"work/m105-original-create-device-activation-overlay.json"
 OUT=ROOT/"work/m105-p0-client-postrebuild-ready-fence.json"
 SCHEMA="ldb.m105.p0.actual-original-client32-reset-postrebuild-readiness.v1"
 PINNED={
-  "patches/l4d2-bridge.patch":"e98cff72056a3cfba1e55f3f61b5134b3e15348d",
   "scripts/prepare_m105_original_create_device_runtime.py":"207911aaa3b10fc3d2241b992b3e725f7b553839",
 }
 GUARD=("#if defined(REMIX_BRIDGE_CLIENT) && "
@@ -159,7 +158,9 @@ def patch_device(src):
     return src
 
 def main():
-    for rel,expected in PINNED.items():
+    from pscs_baseline import patch_blob
+    pinned = {**PINNED, "patches/l4d2-bridge.patch": patch_blob(ROOT)}
+    for rel,expected in pinned.items():
         raw=(ROOT/rel).read_bytes().replace(b"\r\n",b"\n")
         if blob(raw)!=expected:raise RuntimeError("strict genuine original Client source SHA drift: "+rel)
     receipt=json.loads(PREV.read_text("utf-8"))
@@ -195,7 +196,7 @@ def main():
         HEADER.relative_to(ROOT).as_posix():{"before":sha(h_before),"after":sha(h_after)},
         client_key:{"before":sha(d_before),"after":sha(d_after)}
       },
-      "pinned_original_source_git_blobs":PINNED
+      "pinned_original_source_git_blobs":pinned
     },indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("M105_ACTUAL_GAME_CLIENT32_RESET_RESETEX_POSTREBUILD_READY_GUARD_STAGED_PASS"
       " post_commit_transport_failclosed=1 local_implicit_objects=1"

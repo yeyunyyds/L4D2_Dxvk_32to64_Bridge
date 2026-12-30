@@ -52,10 +52,15 @@ def bracket(s,needle,prefix,before,after,end):
 def host(s):
     key='#include "steam_availability_diagnostics.h"'
     s=swap(s,key+'\n',key+'\n#include "m129_host.h"\n')
-    key='\n  Logger::init();'
-    s=swap(s,key,key+'''
-  ldb_host::initialize(Config::getOption<bool>("server.plugins", false),
-                       [](const char* message) { Logger::info(message); });''')
+    # onStart may resolve optional Remote DXVK exports. The module must be
+    # loaded but must not have created its D3D9/Vulkan instance yet.
+    key='    if (nullptr == (gpD3D = Direct3DCreate9(D3D_SDK_VERSION))) {'
+    s=swap(s,key,'''    if (Config::getOption<bool>("server.plugins", false))
+      ldb_host::outputBatch = reinterpret_cast<LDBPresentBatchV2>(
+        GetProcAddress(ghModule, "LdbHev2PresentBatchV2"));
+    ldb_host::initialize(Config::getOption<bool>("server.plugins", false),
+                         [](const char* message) { Logger::info(message); });
+'''+key)
     for cast in ('','(IDirect3DDevice9Ex*) '):
         key='          gpD3DDevices[pHandle] = '+cast+'pD3DDevice;'
         s=swap(s,key,key+'\n          ldb_host::dispatch(ldb_host::DeviceCreated,pHandle,pD3DDevice,currentUID);')
