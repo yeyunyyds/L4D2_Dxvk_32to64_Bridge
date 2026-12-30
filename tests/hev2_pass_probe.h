@@ -40,6 +40,7 @@ struct PassProbe {
       const auto& o=reinterpret_cast<const LdbOutputFrameV2*>(f)->origin;
       if (o.mode==1) {
         CHECK(o.deviceId==1 && o.commandUid==2 && o.presentId && o.deviceGeneration);
+        CHECK(hev2_wsi_probe::tracker.link(*reinterpret_cast<const LdbLinkedFrameV2*>(f)));
         p.nativeRender=o.renderFrameId;
       }
     }
@@ -121,7 +122,7 @@ struct PassProbe {
       ext.stages=LDB_PASS_BEFORE_DRAW|LDB_PASS_AFTER_DRAW;
       CHECK(attach(owner,device,&ext.base)==1);
     } else {
-      LdbStagePassV2 linked{{sizeof(LdbStagePassV2),4,this,record,retired},LDB_PASS_FINAL,0};
+      LdbStagePassV2 linked{{sizeof(LdbStagePassV2),5,this,record,retired},LDB_PASS_FINAL,0};
       CHECK(attach(owner,device,&linked.base)==1);
     }
     CHECK(attach(owner+1,device,&api) == 0);

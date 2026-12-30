@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "ldb_wsi.h"
+#include "ldb_pass.h"
 #include <mutex>
 
 namespace ldb {
@@ -14,10 +15,15 @@ struct DisplayIdentity {
   uint64_t swapchainGeneration=0, acquireId=0, presentId=0;
   uint32_t imageIndex=0;
   DisplaySource source{};
+  LdbOutputOrigin origin{};
 };
 class DisplayTracker {
   struct Chain {
     VkSwapchainKHR handle{};
+    VkDevice device{};
+    VkImage images[32]{};
+    LdbOutputOrigin origins[32]{};
+    uint64_t outputs[32]{};
     uint64_t generation=0, pending[32]{};
   } chains[16]{};
   uint64_t serial=0;
@@ -41,11 +47,42 @@ public:
     std::lock_guard<std::mutex> guard(lock);
     if (auto* c=find(h)) *c=Chain{};
   }
+  // Call on successful GetImages with a complete array.
+  bool images(VkDevice d,VkSwapchainKHR h,uint32_t n,const VkImage* values) {
+    std::lock_guard<std::mutex> guard(lock);
+    auto* c=find(h);
+    if (!h || !d || !c || !n || n>32 || !values) return false;
+    if (c->device && c->device!=d) return false;
+    for (unsigned i=0;i<n;++i)
+      if (!values[i] || (c->images[i] && c->images[i]!=values[i])) return false;
+    c->device=d;
+    for (unsigned i=0;i<n;++i) c->images[i]=values[i];
+    return true;
+  }
+  // Synchronous only, before Present. Never guess on ambiguous aliases.
+  bool link(const LdbLinkedFrameV2& f) {
+    const auto& frame=f.output.pass;
+    if (!f.target || !frame.base.device || !frame.base.frameId || frame.stage!=LDB_PASS_FINAL) return false;
+    std::lock_guard<std::mutex> guard(lock);
+    Chain* match=nullptr;
+    unsigned index=0;
+    for (auto& c:chains) if (c.device==frame.base.device)
+      for (unsigned i=0;i<32;++i) if (c.pending[i] && c.images[i]==f.target) {
+        if (match) return false;
+        match=&c; index=i;
+      }
+    if (!match || match->outputs[index]) return false;
+    match->origins[index]=f.output.origin;
+    match->outputs[index]=frame.base.frameId;
+    return true;
+  }
   // After SUCCESS/SUBOPTIMAL only. Replace any unmatched earlier acquisition.
   DisplayIdentity acquired(VkSwapchainKHR h,uint32_t index) {
     std::lock_guard<std::mutex> guard(lock);
     auto* c=find(h);
     if (!h || !c || index>=32 || serial==UINT64_MAX) return {};
+    c->origins[index]={};
+    c->outputs[index]=0;
     c->pending[index]=++serial;
     return {c->generation,serial,0,index,{}};
   }
@@ -57,6 +94,10 @@ public:
     if (!h || !c || index>=32 || !c->pending[index] || serial==UINT64_MAX) return {};
     auto id=c->pending[index];
     c->pending[index]=0;
+    if (c->outputs[index]) {
+      const auto& o=c->origins[index];
+      return {c->generation,id,++serial,index,{o.deviceGeneration,o.renderFrameId,c->outputs[index]},o};
+    }
     return {c->generation,id,++serial,index,source};
   }
 };

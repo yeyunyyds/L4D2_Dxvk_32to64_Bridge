@@ -65,6 +65,24 @@ int main() {
   assert(tracker.acquired(swap,1).acquireId);
   tracker.retiring(swap);
   assert(tracker.created(swap)>generation && !tracker.presenting(swap,1).presentId);
+  VkDevice device=reinterpret_cast<VkDevice>(uintptr_t(1));
+  VkImage handles[]={reinterpret_cast<VkImage>(uintptr_t(5)),reinterpret_cast<VkImage>(uintptr_t(9))};
+  assert(tracker.images(device,swap,2,handles));
+  LdbLinkedFrameV2 f{};
+  f.output.pass.stage=LDB_PASS_FINAL;
+  f.output.pass.base.device=device;
+  f.output.pass.base.frameId=42;
+  f.output.origin={7,1,9,123,21,5,3};
+  f.target=handles[1];
+  assert(!tracker.link(f));
+  tracker.acquired(swap,1);
+  tracker.acquired(swap,0);
+  assert(tracker.link(f) && !tracker.link(f));
+  assert(!tracker.presenting(swap,0).origin.presentId);
+  auto linked=tracker.presenting(swap,1);
+  assert(linked.origin.revision==5 && linked.source.renderFrameId==123 && linked.source.outputFrameId==42);
+  tracker.acquired(swap,1);
+  assert(!tracker.presenting(swap,1).origin.presentId);
   ldb_wsi::Binding a,b;
   VkSwapchainKHR image{};
   auto build=[&](auto& binding) {

@@ -23,7 +23,7 @@ def stage(root):
         raise ValueError('Unexpected output identity capture')
     code=code.replace(capture,'cOrigin = hev2pass::currentOrigin, '+capture)
     code = code.replace(anchor, anchor.replace('\n\n', '''
-        hev2pass::insert(cDevice.ptr(), contextObjects.cmd.ptr(), cSrcView->image(), cFrameId, nullptr, 0, LDB_PASS_FINAL, 0, cOrigin);
+        hev2pass::insert(cDevice.ptr(), contextObjects.cmd.ptr(), cSrcView->image(), cFrameId, nullptr, 0, LDB_PASS_FINAL, 0, cOrigin, cDstView->image()->handle());
 
 '''))
     for name in ('backend/hev2_pass.inc', 'sdk/v2/ldb_pass.h'):

@@ -10,7 +10,7 @@ struct Counters {
 };
 inline Counters counts;
 inline ldb::DisplayTracker tracker;
-inline std::atomic<unsigned> linked{};
+inline std::atomic<unsigned> linked{},nativeLinks{};
 inline LdbHev2ReleaseWsiFn releaseWsi;
 constexpr uint64_t owner=123;
 inline void start(HMODULE module) {
@@ -31,7 +31,10 @@ inline void start(HMODULE module) {
     [](void* arg,PFN_vkGetSwapchainImagesKHR f,VkDevice d,VkSwapchainKHR s,
        uint32_t* size,VkImage* images) {
       auto result=f(d,s,size,images);
-      if (result==VK_SUCCESS && images && *size) ++static_cast<Counters*>(arg)->enumerated;
+      if (result==VK_SUCCESS && images && *size) {
+        CHECK(tracker.images(d,s,*size,images));
+        ++static_cast<Counters*>(arg)->enumerated;
+      }
       return result;
     },
     [](void* arg,PFN_vkAcquireNextImageKHR f,VkDevice d,VkSwapchainKHR s,uint64_t timeout,
@@ -47,6 +50,10 @@ inline void start(HMODULE module) {
       for (uint32_t i=0;i<info->swapchainCount;++i) {
         auto id=tracker.presenting(info->pSwapchains[i],info->pImageIndices[i]);
         CHECK(id.presentId>id.acquireId && id.acquireId>id.swapchainGeneration);
+        if (id.origin.mode==1) {
+          CHECK(id.origin.commandUid==2 && id.origin.presentId && id.source.outputFrameId && id.source.renderFrameId);
+          ++nativeLinks;
+        }
         ++linked;
       }
       auto result=f(q,info);
@@ -77,6 +84,8 @@ inline void finish() {
   CHECK(counts.acquired.load()>=counts.presented.load() && counts.presented.load()>0);
   CHECK(linked.load()>=counts.presented.load());
   std::printf("HEV2_DISPLAY_ID_PASS attempts=%u\n",linked.load());
+  CHECK(nativeLinks.load());
+  std::printf("HEV2_WSI_ORIGIN_PASS native=%u\n",nativeLinks.load());
   std::puts("HEV2_WSI_PASS");
 }
 }

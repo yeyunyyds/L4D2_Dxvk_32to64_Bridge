@@ -65,7 +65,7 @@ namespace dxvk::hev2pass {
 
   static void insert(DxvkDevice* device, DxvkCommandList* cmd, DxvkImage* src, uint64_t frame,
                      DxvkContext* ctx=nullptr, uint64_t operation=0, uint32_t stage=LDB_PASS_FINAL,
-                     uint64_t selected=0, LdbOutputOrigin origin={}) {
+                     uint64_t selected=0, LdbOutputOrigin origin={}, VkImage target=VK_NULL_HANDLE) {
     if (!registered.load(std::memory_order_acquire)) return;
     const auto vk = device->vkd()->device();
     Slot* slot = nullptr;
@@ -87,10 +87,10 @@ namespace dxvk::hev2pass {
       cmd->track(src,DxvkAccess::Read);
     }
     const auto& i = src->info();
-    const LdbOutputFrameV2 call{{{token, frame, vk, src->handle(), i.format,
-      i.extent, i.layout, i.usage, i.sampleCount},operation,stage,0},origin};
+    const LdbLinkedFrameV2 call{{{{token, frame, vk, src->handle(), i.format,
+      i.extent, i.layout, i.usage, i.sampleCount},operation,stage,0},origin},target};
     VkCommandBuffer secondary = VK_NULL_HANDLE;
-    try { secondary = slot->api.record(slot->api.context, &call.pass.base); }
+    try { secondary = slot->api.record(slot->api.context, &call.output.pass.base); }
     catch (...) {
       std::lock_guard<std::mutex> lock(gate);
       slot->draining = true;
@@ -132,7 +132,7 @@ namespace dxvk::hev2pass {
 
 extern "C" uint32_t LdbHev2RegisterPassV2(uint64_t owner, VkDevice device, const LdbPassV2* api) {
   using namespace dxvk::hev2pass;
-  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3 && api->version != 4) ||
+  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3 && api->version != 4 && api->version != 5) ||
       !api->record || !api->retired) return 0;
   uint32_t stages=LDB_PASS_FINAL;
   if (api->version>=3) {

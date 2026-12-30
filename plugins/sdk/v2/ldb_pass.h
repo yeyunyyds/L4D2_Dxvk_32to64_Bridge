@@ -72,3 +72,10 @@ typedef struct LdbOutputFrameV2 {
   LdbStageFrameV2 pass;
   LdbOutputOrigin origin;
 } LdbOutputFrameV2;
+
+// Version 5 extends version 4. target is an identity key only. Never record
+// commands targeting it. Pass the frame synchronously to DisplayTracker::link.
+typedef struct LdbLinkedFrameV2 {
+  LdbOutputFrameV2 output;
+  VkImage target;
+} LdbLinkedFrameV2;
