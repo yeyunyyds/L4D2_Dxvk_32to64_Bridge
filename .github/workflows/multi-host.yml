@@ -1,0 +1,166 @@
+name: Multi-plugin Host
+on:
+  push:
+    branches: [feature/host-multiplugin-v1]
+    paths: ['scripts/m129*', '.github/workflows/multi-host.yml']
+permissions:
+  contents: read
+jobs:
+  bridge:
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [host32, host64]
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ae126e1f4fadcca1126305881cb87ed955e55bf2
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - shell: pwsh
+        run: Copy-Item candidate/scripts/m129* scripts/ -Force
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Stage original M126 source in isolated workspace
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE) { exit 1 }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-pretransport-original-audit.json
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_m105_original_upload_transport.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_typed_bridge.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_host_v2_dispatch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_host_resource_callsites.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_client_resource_callsites.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_s3_verified_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_create_device_runtime.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_client_postrebuild_ready.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_postreset_mode12_coverage.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_next_epoch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_next_fffd_sender.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_postreset_second_fffd_reoffer_lab.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_original_host_present_owner.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_game_host_swap_link.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_original_client_swapchain_link_uid.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_original_present_uid.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_real_host_implicit_reset_trace.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_compose_implicit_trace_reset_canary.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_old_implicit_com_reset_veto.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host64_next_epoch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_real_host64_next_offer_readonly_preflight.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host64_link_com_uid_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_host_next_prepared_raii.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_s1_same_offer_before_fresh_s3.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_next_host_s3_commit_failstop.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_module_fifo_exit_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_host_device_fifo_exit_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_index_lock_failure_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m106_stage.py bridge
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/v2_remove_studio.py strip .deps/dxvk-remix/bridge/src
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m126.py .deps/dxvk-remix/bridge/src
+          if ($LASTEXITCODE) { exit 1 }
+
+          if ('${{ matrix.role }}' -eq 'host32') {
+            python scripts/m127_x86.py host .deps/dxvk-remix/bridge/src
+            if ($LASTEXITCODE) {exit 1}
+          }
+          python tests/test_m129_plugins.py .deps/dxvk-remix/bridge/src
+      - name: Verify Steam renderer diagnostics
+        if: matrix.role != 'client'
+        shell: powershell
+        run: ./scripts/test_steam_availability_diagnostics.ps1 -Platform ${{ matrix.role == 'host32' && 'x86' || 'x64' }}
+      - name: Build matched component
+        shell: pwsh
+        run: |
+          $role='${{ matrix.role }}'
+          $arch='x86'
+          $options=''
+          $target=''
+          $file='server/L4D2Bridge64.exe'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1 /DLDB_M105_DEVICE_QUEUE_EXIT_REASON_LAB=1'
+          if ($role -eq 'host64') { $arch='x64' }
+          if ($role -eq 'host32') {
+            $options='-Dexperimental_x86_server=true'
+            $target='L4D2Bridge32'
+            $file='server/L4D2Bridge32.exe'
+          }
+          if ($role -eq 'client') {
+            $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1 /DLDB_M105_INDEX_LOCK_FAILURE_LAB=1'
+            $file='client/d3d9.dll'
+          }
+          Push-Location '.deps/dxvk-remix/bridge'
+          $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _rc4 --buildtype release --backend ninja $options -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if (`$LASTEXITCODE) { exit 1 }; Copy-Item Directory.Build.Props _rc4; & meson compile -C _rc4 $target; exit `$LASTEXITCODE"
+          & powershell.exe -NoProfile -Command $cmd
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+          New-Item -ItemType Directory out
+          Copy-Item ".deps/dxvk-remix/bridge/_rc4/src/$file" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Multi-${{ matrix.role }}
+          path: out/
+          if-no-files-found: error

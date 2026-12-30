@@ -22,7 +22,7 @@ extern "C" __declspec(dllexport) void WINAPI LDBHostExtensionOnMessageV1(const M
 #else
 int main() {
   initialize(false, nullptr);
-  if (active() || module) return 1;
+  if (active() || initialized) return 1;
   initialize(true, nullptr);
   if (!messagesActive()) return 2;
   auto device = reinterpret_cast<IDirect3DDevice9*>(static_cast<uintptr_t>(1));

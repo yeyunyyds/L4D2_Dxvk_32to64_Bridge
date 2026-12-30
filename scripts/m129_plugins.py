@@ -61,7 +61,7 @@ def host(s):
         s=swap(s,key,key+'\n          ldb_host::dispatch(ldb_host::DeviceCreated,pHandle,pD3DDevice,currentUID);')
     key='        safeDestroy(pD3DDevice, pD3DDeviceHandle);'
     s=swap(s,key,'''        ldb_host::dispatch(ldb_host::DeviceDestroy,pD3DDeviceHandle,pD3DDevice,currentUID);
-        if(ldb_host::messagesActive())ldb_host::streams().erase(pD3DDeviceHandle);
+        if(ldb_host::initialized)ldb_host::streams().erase(pD3DDeviceHandle);
 '''+key)
     for method,flag in [('Reset',''),('ResetEx',',ldb_host::ResetEx')]:
         s=bracket(s,'->'+method+'(&PresentationParameters','        const auto resetStart =',
