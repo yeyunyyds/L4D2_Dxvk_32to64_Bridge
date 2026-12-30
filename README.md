@@ -1,5 +1,9 @@
 # L4D2 DXVK Bridge（LDB）
 
+[English](#english) | [中文](#中文)
+
+## 中文
+
 大量高精度模型和纹理可能耗尽《求生之路 2》32 位进程的可用地址空间。LDB 把 D3D9 渲染移到独立进程（Host），给游戏和 MOD 留出更多地址空间。游戏仍以 32 位运行，默认由 64 位 Host 通过 Remote DXVK 将渲染命令转为 Vulkan。实际帧率取决于场景、硬件和跨进程通信开销。
 
 ## 高负载场景下的优化
@@ -56,3 +60,66 @@ Left 4 Dead 2/
 ## 致谢与许可
 
 基于 [NVIDIA RTX Remix Bridge](https://github.com/NVIDIAGameWorks/dxvk-remix) 和 [DXVK](https://github.com/doitsujin/dxvk)。详见 [MIT 许可](LICENSE) 与 [第三方声明](THIRD_PARTY.md)。
+
+---
+
+## English
+
+[English](#english) | [中文](#中文)
+
+High-resolution models and textures can exhaust the available address space of the 32-bit Left 4 Dead 2 process. LDB moves D3D9 rendering to a separate process (the Host), freeing up more address space for the game and its mods. The game remains 32-bit, while a 64-bit Host uses Remote DXVK by default to translate rendering commands into Vulkan. Actual frame rates depend on the scene, hardware, and inter-process communication overhead.
+
+### Optimizations for demanding scenes
+
+In v2.0.0, Remote DXVK processes supported command streams directly in the backend, reducing the need for the Host to replay individual D3D9 calls. The game-side client also reduces overhead from frequent state changes, resource lookups, and updates to dynamic vertex and index buffers. These optimizations primarily target scenes that submit large numbers of commands per frame, such as multiple high-detail character models on screen and dense infected hordes.
+
+[Upgrade notes from v1.3.8](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v2.0.0)
+
+### Download and installation
+
+[Download the complete v2.0.0 package](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/download/v2.0.0/l4d2-bridge-v2.0.0.zip) · [Backend and development packages](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/releases/tag/v2.0.0) · [Bundled user guide](README.txt) · [Default configuration](config/v2/bridge.conf) · [Report an issue](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/issues)
+
+These instructions apply to **v2.0.0**. For a first-time installation, you only need the complete package, which includes both 32-bit and 64-bit Host builds and Remote DXVK 2.6.1.
+
+1. In Steam, right-click the game and select Manage → Browse local files to locate the directory containing `left4dead2.exe`.
+2. Exit the game and the Host, and make a note of your launch options. Back up the existing `bin/dxvk_d3d9.dll` and `bin/.l4d2bridge` by moving them outside the game directory. If you previously installed DXVK separately in the game's root directory, also move and back up its `d3d9.dll`.
+3. Extract the complete package and merge its `bin` folder into the game directory. Make sure the DLL is at `bin/dxvk_d3d9.dll`, rather than inside an extra nested `bin` folder.
+4. In the game's Steam properties, set the launch options to `-vulkan -insecure -windowed`, then launch the game through Steam. The Host starts automatically.
+
+#### Verify the installation directory
+
+```text
+Left 4 Dead 2/
+├── left4dead2.exe
+└── bin/
+    ├── dxvk_d3d9.dll          # 32-bit client
+    └── .l4d2bridge/
+        ├── bridge.conf
+        ├── L4D2Bridge64.exe   # Default Host
+        ├── d3d9vk_x64.dll     # 64-bit Remote DXVK
+        ├── L4D2Bridge32.exe   # Optional Host
+        └── d3d9vk_x86.dll     # 32-bit Remote DXVK
+```
+
+> **Note**　`-insecure` disables VAC-secured mode. We recommend testing offline first. To uninstall, exit the game and the Host, remove only the files installed by this package, and restore your backups and original launch options. Leave the game's other `bin` files intact.
+
+### Common configuration options
+
+Exit the game and the Host before editing `bin/.l4d2bridge/bridge.conf`. Save your changes and restart.
+
+| Goal | Setting | Description |
+|---|---|---|
+| Switch to 32-bit rendering | `client.testX86Server = True` | Defaults to False. Keep `forceX64Server = True` for either Host architecture |
+| Try high-performance command writing | `client.m125Raw = True` | Defaults to False. Writes across threads may cause the game to exit; revert to False if problems occur |
+| Adjust device locking | `threadSafetyPolicy = 2` | 0 follows the game, 1 forces locking, and 2 disables locking. Independent of the command-writing option |
+| Load local plugins | `server.plugins = True` | Defaults to False. Load only trusted plugins matching the Host architecture |
+
+### Backend and plugins
+
+- **Remote DXVK**　Start with version 2.6.1. For compatibility comparisons, you can select 2.3.1 or 3.2.1 from the matching backend package. Exit the game and the Host before replacing both DLLs as a matched pair. Unmodified upstream DLLs do not contain LDB's receiving interface.
+- **Steam**　Enable the in-game overlay in both the Steam client and the game's properties. If you experience issues with invitations or the Workshop, first check whether Shift + Tab opens the overlay, then consult the [bundled guide](README.txt) for troubleshooting.
+- **Plugins**　Place 64-bit plugins in `bin/.l4d2bridge/HostPlugins/` and 32-bit plugins in its `x86/` subdirectory. Plugins run with the same permissions as the Host. [Interface documentation](docs/HOST-EXTENSION-V1.md) · [Development headers](plugins/host/)
+
+### Credits and license
+
+Based on [NVIDIA RTX Remix Bridge](https://github.com/NVIDIAGameWorks/dxvk-remix) and [DXVK](https://github.com/doitsujin/dxvk). See the [MIT license](LICENSE) and [third-party notices](THIRD_PARTY.md) for details.
