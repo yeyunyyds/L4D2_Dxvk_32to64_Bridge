@@ -140,4 +140,23 @@ typedef struct LDBGpuBorrowApi {
     void*, uint64_t*, const LDBGpuRoundTrip*, void* rescue, uint64_t,
     LDBGpuIdentity*, LDBGpuOutcome*);
 } LDBGpuBorrowApi;
+// Enable on DeviceCreated before creating resources. Applies to future
+// DEFAULT pool, staging-backed vertex and index buffers only. BeforePresent
+// record sees borrowed slices, not entire VkBuffers. Read-only graphics queue,
+// plugin records write->read and read->later writes barriers. Never retain
+// handles. Copy identities only. uploadSerial counts D3D9 staging uploads,
+// not arbitrary GPU writes. Drain any nonzero token even on unknown failure.
+#define LDB_GPU_BUFFER_V2 0x42465532u
+typedef struct LDBGpuBuffer {
+  uint64_t buffer, offset, length, usage;
+  uint64_t bufferId, storageGeneration, uploadSerial, deviceGeneration;
+  uint32_t resourceType, reserved;
+} LDBGpuBuffer;
+typedef void* (WINAPI *LDBGpuBufferRecord)(void*,const LDBGpuContext*,const LDBGpuBuffer*,uint32_t);
+typedef struct LDBGpuBufferApi {
+  uint32_t size,version;
+  HRESULT (WINAPI *enable)(IDirect3DDevice9*);
+  HRESULT (WINAPI *submit)(IDirect3DDevice9*,IDirect3DResource9* const*,uint32_t,
+    LDBGpuBufferRecord,void*,uint64_t*,uint64_t);
+} LDBGpuBufferApi;
 #pragma pack(pop)

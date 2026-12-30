@@ -26,12 +26,12 @@ struct Capture {
   VkCommandPool pool{};
   VkBuffer buffer{};
   VkDeviceMemory memory{};
+  uint64_t ids[2]{},uploads[2]{},storage[2]{};
 };
-static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* images,uint32_t n) {
+static void* capture(void* user,const LDBGpuContext* c,const LDBGpuImage* images,
+                     const LDBGpuBuffer* buffers,uint32_t n) {
   auto& dst=*static_cast<Capture*>(user);
-  CHECK(n==2 && images[0].width==64 && images[1].height==64);
-  const auto& color=images[0];
-  CHECK(color.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+  CHECK(n==2);
   VkDevice d=static_cast<VkDevice>(c->device);
   auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
 #define VK(name) reinterpret_cast<PFN_##name>(get(static_cast<VkInstance>(c->instance),#name))
@@ -66,6 +66,31 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   CHECK(!VK(vkAllocateCommandBuffers)(d,&ai,&cmd));
   VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   CHECK(!VK(vkBeginCommandBuffer)(cmd,&begin));
+  if (buffers) {
+    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrier.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;
+    barrier.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+    VK(vkCmdPipelineBarrier)(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0,1,&barrier,0,nullptr,0,nullptr);
+    for (uint32_t i=0;i<2;++i) {
+      const auto& v=buffers[i];
+      CHECK(v.resourceType==uint32_t(i ? D3DRTYPE_INDEXBUFFER : D3DRTYPE_VERTEXBUFFER));
+      CHECK(v.buffer && v.length==64 && v.bufferId && v.storageGeneration && v.uploadSerial);
+      CHECK(v.deviceGeneration==ldb_gpu::readGeneration && (v.usage&VK_BUFFER_USAGE_TRANSFER_SRC_BIT));
+      dst.ids[i]=v.bufferId; dst.uploads[i]=v.uploadSerial; dst.storage[i]=v.storageGeneration;
+      VkBufferCopy copy{v.offset+16,i*4u,4};
+      VK(vkCmdCopyBuffer)(cmd,reinterpret_cast<VkBuffer>(v.buffer),dst.buffer,1,&copy);
+    }
+    barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT|VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+    VK(vkCmdPipelineBarrier)(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&barrier,0,nullptr,0,nullptr);
+    CHECK(!VK(vkEndCommandBuffer)(cmd));
+    return cmd;
+  }
+  CHECK(images[0].width==64 && images[1].height==64);
+  const auto& color=images[0];
+  CHECK(color.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
   if (dst.timing) dst.timing->begin(cmd,VK(vkCmdResetQueryPool),VK(vkCmdWriteTimestamp));
   VkImageMemoryBarrier image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
   image.image=reinterpret_cast<VkImage>(color.image);
@@ -136,6 +161,54 @@ static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* 
   CHECK(!VK(vkEndCommandBuffer)(cmd));
   return cmd;
 }
+static void* WINAPI record(void* user,const LDBGpuContext* c,const LDBGpuImage* images,uint32_t n) {
+  return capture(user,c,images,nullptr,n);
+}
+static void* WINAPI recordBuffers(void* user,const LDBGpuContext* c,const LDBGpuBuffer* buffers,uint32_t n) {
+  return capture(user,c,nullptr,buffers,n);
+}
+static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t epoch) {
+  auto api=static_cast<const LDBGpuBufferApi*>(ldb_gpu::queryInterface(LDB_GPU_BUFFER_V2,1));
+  CHECK(api && api->enable(dev)==S_OK);
+  IDirect3DVertexBuffer9* vb=nullptr;
+  IDirect3DIndexBuffer9* ib=nullptr;
+  CHECK(dev->CreateVertexBuffer(64,0,0,D3DPOOL_DEFAULT,&vb,nullptr)==S_OK);
+  CHECK(dev->CreateIndexBuffer(64,0,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)==S_OK);
+  IDirect3DResource9* pair[]={vb,ib};
+  Capture dst[2]{};
+  uint64_t token[2]{};
+  ldb_gpu::ReadScope scope(dev,epoch);
+  CHECK(api->submit(dev,pair,2,recordBuffers,dst,token,epoch+1)==E_INVALIDARG && !*token);
+  for (unsigned i=0;i<2;++i) {
+    void* data=nullptr;
+    CHECK(vb->Lock(16,4,&data,0)==S_OK);
+    *static_cast<uint32_t*>(data)=0x1234abcd+i;
+    CHECK(vb->Unlock()==S_OK);
+    CHECK(ib->Lock(16,4,&data,0)==S_OK);
+    CHECK(api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch)==E_NOINTERFACE && !token[i]);
+    *static_cast<uint32_t*>(data)=0x98765432u+i;
+    CHECK(ib->Unlock()==S_OK);
+    CHECK(api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch)==S_OK && token[i]);
+  }
+  CHECK(token[0]!=token[1] && dst[0].ids[0]!=dst[0].ids[1]);
+  vb->Release(); ib->Release();
+  CHECK(ldb_gpu::retire(dev));
+  auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(c->getInstanceProcAddr);
+  auto d=static_cast<VkDevice>(c->device);
+  for (unsigned i=0;i<2;++i) {
+    CHECK(dst[0].ids[i]==dst[1].ids[i] && dst[0].uploads[i]<dst[1].uploads[i]);
+    CHECK(dst[0].storage[i]<=dst[1].storage[i]);
+    void* data=nullptr;
+    CHECK(!VK(vkMapMemory)(d,dst[i].memory,0,8,0,&data));
+    auto words=static_cast<uint32_t*>(data);
+    CHECK(words[0]==0x1234abcd+i && words[1]==0x98765432u+i);
+    VK(vkUnmapMemory)(d,dst[i].memory);
+    VK(vkDestroyCommandPool)(d,dst[i].pool,nullptr);
+    VK(vkDestroyBuffer)(d,dst[i].buffer,nullptr);
+    VK(vkFreeMemory)(d,dst[i].memory,nullptr);
+  }
+  std::puts("HEV2_BUFFER_PASS VB+IB offset=16 two uploads, stale and locked rejected");
+}
 int main() {
   HMODULE mod=LoadLibraryW(L".\\d3d9vk_x64.dll");
   CHECK(mod);
@@ -162,6 +235,7 @@ int main() {
   LDBGpuContext context{};
   CHECK(ldb_gpu::context(dev,&context)==S_OK);
   const auto* c=&context;
+  probeBuffers(dev,c,ldb_host::frames.at(1).generation);
   QueueProbe queueProbe;
   queueProbe.start(mod,c->device);
   LdbHev2DeviceGrant grant{sizeof(grant)};
