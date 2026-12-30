@@ -31,7 +31,7 @@
 
 ## 边界和验证
 
-renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。当前没有跨队列租约、长期历史帧保留、完整 GPU 阶段事件和实际显示时间反馈。插件不得根据预留常量假设能力可用。
+renderFrameId 表示 Host 的 Present 区间。presentId 表示插件处理的 D3D9 调用。两者都不能用于判断物理显示或 GPU 完成。FIFO Draw 事件不含 DirectSpan 批处理。插件自有快照支持跨队列交接和有界历史租约。尚未提供原生独占图像跨族转移、完整 GPU 阶段事件和实际显示时间反馈。插件不得根据预留常量假设能力可用。
 
 运行 bash tests/hev2_offline.sh 可验证本地逻辑。传入完整生成目录 .deps/dxvk-remix/bridge/src 可同时验证源码接入。Windows 原生检查、匹配的 Client 和 Host 构建由 hev2.yml 执行。hev2-dxvk.yml 生成真实 Remote DXVK，检查导出及 DirectSpan 软件光栅结果。hev2-probe.yml 使用指定构建的后端做颜色像素、深度映射、队列、Fence、Present 和 Reset 验证。软件验证不能证明硬件性能或显示节奏。
 
@@ -71,3 +71,15 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 5. 代次切换后旧读者仍须归还。BeforeReset 或 DeviceDestroy 回调到达时 Host 已排空或设备已丢失，先 advance 退役整代，再仅对该设备已被 Host 退役的生产凭证按已结束处理。设备丢失时丢弃内容。插件独立提交的读者仍需自己的最终完成证明。超时、未知状态和无效 token 不能当作完成。Host 排空超时将隔离设备并保留引用。容量固定，不保证未归还的槽能在固定时间内复用。
 
 运行 `bash tests/hev2_offline.sh` 复现模拟双队列、部分提交、延迟终态和多读者回归。开发分支 hev2-dxvk.yml 中的 HEV2_HISTORY_PASS 输出 separate 和两个队列族。separate=0 只覆盖同队列回退。软件 Vulkan 结果不能代替硬件跨族及游戏验证。
+
+## Remote DXVK 的 D3D9 渲染事件
+
+使用 `plugins/sdk/v2/ldb_render.h`，从匹配的 d3d9vk_x64.dll 动态查找 `LdbHev2RegisterRenderV2` 和 `LdbHev2ReleaseRenderV2`。缺少导出时禁用该能力。注册键为非零插件 ID 和 DeviceCreated 提供的 D3D9 设备地址。整个后端最多同时注册 32 项。每项使用独立的事件掩码和调用方设备代次。没有订阅该类事件时跳过绑定采集和注册表锁。
+
+- 在 DeviceCreated 后注册。BeforeReset 和 DeviceDestroy 时注销。注销返回 0 时检查注册键，有在途回调时保留模块与用户数据，稍后重试。成功重置后按新代次重新注册。回调抛异常会关闭该项，仍须注销。
+- 每次调用的前后事件共用 operation，after=1 时 result 有效。失败调用也会报告。operation 是后端局部序号，不能直接当作 Host drawId、帧 ID 或 GPU 完成凭证。BeginScene 和 EndScene 表示场景边界，一帧可能包含多组。
+- targets 为 4 个当前颜色目标，depth 为深度，textures 的 0 至 15 为像素纹理，16 为位移贴图，17 至 20 为顶点纹理。SetRenderTarget 的 index 为槽号，destination 为请求绑定对象。使用前后目标和返回值判断是否真正发生变更。
+- StretchRect 报告源和目的表面。仅在其内部发出 Resolve 命令时嵌套 LDB_R_RESOLVE。index=1 表示中间图像，此时 destination 为空。普通拷贝不触发 Resolve。回调在 D3D9 前端同步执行，不能据此判断 GPU 已执行。最终输出前的 GPU 插入仍使用 ldb_pass.h。
+- 仅覆盖经过被插桩 D3D9 入口的调用，不能推断绕过这些入口的批处理、隐式绑定变化或所有内部 Resolve。回调在设备锁内运行，只可读取本次提供的元数据，不可调用 COM、保存借用对象、阻塞或重入。不同线程的回调可能并发。
+
+运行 `bash tests/hev2_offline.sh` 检查订阅过滤、回调在途注销和异常隔离。开发分支的 HEV2 DXVK x64 software raster 使用 tests/hev2_render_probe.h 检查真实 D3D9 入口、绑定变化、无效目标、普通拷贝和四倍多采样 Resolve。
