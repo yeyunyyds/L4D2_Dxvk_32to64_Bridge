@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 extern "C" uint32_t LdbHev2RequestDeviceV2(uint64_t id, uint32_t flags) {
-  if (!id || (flags & ~31u)) return 0;
+  if (!id || (flags & ~63u)) return 0;
   std::lock_guard<std::mutex> guard(ldb_device::lock);
   for (auto& r : ldb_device::requests) if (r.id==id) {
     r={flags ? id : 0, flags};

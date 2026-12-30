@@ -10,6 +10,8 @@
 // DXVK owns the queue. Serialize access and drain all private submissions
 // before Reset/Destroy. Only submit plugin-owned resources: no shared image
 // ownership transfer is implied. Never submit independently on DXVK's queues.
+// Opt in before creation. Enables D3D9 device locking for worker output.
+#define LDB_DEVICE_WORKER       32u
 #define LDB_DEVICE_COMPUTE       1u
 #define LDB_DEVICE_TIMESTAMPS    2u  // VK_EXT_calibrated_timestamps
 #define LDB_DEVICE_SEMAPHORE_NT  4u  // VK_KHR_external_semaphore_win32

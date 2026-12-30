@@ -10,6 +10,7 @@
 #include <cstdlib>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"HEV2 failure line %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
 #include "hev2_wsi_probe.h"
+#include "hev2_worker_probe.h"
 #include "hev2_pass_probe.h"
 #include "hev2_render_probe.h"
 #include "hev2_submit_probe.h"
@@ -98,7 +99,7 @@ int main() {
   auto query=reinterpret_cast<LdbHev2QueryDeviceFn>(GetProcAddress(mod,"LdbHev2QueryDeviceV2"));
   auto create=reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(mod,"Direct3DCreate9"));
   auto batch=reinterpret_cast<LDBPresentBatchV2>(GetProcAddress(mod,"LdbHev2PresentBatchV2"));
-  CHECK(request && query && create && batch && request(123,LDB_DEVICE_TIMELINE|LDB_DEVICE_COMPUTE));
+  CHECK(request && query && create && batch && request(123,LDB_DEVICE_TIMELINE|LDB_DEVICE_COMPUTE|LDB_DEVICE_WORKER));
   HWND w=CreateWindowW(L"STATIC",L"HEV2",WS_OVERLAPPEDWINDOW|WS_VISIBLE,0,0,200,150,nullptr,nullptr,nullptr,nullptr);
   CHECK(w);
   auto api=create(D3D_SDK_VERSION);
@@ -118,6 +119,7 @@ int main() {
   queueProbe.start(mod,c->device);
   LdbHev2DeviceGrant grant{sizeof(grant)};
   CHECK(query(123,c->device,&grant) && (grant.flags&LDB_DEVICE_TIMELINE));
+  CHECK(grant.flags & LDB_DEVICE_WORKER);
   CHECK(dev->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0xff112233,1.f,0)==S_OK);
   IDirect3DSurface9 *color=nullptr,*depth=nullptr;
   CHECK(dev->GetRenderTarget(0,&color)==S_OK && dev->GetDepthStencilSurface(&depth)==S_OK);
@@ -243,7 +245,9 @@ int main() {
   CHECK(output(dev,prev)==D3DERR_INVALIDCALL);
   CHECK(output(dev,extra)==S_OK);
   CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==prev);
-  next->Release(); prev->Release(); extra->Release();
+  next->Release(); prev->Release();
+  worker_probe::run(mod,dev,extra,output);
+  extra->Release();
   ldb_host::dispatch(ldb_host::BeforeReset,1,dev,3);
   CHECK(dev->Reset(&pp)==D3D_OK);
   ldb_host::dispatch(ldb_host::AfterReset,1,dev,3);

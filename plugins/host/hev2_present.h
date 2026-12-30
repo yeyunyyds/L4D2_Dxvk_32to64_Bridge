@@ -25,5 +25,11 @@ typedef struct LDBPresentCallV2 {
     // native Present. Keep state valid until the next FIFO command or shutdown.
     void* scheduleContext;
     int32_t (*scheduleIdle)(void*,uint32_t intervalMs,LDBIdleFrameV2,void* state);
+    // Check size before reading. Only the @present owner may arm this
+    // during onPresent. Cycle 1..4 immutable, plugin-owned RTs at 1..1000 ms
+    // after successful implicit Present. The Host pins each surface until
+    // the next Present, BeforeReset, device teardown or owner disable.
+    // Mutually exclusive with scheduleIdle. Zero means unavailable/rejected.
+    int32_t (*scheduleWorker)(void*,uint32_t intervalMs,void* const* surfaces,uint32_t count);
 } LDBPresentCallV2;
 typedef void (*LDBPresentHandlerV2)(const LDBPresentCallV2*);

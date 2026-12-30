@@ -21,6 +21,8 @@ inline std::atomic<uint64_t> nextPresentId{1};
 template<class Native, class Fault>
 int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t uid,
                      void* device, void* chain, uint32_t flags, Native native, Fault fault, LDBPresentBatchV2 batch=nullptr) {
+  disarmOutput();
+  idle={};
   auto report = reportTiming;
   if (!deviceId || !device || (!handler && !report)) return native();
   PresentTiming timing;
@@ -52,11 +54,13 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
     report(deviceId,timing,false);
     return result;
   }
-  IdleRequest pending{};
+  ScheduleRequest pending{};
+  pending.plan.device=device;
   const LDBPresentCallV2 call{sizeof(LDBPresentCallV2), deviceId, uid, flags,
     nextPresentId.fetch_add(1, std::memory_order_relaxed), device, chain, &once, Once::run,
     batch ? Once::repeat : nullptr,&pending,
-    outputSurface && !chain ? IdleRequest::arm : nullptr};
+    outputSurface && !chain ? ScheduleRequest::armIdle : nullptr,
+    outputSurface && !chain && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr};
   const auto start=report ? hostNs() : 0;
   bool failed=false;
   try { handler(&call); } catch (...) { failed=true; }
@@ -67,10 +71,13 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
   }
   if (failed) fault();
   auto result=Once::run(&once);
-  if (!failed && result==0 && pending.callback) {
-    pending.device=device;
-    pending.source=call.presentId;
-    idle=pending;
+  if (!failed && result==0 && pending.idlePlan.callback) {
+    pending.idlePlan.device=device;
+    pending.idlePlan.source=call.presentId;
+    idle=pending.idlePlan;
+  } else if (!failed && result==0 && pending.plan.count) {
+    try { worker().start(pending.plan); workerArmed=true; }
+    catch (...) { /* Native Present already ran. Never retry it. */ }
   }
   if (report) report(deviceId,timing,true);
   return result;

@@ -15,6 +15,12 @@ struct Record { void* device; std::array<Entry,limit> grants; };
 inline std::mutex lock;
 inline std::array<Request,limit> requests{};
 inline std::array<Record,limit> records{};
+inline bool workerEnabled(void* device) {
+  std::lock_guard<std::mutex> guard(lock);
+  for (const auto& r:records) if (r.device==device)
+    for (const auto& e:r.grants) if (e.grant.flags & LDB_DEVICE_WORKER) return true;
+  return false;
+}
 inline void retire(void* device) {
   std::lock_guard<std::mutex> guard(lock);
   for (auto& r : records) if (r.device == device) r = {};
@@ -65,7 +71,7 @@ struct Plan {
       auto& e = record.grants[i];
       e.id = r.id;
       auto& g = e.grant;
-      g = {sizeof(g), available & r.flags, UINT32_MAX, UINT32_MAX, nullptr};
+      g = {sizeof(g), (available | LDB_DEVICE_WORKER) & r.flags, UINT32_MAX, UINT32_MAX, nullptr};
       if (!(r.flags & LDB_DEVICE_COMPUTE)) continue;
       // Prefer a compute-only family, then an unused graphics/compute slot.
       for (int pass=0; pass!=2 && g.family==UINT32_MAX; ++pass) {

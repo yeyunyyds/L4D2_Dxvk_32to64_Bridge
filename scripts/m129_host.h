@@ -71,7 +71,7 @@ inline void note(const char* reason,const std::string& name={}) noexcept {
 
 inline void disable(Plugin& p) noexcept {
   if (!p.enabled) return;
-  if (&p==presenter) idle={};
+  if (&p==presenter) { disarmOutput(); idle={}; }
   p.enabled=false;
   --live;
   if ((p.services.granted & LDB_CAP_TELEMETRY) && !--timingReaders) reportTiming=nullptr;
@@ -252,6 +252,10 @@ inline void invokeTimed(Plugin& p,Frame& f,Call fn) noexcept {
 
 inline void dispatch(Kind kind,uint32_t id,IDirect3DDevice9* device,uint32_t uid,
                      HRESULT hr=S_OK,uint32_t flags=0,IDirect3DSwapChain9* chain=nullptr) noexcept {
+  if (kind==BeforePresent || kind==BeforeReset || kind==DeviceDestroy) {
+    disarmOutput();
+    idle={};
+  }
   if (!device || !id || (!active() && !initialized)) return;
 #if defined(_WIN64) && !defined(LDB_HOST_TEST)
   if ((kind==BeforeReset || kind==DeviceDestroy) && !ldb_gpu::retire(device)) {

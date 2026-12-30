@@ -60,6 +60,9 @@ def host(s):
       ldb_host::wsiAvailable = GetProcAddress(ghModule, "LdbHev2RegisterWsiV2") &&
         GetProcAddress(ghModule, "LdbHev2ReleaseWsiV2");
       ldb_host::idleFault = ldb_host::disablePresent;
+      ldb_host::pinOutput = reinterpret_cast<ldb_host::PinOutput>(
+        GetProcAddress(ghModule, "LdbHev2PinOutputV2"));
+      ldb_host::dropOutput = [](void* surface) { static_cast<IDirect3DSurface9*>(surface)->Release(); };
       ldb_host::outputSurface = reinterpret_cast<LDBOutputSurfaceV2>(
         GetProcAddress(ghModule, "LdbHev2OutputSurfaceV2"));
       ldb_host::outputBatch = reinterpret_cast<LDBPresentBatchV2>(

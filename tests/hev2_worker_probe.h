@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <atomic>
+#include <thread>
+
+namespace worker_probe {
+inline void* surfaces[2]{};
+inline std::atomic<unsigned> calls{0};
+inline DWORD fifo=0;
+inline LDBOutputSurfaceV2 nativeOutput=nullptr;
+inline int32_t output(void* device,void* rt) {
+  CHECK(GetCurrentThreadId()!=fifo);
+  CHECK(rt==surfaces[calls.load()%2]);
+  auto hr=nativeOutput(device,rt);
+  if (!hr) ++calls;
+  return hr;
+}
+inline void owner(const LDBPresentCallV2* call) {
+  CHECK(call->scheduleWorker && call->scheduleWorker(call->scheduleContext,5,surfaces,2));
+  CHECK(!call->scheduleWorker(call->scheduleContext,5,surfaces,2));
+  CHECK(call->presentOnce(call->context)==S_OK);
+}
+inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOutputSurfaceV2 fn) {
+  using namespace ldb_host;
+  fifo=GetCurrentThreadId();
+  pinOutput=reinterpret_cast<PinOutput>(GetProcAddress(mod,"LdbHev2PinOutputV2"));
+  dropOutput=[](void* rt){static_cast<IDirect3DSurface9*>(rt)->Release();};
+  CHECK(pinOutput);
+  outputSurface=output;
+  nativeOutput=fn;
+  IDirect3DSurface9 *second=nullptr,*back=nullptr;
+  CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back)==S_OK);
+  CHECK(!pinOutput(dev,back));
+  back->Release();
+  CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&second,nullptr)==S_OK);
+  CHECK(dev->ColorFill(second,nullptr,0xff5588cc)==S_OK);
+  surfaces[0]=first; surfaces[1]=second;
+  unsigned native=0;
+  auto present=[&]{++native; return dev->Present(nullptr,nullptr,nullptr,nullptr);};
+  CHECK(routePresent(owner,1,55,dev,nullptr,0,present,[]{CHECK(false);})==S_OK);
+  CHECK(native==1 && workerArmed && !idle.callback);
+  CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back)==S_OK);
+  auto& counter=hev2_wsi_probe::counts.presented;
+  const unsigned start=counter.load();
+  auto deadline=GetTickCount64()+8000;
+  unsigned consumed=0;
+  // Drive the FIFO-ready branch continuously. No idle tick, new game
+  // Present or source update. Exercise the real DXVK lock on each command.
+  while (counter.load()<start+8 && GetTickCount64()<deadline) {
+    auto ready=idlePeek(100,[](uint32_t){return true;},[](){return GetTickCount64();},[]{return false;});
+    DWORD state=0;
+    CHECK(ready && dev->GetRenderState(D3DRS_CULLMODE,&state)==D3D_OK);
+    ++consumed;
+    if (!(consumed%128)) std::this_thread::yield();
+  }
+  const unsigned busy=counter.load()-start;
+  CHECK(busy>=8 && calls.load()>=4 && consumed>0);
+  const unsigned quietStart=counter.load();
+  deadline=GetTickCount64()+8000;
+  while (counter.load()<quietStart+6 && GetTickCount64()<deadline) Sleep(1);
+  const unsigned quiet=counter.load()-quietStart;
+  CHECK(quiet>=6 && native==1);
+  IDirect3DSurface9* next=nullptr;
+  CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==back);
+  next->Release(); back->Release();
+  CHECK(routePresent(nullptr,1,56,dev,nullptr,0,present,[]{CHECK(false);})==S_OK);
+  const unsigned finalCount=calls.load();
+  Sleep(25);
+  CHECK(!workerArmed && native==2 && finalCount==calls.load());
+  second->Release();
+  std::printf("HEV2_WORKER_PASS ready=%u busyWSI=%u quietWSI=%u worker=%u native=%u\n",
+              consumed,busy,quiet,finalCount,native);
+}
+}

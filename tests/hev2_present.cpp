@@ -59,4 +59,42 @@ int main() {
   assert(idlePeek(3,peek,[&]{return ms;},[]{return true;})==15);
   assert(outputs==2);
   idle={};
+  static std::atomic<unsigned> frames{0},pins{0};
+  static bool fail=false;
+  pinOutput=[](void* d,void* v)->int32_t { if (d!=v) return 0; ++pins; return 1; };
+  dropOutput=[](void*){--pins;};
+  outputSurface=[](void* d,void* v)->int32_t {
+    assert(d==v && pins==1);
+    ++frames;
+    return fail ? -1 : 0;
+  };
+  auto arm=[](const LDBPresentCallV2* c) {
+    void* list[]={c->device,nullptr};
+    assert(!c->scheduleWorker(c->scheduleContext,1,list,2) && !pins);
+    assert(c->scheduleWorker(c->scheduleContext,1,list,1) && pins==1);
+    assert(!c->scheduleIdle(c->scheduleContext,1,source,nullptr));
+  };
+  auto ok=[]{return 0;};
+  auto fault=[]{assert(false);};
+  assert(routePresent(arm,1,0,&count,nullptr,0,[]{return -1;},fault)==-1 && !pins);
+  auto waitFor=[](unsigned n) {
+    auto end=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+    while (frames<n && std::chrono::steady_clock::now()<end) std::this_thread::yield();
+    assert(frames>=n);
+  };
+  assert(!routePresent(arm,1,0,&count,nullptr,0,ok,fault));
+  waitFor(3);
+  assert(!routePresent(nullptr,1,0,&count,nullptr,0,ok,fault) && !pins);
+  const auto before=frames.load();
+  fail=true;
+  assert(!routePresent(arm,1,0,&count,nullptr,0,ok,fault));
+  waitFor(before+1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  disarmOutput();
+  assert(!pins && frames==before+1);
+  for (unsigned i=0;i<200;++i) {
+    assert(!routePresent(arm,1,0,&count,nullptr,0,ok,fault));
+    disarmOutput();
+    assert(!pins);
+  }
 }

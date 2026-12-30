@@ -28,7 +28,7 @@ int main() {
   auto supports=[](const char* s){return !std::strstr(s,"external_memory");};
   ldb_device::Plan disabled(info,families,supports,true);
   assert(!disabled.active && !disabled.changed);
-  assert(!LdbHev2RequestDeviceV2(0,1) && !LdbHev2RequestDeviceV2(1,32));
+  assert(!LdbHev2RequestDeviceV2(0,1) && !LdbHev2RequestDeviceV2(1,64));
   for(unsigned i=1;i<=3;++i) assert(LdbHev2RequestDeviceV2(i,31));
   ldb_device::Plan plan(info,families,supports,true);
   assert(plan.changed && plan.candidate.enabledExtensionCount==2);
@@ -55,9 +55,12 @@ int main() {
   assert(!LdbHev2QueryDeviceV2(1,&info,&g));
   for(unsigned i=1;i<=3;++i) assert(LdbHev2RequestDeviceV2(i,0));
   families={{3,1}};
-  assert(LdbHev2RequestDeviceV2(1,1));
+  assert(LdbHev2RequestDeviceV2(1,1|LDB_DEVICE_WORKER));
   ldb_device::Plan exhausted(info,families,supports,true);
   assert(!exhausted.changed && exhausted.active);
   exhausted.publish(&info,fetch);
-  assert(LdbHev2QueryDeviceV2(1,&info,&g) && !g.flags && !g.queue);
+  assert(LdbHev2QueryDeviceV2(1,&info,&g) && g.flags==LDB_DEVICE_WORKER && !g.queue);
+  assert(ldb_device::workerEnabled(&info));
+  ldb_device::retire(&info);
+  assert(!ldb_device::workerEnabled(&info));
 }
