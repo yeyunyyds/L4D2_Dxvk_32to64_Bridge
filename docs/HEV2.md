@@ -59,3 +59,15 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 检查包括整包 SHA-256、CRC、BUILD.json 内各文件摘要、架构、插件顺序和默认配置。日志检查要求所有设备正常销毁，Reset 后代次前进，两个插件快照一致，资源共享数和路由数与回调数一致。timings 为零时不能推断性能。此检查不读取或发送任何游戏目录以外的用户信息。
 
 后续 CI 仅做检查，已移除一次性分支上传步骤和构件上传。后端工作流在同一任务内验证生成的 DLL，不再下载历史 Client 和 Host 进行打包。验证包未承诺 LDGF 或 AsyncWarp 二进制兼容性。仍需在目标硬件上分别测量插件关闭、单插件和双插件场景，并完成长时运行、切图、窗口变化及真实插件联调。
+
+## x64 快照交接和历史租约
+
+在获得 GPU 能力的插件中同时查询 `queryInterface(LDB_GPU_CHAIN_V2,1)` 和 `queryInterface(LDB_GPU_V2,1)`。后者提供完成查询和释放。链提交只允许在 BeforePresent 的 Host 派发线程执行。不要并发使用授予本插件的计算队列，也不要把其他插件的 owner ID 用于提交。
+
+1. 每个设备、交换链和内容流使用独立的 `ldb::History<4,16>` 实例，头文件为 `plugins/sdk/v2/ldb_history.h`。单线程调用。用 advance 设置正的单调代次。设备或交换链变化都递增代次。reserve 按严格递增的真实帧号预留槽，按槽号管理自有图像或缓冲。满时跳过本次采集，按保留窗口主动调用 retireThrough。
+2. 在图形队列的 record 回调中将同帧输入复制到槽内，恢复原图布局。消费者只能读取插件自有快照。跨族时用 VK_SHARING_MODE_CONCURRENT 并列出两个族。消费者命令池必须匹配实际授权族。无授权时明确选 owner=0 并用图形族录制。插件提供一个新的未触发二进制信号量。Host 在生产提交中发信号，消费提交在 ALL_COMMANDS 等待。没有向插件转移 DXVK 独占图像的所有权。
+3. 每次预留都调用一次 `commit(slot,epoch,frame,token,hr==S_OK)`。S_FALSE 表示仅生产提交成功，保留 token 并丢弃内容，等完成后销毁信号量。禁止用 SUCCEEDED 判断可发布性。没有提交时 token 为零。
+4. 在派发线程调用 poll。生产完成判据只在 completion 返回 S_OK 且 release 成功后返回 true。此时两个提交均完成。acquire 按代次和帧号取得独立读者令牌。CPU 读取结束调用 release(lease,0)。异步读者返回唯一非零凭证，由插件维护凭证到最后一次 GPU 使用的 Fence 或 Timeline 值的映射，在 poll 的第二个判据内非阻塞检查。只有 recycle 回调允许销毁或复用槽内资源。结束使用前禁止重置 Fence。
+5. 代次切换后旧读者仍须归还。BeforeReset 或 DeviceDestroy 回调到达时 Host 已排空或设备已丢失，先 advance 退役整代，再仅对该设备已被 Host 退役的生产凭证按已结束处理。设备丢失时丢弃内容。插件独立提交的读者仍需自己的最终完成证明。超时、未知状态和无效 token 不能当作完成。Host 排空超时将隔离设备并保留引用。容量固定，不保证未归还的槽能在固定时间内复用。
+
+运行 `bash tests/hev2_offline.sh` 复现模拟双队列、部分提交、延迟终态和多读者回归。开发分支 hev2-dxvk.yml 中的 HEV2_HISTORY_PASS 输出 separate 和两个队列族。separate=0 只覆盖同队列回退。软件 Vulkan 结果不能代替硬件跨族及游戏验证。
