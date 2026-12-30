@@ -1,0 +1,57 @@
+name: Multi-plugin verification and full package
+on:
+  push:
+    branches: [feature/host-multiplugin-v1]
+    paths: ['tests/multi_host.cpp', '.github/workflows/multi-test.yml', 'scripts/multi_package.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plugin:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=${{ matrix.arch }} -host_arch=x64 || exit /b 1
+          set "dest=HostPlugins"
+          if "${{ matrix.arch }}"=="x86" set "dest=HostPlugins\x86"
+          mkdir "%dest%"
+          cl /EHsc /std:c++17 /O2 /Iscripts /Iplugins/host /LD /DBUILD_PLUGIN tests/rc4_extension.cpp /Fe:%dest%\LDBHostExtension.dll || exit /b 1
+          cl /EHsc /std:c++17 /O2 /Iscripts /Iplugins/host tests/rc4_extension.cpp /Fe:probe.exe || exit /b 1
+          probe.exe || exit /b 1
+          for %%f in (A B C D) do copy "%dest%\LDBHostExtension.dll" "%dest%\%%f.dll"
+          (echo ..\bad.dll
+          echo Missing.dll
+          echo A.dll 3 4
+          echo a.dll
+          echo D.dll 5 3
+          echo D.dll 0
+          echo B.dll *
+          echo D.dll *
+          echo C.dll
+          ) > "%dest%\plugins.txt"
+          cl /EHsc /std:c++17 /O2 /Iscripts /Iplugins/host tests/multi_host.cpp /Fe:multi.exe || exit /b 1
+          multi.exe || exit /b 1
+  package:
+    needs: plugin
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOST_RUN: '52643929514'
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gh run watch "$HOST_RUN" --exit-status --interval 10
+          gh release download v2.0.0 -p l4d2-bridge-v2.0.0.zip
+          gh run download "$HOST_RUN" -D hosts
+          python3 scripts/multi_package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LDB-v2.0.0-MultiHost-Full
+          path: full/
+          include-hidden-files: true
+          if-no-files-found: error
