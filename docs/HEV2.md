@@ -25,7 +25,7 @@
 
 - 申请 LDB_CAP_PROVIDER 的插件必须同时声明 @present 和一次性 Present 回调。插件负责通过后端导出注册 WSI 函数表。详细协议见 plugins/sdk/v2/ldb_wsi.h。注册按进程独占，Create、GetImages、Acquire、QueuePresent、Destroy 同属一个 Provider，重建会重新协商。要求真实 Vulkan Swapchain 及原有信号语义。主动释放时保留代码和状态，直到所有交换链退役且 Release 返回 1。转发过的 Present 不能重试。
 - 在隐式交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行。需要在 FIFO 忙时继续输出的插件可选择下文的 scheduleWorker。空闲间隔不等于显示刷新周期。
-- plugins/sdk/v2/ldb_pass.h 提供每设备一个最终 Blit 前的 secondary 命令缓冲入口。record 运行于 CS 线程，禁止调用 D3D9 或自行提交。只能按图像用途访问并恢复布局。retired(token,1) 表示 GPU 工作已完成。未完成的工作限制在 64 项。注册、卸载和终止语义见头文件。
+- plugins/sdk/v2/ldb_pass.h 每设备允许一个 Pass 注册者，可选择 Draw 前后和最终 Blit 前的 secondary 命令缓冲入口。record 运行于 CS 线程，禁止调用 D3D9 或自行提交。只能按图像用途访问并恢复布局。retired(token,1) 表示 GPU 工作已完成。未完成的工作限制在 64 项。注册、卸载和终止语义见头文件。
 - LDB_CAP_TELEMETRY 开启按设备的前一帧 CPU 耗时快照。通过 queryInterface(LDB_TELEMETRY_V2,1) 查询。时间单位为纳秒，排除回调中嵌套的原生 Present 耗时。Reset 成功后清除前一代数据。
 - 两个诊断插件在 plugins/examples/hev2_field.cpp。它们测试资源发布、读取、遥测和透传。WSI 和 GPU Pass 验证由 tests/hev2_raster.cpp 通过软件 Vulkan 完成。
 
@@ -157,7 +157,7 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 | 加载与 IPC | 多插件、能力查询、有序流、最新状态 | 真实游戏中的并发与退出压力 |
 | 设备协商 | 原生上下文、队列和预定义能力申请 | 通用实例扩展与设备特性链协商 |
 | 原生资源 | 颜色、深度、同帧读取、Surface 固定分配、快照历史、分离存储 VB/IB 读取 | 原图跨族硬件验证、直接映射 Buffer、子资源和材质状态访问 |
-| 渲染与命令 | D3D9、DirectSpan、批处理事件、Draw 关联、提交与完成、最终 Blit 前 Pass | 任意阶段注入及完整绑定状态，跨 Client、Acquire、生成帧与显示的统一追踪 |
+| 渲染与命令 | D3D9、DirectSpan、批处理事件、Draw 关联、提交与完成、Draw 前后及最终 Blit 前 Pass | 任意阶段注入及完整绑定状态，跨 Client、Acquire、生成帧与显示的统一追踪 |
 | 呈现 | 独占 Provider、重复输出、独立线程和动态源 | 真实窗口切换、异常回退和物理显示节奏 |
 | 遥测与性能 | Host CPU 时间与提交事件 | 全帧 GPU Timestamp、实际显示反馈、原生与空插件及透传组的平均值和 P95/P99 |
 | 后续扩展 | 可选模块 | 光追资源、几何和骨骼数据仍属预留 |
@@ -198,3 +198,15 @@ CHAIN 各版本均禁止将 DXVK 借用原图直接传给消费队列。测试 H
 复现入口为 tests/hev2_raster.cpp 的 probeBuffers。两轮读回使用相同的两个对象，每轮在偏移 16 处写入不同的 32 位值。第二次提交前不等待第一次令牌，释放调用者引用后再统一退役并检查四个值，同时核对上传序号和资源标识。测试不强制底层存储更换，也不证明不同队列族上的 GPU 行为。
 
 [53fc477b 桥接与离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52844937155) 四项通过。[Windows DXVK 软件光栅](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52844937135/job/163587699992) 记录 HEV2_BUFFER_PASS、HEV2_NATIVE_RASTER_PASS。旧设备代次与锁定中的第二项均被拒绝。
+
+## Draw 前后 GPU 注入
+
+x64 开发分支沿用 LdbHev2RegisterPassV2 导出。以下版本号仅指 Pass 结构。原有 version=2 仅在最终 Blit 前执行。需要选择阶段时传入 LdbStagePassV2 的 base 地址，base.size 填整个扩展结构的大小，base.version 填 3，reserved 清零。stages 可组合 LDB_PASS_BEFORE_DRAW、LDB_PASS_AFTER_DRAW 和 LDB_PASS_FINAL。空掩码和未知位均被拒绝。
+
+- 通过渲染事件接口订阅所需的 Draw 类别，保留观察者直到最后一次目标调用返回。没有渲染事件操作号的绘制不会触发 Draw Pass。订阅按设备共享，插件应在回调中核对目标操作号。跳过的零图元调用没有命令流边界。
+- 按照 LdbStageFrameV2 的首成员取回扩展帧。两个绘制边界使用相同的 operation，各自有独立的 token。Draw 回调中 frameId 为零，最终 Blit 回调中 operation 为零。操作号表示绘制尝试。核验实际执行仍需关联命令列表及完成事件。
+- Draw 入口借用当前 RT0，限非共享、单层、单 mip 且有已知布局的图像。按 usage 只读并恢复原布局。自有计算、复制或图形工作必须符合 Vulkan secondary 命令缓冲在渲染通道外执行的规则。不可重入 D3D9、直接提交或跨回调保存原图。回调返回空跳过本次工作。非空时必须按 token 等待独立退役证明。
+- 选择 Draw 阶段会切断当前渲染通道并恢复 DXVK 状态，可能增加 GPU 开销。避免无选择订阅。无活动 Draw 注册者时不为该功能拆分通道。重新注册时，旧代命令不能转给新注册者。阶段分别判断容量和注册状态，不能假定两个回调必然成对到达。
+- tests/hev2_pass_probe.h 和 tests/hev2_raster.cpp 在 Draw 前写两个相同的字，Draw 后只覆盖第二个字。读回同时核验顺序、两个退役令牌和渲染事件的操作号。该探针覆盖 DrawPrimitiveUP，不能代替对所有游戏着色器、MSAA 目标和实际硬件性能的验证。
+
+开发代码 c80b7a44 的 [桥接与离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52856667995) 四项通过。[Windows 软件 Vulkan 集成](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52856667903/job/163627572371) 记录 operation=8 对应 list=6，两个阶段标记和两次退役均通过，原有最终 Blit 路径录制与退役均为 19 次。具体序号和次数仅代表这次运行。
