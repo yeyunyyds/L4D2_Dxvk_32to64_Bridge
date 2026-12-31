@@ -230,3 +230,21 @@ x64 开发分支沿用 LdbHev2RegisterPassV2 导出。以下版本号仅指 Pass
 单次快照最多 1 MiB，进程内在途快照逻辑数据总计最多 16 MiB，不含分配对齐等开销。拒绝锁定中、未记录写入、待回读或仍有 GPU 写入在途的直接映射输入。调用者必须保证没有并发 CPU 写入。此路径有 CPU 复制开销。失败时按未获得资源处理，不得改读原映射地址。快照与提交令牌一起退役。
 
 开发验证入口包括 tests/hev2_dynamic.cpp 的计划切换、tests/hev2_wsi.cpp 的乱序获取与重用、tests/hev2_raster.cpp 的两次 DISCARD、快照上限与归还，以及 tests/hev2_wsi_probe.h 的独立输出关联。具体通过状态以相应提交的 CI 结果为准。
+
+## 有序 Client 标记与筛选式注入
+
+### 按需关联 Client 帧号
+
+生产者与 WSI 插件约定独占的有序消息 channel 和 type。生产者在激活 IStream 后，在相应的 Present 之前调用 ldb_extension::SubmitFrame(stream, channel, type, clientFrameId)。使用非零 64 位编号，每个 Host 渲染帧发布一次。该助手使用现有有序消息通道，未开启时不产生流量。成功只代表发送端接受了消息。
+
+接收者在 onMessage 里把 LDBMessageV2 传给同一 DisplayTracker 的 clientMessage(message, channel, type)。按设备、代次和 Host 渲染帧号索引，保留最近 64 个标记，每个跟踪器对应一个生产者。重复相同标记可接受。相同键下冲突的编号被标为未知。最终 Blit 调用 link 时冻结当前关联，presenting 返回的 source.clientFrameId 为零时表示未知。已冻结的数据不受后续淘汰影响。先前标记被淘汰后不为新的输出猜测编号。独立工作线程的编号描述调度来源，无法推断生成图像本身由哪些游戏帧合成。
+
+### 在拆分通道前筛选 Draw
+
+LdbFilteredPassV2 的 stages.base.version 填 6，size 填完整结构大小，stages.stages 至少包含一个绘制阶段。传入 stages.base 地址注册。select(context, operation) 在 D3D9 前端锁内同步调用，位于前置观察事件之后和绘制命令进入 CS 之前。只做快速判定，禁止阻塞、重入或保留借用对象。返回零同时跳过两个 Draw 注入点，原绘制与提交关联仍保留。非零沿用第 5 版的录制帧布局与独立退役规则。选择回调期间注册槽保持存活。回调异常使注册进入排空状态。
+
+### 验证范围
+
+- [42dfac8b](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52897802953) 修复直接映射顶点缓冲区的误拒绝。DXVK 支持软件顶点处理时可能预留存储写用途，读取前同步命令流并检查实际在途写入、锁定与回读状态。
+- [cdba511c](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52897944780) 在软件 Vulkan 下验证了两次原始绘制和一次选中注入、DISCARD 换代、16 MiB 快照上限与归还。该次日志匹配 3 次原生输出及 14 次工作线程输出，包含 7 次更新源。次数随运行时序变化。
+- 后续测试按进程拆分动态与显示探针，共用同一构建。动态探针另测 NOOVERWRITE 保持原分配。Client 标记联合探针复用相同 UID，采用进程内 IStream 适配器接入 Host 分发，不覆盖真实双进程传输。独立结果以对应提交 CI 为准。
