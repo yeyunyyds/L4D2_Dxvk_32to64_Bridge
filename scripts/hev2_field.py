@@ -40,7 +40,7 @@ for name in ("LICENSE","THIRD_PARTY.md"):
 for p in (src/"licenses").rglob("*"):
     if p.is_file(): files[p.relative_to(src).as_posix()]=p.read_bytes()
 files["BUILD.json"]=json.dumps(dict(commit=os.environ['GITHUB_SHA'],run=os.environ['GITHUB_RUN_ID'],
-  bridge_commit='452d672b1acd219c11e098c9440ab24e67b6a0d8',bridge_run=52700446417,
+  bridge_commit=os.environ['GITHUB_SHA'],bridge_run=int(os.environ['GITHUB_RUN_ID']),
   sha256={k:sha256(v).hexdigest() for k,v in files.items()}),indent=2).encode()
 with zipfile.ZipFile(out,"x",zipfile.ZIP_DEFLATED) as z:
     for path,data in sorted(files.items()): z.writestr(path,data)
