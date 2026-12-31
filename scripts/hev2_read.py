@@ -128,8 +128,10 @@ def stage(root):
         common->Desc()->Size>1024u*1024u) return nullptr;
     auto original=common->GetBuffer<D3D9_COMMON_BUFFER_TYPE_REAL>();
     auto src=common->GetMappedSlice();
+    // PrepareRead synchronized the CS. Match D3D9 READONLY map semantics:
+    // SWVP support adds STORAGE_BUFFER even when no shader ever wrote the VB.
     if (!original || !src || !src->mapPtr() || src!=original->storage() ||
-        (original->info().usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) return nullptr;
+        original->isInUse(DxvkAccess::Write)) return nullptr;
     try {
       Hev2Reservation budget;
       if (!budget.take(common->Desc()->Size)) return nullptr;

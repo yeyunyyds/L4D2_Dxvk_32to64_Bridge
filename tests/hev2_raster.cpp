@@ -196,7 +196,9 @@ static void probeBuffers(IDirect3DDevice9* dev,const LDBGpuContext* c,uint64_t e
     CHECK(api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch)==E_NOINTERFACE && !token[i]);
     *static_cast<uint32_t*>(data)=0x98765432u+i;
     CHECK(ib->Unlock()==S_OK);
-    CHECK(api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch)==S_OK && token[i]);
+    const auto hr=api->submit(dev,pair,2,recordBuffers,&dst[i],&token[i],epoch);
+    std::printf("HEV2 buffer dynamic=%u iteration=%u hr=%08lx token=%llu\n",unsigned(dynamic),i,hr,token[i]);
+    CHECK(hr==S_OK && token[i]);
   }
   CHECK(token[0]!=token[1] && dst[0].ids[0]!=dst[0].ids[1]);
   vb->Release(); ib->Release();
