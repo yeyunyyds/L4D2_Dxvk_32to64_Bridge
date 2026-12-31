@@ -3,13 +3,14 @@
 #include "ldb_wsi.h"
 #include "ldb_pass.h"
 #include <mutex>
+#include <cstring>
 
 namespace ldb {
 // Provider-local IDs. Zero denotes unknown. Supply source only when the
 // producer has an explicit association. Never infer it from FIFO order.
 // A present ID names an attempt, not GPU completion or scan-out.
 struct DisplaySource {
-  uint64_t deviceGeneration=0, renderFrameId=0, outputFrameId=0;
+  uint64_t deviceGeneration=0, renderFrameId=0, outputFrameId=0, clientFrameId=0;
 };
 struct DisplayIdentity {
   uint64_t swapchainGeneration=0, acquireId=0, presentId=0;
@@ -23,9 +24,16 @@ class DisplayTracker {
     VkDevice device{};
     VkImage images[32]{};
     LdbOutputOrigin origins[32]{};
-    uint64_t outputs[32]{};
+    uint64_t outputs[32]{},clients[32]{};
     uint64_t generation=0, pending[32]{};
   } chains[16]{};
+  struct Marker {
+    uint64_t device=0,generation=0,render=0,client=0;
+    bool matches(uint64_t d,uint64_t g,uint64_t r) const {
+      return device==d && generation==g && render==r;
+    }
+  } markers[64]{};
+  unsigned cursor=0;
   uint64_t serial=0;
   std::mutex lock;
   Chain* find(VkSwapchainKHR h) {
@@ -33,6 +41,27 @@ class DisplayTracker {
     return nullptr;
   }
 public:
+  // Consume an LDBMessageV2 from a dedicated ordered channel/type.
+  // One producer per tracker. Copy the ID, never the payload pointer.
+  // Conflicting markers make this Host frame unknown. No UID inference.
+  template<class Message>
+  bool clientMessage(const Message& m,uint32_t channel,uint32_t type) {
+    if (!channel || !type || m.channel!=channel || m.type!=type ||
+        !m.deviceId || !m.deviceGeneration || !m.renderFrameId ||
+        !m.data || m.bytes!=sizeof(uint64_t)) return false;
+    uint64_t client=0;
+    std::memcpy(&client,m.data,sizeof(client));
+    if (!client) return false;
+    std::lock_guard<std::mutex> guard(lock);
+    for (auto& v:markers) if (v.matches(m.deviceId,m.deviceGeneration,m.renderFrameId)) {
+      if (v.client==client) return true;
+      v.client=0;
+      return false;
+    }
+    markers[cursor]={m.deviceId,m.deviceGeneration,m.renderFrameId,client};
+    cursor=(cursor+1)%64;
+    return true;
+  }
   // Track successful creations. Unsupported capacity returns zero, never
   // block or override native WSI based on missing telemetry.
   uint64_t created(VkSwapchainKHR h) {
@@ -72,7 +101,13 @@ public:
         match=&c; index=i;
       }
     if (!match || match->outputs[index]) return false;
-    match->origins[index]=f.output.origin;
+    const auto& o=f.output.origin;
+    match->origins[index]=o;
+    if (o.deviceId && o.deviceGeneration && o.renderFrameId)
+      for (const auto& m:markers) if (m.matches(o.deviceId,o.deviceGeneration,o.renderFrameId)) {
+        match->clients[index]=m.client;
+        break;
+      }
     match->outputs[index]=frame.base.frameId;
     return true;
   }
@@ -83,6 +118,7 @@ public:
     if (!h || !c || index>=32 || serial==UINT64_MAX) return {};
     c->origins[index]={};
     c->outputs[index]=0;
+    c->clients[index]=0;
     c->pending[index]=++serial;
     return {c->generation,serial,0,index,{}};
   }
@@ -96,7 +132,7 @@ public:
     c->pending[index]=0;
     if (c->outputs[index]) {
       const auto& o=c->origins[index];
-      return {c->generation,id,++serial,index,{o.deviceGeneration,o.renderFrameId,c->outputs[index]},o};
+      return {c->generation,id,++serial,index,{o.deviceGeneration,o.renderFrameId,c->outputs[index],c->clients[index]},o};
     }
     return {c->generation,id,++serial,index,source};
   }

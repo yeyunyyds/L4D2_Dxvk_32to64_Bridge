@@ -74,12 +74,44 @@ int main() {
   f.output.pass.base.frameId=42;
   f.output.origin={7,1,9,123,21,5,3};
   f.target=handles[1];
+  uint64_t client=0x100000003ull;
+  struct Marker {
+    uint32_t channel,type,deviceId,bytes;
+    uint64_t deviceGeneration,renderFrameId;
+    const void* data;
+  } msg{41,22,7,8,9,123,&client};
+  assert(!tracker.clientMessage(msg,42,22));
+  msg.bytes=4;
+  assert(!tracker.clientMessage(msg,41,22));
+  msg.bytes=8;
+  assert(tracker.clientMessage(msg,41,22) && tracker.clientMessage(msg,41,22));
   assert(!tracker.link(f));
   tracker.acquired(swap,1);
   tracker.acquired(swap,0);
   assert(tracker.link(f) && !tracker.link(f));
   assert(!tracker.presenting(swap,0).origin.presentId);
   auto linked=tracker.presenting(swap,1);
+  assert(linked.source.clientFrameId==client);
+  auto output=[&] {
+    assert(tracker.acquired(swap,1).acquireId && tracker.link(f));
+    return tracker.presenting(swap,1).source.clientFrameId;
+  };
+  ++f.output.pass.base.frameId;
+  assert(output()==client);
+  f.output.origin.deviceGeneration=10;
+  assert(!output());
+  f.output.origin.deviceGeneration=9;
+  ++client;
+  assert(!tracker.clientMessage(msg,41,22) && !output());
+  msg.renderFrameId=f.output.origin.renderFrameId=124;
+  assert(tracker.clientMessage(msg,41,22) && output()==client);
+  assert(tracker.acquired(swap,1).acquireId && tracker.link(f));
+  for (int i=0;i<64;++i) {
+    ++msg.renderFrameId;
+    assert(tracker.clientMessage(msg,41,22));
+  }
+  assert(tracker.presenting(swap,1).source.clientFrameId==client && !output());
+  std::puts("HEV2_CLIENT_MARKER_PASS repeated conflict reset eviction");
   assert(linked.origin.revision==5 && linked.source.renderFrameId==123 && linked.source.outputFrameId==42);
   tracker.acquired(swap,1);
   assert(!tracker.presenting(swap,1).origin.presentId);

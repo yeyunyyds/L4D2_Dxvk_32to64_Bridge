@@ -21,6 +21,7 @@ class Hev2Host(unittest.TestCase):
 #define FALSE 0
 #define S_OK 0
 #define E_FAIL (-1)
+#define E_INVALIDARG (-2147024809)
 #define SUCCEEDED(code) ((code)>=0)
 typedef int BOOL;
 typedef void* HMODULE;

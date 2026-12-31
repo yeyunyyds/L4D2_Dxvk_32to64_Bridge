@@ -14,3 +14,12 @@ struct IStream : IUnknown {
  virtual HRESULT STDMETHODCALLTYPE Submit(uint32_t channel,uint32_t type,const void* bytes,uint32_t size)=0;
 };
 }
+
+// Optional producer frame marker. Agree on a dedicated channel/type with
+// the receiver. On the render producer thread, send once before Present.
+namespace ldb_extension {
+inline HRESULT SubmitFrame(IStream* stream,uint32_t channel,uint32_t type,uint64_t frameId) {
+  if (!stream || !channel || !type || !frameId) return E_INVALIDARG;
+  return stream->Submit(channel,type,&frameId,sizeof(frameId));
+}
+}
