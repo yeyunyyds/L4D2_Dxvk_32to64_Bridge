@@ -17,7 +17,7 @@ def stage(root):
     code = code.replace('namespace dxvk {', '#include "hev2_render.inc"\nnamespace dxvk {')
     code = code.replace('namespace dxvk {', """namespace dxvk {
   namespace hev2pass {
-    uint64_t selectDraw(DxvkDevice*);
+    uint64_t selectDraw(DxvkDevice*,uint64_t);
     void drawBoundary(DxvkDevice*,DxvkContext*,uint64_t,uint64_t,bool);
   }""",1)
     methods = dict(BeginScene='BEGIN', EndScene='END', SetRenderTarget='TARGET',
@@ -44,7 +44,7 @@ def stage(root):
             if body.count('EmitCs([this,') != 1 or body.count('(1u, &draw);') != 1:
                 raise ValueError('Unsupported draw recording: ' + method)
             arg += ' hev2Operation'
-            body = body.replace('EmitCs([this,','EmitCs([this, hev2Operation, hev2Selected = hev2Operation ? hev2pass::selectDraw(m_dxvkDevice.ptr()) : 0,')
+            body = body.replace('EmitCs([this,','EmitCs([this, hev2Operation, hev2Selected = hev2Operation ? hev2pass::selectDraw(m_dxvkDevice.ptr(),hev2Operation) : 0,')
             draw = 'ctx->draw' + ('Indexed' if 'INDEXED' in kind else '') + '(1u, &draw);'
             if body.count(draw)!=1:
                 raise ValueError(draw)

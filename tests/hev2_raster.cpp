@@ -435,7 +435,9 @@ int main() {
     [&]{return dev->Present(nullptr,nullptr,nullptr,nullptr);},ldb_host::disablePresent);
   CHECK(hr==D3D_OK);
   ldb_host::dispatch(ldb_host::AfterPresent,1,dev,2,hr);
-  queueProbe.verify(renderProbe.drawn);
+  CHECK(staged.accepted==renderProbe.drawn && staged.rejected==renderProbe.filtered);
+  queueProbe.verify(renderProbe.drawn,renderProbe.filtered);
+  std::puts("HEV2_FILTER_PASS two draws finished one injected");
   LDBFrameTimingV2 latest{};
   CHECK(ldb_host::readTiming(1,&latest) && latest.commandUid==2 && latest.presentBeginNs);
   const auto expectedRender=latest.renderFrameId;

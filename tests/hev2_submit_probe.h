@@ -16,9 +16,9 @@ struct QueueProbe {
     links=reinterpret_cast<LdbReadDrawLinksFn>(GetProcAddress(module,"LdbHev2ReadDrawLinksV2"));
     CHECK(links && watch && read && stop && watch(56,d,17));
   }
-  void verify(uint64_t expected=0) {
+  void verify(uint64_t expected=0,uint64_t filtered=0) {
     std::map<uint64_t,bool> finished;
-    uint64_t linked=0;
+    uint64_t linked=0,other=0;
     std::map<uint64_t,LdbSubmitEvent> live;
     auto deadline=GetTickCount64()+5000;
     unsigned completed=0;
@@ -41,13 +41,19 @@ struct QueueProbe {
       LdbDrawLink batch[8]{};
       CHECK(links(56,device,batch,8,&n,&missed) && !missed);
       for (unsigned i=0;i<n;++i) {
+        if (filtered && batch[i].operation==filtered) {
+          CHECK(!other && batch[i].epoch==17);
+          other=batch[i].token;
+          continue;
+        }
         CHECK(expected && batch[i].operation==expected && batch[i].epoch==17 && !linked);
         linked=batch[i].token;
       }
-      if (completed && live.empty() && (!expected || finished.count(linked))) break;
+      if (completed && live.empty() && (!filtered || finished.count(other)) && (!expected || finished.count(linked))) break;
       Sleep(1);
     } while (GetTickCount64()<deadline);
     CHECK(completed && live.empty() && stop(56,device));
+    if (filtered) CHECK(other && finished.count(other));
     if (expected) {
       CHECK(linked && finished.count(linked));
       std::printf("HEV2_DRAW_LINK_PASS operation=%llu list=%llu skipped=0 finished=1\n",expected,linked);

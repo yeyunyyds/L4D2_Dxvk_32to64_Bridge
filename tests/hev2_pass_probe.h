@@ -11,7 +11,14 @@ struct PassProbe {
   LdbHev2ReleasePassFn detach{};
   VkCommandPool pool{};
   VkCommandBuffer secondary{},after{};
-  uint64_t operation=0;
+  uint64_t operation=0, rejected=0, accepted=0;
+  static uint32_t selectDraw(void* ctx,uint64_t id) {
+    auto& p=*static_cast<PassProbe*>(ctx);
+    CHECK(id && !p.accepted);
+    if (!p.rejected) { p.rejected=id; return 0; }
+    p.accepted=id;
+    return 1;
+  }
   std::atomic<uint64_t> nativeRender{0};
   bool draw=false;
   VkBuffer buffer{};
@@ -120,7 +127,12 @@ struct PassProbe {
       LdbStagePassV2 ext{{sizeof(LdbStagePassV2),3,this,record,retired},0,0};
       CHECK(!attach(owner,device,&ext.base));
       ext.stages=LDB_PASS_BEFORE_DRAW|LDB_PASS_AFTER_DRAW;
-      CHECK(attach(owner,device,&ext.base)==1);
+      LdbFilteredPassV2 filter{ext,nullptr};
+      filter.stages.base.version=6;
+      filter.stages.base.size=sizeof(filter);
+      CHECK(!attach(owner,device,&filter.stages.base));
+      filter.select=selectDraw;
+      CHECK(attach(owner,device,&filter.stages.base)==1);
     } else {
       LdbStagePassV2 linked{{sizeof(LdbStagePassV2),5,this,record,retired},LDB_PASS_FINAL,0};
       CHECK(attach(owner,device,&linked.base)==1);

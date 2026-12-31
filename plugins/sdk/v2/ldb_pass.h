@@ -79,3 +79,14 @@ typedef struct LdbLinkedFrameV2 {
   LdbOutputFrameV2 output;
   VkImage target;
 } LdbLinkedFrameV2;
+
+// Version 6. select runs synchronously on the D3D9 frontend under the
+// device lock, after the corresponding before-event, only for operations
+// reaching CS emission. Return zero to skip both boundaries without a
+// render pass break. This never suppresses the original draw. Non-blocking,
+// no reentry. The record frame has the version 5 layout.
+typedef uint32_t (*LdbSelectDrawV2)(void* context,uint64_t operation);
+typedef struct LdbFilteredPassV2 {
+  LdbStagePassV2 stages;
+  LdbSelectDrawV2 select;
+} LdbFilteredPassV2;

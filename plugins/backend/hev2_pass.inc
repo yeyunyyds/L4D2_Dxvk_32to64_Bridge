@@ -16,6 +16,7 @@ namespace dxvk::hev2pass {
     bool draining = false;
     uint32_t stages = LDB_PASS_FINAL;
     uint64_t epoch = 0;
+    LdbSelectDrawV2 select=nullptr;
   };
   static Slot slots[32];
   static std::mutex gate;
@@ -24,12 +25,23 @@ namespace dxvk::hev2pass {
   static uint64_t epoch = 0;
   static std::atomic<uint32_t> drawUsers{0};
 
-  uint64_t selectDraw(DxvkDevice* device) {
+  uint64_t selectDraw(DxvkDevice* device,uint64_t operation) {
     if (!drawUsers.load(std::memory_order_acquire)) return 0;
-    std::lock_guard<std::mutex> lock(gate);
-    for (const auto& s : slots)
-      if (s.device==device->vkd()->device() && !s.draining && (s.stages & 6u))
-        return s.epoch;
+    std::unique_lock<std::mutex> lock(gate);
+    for (auto& s : slots) {
+      if (s.device!=device->vkd()->device() || s.draining || !(s.stages & 6u)) continue;
+      if (!s.select) return s.epoch;
+      // Keep the slot and callback data alive while dropping the registry lock.
+      ++s.pending;
+      lock.unlock();
+      bool accept=false, fault=false;
+      try { accept=s.select(s.api.context,operation)!=0; }
+      catch (...) { fault=true; }
+      lock.lock();
+      --s.pending;
+      s.draining |= fault;
+      return accept && !s.draining ? s.epoch : 0;
+    }
     return 0;
   }
 
@@ -132,7 +144,7 @@ namespace dxvk::hev2pass {
 
 extern "C" uint32_t LdbHev2RegisterPassV2(uint64_t owner, VkDevice device, const LdbPassV2* api) {
   using namespace dxvk::hev2pass;
-  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version != 2 && api->version != 3 && api->version != 4 && api->version != 5) ||
+  if (!owner || !device || !api || api->size < sizeof(*api) || (api->version<2 || api->version>6) ||
       !api->record || !api->retired) return 0;
   uint32_t stages=LDB_PASS_FINAL;
   if (api->version>=3) {
@@ -142,12 +154,19 @@ extern "C" uint32_t LdbHev2RegisterPassV2(uint64_t owner, VkDevice device, const
     stages=ext->stages;
   }
   std::lock_guard<std::mutex> lock(gate);
+  LdbSelectDrawV2 select=nullptr;
+  if (api->version==6) {
+    if (api->size<sizeof(LdbFilteredPassV2) || !(stages&6u)) return 0;
+    select=reinterpret_cast<const LdbFilteredPassV2*>(api)->select;
+    if (!select) return 0;
+  }
   if (epoch==UINT64_MAX) return 0;
   for (const auto& s : slots) if (s.device == device) return 0;
   for (auto& s : slots) if (!s.device) {
     s = {device, owner, *api};
     s.epoch=++epoch;
     s.stages=stages;
+    s.select=select;
     if (stages & 6u) drawUsers.fetch_add(1,std::memory_order_release);
     registered.fetch_add(1, std::memory_order_release);
     return 1;
