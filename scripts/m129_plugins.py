@@ -52,6 +52,15 @@ def bracket(s,needle,prefix,before,after,end):
 def host(s):
     key='#include "steam_availability_diagnostics.h"'
     s=swap(s,key+'\n',key+'\n#include "m129_host.h"\n')
+    s=swap(s,'#include "m129_host.h"', '''#include "m129_host.h"
+#include "hev2_exit.h"
+static Hev2ClientExit hev2ClientExit;''')
+    key='case Bridge_Terminate:\n      {'
+    s=swap(s,key,key+'\n        hev2ClientExit.onTerminate();')
+    key='    l4d2_peer_error::show("client", exitCode, showClientExitCrashDialog);'
+    s=swap(s,key,'''    if (hev2ClientExit.shouldCheckReport(showClientExitCrashDialog)) {
+  '''+key+'''
+    }''')
     # onStart may resolve optional Remote DXVK exports. The module must be
     # loaded but must not have created its D3D9/Vulkan instance yet.
     key='    if (nullptr == (gpD3D = Direct3DCreate9(D3D_SDK_VERSION))) {'
@@ -123,7 +132,7 @@ def stage(root):
     outputs[root/'server'/'hev2_gpu.h']=(SDK.parent/'backend'/'hev2_gpu.h').read_bytes()
     outputs[root/'server'/'ldb_gpu.h']=(SDK.parent/'sdk'/'v2'/'ldb_gpu.h').read_bytes()
     outputs[root/'server'/'ldb_device.h']=(SDK.parent/'sdk'/'v2'/'ldb_device.h').read_bytes()
-    for side,name in [('client','m129_stream.h'),('server','m129_host.h'),('server','hev2_route.h'),('server','hev2_exchange.h')]:
+    for side,name in [('server','hev2_exit.h'),('client','m129_stream.h'),('server','m129_host.h'),('server','hev2_route.h'),('server','hev2_exchange.h')]:
         outputs[root/side/name]=(HERE/name).read_bytes()
     for path,data in outputs.items():path.write_bytes(data)
     print('M129 Host Extension V2 staged')

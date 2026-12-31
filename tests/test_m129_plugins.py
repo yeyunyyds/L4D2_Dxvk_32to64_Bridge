@@ -12,6 +12,15 @@ SRC=Path(sys.argv.pop()) if __name__=='__main__' and len(sys.argv)==2 and Path(s
 
 
 class Plugin(unittest.TestCase):
+    @unittest.skipUnless(SRC,'pass staged sources')
+    def test_exit_dialog(self):
+        host=(SRC/'server/main.cpp').read_text(encoding='utf8')
+        case=host.split('case Bridge_Terminate:',1)[1].split('break;',1)[0]
+        self.assertLess(case.index('hev2ClientExit.onTerminate();'),case.index('done = true;'))
+        self.assertEqual(host.count('hev2ClientExit.onTerminate();'),1)
+        callback=host.split('void CALLBACK OnClientExited(',1)[1].split('bool RegisterExitCallback(',1)[0]
+        self.assertRegex(callback,r'(?s)logPeerExit\(.*if \(hev2ClientExit.shouldCheckReport\(showClientExitCrashDialog\)\) \{\s*l4d2_peer_error::show\("client", exitCode, showClientExitCrashDialog\);\s*\}\s*bridge_exception::terminateAfterPeerException\(\);')
+
     def test_sdk_v2(self):
         sdk=(plugin.SDK/'hev2.h').read_text(encoding='utf8')
         self.assertIn('LDBHostExtensionGetApiV2',sdk)
