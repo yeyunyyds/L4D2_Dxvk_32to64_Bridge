@@ -30,11 +30,17 @@ reg.exe add $key /v $env:VK_DRIVER_FILES /t REG_DWORD /d 0 /reg:$view /f
 if ($LASTEXITCODE) { throw 'Vulkan ICD registration failed' }
 try {
     if ($Hev2Probe) {
-        & ./hev2_raster.exe
+        # Collect both results from the same build without sharing device state.
+        & ./hev2_raster.exe --dynamic-only
+        $dynamicStatus=$LASTEXITCODE
+        & ./hev2_raster.exe --integration-only
+        $integrationStatus=$LASTEXITCODE
+        Write-Host "HEV2 dynamic=$dynamicStatus integration=$integrationStatus"
+        $status=if ($integrationStatus) { $integrationStatus } else { $dynamicStatus }
     } else {
         & ./m127_render.exe (Resolve-Path d3d9vk_$Arch.dll).Path m105-original-x86-source.bin
+        $status=$LASTEXITCODE
     }
-    $status=$LASTEXITCODE
 } finally {
     reg.exe delete $key /v $env:VK_DRIVER_FILES /reg:$view /f
 }
