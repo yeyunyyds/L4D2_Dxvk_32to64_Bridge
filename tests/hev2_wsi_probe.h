@@ -14,6 +14,39 @@ inline std::atomic<unsigned> linked{},nativeLinks{},workerLinks{},replacementLin
 inline std::atomic<uint64_t> workerParent{0},workerRender{0};
 inline LdbHev2ReleaseWsiFn releaseWsi;
 constexpr uint64_t owner=123;
+// In-process adapter for the ordered transport. All dispatch, final blit and
+// provider callbacks downstream of Submit use the production implementations.
+constexpr uint64_t nativeClient=0x100000002ull,workerClient=0x200000002ull;
+struct MarkerStream final : ldb_extension::IStream {
+  IDirect3DDevice9* dev;
+  explicit MarkerStream(IDirect3DDevice9* device):dev(device) {}
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID,void** out) override {
+    if (out) *out=nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+  ULONG STDMETHODCALLTYPE Release() override { return 1; }
+  HRESULT STDMETHODCALLTYPE Activate(uint32_t) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Submit(uint32_t channel,uint32_t type,const void* data,uint32_t size) override {
+    // Deliberately reuse the same command UID for both markers.
+    ldb_host::dispatchMessage(1,dev,99,channel,type,data,size);
+    return S_OK;
+  }
+};
+inline void marker(IDirect3DDevice9* device,uint64_t id) {
+  ldb_host::Plugin sink{};
+  sink.enabled=true;
+  sink.api.onMessage=[](const LDBMessageV2* m) {
+    CHECK(m->uid==99 && tracker.clientMessage(*m,41,22));
+  };
+  CHECK(ldb_host::routes.emplace(41,ldb_host::Route{false,{&sink}}).second);
+  ++ldb_host::receivers;
+  MarkerStream stream(device);
+  CHECK(ldb_extension::SubmitFrame(&stream,41,22,0)==E_INVALIDARG);
+  CHECK(ldb_extension::SubmitFrame(&stream,41,22,id)==S_OK);
+  --ldb_host::receivers;
+  ldb_host::routes.erase(41);
+}
 inline void start(HMODULE module) {
   auto reg=reinterpret_cast<LdbHev2RegisterWsiFn>(GetProcAddress(module,"LdbHev2RegisterWsiV2"));
   releaseWsi=reinterpret_cast<LdbHev2ReleaseWsiFn>(GetProcAddress(module,"LdbHev2ReleaseWsiV2"));
@@ -54,13 +87,16 @@ inline void start(HMODULE module) {
         if (id.origin.mode==1) {
           CHECK(id.origin.presentId && id.source.outputFrameId && id.source.renderFrameId);
           CHECK(id.origin.commandUid==2 || id.origin.commandUid==55 || id.origin.commandUid==56);
+          if (id.origin.commandUid==2) CHECK(id.source.clientFrameId==nativeClient);
           if (id.origin.commandUid==55) {
+            CHECK(id.source.clientFrameId==workerClient);
             workerParent=id.origin.presentId;
             workerRender=id.source.renderFrameId;
           }
           ++nativeLinks;
         }
         if (id.origin.mode==3) {
+          CHECK(id.source.clientFrameId==workerClient);
           CHECK(id.origin.commandUid==55 && id.origin.presentId==workerParent.load());
           CHECK(id.source.renderFrameId==workerRender.load() && id.source.outputFrameId);
           CHECK(id.origin.revision==0 || id.origin.revision==2);
@@ -101,6 +137,7 @@ inline void finish() {
   CHECK(nativeLinks.load()>=3 && workerLinks.load()>replacementLinks.load() && replacementLinks.load());
   std::printf("HEV2_WORKER_ORIGIN_PASS linked=%u replacements=%u\n",workerLinks.load(),replacementLinks.load());
   std::printf("HEV2_WSI_ORIGIN_PASS native=%u\n",nativeLinks.load());
+  std::puts("HEV2_MARKER_ROUTE_PASS in-process transport, native and worker UID reuse");
   std::puts("HEV2_WSI_PASS");
 }
 }

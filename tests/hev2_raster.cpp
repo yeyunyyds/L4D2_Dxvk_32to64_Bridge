@@ -453,6 +453,7 @@ int main(int argc,char** argv) {
   ldb_host::setOrigin=reinterpret_cast<ldb_host::SetOrigin>(GetProcAddress(mod,"LdbHev2SetOriginV2"));
   CHECK(ldb_host::setOrigin);
   pass.start(mod,c);
+  hev2_wsi_probe::marker(dev,hev2_wsi_probe::nativeClient);
   ldb_host::dispatch(ldb_host::BeforePresent,1,dev,2);
   auto hr=ldb_host::routePresent(ldb_host::presentHandler(1),1,2,dev,nullptr,0,
     [&]{return dev->Present(nullptr,nullptr,nullptr,nullptr);},ldb_host::disablePresent);
@@ -479,6 +480,7 @@ int main(int argc,char** argv) {
   CHECK(output(dev,extra)==S_OK);
   CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==prev);
   next->Release(); prev->Release();
+  hev2_wsi_probe::marker(dev,hev2_wsi_probe::workerClient);
   worker_probe::run(mod,dev,extra,output);
   extra->Release();
   ldb_host::dispatch(ldb_host::BeforeReset,1,dev,3);
