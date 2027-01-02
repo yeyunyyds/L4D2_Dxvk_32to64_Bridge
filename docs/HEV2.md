@@ -284,9 +284,15 @@ LdbFilteredPassV2 的 stages.base.version 填 6，size 填完整结构大小，s
 - `tests/test_m129_plugins.py`：静态检查确认不再使用 `outputSurface && !chain` 作为调度条件，且 Host 安装主链确认函数。
 - `tests/hev2_raster.cpp` 和 `tests/hev2_worker_probe.h`：增加通过真实主交换链执行显式 Present 的工作线程和动态源探针，但本环境没有 Windows 软件 Vulkan，未执行该探针。
 
+另外在 Linux 上用 MinGW 交叉编译和 Wine 做了补充验证（不是 MSVC，也不是实机）：
+
+- x64 MinGW 编译 `tests/hev2_present.cpp`、`tests/hev2_host.cpp`、`tests/hev2_wsi.cpp`、`tests/hev2_ownership.cpp` 和 `plugins/examples/hev2_field.cpp` 通过；`hev2_present.exe`、`hev2_host.exe`、`hev2_wsi.exe`、`hev2_ownership.exe` 在 Wine 下运行通过。`tests/hev2_raster.cpp` 用 MinGW 加 Vulkan 头文件可完成编译链接，但未运行。
+- x86 MinGW 编译 `tests/hev2_present.cpp`、`tests/hev2_host.cpp`、`tests/hev2_latest.cpp` 通过；本机 Wine 缺少 32 位运行库，未运行 x86 可执行文件。
+- 按固定版本 `2b1a284f8453baa2bd193709b67e5183074c74ba` 准备 DXVK v2.6.1 后，依次执行 `hev2_dxvk.py` 与 output、idle、wsi、pass、read、render、submit overlay，全部通过。该步骤只验证源码 staging，未编译 DXVK。
+
 ### 未验证项与风险
 
-本环境没有 Windows、L4D2 或 Vulkan 运行时，以下项目仍未验证，不能据离线结果推断已完成实机支持。
+本环境没有真实 Windows/MSVC、L4D2 或 Vulkan 运行时，以下项目仍未验证，不能据离线结果推断已完成实机支持。
 
 - L4D2 实际 `IDirect3DSwapChain9::Present` 路径中的主链确认、窗口切换和长时间运行。
 - 工作线程输出期间发生 Reset、设备丢失、插件停用和进程退出时的真实锁顺序与回收时序。
