@@ -1,4 +1,4 @@
-# L4D2 DXVK Bridge（LDB）
+# L4D2 Bridge（LDB）
 
 [English](#english) | [中文](#中文)
 
