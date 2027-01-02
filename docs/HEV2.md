@@ -274,30 +274,36 @@ LdbFilteredPassV2 的 stages.base.version 填 6，size 填完整结构大小，s
 - 额外交换链 Present 会取消已有主链调度，但不会获得调度入口，因此不会把输出导向非主链。
 - GPU Pass v5 的 origin 仍按 Host 调度来源填写：原生或重复呈现为 mode 1，空闲输出为 mode 2，工作线程输出为 mode 3。最终 Blit 的目标仍来自 DXVK 当前主交换链。
 
-### 离线验证
+### 离线与 CI 验证
 
-本分支执行 `bash tests/hev2_offline.sh` 全部通过。覆盖变化如下。
+本地执行 `bash tests/hev2_offline.sh` 全部通过，覆盖变化如下。
 
 - `tests/hev2_present.cpp`：验证无 chain 时不调用确认回调；显式非主链、确认抛异常、确认回调缺失时三个调度指针为空；确认主链后 scheduleIdle 正常计时输出；确认主链后 scheduleWorker 启停和 pin 释放正常；下一次非主链 Present 会停止已启动的工作线程。
 - `tests/hev2_host.cpp`：验证真实 Host 的 `isPrimarySwapchain` 对 `GetSwapChain(0)` 失败、空指针、同一指针和不同指针的行为及 AddRef/Release 平衡；验证 `routePresent` 只在确认主链时暴露三个函数指针。Linux 测试命令行补充 `-pthread`，使包含 OutputWorker 的 Host 单元测试可链接。
 - `tests/hev2_dynamic.cpp`：验证显式主链上的 scheduleWorker/updateWorker、revision 切换、origin source 和 mode 3 保持。
 - `tests/test_m129_plugins.py`：静态检查确认不再使用 `outputSurface && !chain` 作为调度条件，且 Host 安装主链确认函数。
-- `tests/hev2_raster.cpp` 和 `tests/hev2_worker_probe.h`：增加通过真实主交换链执行显式 Present 的工作线程和动态源探针，但本环境没有 Windows 软件 Vulkan，未执行该探针。
+- `tests/hev2_raster.cpp`、`tests/hev2_worker_probe.h` 和 `tests/hev2_wsi_probe.h`：增加通过真实主交换链执行显式 Present 的工作线程和动态源探针；WSI 探针按每个工作线程 plan 的 presentId 跟踪 revision 2 替换，允许下一个 plan 从 revision 0 重新开始。
 
-另外在 Linux 上用 MinGW 交叉编译和 Wine 做了补充验证（不是 MSVC，也不是实机）：
+在 Linux 上用 MinGW 交叉编译和 Wine 做了补充验证（不是 MSVC，也不是实机）：
 
 - x64 MinGW 编译 `tests/hev2_present.cpp`、`tests/hev2_host.cpp`、`tests/hev2_wsi.cpp`、`tests/hev2_ownership.cpp` 和 `plugins/examples/hev2_field.cpp` 通过；`hev2_present.exe`、`hev2_host.exe`、`hev2_wsi.exe`、`hev2_ownership.exe` 在 Wine 下运行通过。`tests/hev2_raster.cpp` 用 MinGW 加 Vulkan 头文件可完成编译链接，但未运行。
 - x86 MinGW 编译 `tests/hev2_present.cpp`、`tests/hev2_host.cpp`、`tests/hev2_latest.cpp` 通过；本机 Wine 缺少 32 位运行库，未运行 x86 可执行文件。
 - 按固定版本 `2b1a284f8453baa2bd193709b67e5183074c74ba` 准备 DXVK v2.6.1 后，依次执行 `hev2_dxvk.py` 与 output、idle、wsi、pass、read、render、submit overlay，全部通过。该步骤只验证源码 staging，未编译 DXVK。
 
+推送分支 `research/hev2-swapchain-output` 后，Windows GitHub Actions 在提交 `b8fc41fa707a8a03a6754cc70c0da5f66b02a331` 上全部通过：
+
+- [HEV2 离线检查](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/53288464286)：Linux portable 与 Windows offline 测试通过，包括 MSVC x86/x64 编译与 `hev2_present`/`hev2_host` 运行。
+- [HEV2 DXVK x64 软件光栅](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/53288464224)：编译固定 DXVK v2.6.1 与 Host/Client 插件后，在 Windows 软件 Vulkan 上运行 `hev2_raster`，`dynamic=0 integration=0`，日志包含 `HEV2_PRIMARY_SWAPCHAIN_OUTPUT_PASS`、`HEV2_WORKER_ORIGIN_PASS`，并通过成对插件日志与路由校验。
+- [HEV2 x64 field kit](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/53288464229)：重新构建匹配的 x64 Host、x86 Client、DXVK 后端与诊断插件，通过同一 raster 探针并打包。产物 `LDB-HEV2-x64-swapchain-b8fc41fa.zip` 已追加到 `downloads/hev2-zip` 分支（提交 `281d02c67d48d7ab6e9675261d9e9480c2beca6f`），可通过 [raw 链接](https://raw.githubusercontent.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/downloads/hev2-zip/LDB-HEV2-x64-swapchain-b8fc41fa.zip) 下载。
+
 ### 未验证项与风险
 
-本环境没有真实 Windows/MSVC、L4D2 或 Vulkan 运行时，以下项目仍未验证，不能据离线结果推断已完成实机支持。
+Windows 软件 Vulkan CI 已覆盖显式主链探针与真实 DXVK 构建，但仍未在真实 L4D2 与真实 GPU 上验证，不能据 CI 结果推断已完成实机支持。
 
 - L4D2 实际 `IDirect3DSwapChain9::Present` 路径中的主链确认、窗口切换和长时间运行。
-- 工作线程输出期间发生 Reset、设备丢失、插件停用和进程退出时的真实锁顺序与回收时序。
+- 工作线程输出期间发生 Reset、设备丢失、插件停用和进程退出时的真实锁顺序与回收时序；当前 raster 探针在 Reset 前先由下一次 Present 取消工作线程。
 - 多线程设备锁下 `GetSwapChain(0)`、工作线程输出和 FIFO 原生 Present 的竞争及帧时间开销。
 - 真实额外交换链、部分窗口复制、延迟跟踪和 GDI 回退组合。
-- Windows MSVC 编译修改后的 raster/worker 探针及对应 CI 结果。
+- 真实显卡驱动下的输出结果、延迟与性能回归。
 
-本分支未推送远端、未触发 CI、未合并开发主线。后续应在匹配的 x64 Host、Remote DXVK 和 Windows 实机上运行上述探针，并单独记录显式主链的帧时间、Reset 和退出压力结果。
+分支 `research/hev2-swapchain-output` 已推送远端并触发上述 CI，未合并到 `feature/host-extension-v2` 或 `main`。后续应在匹配的 x64 Host、Remote DXVK 和 Windows 实机上运行 field kit，并单独记录显式主链的帧时间、Reset 和退出压力结果。
