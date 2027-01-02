@@ -11,7 +11,7 @@ struct Counters {
 inline Counters counts;
 inline ldb::DisplayTracker tracker;
 inline std::atomic<unsigned> linked{},nativeLinks{},workerLinks{},replacementLinks{};
-inline std::atomic<uint64_t> workerParent{0},workerRender{0};
+inline std::atomic<uint64_t> workerParent{0},workerRender{0},replacedParent{0};
 inline LdbHev2ReleaseWsiFn releaseWsi;
 constexpr uint64_t owner=123;
 // In-process adapter for the ordered transport. All dispatch, final blit and
@@ -100,8 +100,10 @@ inline void start(HMODULE module) {
           CHECK(id.origin.commandUid==55 && id.origin.presentId==workerParent.load());
           CHECK(id.source.renderFrameId==workerRender.load() && id.source.outputFrameId);
           CHECK(id.origin.revision==0 || id.origin.revision==2);
-          if (id.origin.revision==2) ++replacementLinks;
-          else CHECK(!replacementLinks.load());
+          if (id.origin.revision==2) {
+            replacedParent=id.origin.presentId;
+            ++replacementLinks;
+          } else CHECK(replacedParent.load()!=id.origin.presentId);
           ++workerLinks;
         }
         ++linked;

@@ -2,7 +2,11 @@ name: HEV2 x64 field kit swapchain-output
 on:
   push:
     branches: [research/hev2-swapchain-output]
-    paths: ['.github/workflows/hev2-field-swapchain-output.yml']
+    paths:
+      - '.github/workflows/hev2-field-swapchain-output.yml'
+      - 'tests/hev2_raster.cpp'
+      - 'tests/hev2_wsi_probe.h'
+      - 'tests/hev2_worker_probe.h'
   workflow_dispatch:
 permissions:
   contents: write
@@ -345,7 +349,7 @@ jobs:
       - shell: bash
         run: |
           set -eu
-          kit=LDB-HEV2-x64-swapchain-output.zip
+          kit=LDB-HEV2-x64-swapchain-${GITHUB_SHA:0:8}.zip
           test ! -e "downloads/$kit"
           cp LDB-HEV2-x64-validation.zip "downloads/$kit"
           cd downloads
