@@ -1,7 +1,7 @@
 name: HEV2 DXVK x64 software raster
 on:
   push:
-    branches: [feature/host-extension-v2]
+    branches: [feature/host-extension-v2, research/hev2-swapchain-output]
     paths:
       - '.github/workflows/hev2-dxvk.yml'
       - 'scripts/hev2_dxvk.py'

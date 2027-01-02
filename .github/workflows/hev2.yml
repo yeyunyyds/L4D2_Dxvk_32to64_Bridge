@@ -1,7 +1,7 @@
 name: HEV2 offline checks
 on:
   push:
-    branches: [feature/host-extension-v2]
+    branches: [feature/host-extension-v2, research/hev2-swapchain-output]
     paths-ignore:
       - 'docs/**'
       - 'tests/hev2_raster.cpp'

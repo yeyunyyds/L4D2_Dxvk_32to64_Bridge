@@ -1,0 +1,354 @@
+name: HEV2 x64 field kit swapchain-output
+on:
+  push:
+    branches: [research/hev2-swapchain-output]
+    paths: ['.github/workflows/hev2-field-swapchain-output.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backend:
+    strategy:
+      matrix:
+        arch: [x64]
+        version: [v2.6.1]
+        include:
+          - version: v2.6.1
+            pin: 2b1a284f8453baa2bd193709b67e5183074c74ba
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: 8730d84b77c596efdabfad54b7458a8f0aeb01a4
+          path: .deps/ipc-v2-pr6
+      - uses: actions/setup-python@v5
+        with:
+          persist-credentials: false
+          python-version: '3.11'
+      - run: python -m pip install meson==1.3.2 ninja==1.11.1.1
+      - name: Stage original M126 source in isolated workspace
+        shell: pwsh
+        run: |
+          python scripts/prepare_bridge.py
+          if ($LASTEXITCODE) { exit 1 }
+          python .deps/ipc-v2-pr6/scripts/prepare_bridge.py --source .deps/c32-baseline
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_native_hotpath.py overlay
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c46_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c50_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c51_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c53_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_native_build.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_c53_receipt.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_audit_prepared_native_pscs.py --out work/m105-pretransport-original-audit.json
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_pscs_m105_original_upload_transport.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_typed_bridge.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_host_v2_dispatch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_host_resource_callsites.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_client_resource_callsites.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_s3_verified_host.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/prepare_m105_original_create_device_runtime.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_client_postrebuild_ready.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_postreset_mode12_coverage.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_next_epoch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_next_fffd_sender.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_client32_postreset_second_fffd_reoffer_lab.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_original_host_present_owner.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_game_host_swap_link.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_original_client_swapchain_link_uid.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_original_present_uid.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/s1_m105_stage_real_host_implicit_reset_trace.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_compose_implicit_trace_reset_canary.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_p0_stage_actual_old_implicit_com_reset_veto.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host64_next_epoch.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_real_host64_next_offer_readonly_preflight.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host64_link_com_uid_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_s1_s3_joint_actual_host64_source.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_actual_host_owned_roots_at_original_offer.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_real_host_old_ack_uid_next_offer_chronology.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_host_next_prepared_raii.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_s1_same_offer_before_fresh_s3.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_original_next_host_s3_commit_failstop.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_module_fifo_exit_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_host_device_fifo_exit_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m105_m_stage_index_lock_failure_witness.py
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m106_stage.py bridge
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/v2_remove_studio.py strip .deps/dxvk-remix/bridge/src
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/m126.py .deps/dxvk-remix/bridge/src
+          if ($LASTEXITCODE) { exit 1 }
+
+          if ('host64' -eq 'host32') {
+            python scripts/m127_x86.py host .deps/dxvk-remix/bridge/src
+            if ($LASTEXITCODE) {exit 1}
+          }
+          python tests/test_m129_plugins.py .deps/dxvk-remix/bridge/src
+      - name: Build client
+        shell: pwsh
+        run: |
+          $role='client'
+          $arch='x86'
+          $options=''
+          $target=''
+          $file='server/L4D2Bridge64.exe'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1 /DLDB_M105_DEVICE_QUEUE_EXIT_REASON_LAB=1'
+          if ($role -eq 'host64') { $arch='x64' }
+          if ($role -eq 'host32') {
+            $options='-Dexperimental_x86_server=true'
+            $target='L4D2Bridge32'
+            $file='server/L4D2Bridge32.exe'
+          }
+          if ($role -eq 'client') {
+            $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1 /DLDB_M105_INDEX_LOCK_FAILURE_LAB=1'
+            $file='client/d3d9.dll'
+          }
+          Push-Location '.deps/dxvk-remix/bridge'
+          $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _rc4client --buildtype release --backend ninja $options -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if (`$LASTEXITCODE) { exit 1 }; Copy-Item Directory.Build.Props _rc4client; & meson compile -C _rc4client $target; exit `$LASTEXITCODE"
+          & powershell.exe -NoProfile -Command $cmd
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+          if (!(Test-Path ".deps/dxvk-remix/bridge/_rc4client/src/$file")) { throw "Missing $file" }
+
+          New-Item -ItemType Directory bridge-client
+          Copy-Item ".deps/dxvk-remix/bridge/_rc4client/src/$file" bridge-client/
+      - name: Build host64
+        shell: pwsh
+        run: |
+          $role='host64'
+          $arch='x86'
+          $options=''
+          $target=''
+          $file='server/L4D2Bridge64.exe'
+          $env:CL='/DLDB_M105_P0_OWNER_PRESENT_AUDIT=1 /DLDB_S1_M105_P0_IMPLICIT_REF_TRACE=1 /DLDB_M105_P0_RESET_HOST_FINALIZER_CANARY=1 /DLDB_M105_NEXT_ORIGINAL_HOST_COMMIT_LAB=1 /DLDB_M105_MODULE_QUEUE_EXIT_REASON_LAB=1 /DLDB_M105_DEVICE_QUEUE_EXIT_REASON_LAB=1'
+          if ($role -eq 'host64') { $arch='x64' }
+          if ($role -eq 'host32') {
+            $options='-Dexperimental_x86_server=true'
+            $target='L4D2Bridge32'
+            $file='server/L4D2Bridge32.exe'
+          }
+          if ($role -eq 'client') {
+            $env:CL='/DLDB_M105_NEXT_ORIGINAL_CLIENT_REOFFER_LAB=1 /DLDB_M105_INDEX_LOCK_FAILURE_LAB=1'
+            $file='client/d3d9.dll'
+          }
+          Push-Location '.deps/dxvk-remix/bridge'
+          $cmd = ". .\build_common.ps1; SetupVS -Platform $arch -VcVarsVer 14.29; & meson setup _rc4host64 --buildtype release --backend ninja $options -Dcpp_args=/DLDB_M105_EXPERIMENTAL_QUEUE_HOOK=1; if (`$LASTEXITCODE) { exit 1 }; Copy-Item Directory.Build.Props _rc4host64; & meson compile -C _rc4host64 $target; exit `$LASTEXITCODE"
+          & powershell.exe -NoProfile -Command $cmd
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+          if (!(Test-Path ".deps/dxvk-remix/bridge/_rc4host64/src/$file")) { throw "Missing $file" }
+
+          New-Item -ItemType Directory bridge-host
+          Copy-Item ".deps/dxvk-remix/bridge/_rc4host64/src/$file" bridge-host/
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: port
+      - uses: actions/checkout@v4
+        with:
+          ref: cf7129bcd100a8e23d735cee36085c36d07d4bf7
+          persist-credentials: false
+          path: ldb
+      - uses: actions/checkout@v4
+        with:
+          repository: yeyunyyds/L4D2_Dxvk_32to64_Bridge
+          ref: ce8da1f35bc0b606bb85de0743aa9414d4783a4c
+          persist-credentials: false
+          path: ldb-s1
+      - uses: actions/checkout@v4
+        with:
+          repository: doitsujin/dxvk
+          ref: ${{ matrix.pin }}
+          persist-credentials: false
+          path: upstream
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Native x86 original M101 source writes final bytes for real DXVK x64 pixels
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'Original MSVC x86 toolchain missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=x86 -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'M105 native x86 source bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:exit_policy.exe port/tests/hev2_exit.cpp
+          if ($LASTEXITCODE) { throw 'Exit policy compile failed' }
+          ./exit_policy.exe
+          if ($LASTEXITCODE) { throw 'Exit policy regression' }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m124_gate.exe ldb/tests/test_m124_owner.cpp /I ldb/scripts
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate compile failed" }
+          & ./m124_gate.exe
+          if ($LASTEXITCODE -ne 0) { throw "M124 x86 gate handoff failed" }
+          cl /nologo /EHsc /O2 /std:c++17 /Fe:m105_x86_writer.exe ldb/experiments/ipc-3.0/direct-span/m105_original_m101_writer_sample.cpp /I ldb/experiments/ipc-3.0/direct-span
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 source x86 compile failed' }
+          & ./m105_x86_writer.exe m105-original-x86-source.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Original M101 native x86 writer failed' }
+          $hash=(Get-FileHash -Algorithm SHA256 m105-original-x86-source.bin).Hash.ToLowerInvariant()
+          if ($hash -ne 'fca9a159848f2fd3cdaf7b8a6c8d5d4c3b65765506d1770005aebe4316bf516a') {
+            throw 'Original M101 x86 writer not identical to canonical M100 304B'
+          }
+          Write-Host 'M105_REAL_M101_X86_SOURCE_TO_M103_DXVK261_IDENTICAL_BYTES_PASS'
+      - name: Install pinned build tools and public command enum
+        shell: pwsh
+        run: |
+          python -m pip install meson==1.9.1 ninja
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson install failed' }
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/9e54d0ea518003b6da3f1600c010840a5921e0aa/glslangValidator.exe" -OutFile "$pwd/glslangValidator.exe"
+          "$pwd" | Out-File -FilePath $env:GITHUB_PATH -Append
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/NVIDIAGameWorks/dxvk-remix/9aa74f8dfad2188efbd0f717c64d9f8fa909787e/bridge/src/util/util_commands.h" -OutFile bridge_commands_c45.h
+      - name: Stage matched RC2 receiver
+        shell: pwsh
+        run: |
+          python port/tools/dxvk-port/prepare.py ${{ matrix.version }} upstream ldb-s1 ldb bridge_commands_c45.h stage
+          if ($LASTEXITCODE) { throw 'Receiver preparation failed' }
+          Move-Item stage/dxvk-s1 dxvk-s1
+          python port/scripts/hev2_dxvk.py dxvk-s1
+          if ($LASTEXITCODE) { throw 'HEV2 queue negotiation overlay failed' }
+          foreach ($stage in @('output','idle','wsi','pass','read','render','submit')) {
+            python "port/scripts/hev2_$stage.py" dxvk-s1
+            if ($LASTEXITCODE) { throw "HEV2 $stage overlay failed" }
+          }
+          Copy-Item stage/ldb/experiments/ipc-3.0/direct-span/*.h ldb/experiments/ipc-3.0/direct-span/ -Force
+          Copy-Item stage/ldb/tests/ipc-3.0/direct-span/*.cpp ldb/tests/ipc-3.0/direct-span/ -Force
+          python port/scripts/hev2_span_probe.py ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp
+          if ($LASTEXITCODE) { throw 'DirectSpan event probe failed' }
+      - name: Prepare legacy D3D8 headers used by pinned public DXVK
+        shell: pwsh
+        working-directory: dxvk-s1
+        run: |
+          foreach ($item in @('d3d8.h','d3d8types.h','d3d8caps.h')) {
+            Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 3 -Uri "https://raw.githubusercontent.com/NovaRain/DXSDK_Collection/61827822ad945fac5acb3123ab00c378654bfcd7/DXSDK_Aug2007/Include/$item" -OutFile "include/$item"
+          }
+      - name: Build and test matching native backend
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsroot = & $vswhere -latest -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (!$vsroot) { throw 'MSVC missing' }
+          $devcmd = Join-Path $vsroot 'Common7\Tools\VsDevCmd.bat'
+          $vars = & $env:COMSPEC /s /c ('"' + $devcmd + '" -arch=${{ matrix.arch }} -host_arch=x64 -no_logo && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC bootstrap failed' }
+          foreach ($line in $vars) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
+            }
+          }
+          meson setup dxvk-s1/build-s1 dxvk-s1 --backend=ninja --buildtype=release
+          if ($LASTEXITCODE -ne 0) { throw 'S1 meson setup failed' }
+          # Meson on Windows records the relative ".\\glslangValidator.EXE".
+          # Ninja executes from build-s1, not the original checkout root.
+          Copy-Item ./glslangValidator.exe ./dxvk-s1/build-s1/glslangValidator.exe -Force
+          meson compile -C dxvk-s1/build-s1 -j 4 d3d9
+          if ($LASTEXITCODE -ne 0) { throw 'S1 real DXVK d3d9 build failed' }
+
+          $dll = @(Get-ChildItem dxvk-s1/build-s1 -Filter d3d9.dll -Recurse)
+          if ($dll.Count -ne 1) {throw 'DXVK missing'}
+          $arch='${{ matrix.arch }}'
+          Copy-Item $dll[0].FullName "d3d9vk_$arch.dll"
+          $exports = & dumpbin /nologo /exports d3d9vk_x64.dll
+          if ($LASTEXITCODE) { throw 'Export inspection failed' }
+          foreach ($entry in @('LdbDxvkM105QueryDirectSpanReceiverV2','LdbHev2RequestDeviceV2','LdbHev2QueryDeviceV2','LdbHev2PresentBatchV2','LdbHev2OutputSurfaceV2','LdbHev2RegisterWsiV2','LdbHev2ReleaseWsiV2','LdbHev2RegisterPassV2','LdbHev2ReleasePassV2')) {
+            if (!($exports -match ("\b" + $entry + "\b"))) { throw "Missing export $entry" }
+          }
+          cl /nologo /EHsc /O2 /std:c++17 /Iport/plugins/sdk/v2 /Fe:m127_render.exe ldb/tests/ipc-3.0/direct-span/m105_m102_m103_real_dxvk.cpp ldb/experiments/ipc-3.0/direct-span/m102_registry.cpp /I ldb/experiments/ipc-3.0/direct-span /link /STACK:8388608 /LARGEADDRESSAWARE user32.lib
+          if ($LASTEXITCODE) {exit 1}
+          & ./port/scripts/m127_raster.ps1 -Arch $arch
+      - name: Check real HEV2 interop and plugin chain
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          cl /EHsc /std:c++17 /Iupstream/include/vulkan/include /Iport/plugins/backend /Iport/plugins/sdk/v2 port/tests/hev2_wsi.cpp /Fe:hev2_wsi.exe || exit /b 1
+          hev2_wsi.exe || exit /b 1
+          cl /EHsc /std:c++17 /Iupstream/include/vulkan/include /Iport/plugins/sdk/v2 port/tests/hev2_ownership.cpp /Fe:hev2_ownership.exe || exit /b 1
+          hev2_ownership.exe || exit /b 1
+          mkdir HostPlugins || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iport/plugins/host /Iport/plugins/sdk/v2 /DHEV2_PRODUCER port/plugins/examples/hev2_field.cpp /Fe:HostPlugins/Producer.dll || exit /b 1
+          cl /LD /MT /EHsc /O2 /std:c++17 /Iport/plugins/host /Iport/plugins/sdk/v2 port/plugins/examples/hev2_field.cpp /Fe:HostPlugins/Observer.dll || exit /b 1
+          echo Producer.dll>HostPlugins\plugins.txt
+          echo Observer.dll @present>>HostPlugins\plugins.txt
+          cl /EHsc /O2 /std:c++17 /Iport/scripts /Iupstream/include/vulkan/include /Iport/plugins/backend /Iport/plugins/host /Iport/plugins/sdk/v2 port/tests/hev2_raster.cpp /Fe:hev2_raster.exe /link user32.lib || exit /b 1
+      - name: Verify paired HEV2 lifecycle and routing logs
+        shell: pwsh
+        run: |
+          ./port/scripts/m127_raster.ps1 -Arch x64 -Hev2Probe -ReuseRuntime
+          $reports = @(Get-ChildItem HEV2-*.log)
+          if ($reports.Count -ne 2) { throw 'Missing plugin logs' }
+          foreach ($report in $reports) {
+            $data = Get-Content $report.FullName -Raw
+            Write-Host $data
+            if ($data -notmatch 'event=2 .*vk=1 .*shared=1 ') { throw 'Resource exchange failed' }
+          }
+          python port/scripts/hev2_verify.py --logs .
+          if ($LASTEXITCODE) { throw 'HEV2 lifecycle or routing validation failed' }
+
+      - name: Verify final kit
+        run: python port/scripts/hev2_field.py
+      - uses: actions/checkout@v4
+        with:
+          ref: downloads/hev2-zip
+          path: downloads
+      - shell: bash
+        run: |
+          set -eu
+          kit=LDB-HEV2-x64-swapchain-output.zip
+          test ! -e "downloads/$kit"
+          cp LDB-HEV2-x64-validation.zip "downloads/$kit"
+          cd downloads
+          git add -- "$kit"
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Add HEV2 field kit for $GITHUB_SHA" -- "$kit"
+          git push origin HEAD:refs/heads/downloads/hev2-zip
