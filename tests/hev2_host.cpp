@@ -35,6 +35,14 @@ static BOOL WINAPI startTiming(const LDBHostV2* host) {
   stats=static_cast<const LDBTelemetryV2*>(host->queryInterface(LDB_TELEMETRY_V2,1));
   return stats && stats->version==1 && stats->size==sizeof(*stats);
 }
+#ifdef MOCK_SWAPCHAIN
+static bool explicitSeen=false;
+static void* explicitSwapchain=nullptr;
+static void explicitPresent(const LDBPresentCallV2* call) {
+  explicitSwapchain=call->swapchain;
+  explicitSeen=call->scheduleIdle && call->scheduleWorker && call->updateWorker;
+}
+#endif
 static void nested(const LDBPresentCallV2* c) {
   assert(c->presentOnce(c->context)==-37);
   assert(c->presentOnce(c->context)==-37);
@@ -166,4 +174,32 @@ int main() {
   assert(frames.empty());
   send(8);
   assert(calls=="12312");
+#ifdef MOCK_SWAPCHAIN
+  // Only the device's actual primary swapchain may receive scheduling hooks.
+  IDirect3DDevice9 real;
+  IDirect3DSwapChain9 primary,extra;
+  assert(!isPrimarySwapchain(nullptr,&primary));
+  assert(!isPrimarySwapchain(&real,nullptr));
+  assert(!isPrimarySwapchain(&real,&primary));
+  assert(real.getSwapChainCalls==1 && primary.refs==1);
+  real.primary=&primary;
+  real.getSwapChainFail=1;
+  assert(!isPrimarySwapchain(&real,&primary) && primary.refs==1);
+  real.getSwapChainFail=0;
+  assert(isPrimarySwapchain(&real,&primary) && primary.refs==1);
+  assert(!isPrimarySwapchain(&real,&extra) && primary.refs==1 && extra.refs==1);
+  primarySwapchain=isPrimarySwapchain;
+  explicitSeen=true;
+  assert(routePresent(explicitPresent,9,1,&real,&extra,0,[]{return 0;},fault)==0);
+  assert(!explicitSeen && explicitSwapchain==&extra);
+  assert(primary.refs==1 && extra.refs==1);
+  explicitSeen=false;
+  assert(routePresent(explicitPresent,9,2,&real,&primary,0,[]{return 0;},fault)==0);
+  assert(explicitSeen && explicitSwapchain==&primary);
+  assert(primary.refs==1);
+  primarySwapchain=nullptr;
+  explicitSeen=true;
+  assert(routePresent(explicitPresent,9,3,&real,&primary,0,[]{return 0;},fault)==0);
+  assert(!explicitSeen && explicitSwapchain==&primary);
+#endif
 }

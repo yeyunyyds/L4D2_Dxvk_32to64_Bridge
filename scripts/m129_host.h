@@ -89,6 +89,17 @@ inline LDBPresentHandlerV2 presentHandler(uint32_t id) noexcept {
   return it!=frames.end() && !it->second.quarantined ? handler : nullptr;
 }
 inline void disablePresent() noexcept { if (presenter) disable(*presenter); }
+inline bool isPrimarySwapchain(void* device,void* chain) noexcept {
+  if (!device || !chain) return false;
+  IDirect3DSwapChain9* primary=nullptr;
+  try {
+    if (FAILED(static_cast<IDirect3DDevice9*>(device)->GetSwapChain(0,&primary)) ||
+        !primary) return false;
+  } catch (...) { return false; }
+  const bool same=static_cast<IDirect3DSwapChain9*>(chain)==primary;
+  primary->Release();
+  return same;
+}
 
 template<bool gpu,bool exchange,bool timed>
 inline const void* WINAPI queryInterface(uint32_t id,uint32_t version) noexcept {

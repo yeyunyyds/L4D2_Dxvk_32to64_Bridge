@@ -270,6 +270,7 @@ int main(int argc,char** argv) {
   if (!dynamicOnly) {
     hev2_wsi_probe::start(mod);
     ldb_host::initialize(true,[](const char* msg){std::puts(msg);});
+    ldb_host::primarySwapchain=ldb_host::isPrimarySwapchain;
     CHECK(ldb_host::live==2 && ldb_host::presentHandler());
   }
   auto request=reinterpret_cast<LdbHev2RequestDeviceFn>(GetProcAddress(mod,"LdbHev2RequestDeviceV2"));
@@ -483,6 +484,18 @@ int main(int argc,char** argv) {
   hev2_wsi_probe::marker(dev,hev2_wsi_probe::workerClient);
   worker_probe::run(mod,dev,extra,output);
   extra->Release();
+  IDirect3DSwapChain9* primaryChain=nullptr;
+  CHECK(dev->GetSwapChain(0,&primaryChain)==S_OK && primaryChain);
+  CHECK(ldb_host::isPrimarySwapchain(dev,primaryChain));
+  CHECK(!ldb_host::isPrimarySwapchain(dev,nullptr));
+  IDirect3DSurface9* swapchainSurface=nullptr;
+  CHECK(dev->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&swapchainSurface,nullptr)==S_OK);
+  CHECK(dev->ColorFill(swapchainSurface,nullptr,0xff3388cc)==S_OK);
+  hev2_wsi_probe::marker(dev,hev2_wsi_probe::workerClient);
+  worker_probe::run(mod,dev,swapchainSurface,output,primaryChain);
+  swapchainSurface->Release();
+  primaryChain->Release();
+  std::puts("HEV2_PRIMARY_SWAPCHAIN_OUTPUT_PASS");
   ldb_host::dispatch(ldb_host::BeforeReset,1,dev,3);
   CHECK(dev->Reset(&pp)==D3D_OK);
   ldb_host::dispatch(ldb_host::AfterReset,1,dev,3);

@@ -12,6 +12,7 @@ inline uint64_t sourceId=0;
 inline std::atomic<void*> replacement{nullptr};
 inline std::atomic<unsigned> switched{0};
 inline LDBOutputSurfaceV2 nativeOutput=nullptr;
+inline void* expectedSwapchain=nullptr;
 inline int32_t output(void* device,void* rt) {
   CHECK(GetCurrentThreadId()!=fifo);
   const bool updated=rt==replacement.load();
@@ -21,16 +22,24 @@ inline int32_t output(void* device,void* rt) {
   return hr;
 }
 inline void owner(const LDBPresentCallV2* call) {
+  CHECK(call->swapchain==expectedSwapchain);
   publish=call->updateWorker;
   sourceId=call->presentId;
-  CHECK(publish);
+  CHECK(publish && call->scheduleIdle);
   CHECK(call->scheduleWorker && call->scheduleWorker(call->scheduleContext,5,surfaces,2));
   CHECK(!call->scheduleWorker(call->scheduleContext,5,surfaces,2));
   CHECK(call->presentOnce(call->context)==S_OK);
 }
-inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOutputSurfaceV2 fn) {
+inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOutputSurfaceV2 fn,
+                IDirect3DSwapChain9* chain=nullptr) {
   using namespace ldb_host;
   fifo=GetCurrentThreadId();
+  calls=0;
+  switched=0;
+  replacement=nullptr;
+  publish=nullptr;
+  sourceId=0;
+  expectedSwapchain=chain;
   pinOutput=reinterpret_cast<PinOutput>(GetProcAddress(mod,"LdbHev2PinOutputV2"));
   dropOutput=[](void* rt){static_cast<IDirect3DSurface9*>(rt)->Release();};
   CHECK(pinOutput);
@@ -44,8 +53,12 @@ inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOu
   CHECK(dev->ColorFill(second,nullptr,0xff5588cc)==S_OK);
   surfaces[0]=first; surfaces[1]=second;
   unsigned native=0;
-  auto present=[&]{++native; return dev->Present(nullptr,nullptr,nullptr,nullptr);};
-  CHECK(routePresent(owner,1,55,dev,nullptr,0,present,[]{CHECK(false);})==S_OK);
+  auto present=[&]{
+    ++native;
+    return chain ? chain->Present(nullptr,nullptr,nullptr,nullptr,0)
+                 : dev->Present(nullptr,nullptr,nullptr,nullptr);
+  };
+  CHECK(routePresent(owner,1,55,dev,chain,0,present,[]{CHECK(false);})==S_OK);
   CHECK(native==1 && workerArmed && !idle.callback);
   CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back)==S_OK);
   auto& counter=hev2_wsi_probe::counts.presented;
@@ -84,7 +97,7 @@ inline void run(HMODULE mod,IDirect3DDevice9* dev,IDirect3DSurface9* first,LDBOu
   IDirect3DSurface9* next=nullptr;
   CHECK(dev->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&next)==S_OK && next==back);
   next->Release(); back->Release();
-  CHECK(routePresent(nullptr,1,56,dev,nullptr,0,present,[]{CHECK(false);})==S_OK);
+  CHECK(routePresent(nullptr,1,56,dev,chain,0,present,[]{CHECK(false);})==S_OK);
   const unsigned finalCount=calls.load();
   Sleep(25);
   CHECK(!workerArmed && native==2 && finalCount==calls.load());

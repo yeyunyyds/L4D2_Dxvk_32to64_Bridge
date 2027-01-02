@@ -24,7 +24,7 @@
 ## 呈现、命令和遥测
 
 - 申请 LDB_CAP_PROVIDER 的插件必须同时声明 @present 和一次性 Present 回调。插件负责通过后端导出注册 WSI 函数表。详细协议见 plugins/sdk/v2/ldb_wsi.h。注册按进程独占，Create、GetImages、Acquire、QueuePresent、Destroy 同属一个 Provider，重建会重新协商。要求真实 Vulkan Swapchain 及原有信号语义。主动释放时保留代码和状态，直到所有交换链退役且 Release 返回 1。转发过的 Present 不能重试。
-- 在隐式交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行。需要在 FIFO 忙时继续输出的插件可选择下文的 scheduleWorker。空闲间隔不等于显示刷新周期。
+- 在设备主交换链的 onPresent 中可用 scheduleIdle 设置 1 至 1000 毫秒间隔。主交换链包括 `IDirect3DDevice9::Present`，以及经同一设备 `GetSwapChain(0)` 指针确认的 `IDirect3DSwapChain9::Present`（L4D2 的常见路径）；其他额外交换链不提供调度入口，确认失败时保留原生路径。仅当原生 Present 成功且下一条命令尚未到达时，Host 在 FIFO 等待期间调用插件。插件返回自己持有、格式和尺寸与后缓冲相同、非多采样的 D3D9 RT。后端直接显示这张图，不旋转游戏后缓冲。不支持部分窗口复制或开启 DXVK 延迟跟踪的交换链。回调返回空、输出失败或下一条命令到达即停止。操作在 Host 消费线程串行执行。需要在 FIFO 忙时继续输出的插件可选择下文的 scheduleWorker。空闲间隔不等于显示刷新周期。
 - plugins/sdk/v2/ldb_pass.h 每设备允许一个 Pass 注册者，可选择 Draw 前后和最终 Blit 前的 secondary 命令缓冲入口。record 运行于 CS 线程，禁止调用 D3D9 或自行提交。只能按图像用途访问并恢复布局。retired(token,1) 表示 GPU 工作已完成。未完成的工作限制在 64 项。注册、卸载和终止语义见头文件。
 - LDB_CAP_TELEMETRY 开启按设备的前一帧 CPU 耗时快照。通过 queryInterface(LDB_TELEMETRY_V2,1) 查询。时间单位为纳秒，排除回调中嵌套的原生 Present 耗时。Reset 成功后清除前一代数据。
 - 两个诊断插件在 plugins/examples/hev2_field.cpp。它们测试资源发布、读取、遥测和透传。WSI 和 GPU Pass 验证由 tests/hev2_raster.cpp 通过软件 Vulkan 完成。
@@ -98,10 +98,10 @@ python scripts/hev2_verify.py --logs "游戏目录/bin/.l4d2bridge"
 
 ## 独立输出工作线程
 
-适用于 x64 Remote DXVK 的隐式交换链。只有清单指定的唯一 `@present` 插件通过 onPresent 获得调度入口。
+适用于 x64 Remote DXVK 的设备主交换链，即 `IDirect3DDevice9::Present` 或经 `GetSwapChain(0)` 确认的同一设备 `IDirect3DSwapChain9::Present`。只有清单指定的唯一 `@present` 插件通过 onPresent 获得调度入口；额外交换链和确认失败路径仍为空指针。
 
 1. 在 onStart 用 `LdbHev2RequestDeviceV2` 把 `LDB_DEVICE_WORKER` 与需要的其他标志合并申请。授权后 DXVK 在设备创建时开启 D3D9 多线程锁。未申请时沿用原始创建标志。已开启多线程保护的设备也可直接使用。设备锁有开销，默认不添加。
-2. 通过 `call->size >= sizeof(LDBPresentCallV2)` 和非空函数指针检查匹配的 Host。仅在 onPresent 内调用 `call->scheduleWorker(call->scheduleContext, intervalMs, surfaces, count)`。参数为 1 至 1000 毫秒，以及 1 至 4 张同设备、与后缓冲同尺寸和格式、非多采样的独立默认池渲染目标。提交后视为只读。禁止传入游戏交换链图像。返回 1 表示 Host 接受并持有 COM 引用。返回 0 时保留原生路径。与 scheduleIdle 互斥。
+2. 通过 `call->size >= sizeof(LDBPresentCallV2)` 和非空函数指针检查匹配的 Host。仅在 onPresent 内调用 `call->scheduleWorker(call->scheduleContext, intervalMs, surfaces, count)`。参数为 1 至 1000 毫秒，以及 1 至 4 张同设备、与后缓冲同尺寸和格式、非多采样的独立默认池渲染目标。提交后视为只读。禁止传入游戏交换链图像。返回 1 表示 Host 接受并持有 COM 引用。返回 0 时保留原生路径。与 scheduleIdle 互斥。Host 仅在确认主交换链后填充这些调度函数指针，额外交换链不改变原生 Present 参数。
 3. 仅当本次原生 Present 成功且插件正常返回后，Host 才启动定时输出。独立线程循环使用指定表面，错过周期时跳过追赶。它不依赖 FIFO 等待超时，不轮转游戏后缓冲，也不代表新的游戏帧。仍走 DXVK 原有 WSI 和 GPU Pass 路径，不另建交换链。工作线程没有调用游戏侧插件的入口。GPU Pass 和 WSI 回调仍须遵守各自的线程约定。
 4. 下一次 Present、BeforeReset、DeviceDestroy 或呈现插件停用时，Host 先取消定时器，等待在途输出返回，再由 FIFO 线程释放表面。工作线程在空闲时休眠。准备阶段失败会回滚引用，运行时输出失败会停止调度，留到上述边界回收。Host 不补发已经执行过的原生 Present。COM 引用释放不表示 GPU 已完成，插件自有的 Vulkan 工作仍按最终凭证退役。
 5. 不支持部分复制和延迟跟踪交换链。设备锁竞争、显卡驱动或 WSI 阻塞仍会推迟输出及交还控制权。两次原生 Present 之间可以异步发布新的表面列表。仍需一次成功的原生 Present 启动。
@@ -221,7 +221,7 @@ x64 开发分支沿用 LdbHev2RegisterPassV2 导出。以下版本号仅指 Pass
 2. 成功 Acquire 或 SUBOPTIMAL 时调用 acquired，最终 Blit 录制回调中同步调用 link。关联以设备和真实目标 VkImage 为键，不匹配、重复、歧义或缺失时不推断来源。
 3. 转发 QueuePresent 前逐图调用 presenting。每次关联只消耗一次。销毁前 retiring，下一次获取清除旧关联。
 
-这些字段描述调度来源。独立生成图像的内容来源需生产者自行标记。未经过 Host 路由的直接 D3D9 调用没有 Host 身份。未引入新的 Client 端 64 位帧计数器，也未提供物理扫描输出时间。使用原有命令流，无额外逐 Draw IPC。
+这些字段描述调度来源。mode 1 现覆盖 `IDirect3DDevice9::Present` 和经确认的主交换链 `IDirect3DSwapChain9::Present`；空闲与工作线程输出仍分别使用 mode 2 和 3。独立生成图像的内容来源需生产者自行标记。未经过 Host 路由的直接 D3D9 调用没有 Host 身份。未引入新的 Client 端 64 位帧计数器，也未提供物理扫描输出时间。使用原有命令流，无额外逐 Draw IPC。
 
 ## 动态 Buffer 快照
 
@@ -248,3 +248,50 @@ LdbFilteredPassV2 的 stages.base.version 填 6，size 填完整结构大小，s
 - [42dfac8b](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52897802953) 修复直接映射顶点缓冲区的误拒绝。DXVK 支持软件顶点处理时可能预留存储写用途，读取前同步命令流并检查实际在途写入、锁定与回读状态。
 - [cdba511c](https://github.com/yeyunyyds/L4D2_Dxvk_32to64_Bridge/actions/runs/52897944780) 在软件 Vulkan 下验证了两次原始绘制和一次选中注入、DISCARD 换代、16 MiB 快照上限与归还。该次日志匹配 3 次原生输出及 14 次工作线程输出，包含 7 次更新源。次数随运行时序变化。
 - 后续测试按进程拆分动态与显示探针，共用同一构建。动态探针另测 NOOVERWRITE 保持原分配。Client 标记联合探针复用相同 UID，采用进程内 IStream 适配器接入 Host 分发，不覆盖真实双进程传输。独立结果以对应提交 CI 为准。
+
+
+## 主交换链显式 Present 的独立输出调度（研究分支）
+
+研究分支 `research/hev2-swapchain-output` 处理 L4D2 通过 `IDirect3DSwapChain9::Present` 呈现时，旧路由因 `chain != nullptr` 一律隐藏调度入口的问题。本分支不改变 `LDBPresentCallV2` 的布局、大小或版本，也不改变原有 Present 参数、返回值和 `call->swapchain`。
+
+### 确认与路由
+
+- `IDirect3DDevice9::Present` 的 `chain` 为空，仍视为设备主交换链。
+- 显式 `IDirect3DSwapChain9::Present` 仅在 Host 对同一设备调用 `GetSwapChain(0)` 并确认 COM 指针相等后，才在 onPresent 中暴露 `scheduleIdle`、`scheduleWorker` 和 `updateWorker`。
+- 额外交换链、确认失败、确认回调未安装或后端没有输出函数时，三个函数指针均为空，照常执行原生 Present。不能简单删除 `!chain` 门槛。
+- 确认只使用 Host 进程内已有的 D3D9 对象，不新增 Client/Host IPC，不查询后缓冲描述，不等待 GPU 或 Fence。显式路径每次 Present 多一次 `GetSwapChain(0)` 指针确认；它与随后的 D3D9 Present 使用同一设备锁，锁竞争和逐帧开销必须在实机测量。
+- 不在 Host 缓存主交换链指针，避免 Reset 或交换链重建后误用旧对象。每次显式 Present 重新确认，Reset 后自然跟随新主链。
+
+### 后端复用
+
+现有 `LdbHev2OutputSurfaceV2` 已固定通过 `device->GetSwapChain(0)` 调用 `D3D9SwapChainEx::Hev2Output`，因此确认后的主交换链可直接复用现有 WSI、最终 Blit 和 GPU Pass 路径，不需要新建交换链或增加导出。`Hev2Output` 继续拒绝游戏后缓冲、非默认池、非渲染目标、多重采样、尺寸或格式不符、部分窗口复制和延迟跟踪交换链。
+
+### 生命周期
+
+- 每次 Present 进入路由时先取消现有空闲请求并停止已启动的工作线程，再执行原生 Present；BeforePresent、BeforeReset、DeviceDestroy 和呈现插件停用也会取消调度。
+- OutputWorker 的启动只在原生 Present 成功后发生。取消时先关闭入口，等待在途 pin、update 和 output 返回，再由 FIFO 线程释放 COM 引用。
+- 动态 `updateWorker` 仍只接受已启动计划的所有者、递增 revision 和完整固定成功的表面集合。Reset 或销毁前不会开始新的 pin，也不会在设备释放后继续使用旧计划。
+- 额外交换链 Present 会取消已有主链调度，但不会获得调度入口，因此不会把输出导向非主链。
+- GPU Pass v5 的 origin 仍按 Host 调度来源填写：原生或重复呈现为 mode 1，空闲输出为 mode 2，工作线程输出为 mode 3。最终 Blit 的目标仍来自 DXVK 当前主交换链。
+
+### 离线验证
+
+本分支执行 `bash tests/hev2_offline.sh` 全部通过。覆盖变化如下。
+
+- `tests/hev2_present.cpp`：验证无 chain 时不调用确认回调；显式非主链、确认抛异常、确认回调缺失时三个调度指针为空；确认主链后 scheduleIdle 正常计时输出；确认主链后 scheduleWorker 启停和 pin 释放正常；下一次非主链 Present 会停止已启动的工作线程。
+- `tests/hev2_host.cpp`：验证真实 Host 的 `isPrimarySwapchain` 对 `GetSwapChain(0)` 失败、空指针、同一指针和不同指针的行为及 AddRef/Release 平衡；验证 `routePresent` 只在确认主链时暴露三个函数指针。Linux 测试命令行补充 `-pthread`，使包含 OutputWorker 的 Host 单元测试可链接。
+- `tests/hev2_dynamic.cpp`：验证显式主链上的 scheduleWorker/updateWorker、revision 切换、origin source 和 mode 3 保持。
+- `tests/test_m129_plugins.py`：静态检查确认不再使用 `outputSurface && !chain` 作为调度条件，且 Host 安装主链确认函数。
+- `tests/hev2_raster.cpp` 和 `tests/hev2_worker_probe.h`：增加通过真实主交换链执行显式 Present 的工作线程和动态源探针，但本环境没有 Windows 软件 Vulkan，未执行该探针。
+
+### 未验证项与风险
+
+本环境没有 Windows、L4D2 或 Vulkan 运行时，以下项目仍未验证，不能据离线结果推断已完成实机支持。
+
+- L4D2 实际 `IDirect3DSwapChain9::Present` 路径中的主链确认、窗口切换和长时间运行。
+- 工作线程输出期间发生 Reset、设备丢失、插件停用和进程退出时的真实锁顺序与回收时序。
+- 多线程设备锁下 `GetSwapChain(0)`、工作线程输出和 FIFO 原生 Present 的竞争及帧时间开销。
+- 真实额外交换链、部分窗口复制、延迟跟踪和 GDI 回退组合。
+- Windows MSVC 编译修改后的 raster/worker 探针及对应 CI 结果。
+
+本分支未推送远端、未触发 CI、未合并开发主线。后续应在匹配的 x64 Host、Remote DXVK 和 Windows 实机上运行上述探针，并单独记录显式主链的帧时间、Reset 和退出压力结果。

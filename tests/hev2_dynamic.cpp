@@ -17,8 +17,14 @@ static void awaitStage(int n) {
   assert(stage>=n);
 }
 static thread_local uint64_t mode,revision,sourceId;
+static bool primaryChecked=false;
 int main(){
   resolveOrigin=[](OutputOrigin& o){o.generation=23;o.render=89;};
+  primarySwapchain=[](void* device,void* chain){
+    assert(device==&a && chain==&b);
+    primaryChecked=true;
+    return true;
+  };
   setOrigin=[](const uint64_t* f) {
     if (f) {
       assert(!mode && f[0]==1 && f[1]==1 && f[2]==23 && f[3]==89);
@@ -40,7 +46,11 @@ int main(){
     }
     return 0;
   };
-  auto start=[] {assert(routePresent(arm,1,1,&a,nullptr,0,[]{assert(mode==1 && sourceId==token);return 0;},[]{assert(false);})==0);};
+  bool explicitPrimary=false;
+  auto start=[&] {
+    assert(routePresent(arm,1,1,&a,explicitPrimary ? &b : nullptr,0,
+      []{assert(mode==1 && sourceId==token);return 0;},[]{assert(false);})==0);
+  };
   start();
   awaitStage(1);
   void* first[]={&b,nullptr};
@@ -53,7 +63,9 @@ int main(){
   auto old=token;
   disarmOutput();
   assert(!a.refs && !b.refs && !c.refs);
+  explicitPrimary=true;
   start();
+  assert(primaryChecked);
   assert(!updateWorker(old,99,first,1));
   stage=5;
   std::thread publisher([&]{updateWorker(token,1,first,1);});

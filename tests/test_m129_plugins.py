@@ -69,6 +69,10 @@ class Plugin(unittest.TestCase):
         self.assertIn('ldb_host::streams().count(pHandle)',host)
         self.assertIn('ldb_host::streams().erase(pD3DDeviceHandle)',host)
         self.assertEqual(host.count('ldb_host::routePresent('),2)
+        self.assertEqual(host.count('ldb_host::primarySwapchain = ldb_host::isPrimarySwapchain;'),1)
+        route=(plugin.HERE/'hev2_route.h').read_text(encoding='utf8')
+        self.assertIn('primaryOutputTarget(device,chain)',route)
+        self.assertNotIn('outputSurface && !chain',route)
         for when in ('Before','After'):
             self.assertEqual(host.count('ldb_host::dispatch(ldb_host::'+when+'Draw'),4)
         for name in ('host_extension_api.h','host_extension_client_api.h','hev2.h','hev2_present.h','hev2_latest.h'):

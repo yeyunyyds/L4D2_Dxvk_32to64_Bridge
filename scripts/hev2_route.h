@@ -15,6 +15,15 @@ inline uint64_t hostNs() noexcept {
   return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
 }
 inline LDBPresentBatchV2 outputBatch=nullptr;
+// Confirms that an explicit IDirect3DSwapChain9 is the device's primary chain.
+// A null pointer rejects explicit swapchains; device Present has no chain.
+using PrimarySwapchainCheck=bool (*)(void*,void*);
+inline PrimarySwapchainCheck primarySwapchain=nullptr;
+inline bool primaryOutputTarget(void* device,void* chain) noexcept {
+  if (!chain) return true;
+  if (!primarySwapchain) return false;
+  try { return primarySwapchain(device,chain); } catch (...) { return false; }
+}
 // Shared by device and explicit swapchain paths, independent of wrapping IPC UID.
 inline std::atomic<uint64_t> nextPresentId{1};
 
@@ -63,12 +72,13 @@ int32_t routePresent(LDBPresentHandlerV2 handler, uint32_t deviceId, uint32_t ui
   ScheduleRequest pending{};
   pending.plan.device=device;
   pending.plan.origin=pending.idlePlan.origin=origin;
+  const bool outputReady=outputSurface && primaryOutputTarget(device,chain);
   const LDBPresentCallV2 call{sizeof(LDBPresentCallV2), deviceId, uid, flags,
     origin.present, device, chain, &once, Once::run,
     batch ? Once::repeat : nullptr,&pending,
-    outputSurface && !chain ? ScheduleRequest::armIdle : nullptr,
-    outputSurface && !chain && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr,
-    outputSurface && !chain && pinOutput && dropOutput ? updateWorker : nullptr};
+    outputReady ? ScheduleRequest::armIdle : nullptr,
+    outputReady && pinOutput && dropOutput ? ScheduleRequest::armWorker : nullptr,
+    outputReady && pinOutput && dropOutput ? updateWorker : nullptr};
   const auto start=report ? hostNs() : 0;
   bool failed=false;
   try { handler(&call); } catch (...) { failed=true; }
